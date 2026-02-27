@@ -44,9 +44,7 @@ class TestAC7DockerComposeConfig:
             text=True,
             timeout=30,
         )
-        assert result.returncode == 0, (
-            f"docker compose config failed:\n{result.stderr}"
-        )
+        assert result.returncode == 0, f"docker compose config failed:\n{result.stderr}"
 
     def test_ac7_docker_compose_config_has_six_services(self) -> None:
         """Verify docker compose config outputs all 6 services.
@@ -62,15 +60,11 @@ class TestAC7DockerComposeConfig:
             text=True,
             timeout=30,
         )
-        assert result.returncode == 0, (
-            f"docker compose config --services failed:\n{result.stderr}"
-        )
+        assert result.returncode == 0, f"docker compose config --services failed:\n{result.stderr}"
         services = result.stdout.strip().split("\n")
         expected_services = {"api", "streamlit", "worker", "postgres", "redis", "minio"}
         actual_services = set(services)
-        assert expected_services == actual_services, (
-            f"Expected services {expected_services}, got {actual_services}"
-        )
+        assert expected_services == actual_services, f"Expected services {expected_services}, got {actual_services}"
 
 
 @pytest.mark.docker
@@ -113,9 +107,7 @@ class TestAC7ServiceStartup:
                 text=True,
                 timeout=300,  # 5 min build timeout
             )
-            assert build_result.returncode == 0, (
-                f"docker compose build failed:\n{build_result.stderr}"
-            )
+            assert build_result.returncode == 0, f"docker compose build failed:\n{build_result.stderr}"
 
             up_result = subprocess.run(
                 ["docker", "compose", "up", "-d"],
@@ -124,9 +116,7 @@ class TestAC7ServiceStartup:
                 text=True,
                 timeout=120,
             )
-            assert up_result.returncode == 0, (
-                f"docker compose up failed:\n{up_result.stderr}"
-            )
+            assert up_result.returncode == 0, f"docker compose up failed:\n{up_result.stderr}"
 
             # Wait for services to stabilize
             time.sleep(15)
@@ -168,12 +158,10 @@ class TestAC7ServiceStartup:
 
         expected_services = ["api", "streamlit", "worker", "postgres", "redis", "minio"]
         for service in expected_services:
-            assert service in service_states, (
-                f"Service '{service}' not found in running containers"
-            )
-            assert service_states[service].lower() == "running", (
-                f"Service '{service}' is not running: {service_states[service]}"
-            )
+            assert service in service_states, f"Service '{service}' not found in running containers"
+            assert (
+                service_states[service].lower() == "running"
+            ), f"Service '{service}' is not running: {service_states[service]}"
 
     def test_ac7_fastapi_health_endpoint(self, docker_compose_up) -> None:
         """Verify FastAPI /health endpoint responds with {"status": "ok"}.
@@ -213,9 +201,7 @@ class TestAC7ServiceStartup:
             text=True,
             timeout=10,
         )
-        assert result.stdout.strip() == "200", (
-            f"Streamlit responded with {result.stdout.strip()}, expected 200"
-        )
+        assert result.stdout.strip() == "200", f"Streamlit responded with {result.stdout.strip()}, expected 200"
 
     def test_ac7_postgres_accepting_connections(self, docker_compose_up) -> None:
         """Verify PostgreSQL is accepting connections.
@@ -240,9 +226,7 @@ class TestAC7ServiceStartup:
             text=True,
             timeout=10,
         )
-        assert result.returncode == 0, (
-            f"PostgreSQL not ready: {result.stderr}"
-        )
+        assert result.returncode == 0, f"PostgreSQL not ready: {result.stderr}"
 
     def test_ac7_redis_responds_to_ping(self, docker_compose_up) -> None:
         """Verify Redis responds to PING command.
@@ -290,9 +274,7 @@ class TestAC7ServiceStartup:
             text=True,
             timeout=10,
         )
-        assert result.stdout.strip() == "200", (
-            f"MinIO health responded with {result.stdout.strip()}, expected 200"
-        )
+        assert result.stdout.strip() == "200", f"MinIO health responded with {result.stdout.strip()}, expected 200"
 
     def test_ac7_celery_worker_ready(self, docker_compose_up) -> None:
         """Verify Celery worker is ready to process tasks.
@@ -310,9 +292,7 @@ class TestAC7ServiceStartup:
         )
         assert result.returncode == 0
         output = result.stdout.lower() + result.stderr.lower()
-        assert "ready" in output, (
-            "Celery worker logs do not contain 'ready' message"
-        )
+        assert "ready" in output, "Celery worker logs do not contain 'ready' message"
 
     def test_ac7_celery_dummy_task_executes(self, docker_compose_up) -> None:
         """Verify Celery worker can execute the health.ping dummy task.
@@ -330,20 +310,12 @@ class TestAC7ServiceStartup:
                 "api",
                 "python",
                 "-c",
-                (
-                    "from core.tasks.celery_app import ping; "
-                    "r = ping.delay(); "
-                    "print(r.get(timeout=30))"
-                ),
+                ("from core.tasks.celery_app import ping; " "r = ping.delay(); " "print(r.get(timeout=30))"),
             ],
             cwd=str(PROJECT_ROOT),
             capture_output=True,
             text=True,
             timeout=60,
         )
-        assert result.returncode == 0, (
-            f"Celery task execution failed:\n{result.stderr}"
-        )
-        assert "pong" in result.stdout, (
-            f"Expected 'pong' in output, got: {result.stdout}"
-        )
+        assert result.returncode == 0, f"Celery task execution failed:\n{result.stderr}"
+        assert "pong" in result.stdout, f"Expected 'pong' in output, got: {result.stdout}"

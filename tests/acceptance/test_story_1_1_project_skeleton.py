@@ -185,9 +185,7 @@ class TestAC1DirectoryStructure:
     )
     def test_ac1_python_package_init_files(self, package_path: str) -> None:
         """Verify all Python package directories have __init__.py."""
-        assert (PROJECT_ROOT / package_path).is_file(), (
-            f"{package_path} must exist for Python package recognition"
-        )
+        assert (PROJECT_ROOT / package_path).is_file(), f"{package_path} must exist for Python package recognition"
 
     def test_ac1_tests_conftest_exists(self) -> None:
         """Verify tests/conftest.py exists (common fixtures file)."""
@@ -262,9 +260,7 @@ class TestAC2PyprojectToml:
         next_section_idx = black_section.find("\n[", 1)
         if next_section_idx != -1:
             black_section = black_section[:next_section_idx]
-        assert "line-length = 120" in black_section, (
-            "[tool.black] section must contain 'line-length = 120'"
-        )
+        assert "line-length = 120" in black_section, "[tool.black] section must contain 'line-length = 120'"
 
     def test_ac2_pytest_config_exists(self, pyproject_content: str) -> None:
         """Verify pytest configuration section exists."""
@@ -332,9 +328,7 @@ class TestAC3RequirementsTxt:
             "alembic",
         ],
     )
-    def test_ac3_core_dependency_present(
-        self, requirements_content: str, package: str
-    ) -> None:
+    def test_ac3_core_dependency_present(self, requirements_content: str, package: str) -> None:
         """Verify each core dependency is listed in requirements.txt."""
         # Case-insensitive check; package names can use - or _
         content_lower = requirements_content.lower()
@@ -343,9 +337,7 @@ class TestAC3RequirementsTxt:
         package_underscore = package_lower.replace("-", "_")
         package_hyphen = package_lower.replace("_", "-")
         assert (
-            package_lower in content_lower
-            or package_underscore in content_lower
-            or package_hyphen in content_lower
+            package_lower in content_lower or package_underscore in content_lower or package_hyphen in content_lower
         ), f"Package '{package}' must be listed in requirements.txt"
 
     @pytest.mark.parametrize(
@@ -358,18 +350,14 @@ class TestAC3RequirementsTxt:
             "black",
         ],
     )
-    def test_ac3_dev_dependency_present(
-        self, requirements_content: str, package: str
-    ) -> None:
+    def test_ac3_dev_dependency_present(self, requirements_content: str, package: str) -> None:
         """Verify dev/test dependencies are listed in requirements.txt."""
         content_lower = requirements_content.lower()
         package_lower = package.lower()
         package_underscore = package_lower.replace("-", "_")
         package_hyphen = package_lower.replace("_", "-")
         assert (
-            package_lower in content_lower
-            or package_underscore in content_lower
-            or package_hyphen in content_lower
+            package_lower in content_lower or package_underscore in content_lower or package_hyphen in content_lower
         ), f"Dev package '{package}' must be listed in requirements.txt"
 
     @pytest.mark.parametrize(
@@ -379,14 +367,10 @@ class TestAC3RequirementsTxt:
             ("ragas", "0.4.3"),
         ],
     )
-    def test_ac3_pinned_external_library_version(
-        self, requirements_content: str, package: str, version: str
-    ) -> None:
+    def test_ac3_pinned_external_library_version(self, requirements_content: str, package: str, version: str) -> None:
         """Verify external libraries have pinned versions."""
         content_lower = requirements_content.lower()
-        assert f"{package}=={version}" in content_lower, (
-            f"Package '{package}' must be pinned to version {version}"
-        )
+        assert f"{package}=={version}" in content_lower, f"Package '{package}' must be pinned to version {version}"
 
     @pytest.mark.parametrize(
         "package",
@@ -397,14 +381,10 @@ class TestAC3RequirementsTxt:
             "plotly",
         ],
     )
-    def test_ac3_additional_dependency_present(
-        self, requirements_content: str, package: str
-    ) -> None:
+    def test_ac3_additional_dependency_present(self, requirements_content: str, package: str) -> None:
         """Verify additional dependencies are listed."""
         content_lower = requirements_content.lower()
-        assert package in content_lower, (
-            f"Package '{package}' must be listed in requirements.txt"
-        )
+        assert package in content_lower, f"Package '{package}' must be listed in requirements.txt"
 
 
 # ==============================================================================
@@ -450,19 +430,13 @@ class TestAC4EnvExample:
             "CORS_ORIGINS",
         ],
     )
-    def test_ac4_env_variable_present(
-        self, env_example_content: str, env_var: str
-    ) -> None:
+    def test_ac4_env_variable_present(self, env_example_content: str, env_var: str) -> None:
         """Verify each environment variable key is present in .env.example."""
-        assert env_var in env_example_content, (
-            f"Environment variable '{env_var}' must be defined in .env.example"
-        )
+        assert env_var in env_example_content, f"Environment variable '{env_var}' must be defined in .env.example"
 
     def test_ac4_database_url_has_asyncpg(self, env_example_content: str) -> None:
         """Verify DATABASE_URL uses asyncpg driver."""
-        assert "postgresql+asyncpg://" in env_example_content, (
-            "DATABASE_URL must use postgresql+asyncpg:// driver"
-        )
+        assert "postgresql+asyncpg://" in env_example_content, "DATABASE_URL must use postgresql+asyncpg:// driver"
 
 
 # ==============================================================================
@@ -501,14 +475,10 @@ class TestAC5DockerCompose:
             "minio",
         ],
     )
-    def test_ac5_service_defined(
-        self, compose_content: str, service_name: str
-    ) -> None:
+    def test_ac5_service_defined(self, compose_content: str, service_name: str) -> None:
         """Verify each of the 6 services is defined in docker-compose.yml."""
         # Service definitions appear as "  <service_name>:" under "services:"
-        assert f"{service_name}:" in compose_content, (
-            f"Service '{service_name}' must be defined in docker-compose.yml"
-        )
+        assert f"{service_name}:" in compose_content, f"Service '{service_name}' must be defined in docker-compose.yml"
 
     def test_ac5_api_service_port(self, compose_content: str) -> None:
         """Verify API service exposes port 8000."""
@@ -594,9 +564,7 @@ class TestAC6Dockerfiles:
         content = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
         assert "FROM node:" in content, "Dockerfile must have Node.js stage"
         assert "FROM python:" in content, "Dockerfile must have Python stage"
-        assert "COPY --from=" in content, (
-            "Dockerfile must copy from Node.js stage (multi-stage)"
-        )
+        assert "COPY --from=" in content, "Dockerfile must copy from Node.js stage (multi-stage)"
 
     def test_ac6_dockerfile_promptfoo_install(self) -> None:
         """Verify Dockerfile installs promptfoo."""
@@ -630,9 +598,7 @@ class TestAC6Dockerfiles:
     def test_ac6_dockerfile_streamlit_no_nodejs(self) -> None:
         """Verify Dockerfile.streamlit does NOT use Node.js (single-stage)."""
         content = (PROJECT_ROOT / "Dockerfile.streamlit").read_text(encoding="utf-8")
-        assert "FROM node:" not in content, (
-            "Dockerfile.streamlit should not have Node.js stage"
-        )
+        assert "FROM node:" not in content, "Dockerfile.streamlit should not have Node.js stage"
 
 
 # ==============================================================================
@@ -706,9 +672,7 @@ class TestStubFiles:
     )
     def test_stub_file_exists(self, stub_path: str) -> None:
         """Verify each stub file is placed at the correct location."""
-        assert (PROJECT_ROOT / stub_path).is_file(), (
-            f"Stub file '{stub_path}' must exist"
-        )
+        assert (PROJECT_ROOT / stub_path).is_file(), f"Stub file '{stub_path}' must exist"
 
     def test_gitignore_exists(self) -> None:
         """Verify .gitignore exists at project root."""
@@ -733,14 +697,18 @@ class TestDIWiringVerification:
         assert "from fastapi import FastAPI" in content
 
     def test_app_main_creates_app_instance(self) -> None:
-        """Verify app/main.py creates an 'app' variable (FastAPI instance)."""
+        """Verify app/main.py creates an 'app' variable (FastAPI instance).
+
+        Story 1.2에서 create_app() 팩토리 패턴으로 전환되었으므로
+        'app = create_app()' 또는 'app = FastAPI(' 중 하나를 확인한다.
+        """
         content = (PROJECT_ROOT / "app" / "main.py").read_text(encoding="utf-8")
-        assert "app = FastAPI(" in content
+        assert "app = FastAPI(" in content or "app = create_app()" in content
 
     def test_app_main_has_health_endpoint(self) -> None:
         """Verify app/main.py defines a /health endpoint."""
         content = (PROJECT_ROOT / "app" / "main.py").read_text(encoding="utf-8")
-        assert '/health' in content
+        assert "/health" in content
 
     def test_app_main_health_returns_ok(self) -> None:
         """Verify health endpoint returns status ok."""
@@ -749,21 +717,15 @@ class TestDIWiringVerification:
 
     def test_celery_app_imports_celery(self) -> None:
         """Verify core/tasks/celery_app.py imports Celery."""
-        content = (PROJECT_ROOT / "core" / "tasks" / "celery_app.py").read_text(
-            encoding="utf-8"
-        )
+        content = (PROJECT_ROOT / "core" / "tasks" / "celery_app.py").read_text(encoding="utf-8")
         assert "from celery import Celery" in content
 
     def test_celery_app_creates_instance(self) -> None:
         """Verify core/tasks/celery_app.py creates a celery_app variable."""
-        content = (PROJECT_ROOT / "core" / "tasks" / "celery_app.py").read_text(
-            encoding="utf-8"
-        )
+        content = (PROJECT_ROOT / "core" / "tasks" / "celery_app.py").read_text(encoding="utf-8")
         assert "celery_app = Celery(" in content
 
     def test_celery_app_has_ping_task(self) -> None:
         """Verify core/tasks/celery_app.py defines a health.ping task."""
-        content = (PROJECT_ROOT / "core" / "tasks" / "celery_app.py").read_text(
-            encoding="utf-8"
-        )
+        content = (PROJECT_ROOT / "core" / "tasks" / "celery_app.py").read_text(encoding="utf-8")
         assert "health.ping" in content

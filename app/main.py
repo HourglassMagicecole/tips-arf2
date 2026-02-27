@@ -1,19 +1,58 @@
 """FastAPI 애플리케이션 진입점.
 
-Story 1.2에서 본격적으로 구현.
-현재는 docker compose up 시 기동 확인용 최소 앱만 제공.
+Settings 기반 CORS 설정, 라우터 등록, 헬스체크 엔드포인트를 제공한다.
 """
 
+import logging as _logging
+from typing import Optional
+
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(
-    title="tips-arf2",
-    description="AI Agent 신뢰성 평가 및 최적화 프레임워크",
-    version="0.1.0",
-)
+from app.api.router import v1_router
+from app.dependencies import get_settings
+from core.config import Settings
 
 
-@app.get("/health")
-async def health_check() -> dict:
-    """헬스체크 엔드포인트."""
-    return {"status": "ok"}
+def create_app(settings: Optional[Settings] = None) -> FastAPI:  # noqa: UP045
+    """FastAPI 앱 팩토리.
+
+    Settings에서 CORS 설정을 읽어 미들웨어를 구성하고,
+    API 라우터를 등록한다.
+    """
+    if settings is None:
+        settings = get_settings()
+
+    application = FastAPI(
+        title="tips-arf2",
+        description="AI Agent 신뢰성 평가 및 최적화 프레임워크",
+        version="0.1.0",
+    )
+
+    # CORS 미들웨어 설정 (ADR-009, AR-012)
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # API v1 라우터 등록
+    application.include_router(v1_router, prefix="/api/v1")
+
+    @application.get("/health")
+    async def health_check() -> dict:
+        """헬스체크 엔드포인트."""
+        return {"status": "ok"}
+
+    return application
+
+
+try:
+    app = create_app()
+except Exception:
+    _logging.getLogger(__name__).warning(
+        "Failed to create app at module level (expected in test environment)"
+    )
+    app = None  # type: ignore[assignment]

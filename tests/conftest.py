@@ -1,0 +1,99 @@
+"""테스트 공통 픽스처.
+
+Settings override, TestClient 생성 등 공통 픽스처를 제공한다.
+"""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.dependencies import get_settings
+from core.config import Settings
+
+# 프로젝트 루트의 .env 파일이 테스트 환경을 오염시키지 않도록
+# 테스트 세션 동안 임시로 비활성화한다.
+_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+_ENV_FILE_BAK = _ENV_FILE.with_suffix(".env.bak")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _disable_dotenv_for_tests():
+    """테스트 세션 동안 .env 파일을 비활성화한다.
+
+    pydantic_settings가 .env 파일에서 값을 읽어
+    monkeypatch로 설정한 테스트 환경 변수를 덮어쓰는 것을 방지한다.
+    """
+    renamed = False
+    if _ENV_FILE.exists():
+        _ENV_FILE.rename(_ENV_FILE_BAK)
+        renamed = True
+    yield
+    if renamed and _ENV_FILE_BAK.exists():
+        _ENV_FILE_BAK.rename(_ENV_FILE)
+
+
+@pytest.fixture(autouse=True)
+def _clear_settings_cache():
+    """각 테스트 전후에 get_settings 캐시를 초기화한다."""
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _clean_env_for_settings(monkeypatch: pytest.MonkeyPatch):
+    """Settings 관련 환경 변수를 깨끗한 상태로 시작한다.
+
+    이전 테스트에서 설정된 환경 변수가 남아있지 않도록
+    Settings 필드와 관련된 환경 변수를 모두 제거한다.
+    각 테스트에서 monkeypatch.setenv로 필요한 값만 설정하도록 한다.
+    """
+    env_vars_to_clean = [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "S3_ENDPOINT_URL",
+        "S3_ACCESS_KEY",
+        "S3_SECRET_KEY",
+        "S3_BUCKET_NAME",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "PROMPTFOO_PATH",
+        "PROMPTFOO_TIMEOUT",
+        "COST_LIMIT_PER_RUN_USD",
+        "LOG_LEVEL",
+        "CORS_ORIGINS",
+    ]
+    for var in env_vars_to_clean:
+        monkeypatch.delenv(var, raising=False)
+
+
+@pytest.fixture
+def test_settings() -> Settings:
+    """테스트용 Settings 인스턴스.
+
+    실제 .env 대신 테스트용 기본값을 사용한다.
+    """
+    return Settings(
+        database_url="postgresql+asyncpg://test:test@localhost:5432/test_db",
+        redis_url="redis://localhost:6379/1",
+        s3_endpoint_url="http://localhost:9000",
+        s3_access_key="testkey",
+        s3_secret_key="testsecret",
+        s3_bucket_name="test-bucket",
+        log_level="DEBUG",
+        cors_origins=["http://localhost:3000"],
+    )
+
+
+@pytest.fixture
+def client(test_settings: Settings) -> TestClient:
+    """FastAPI TestClient.
+
+    test_settings로 Settings를 오버라이드한 TestClient를 반환한다.
+    """
+    from app.main import create_app
+
+    application = create_app(settings=test_settings)
+    application.dependency_overrides[get_settings] = lambda: test_settings
+    return TestClient(application)
