@@ -1,0 +1,32 @@
+# ==================================
+# Stage 1: Node.js + Promptfoo 설치
+# ==================================
+FROM node:20-slim AS node-base
+RUN npm install -g promptfoo@0.120.25
+
+# ==================================
+# Stage 2: Python 런타임 + Node.js 복사
+# ==================================
+FROM python:3.10-slim AS runtime
+
+# Node.js 런타임과 Promptfoo 복사 (RED팀 테스트를 Worker에서 실행)
+COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-base /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/promptfoo/dist/src/main.js /usr/local/bin/promptfoo \
+    && chmod +x /usr/local/bin/promptfoo
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+# Celery Worker 실행 (4개 큐 구독)
+CMD ["celery", "-A", "core.tasks.celery_app", "worker", \
+     "-Q", "default,generation,evaluation,optimization", \
+     "-l", "info"]

@@ -1,0 +1,33 @@
+[project]
+name = "tips-arf2"
+version = "0.1.0"
+description = "AI Agent 신뢰성 평가 및 최적화 프레임워크"
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM"]
+ignore = ["E501"]
+
+[tool.ruff.isort]
+known-first-party = ["app", "core", "modules"]
+
+[tool.black]
+target-version = ["py310"]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-v --tb=short"
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+
+[tool.coverage.run]
+source = ["app", "core", "modules"]
+omit = ["*/tests/*", "alembic/*", "frontend/*", "scripts/*"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
