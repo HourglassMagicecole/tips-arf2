@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 1 (프로젝트 셋업 & 코어 인프라) |
-| Story | Story 1.4 (내부 표준 스키마 정의) |
+| Story | Story 1.5 (PostgreSQL 데이터베이스 설정 및 기본 테이블 마이그레이션) |
 | Step | Step 1 대기 |
-| 상태 | Story 1.3 완료, 다음 Story 준비 |
-| 다음 액션 | SM 호출 → Story 1.4 스토리 파일 생성 |
+| 상태 | Story 1.4 완료, 다음 Story 준비 |
+| 다음 액션 | SM 호출 → Story 1.5 스토리 파일 생성 |
 | 최종 갱신 | 2026-02-28 |
 
 ---
@@ -43,7 +43,7 @@
 
 ## Phase 1: 구현
 
-### Epic 1: 프로젝트 셋업 & 코어 인프라 (3/8 Stories)
+### Epic 1: 프로젝트 셋업 & 코어 인프라 (4/8 Stories)
 
 #### Story 1.1: 프로젝트 뼈대 및 개발 환경 구성
 - [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 1차 CR (4건) → 수정 → 2차 Approved — 2026-02-27
@@ -72,3 +72,11 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:2 M:2 L:1), 이슈 1,4 수용 / 나머지 거부·기록 — 2026-02-28
 - [x] Step 4: 코드 리뷰 수정 — 이슈 1(structlog stdlib 통합), 4(파일 로깅 테스트) 수정 → 리더 Approved — 2026-02-28
 - [x] **Story 1.3 완료 (done)** — 2026-02-28
+
+#### Story 1.4: 내부 표준 스키마 정의 (TestCase, EvaluationResult, OptimizationResult)
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(7건: H2,M3,L2) → 4건 수정 + 1건 거부 → v2 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 66개 테스트 (AC-1~6), RED 상태 확인 — 2026-02-28
+- [x] Step 2: Dev 구현 완료 — 577/577 PASS(Docker 제외), 95.71% cov, Spot Check 통과 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approved (92/100), AC 6/6 Complete, P3 참고 2건 — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — Approved (체크리스트 8/8 PASS, L:2건 기록) — 2026-02-28
+- [x] **Story 1.4 완료 (done)** — 2026-02-28

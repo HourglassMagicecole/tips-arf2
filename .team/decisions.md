@@ -267,3 +267,55 @@
 - **리더 Spot Check**: 통과 — stdlib 통합 구현 확인, ProcessorFormatter 양방향 적용 확인
 - **리더 최종 판정**: Approved — 재리뷰 불필요 (변경 범위 2파일, 수정 명확)
 - **Story 1.3 최종 상태**: done
+
+### Story 1.4 Step 1 완료 — 스토리 파일 외부 리뷰 Approved
+- **SM 작성**: 573줄, AC 6건, Task 6건 (24개 서브태스크)
+- **v1 CR (7건)**: H2, M3, L2
+  - 이슈 1 (H): FR-M1-006 AC2 auto-filtering 미반영 → **거부**: 스키마 정의 범위 밖, M1 서비스 로직은 Story 2.x
+  - 이슈 2 (H): __all__ export 수 불일치 (17→18, 19→20) → **수용**: 수정 완료
+  - 이슈 3 (M): Task 1.3 tags Optional → list[str] → **수용**: 수정 완료
+  - 이슈 4 (M): Optional[float] → float | None 통일 → **수용**: 수정 완료
+  - 이슈 5 (M): WeakPoint/SuggestedTestCase 누락 필드 테스트 → **수용**: 추가 완료
+  - 이슈 6 (L): 테스트 파일 분리 → **기록**: 4모듈 분리 유지
+  - 이슈 7 (L): Section 3.3 → 3.4 참조 → **기록**: 수정 완료
+- **v2 Approved**: 수정 4건 확인 + 거부 1건 정당성 인정 + non-blocking 1건 추가 수정
+- **산출물**: `_bmad-output/implementation-artifacts/1-4-internal-standard-schemas.md`
+- **다음**: Step 1.5 (ATDD 인수 테스트 생성)
+
+### Story 1.4 Step 1.5 완료 — ATDD 인수 테스트 생성
+- **TEA 수행**: Story AC 6건 기반 인수 테스트 생성
+- **산출물**: `tests/acceptance/test_story_1_4_internal_schemas.py` (66개 테스트, 6클래스)
+- **AC 커버리지**: AC-1(16), AC-2(8), AC-3(6), AC-4(8), AC-5(22), AC-6(6) = 총 66개
+- **린트**: All checks passed
+- **RED 상태**: 65 failed, 1 passed (기존 APIResponse export만 통과)
+- **Dev 체크리스트**: 5개 구현 항목 (test_case.py, evaluation_result.py, optimization_result.py, pipeline.py, __init__.py 업데이트)
+- **다음**: Step 2 (Dev 구현)
+
+### Story 1.4 Step 2 완료 — Dev 구현
+- **Dev 보고**: 5개 구현 항목 완료 (test_case, evaluation_result, optimization_result, pipeline, __init__.py)
+- **생성 9파일 + 수정 1파일** (스키마 4 + 단위 테스트 5 + __init__.py)
+- **인수 테스트**: 66/66 PASS
+- **전체 테스트**: 577 passed, 2 failed + 8 errors (Docker만 — 기존 이슈)
+- **커버리지**: 95.71%
+- **린트**: All checks passed
+- **리더 Spot Check**: 통과
+- **주요 구현 결정**: str Enum의 __str__ 오버라이드 (Python 3.10에서 str(Enum.MEMBER) 문제 해결)
+- **보고서**: `.team/reports/dev/1-4.md`
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 1.4 Step 2.5 완료 — TEA 테스트 품질 검토
+- **TEA 판정**: Approved (92/100)
+- **AC 커버리지**: 6/6 Complete (AC-1~AC-6 모두 Complete)
+- **테스트 수**: 인수 66 + 단위 88 = 154건
+- **Mock**: 0건 (fatal_implications #7 준수)
+- **P3 참고 2건**: JSON 직렬화 라운드트립(향후 어댑터 통합 시), str→Enum 강화(향후 검토) — 모두 현재 범위 외
+- **보고서**: `.team/reports/tea/1-4_review.md`
+- **Step 2.7**: 생략 (외부 서비스 없음)
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 1.4 Step 3 — 외부 코드 리뷰 결과 (Approved, L:2건)
+- **Codex 판정**: PASS (체크리스트 8/8 통과)
+- **이슈 1 (L)**: str 필드 허용값 미강제 (category, severity 등) → **기록**: AC에서 str 타입으로 정의, Enum 강화는 향후 검토
+- **이슈 2 (L)**: datetime.utcnow naive datetime → **기록**: architecture.md 기준 UTC naive, 타임존 필요 시 후속 대응
+- **리더 최종 판정**: Approved — L 이슈만이므로 Step 4 불필요
+- **Story 1.4 최종 상태**: done
