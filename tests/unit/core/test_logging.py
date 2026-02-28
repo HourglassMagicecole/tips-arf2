@@ -38,9 +38,7 @@ class TestSetupLogging:
 
         root_logger = logging.getLogger()
         rotating_handlers = [
-            h
-            for h in root_logger.handlers
-            if isinstance(h, logging.handlers.TimedRotatingFileHandler)
+            h for h in root_logger.handlers if isinstance(h, logging.handlers.TimedRotatingFileHandler)
         ]
         assert len(rotating_handlers) >= 1
         assert rotating_handlers[0].backupCount == 30
@@ -55,8 +53,7 @@ class TestSetupLogging:
         stream_handlers = [
             h
             for h in root_logger.handlers
-            if isinstance(h, logging.StreamHandler)
-            and not isinstance(h, logging.handlers.TimedRotatingFileHandler)
+            if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.handlers.TimedRotatingFileHandler)
         ]
         assert len(stream_handlers) >= 1
 

@@ -51,10 +51,7 @@ class TestSchemasExport:
             SecurityFinding,
         )
 
-        assert all(
-            cls is not None
-            for cls in [MetricScores, SecurityFinding, EvaluationResult, EvaluationSummary]
-        )
+        assert all(cls is not None for cls in [MetricScores, SecurityFinding, EvaluationResult, EvaluationSummary])
 
     def test_optimization_result_schemas_exported(self) -> None:
         from core.schemas import (
@@ -64,18 +61,12 @@ class TestSchemasExport:
             WeakPoint,
         )
 
-        assert all(
-            cls is not None
-            for cls in [TrialResult, WeakPoint, SuggestedTestCase, OptimizationResult]
-        )
+        assert all(cls is not None for cls in [TrialResult, WeakPoint, SuggestedTestCase, OptimizationResult])
 
     def test_pipeline_schemas_exported(self) -> None:
         from core.schemas import PipelineConfig, PipelineStage, PipelineStatus
 
-        assert all(
-            cls is not None
-            for cls in [PipelineStage, PipelineConfig, PipelineStatus]
-        )
+        assert all(cls is not None for cls in [PipelineStage, PipelineConfig, PipelineStatus])
 
     def test_all_expected_names_in_all(self) -> None:
         import core.schemas

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies import get_settings
+from app.dependencies import get_settings, get_storage_adapter
 from core.config import Settings
 
 # 프로젝트 루트의 .env 파일이 테스트 환경을 오염시키지 않도록
@@ -35,10 +35,12 @@ def _disable_dotenv_for_tests():
 
 @pytest.fixture(autouse=True)
 def _clear_settings_cache():
-    """각 테스트 전후에 get_settings 캐시를 초기화한다."""
+    """각 테스트 전후에 get_settings, get_storage_adapter 캐시를 초기화한다."""
     get_settings.cache_clear()
+    get_storage_adapter.cache_clear()
     yield
     get_settings.cache_clear()
+    get_storage_adapter.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +48,9 @@ def _clean_env_for_settings(monkeypatch: pytest.MonkeyPatch):
     """Settings 관련 환경 변수를 깨끗한 상태로 시작한다.
 
     이전 테스트에서 설정된 환경 변수가 남아있지 않도록
-    Settings 필드와 관련된 환경 변수를 모두 제거한다.
-    각 테스트에서 monkeypatch.setenv로 필요한 값만 설정하도록 한다.
+    Settings 필드와 관련된 환경 변수를 모두 제거한 후,
+    필수 환경 변수를 테스트 기본값으로 설정한다.
+    각 테스트에서 monkeypatch.setenv로 다른 값을 오버라이드할 수 있다.
     """
     env_vars_to_clean = [
         "DATABASE_URL",
@@ -66,6 +69,11 @@ def _clean_env_for_settings(monkeypatch: pytest.MonkeyPatch):
     ]
     for var in env_vars_to_clean:
         monkeypatch.delenv(var, raising=False)
+
+    # 필수 환경 변수 기본값 설정 (Settings 생성에 필요)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:5432/test_db")
+    monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
+    monkeypatch.setenv("S3_SECRET_KEY", "testsecret")
 
 
 @pytest.fixture

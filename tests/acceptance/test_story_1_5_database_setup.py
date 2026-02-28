@@ -268,9 +268,9 @@ class TestAC2FastAPIDependencyInjection:
         hints = inspect.signature(get_db_session).return_annotation
         # Should reference AsyncSession or AsyncGenerator
         hint_str = str(hints)
-        assert "AsyncSession" in hint_str or "AsyncGenerator" in hint_str, (
-            f"get_db_session return annotation should reference AsyncSession, got: {hint_str}"
-        )
+        assert (
+            "AsyncSession" in hint_str or "AsyncGenerator" in hint_str
+        ), f"get_db_session return annotation should reference AsyncSession, got: {hint_str}"
 
     def test_ac2_dependency_overrides_pattern(self) -> None:
         """AC-2: get_db_session can be used in FastAPI dependency_overrides.
@@ -611,9 +611,7 @@ class TestAC4ExperimentModel:
         table = Experiment.__table__
         expected_columns = {"id", "name", "description", "status", "created_at", "updated_at"}
         actual_columns = {c.name for c in table.columns}
-        assert actual_columns == expected_columns, (
-            f"Expected columns {expected_columns}, got {actual_columns}"
-        )
+        assert actual_columns == expected_columns, f"Expected columns {expected_columns}, got {actual_columns}"
 
 
 # ==============================================================================
@@ -639,9 +637,7 @@ class TestAC5AlembicConfiguration:
         """AC-5: alembic.ini has script_location = alembic."""
         alembic_ini = PROJECT_ROOT / "alembic.ini"
         content = alembic_ini.read_text()
-        assert "script_location = alembic" in content, (
-            "alembic.ini must have script_location = alembic"
-        )
+        assert "script_location = alembic" in content, "alembic.ini must have script_location = alembic"
 
     def test_ac5_alembic_env_py_exists(self) -> None:
         """AC-5: alembic/env.py file exists."""
@@ -652,41 +648,37 @@ class TestAC5AlembicConfiguration:
         """AC-5: alembic/env.py imports Base for target_metadata."""
         env_py = PROJECT_ROOT / "alembic" / "env.py"
         content = env_py.read_text()
-        assert "from core.models" in content or "core.models.base" in content, (
-            "alembic/env.py must import Base from core.models"
-        )
+        assert (
+            "from core.models" in content or "core.models.base" in content
+        ), "alembic/env.py must import Base from core.models"
 
     def test_ac5_alembic_env_py_has_target_metadata(self) -> None:
         """AC-5: alembic/env.py sets target_metadata = Base.metadata."""
         env_py = PROJECT_ROOT / "alembic" / "env.py"
         content = env_py.read_text()
-        assert "target_metadata" in content, (
-            "alembic/env.py must define target_metadata"
-        )
+        assert "target_metadata" in content, "alembic/env.py must define target_metadata"
 
     def test_ac5_alembic_env_py_has_async_support(self) -> None:
         """AC-5: alembic/env.py has async migration support (run_async_migrations)."""
         env_py = PROJECT_ROOT / "alembic" / "env.py"
         content = env_py.read_text()
-        assert "run_async_migrations" in content or "async" in content, (
-            "alembic/env.py must support async migrations"
-        )
+        assert "run_async_migrations" in content or "async" in content, "alembic/env.py must support async migrations"
 
     def test_ac5_alembic_env_py_imports_settings(self) -> None:
         """AC-5: alembic/env.py imports Settings for database_url."""
         env_py = PROJECT_ROOT / "alembic" / "env.py"
         content = env_py.read_text()
-        assert "Settings" in content or "config" in content.lower(), (
-            "alembic/env.py must reference Settings for database_url"
-        )
+        assert (
+            "Settings" in content or "config" in content.lower()
+        ), "alembic/env.py must reference Settings for database_url"
 
     def test_ac5_alembic_env_py_url_conversion(self) -> None:
         """AC-5: alembic/env.py handles postgresql:// to postgresql+asyncpg:// conversion."""
         env_py = PROJECT_ROOT / "alembic" / "env.py"
         content = env_py.read_text()
-        assert "asyncpg" in content or "get_async_database_url" in content, (
-            "alembic/env.py must handle asyncpg URL conversion"
-        )
+        assert (
+            "asyncpg" in content or "get_async_database_url" in content
+        ), "alembic/env.py must handle asyncpg URL conversion"
 
     def test_ac5_alembic_script_py_mako_exists(self) -> None:
         """AC-5: alembic/script.py.mako template exists."""
@@ -696,17 +688,15 @@ class TestAC5AlembicConfiguration:
     def test_ac5_alembic_versions_directory_exists(self) -> None:
         """AC-5: alembic/versions/ directory exists."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
-        assert versions_dir.exists() and versions_dir.is_dir(), (
-            "alembic/versions/ directory must exist"
-        )
+        assert versions_dir.exists() and versions_dir.is_dir(), "alembic/versions/ directory must exist"
 
     def test_ac5_alembic_env_py_imports_experiment_model(self) -> None:
         """AC-5: alembic/env.py imports Experiment model for autogenerate detection."""
         env_py = PROJECT_ROOT / "alembic" / "env.py"
         content = env_py.read_text()
-        assert "Experiment" in content or "experiment" in content, (
-            "alembic/env.py must import Experiment model for autogenerate"
-        )
+        assert (
+            "Experiment" in content or "experiment" in content
+        ), "alembic/env.py must import Experiment model for autogenerate"
 
 
 # ==============================================================================
@@ -729,16 +719,12 @@ class TestAC6InitialMigration:
         migration_files = list(versions_dir.glob("*.py"))
         # Filter out __pycache__ and __init__
         migration_files = [f for f in migration_files if not f.name.startswith("__")]
-        assert len(migration_files) >= 1, (
-            "At least one migration file must exist in alembic/versions/"
-        )
+        assert len(migration_files) >= 1, "At least one migration file must exist in alembic/versions/"
 
     def test_ac6_migration_contains_create_experiments(self) -> None:
         """AC-6: Migration file contains create_table('experiments')."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
-        migration_files = [
-            f for f in versions_dir.glob("*.py") if not f.name.startswith("__")
-        ]
+        migration_files = [f for f in versions_dir.glob("*.py") if not f.name.startswith("__")]
         assert len(migration_files) >= 1, "No migration files found"
 
         # Check that at least one migration creates experiments table
@@ -748,16 +734,12 @@ class TestAC6InitialMigration:
             if "experiments" in content and ("create_table" in content or "create_all" in content):
                 found = True
                 break
-        assert found, (
-            "Migration file must contain create_table for 'experiments'"
-        )
+        assert found, "Migration file must contain create_table for 'experiments'"
 
     def test_ac6_migration_has_upgrade_function(self) -> None:
         """AC-6: Migration file has upgrade() function."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
-        migration_files = [
-            f for f in versions_dir.glob("*.py") if not f.name.startswith("__")
-        ]
+        migration_files = [f for f in versions_dir.glob("*.py") if not f.name.startswith("__")]
         assert len(migration_files) >= 1, "No migration files found"
 
         found = False
@@ -771,9 +753,7 @@ class TestAC6InitialMigration:
     def test_ac6_migration_has_downgrade_function(self) -> None:
         """AC-6: Migration file has downgrade() function."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
-        migration_files = [
-            f for f in versions_dir.glob("*.py") if not f.name.startswith("__")
-        ]
+        migration_files = [f for f in versions_dir.glob("*.py") if not f.name.startswith("__")]
         assert len(migration_files) >= 1, "No migration files found"
 
         found = False
@@ -787,9 +767,7 @@ class TestAC6InitialMigration:
     def test_ac6_migration_downgrade_drops_experiments(self) -> None:
         """AC-6: Migration downgrade() drops experiments table."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
-        migration_files = [
-            f for f in versions_dir.glob("*.py") if not f.name.startswith("__")
-        ]
+        migration_files = [f for f in versions_dir.glob("*.py") if not f.name.startswith("__")]
         assert len(migration_files) >= 1, "No migration files found"
 
         found = False
@@ -803,9 +781,7 @@ class TestAC6InitialMigration:
     def test_ac6_migration_has_revision_id(self) -> None:
         """AC-6: Migration file has a revision identifier."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
-        migration_files = [
-            f for f in versions_dir.glob("*.py") if not f.name.startswith("__")
-        ]
+        migration_files = [f for f in versions_dir.glob("*.py") if not f.name.startswith("__")]
         assert len(migration_files) >= 1, "No migration files found"
 
         found = False
@@ -844,9 +820,7 @@ class TestAC7DataRetentionPolicy:
         column_names = {c.name for c in table.columns}
         ttl_indicators = {"deleted_at", "expires_at", "retention_days", "ttl"}
         overlap = column_names & ttl_indicators
-        assert not overlap, (
-            f"Experiment should not have TTL/deletion columns, found: {overlap}"
-        )
+        assert not overlap, f"Experiment should not have TTL/deletion columns, found: {overlap}"
 
     def test_ac7_retention_policy_documented(self) -> None:
         """AC-7: Retention policy is documented in model or architecture docs.
@@ -877,9 +851,10 @@ class TestAC7DataRetentionPolicy:
             source_file = PROJECT_ROOT / "core" / "models" / "experiment.py"
             if source_file.exists():
                 source_content = source_file.read_text()
-                found = any(
-                    re.search(kw, source_content, re.IGNORECASE) for kw in retention_keywords
-                ) or "ADR-008" in source_content
+                found = (
+                    any(re.search(kw, source_content, re.IGNORECASE) for kw in retention_keywords)
+                    or "ADR-008" in source_content
+                )
 
         assert found, (
             "Data retention policy must be documented in Experiment model, "
@@ -904,9 +879,9 @@ class TestDIWiringVerification:
         """DI: app.dependencies imports from core.database correctly."""
         source_file = PROJECT_ROOT / "app" / "dependencies.py"
         content = source_file.read_text()
-        assert "core.database" in content or "get_async_session" in content, (
-            "app/dependencies.py must import from core.database"
-        )
+        assert (
+            "core.database" in content or "get_async_session" in content
+        ), "app/dependencies.py must import from core.database"
 
     def test_di_models_init_exports_all_three(self) -> None:
         """DI: core/models/__init__.py exports Base, TimestampMixin, Experiment."""
@@ -925,9 +900,8 @@ class TestDIWiringVerification:
         source_file = PROJECT_ROOT / "core" / "database.py"
         content = source_file.read_text()
         assert "from core.config import Settings" not in content, (
-            "core/database.py must NOT import Settings directly; "
-            "URL should be passed as parameter to init_db()"
+            "core/database.py must NOT import Settings directly; " "URL should be passed as parameter to init_db()"
         )
-        assert "from core.config import" not in content or "Settings" not in content, (
-            "core/database.py must NOT import Settings directly"
-        )
+        assert (
+            "from core.config import" not in content or "Settings" not in content
+        ), "core/database.py must NOT import Settings directly"

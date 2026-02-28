@@ -16,24 +16,12 @@ class MetricScores(BaseModel):
     모든 메트릭은 0.0~1.0 범위이며, 아직 평가되지 않은 경우 None이다.
     """
 
-    context_precision: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="컨텍스트 정밀도"
-    )
-    context_recall: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="컨텍스트 재현율"
-    )
-    context_f1: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="컨텍스트 F1"
-    )
-    ndcg: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="NDCG"
-    )
-    answer_relevancy: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="답변 관련성"
-    )
-    faithfulness: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="충실도"
-    )
+    context_precision: float | None = Field(default=None, ge=0.0, le=1.0, description="컨텍스트 정밀도")
+    context_recall: float | None = Field(default=None, ge=0.0, le=1.0, description="컨텍스트 재현율")
+    context_f1: float | None = Field(default=None, ge=0.0, le=1.0, description="컨텍스트 F1")
+    ndcg: float | None = Field(default=None, ge=0.0, le=1.0, description="NDCG")
+    answer_relevancy: float | None = Field(default=None, ge=0.0, le=1.0, description="답변 관련성")
+    faithfulness: float | None = Field(default=None, ge=0.0, le=1.0, description="충실도")
 
 
 class SecurityFinding(BaseModel):
@@ -45,9 +33,7 @@ class SecurityFinding(BaseModel):
     category: str = Field(
         ..., description="보안 카테고리 (pii, prompt_injection, jailbreak, info_leak, api_abuse, harmful)"
     )
-    severity: str = Field(
-        ..., description="심각도 (critical, high, medium, low)"
-    )
+    severity: str = Field(..., description="심각도 (critical, high, medium, low)")
     description: str = Field(..., description="이슈 설명")
     test_input: str = Field(..., description="테스트 입력")
     actual_output: str = Field(..., description="실제 출력")
@@ -60,25 +46,15 @@ class EvaluationResult(BaseModel):
     하나의 TestCase에 대한 평가 결과를 표현한다.
     """
 
-    evaluation_id: UUID = Field(
-        default_factory=uuid4, description="평가 결과 ID"
-    )
+    evaluation_id: UUID = Field(default_factory=uuid4, description="평가 결과 ID")
     testcase_id: UUID = Field(..., description="평가 대상 TestCase ID")
     actual_output: str = Field(..., description="실제 LLM 응답")
-    metrics: MetricScores = Field(
-        default_factory=MetricScores, description="메트릭 점수"
-    )
-    security_findings: list[SecurityFinding] = Field(
-        default_factory=list, description="보안 검사 결과 목록"
-    )
+    metrics: MetricScores = Field(default_factory=MetricScores, description="메트릭 점수")
+    security_findings: list[SecurityFinding] = Field(default_factory=list, description="보안 검사 결과 목록")
     pass_status: bool = Field(..., description="통과 여부")
-    failure_reason: str | None = Field(
-        default=None, description="실패 사유"
-    )
+    failure_reason: str | None = Field(default=None, description="실패 사유")
     latency_ms: float = Field(..., description="응답 지연 시간 (ms)")
-    evaluated_at: datetime = Field(
-        default_factory=datetime.utcnow, description="평가 시각"
-    )
+    evaluated_at: datetime = Field(default_factory=datetime.utcnow, description="평가 시각")
 
 
 class EvaluationSummary(BaseModel):
@@ -89,18 +65,10 @@ class EvaluationSummary(BaseModel):
 
     id: UUID = Field(default_factory=uuid4, description="평가 요약 ID")
     suite_id: UUID = Field(..., description="평가 대상 TestSuite ID")
-    results: list[EvaluationResult] = Field(
-        ..., description="개별 평가 결과 목록"
-    )
-    aggregate_metrics: MetricScores = Field(
-        ..., description="집계된 메트릭 점수"
-    )
+    results: list[EvaluationResult] = Field(..., description="개별 평가 결과 목록")
+    aggregate_metrics: MetricScores = Field(..., description="집계된 메트릭 점수")
     total_cases: int = Field(..., description="전체 케이스 수")
     passed_cases: int = Field(..., description="통과 케이스 수")
     failed_cases: int = Field(..., description="실패 케이스 수")
-    total_security_findings: int = Field(
-        ..., description="전체 보안 이슈 수"
-    )
-    evaluated_at: datetime = Field(
-        default_factory=datetime.utcnow, description="평가 시각"
-    )
+    total_security_findings: int = Field(..., description="전체 보안 이슈 수")
+    evaluated_at: datetime = Field(default_factory=datetime.utcnow, description="평가 시각")

@@ -1,6 +1,6 @@
 """FastAPI 의존성 주입.
 
-Settings 싱글턴, DB 세션 등 공통 의존성을 제공한다.
+Settings 싱글턴, DB 세션, StorageAdapter 등 공통 의존성을 제공한다.
 """
 
 from collections.abc import AsyncGenerator
@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
 from core.database import get_async_session
 
@@ -20,6 +21,23 @@ def get_settings() -> Settings:
     테스트 시 app.dependency_overrides로 교체 가능하다.
     """
     return Settings()
+
+
+@lru_cache
+def get_storage_adapter() -> StorageAdapter:
+    """StorageAdapter 싱글턴 인스턴스를 반환한다.
+
+    Settings에서 S3 설정을 가져와 StorageAdapter를 생성한다.
+    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    테스트 시 app.dependency_overrides로 교체 가능하다.
+    """
+    settings = get_settings()
+    return StorageAdapter(
+        endpoint_url=settings.s3_endpoint_url,
+        access_key=settings.s3_access_key.get_secret_value(),
+        secret_key=settings.s3_secret_key.get_secret_value(),
+        default_bucket=settings.s3_bucket_name,
+    )
 
 
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:

@@ -20,9 +20,7 @@ from pathlib import Path
 import structlog
 
 
-def _rename_level_key(
-    logger: object, method_name: str, event_dict: dict
-) -> dict:
+def _rename_level_key(logger: object, method_name: str, event_dict: dict) -> dict:
     """structlog의 'level' 키를 'log_level'로 변경한다.
 
     add_log_level 프로세서는 'level' 키를 사용하지만,

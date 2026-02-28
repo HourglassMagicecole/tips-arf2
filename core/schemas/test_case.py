@@ -50,9 +50,7 @@ class TestCaseExpectedOutput(BaseModel):
     """
 
     response: str = Field(..., description="기대 응답 (Ground Truth)")
-    retrieval_gt: list[str] = Field(
-        default_factory=list, description="검색 정답 문서 ID 목록"
-    )
+    retrieval_gt: list[str] = Field(default_factory=list, description="검색 정답 문서 ID 목록")
 
 
 class TestCaseMetadata(BaseModel):
@@ -65,9 +63,7 @@ class TestCaseMetadata(BaseModel):
     difficulty: str | None = Field(default=None, description="난이도")
     tags: list[str] = Field(default_factory=list, description="태그 목록")
     agent_type: str | None = Field(default=None, description="에이전트 유형")
-    created_at: datetime = Field(
-        default_factory=datetime.utcnow, description="생성 시각"
-    )
+    created_at: datetime = Field(default_factory=datetime.utcnow, description="생성 시각")
 
 
 class TestCase(BaseModel):
@@ -79,16 +75,10 @@ class TestCase(BaseModel):
 
     id: UUID = Field(default_factory=uuid4, description="테스트 케이스 ID")
     input: TestCaseInput = Field(..., description="테스트 케이스 입력")
-    expected_output: TestCaseExpectedOutput = Field(
-        ..., description="테스트 케이스 기대 출력"
-    )
+    expected_output: TestCaseExpectedOutput = Field(..., description="테스트 케이스 기대 출력")
     test_type: TestType = Field(..., description="테스트 유형")
-    metadata: TestCaseMetadata = Field(
-        default_factory=TestCaseMetadata, description="메타데이터"
-    )
-    validation_status: ValidationStatus = Field(
-        default=ValidationStatus.PENDING, description="검증 상태"
-    )
+    metadata: TestCaseMetadata = Field(default_factory=TestCaseMetadata, description="메타데이터")
+    validation_status: ValidationStatus = Field(default=ValidationStatus.PENDING, description="검증 상태")
 
 
 class TestSuite(BaseModel):
@@ -100,14 +90,13 @@ class TestSuite(BaseModel):
     id: UUID = Field(default_factory=uuid4, description="테스트 스위트 ID")
     name: str = Field(..., description="테스트 스위트 이름")
     test_cases: list[TestCase] = Field(..., description="테스트 케이스 목록")
-    created_at: datetime = Field(
-        default_factory=datetime.utcnow, description="생성 시각"
-    )
+    created_at: datetime = Field(default_factory=datetime.utcnow, description="생성 시각")
 
     @field_validator("test_cases")
     @classmethod
     def test_cases_must_not_be_empty(
-        cls, v: list[TestCase],
+        cls,
+        v: list[TestCase],
     ) -> list[TestCase]:
         """test_cases는 최소 1개 이상이어야 한다."""
         if len(v) == 0:

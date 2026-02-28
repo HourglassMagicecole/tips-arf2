@@ -5,6 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
+| — | — | — | — |
 
 ## 이력
 
@@ -34,6 +35,11 @@
 - SM: Step 1 스토리 파일 생성 → v1 CR(7건) → v2 Approved → 해제
 - TEA: Step 1.5 ATDD 생성 (66개 테스트) + Step 2.5 테스트 품질 검토 (92/100 Approved) → 해제
 - Dev: Step 2 구현 (577 passed, 95.71% cov) → Story 완료 후 해제
+
+### Phase 1 — Story 1.6 (2026-02-28)
+- SM: Step 1 스토리 파일 생성 → v1 CR(4건, H:1 M:2 L:1) → 수정 3건 → 사용자 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (69개 테스트) + Step 2.5 테스트 품질 검토 (93.8/100 Approved) → 해제
+- Dev: Step 2 구현 (836 passed, 95.14% cov) + Step 4 수정 (이슈 1: lifespan ensure_buckets) → Story 완료 후 해제
 
 ### Phase 1 — Story 1.5 (2026-02-28)
 - SM: Step 1 스토리 파일 생성 → v1 CR(7건) → v2 Approved → 해제

@@ -119,9 +119,7 @@ class TestAC1ExceptionClassHierarchy:
             PipelineError,
         ]
         for exc_cls in module_exceptions:
-            assert issubclass(exc_cls, ARFBaseError), (
-                f"{exc_cls.__name__} must be a subclass of ARFBaseError"
-            )
+            assert issubclass(exc_cls, ARFBaseError), f"{exc_cls.__name__} must be a subclass of ARFBaseError"
 
     def test_ac1_module_exception_isinstance_check(self) -> None:
         """Module exception instances are isinstance of ARFBaseError."""
@@ -145,9 +143,7 @@ class TestAC1ExceptionClassHierarchy:
         ]
         for exc_cls in module_exceptions:
             exc = exc_cls(message="test", error_code="TEST")
-            assert isinstance(exc, ARFBaseError), (
-                f"{exc_cls.__name__} instance must be isinstance of ARFBaseError"
-            )
+            assert isinstance(exc, ARFBaseError), f"{exc_cls.__name__} instance must be isinstance of ARFBaseError"
 
     def test_ac1_module_exceptions_have_fields(self) -> None:
         """Module exceptions inherit message, error_code, details fields."""
@@ -208,9 +204,7 @@ class TestAC1ExceptionClassHierarchy:
             CostLimitExceededError,
         ]
         for exc_cls in infra_exceptions:
-            assert issubclass(exc_cls, ARFBaseError), (
-                f"{exc_cls.__name__} must be a subclass of ARFBaseError"
-            )
+            assert issubclass(exc_cls, ARFBaseError), f"{exc_cls.__name__} must be a subclass of ARFBaseError"
 
     def test_ac1_infra_exception_isinstance_check(self) -> None:
         """Infrastructure exception instances are isinstance of ARFBaseError."""
@@ -234,9 +228,7 @@ class TestAC1ExceptionClassHierarchy:
         ]
         for exc_cls in infra_exceptions:
             exc = exc_cls(message="test", error_code="TEST")
-            assert isinstance(exc, ARFBaseError), (
-                f"{exc_cls.__name__} instance must be isinstance of ARFBaseError"
-            )
+            assert isinstance(exc, ARFBaseError), f"{exc_cls.__name__} instance must be isinstance of ARFBaseError"
 
     # --- Two-level inheritance: ExternalServiceError subtypes ---
 
@@ -319,9 +311,7 @@ class TestAC1ExceptionClassHierarchy:
             except ARFBaseError:
                 pass  # Expected: caught by ARFBaseError
             except Exception:
-                pytest.fail(
-                    f"{exc_cls.__name__} was NOT caught by except ARFBaseError"
-                )
+                pytest.fail(f"{exc_cls.__name__} was NOT caught by except ARFBaseError")
 
 
 # ==============================================================================
@@ -489,9 +479,7 @@ class TestAC2GlobalErrorHandlers:
             ("/test-raise/pipeline-error", "PIPELINE_FAILED"),
         ],
     )
-    def test_ac2_module_exceptions_return_400(
-        self, _app_with_error_routes, path: str, expected_code: str
-    ) -> None:
+    def test_ac2_module_exceptions_return_400(self, _app_with_error_routes, path: str, expected_code: str) -> None:
         """Module exceptions (DataGenerationError etc.) return HTTP 400."""
         client = _app_with_error_routes
         response = client.get(path)
@@ -619,9 +607,7 @@ class TestAC2GlobalErrorHandlers:
 
         for exc_cls in [PromptfooExecutionError, PromptfooTimeoutError, LLMAPIError]:
             exc = exc_cls(message="test", error_code="TEST")
-            assert _get_status_code(exc) == 502, (
-                f"_get_status_code({exc_cls.__name__}) should return 502"
-            )
+            assert _get_status_code(exc) == 502, f"_get_status_code({exc_cls.__name__}) should return 502"
 
     def test_ac2_get_status_code_module_exceptions_return_400(self) -> None:
         """_get_status_code returns 400 for module exceptions."""
@@ -644,9 +630,7 @@ class TestAC2GlobalErrorHandlers:
             PipelineError,
         ]:
             exc = exc_cls(message="test", error_code="TEST")
-            assert _get_status_code(exc) == 400, (
-                f"_get_status_code({exc_cls.__name__}) should return 400"
-            )
+            assert _get_status_code(exc) == 400, f"_get_status_code({exc_cls.__name__}) should return 400"
 
     # --- register_error_handlers function ---
 
@@ -794,18 +778,12 @@ class TestAC3StructuredLogging:
 
         root_logger = logging.getLogger()
         rotating_handlers = [
-            h
-            for h in root_logger.handlers
-            if isinstance(h, logging.handlers.TimedRotatingFileHandler)
+            h for h in root_logger.handlers if isinstance(h, logging.handlers.TimedRotatingFileHandler)
         ]
-        assert len(rotating_handlers) >= 1, (
-            "Expected at least one TimedRotatingFileHandler"
-        )
+        assert len(rotating_handlers) >= 1, "Expected at least one TimedRotatingFileHandler"
 
         handler = rotating_handlers[0]
-        assert handler.backupCount == 30, (
-            f"backupCount must be 30 for 30-day retention, got {handler.backupCount}"
-        )
+        assert handler.backupCount == 30, f"backupCount must be 30 for 30-day retention, got {handler.backupCount}"
 
     # --- Log directory auto-creation ---
 

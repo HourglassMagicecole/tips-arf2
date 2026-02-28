@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 1 (프로젝트 셋업 & 코어 인프라) |
-| Story | Story 1.5 (PostgreSQL 데이터베이스 설정 및 기본 테이블 마이그레이션) |
-| Step | 완료 |
-| 상태 | Story 1.5 done, Story 1.6 대기 |
-| 다음 액션 | Story 1.6 착수 (SM 호출) |
+| Story | Story 1.6 (S3 호환 스토리지 어댑터 구현) |
+| Step | Story 1.6 완료, Story 1.7 대기 |
+| 상태 | Story 1.6 done (Step 4 Approved), 다음 Story 1.7 진행 준비 |
+| 다음 액션 | Story 1.7 시작 (SM 스토리 파일 생성) |
 | 최종 갱신 | 2026-02-28 |
 
 ---
@@ -43,7 +43,7 @@
 
 ## Phase 1: 구현
 
-### Epic 1: 프로젝트 셋업 & 코어 인프라 (5/8 Stories)
+### Epic 1: 프로젝트 셋업 & 코어 인프라 (6/8 Stories, Story 1.7 대기)
 
 #### Story 1.1: 프로젝트 뼈대 및 개발 환경 구성
 - [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 1차 CR (4건) → 수정 → 2차 Approved — 2026-02-27
@@ -89,3 +89,13 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:1, M:1, L:1), 3건 모두 수용 → Step 4 수정 — 2026-02-28
 - [x] Step 4: 코드 리뷰 수정 — 이슈 1(lifespan), 2(dispose guard), 3(테스트 후조건) 수정 → 리더 Approved — 2026-02-28
 - [x] **Story 1.5 완료 (done)** — 2026-02-28
+
+#### Story 1.6: S3 호환 스토리지 어댑터 구현
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(4건: H1,M2,L1) → 3건 수정 + 1건 거부 → 사용자 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 69개 테스트 (AC-1~7 + DI배선), ~880줄, RED 상태 확인 — 2026-02-28
+- [x] Step 2: Dev 구현 완료 — 836 passed (Docker 제외), 95.14% cov, 인수 69/69, Spot Check 통과 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (93.8/100, A), P0/P1 없음, P2 권장 2건 — 2026-02-28
+- [x] Step 2.7: 실환경 연동 검증 — MinIO 실제 연동 ALL PASS (8/8), Mock 불일치 없음 — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — CR (H:1, M:2), 이슈 1 수용 / 이슈 2,3 거부 — 2026-02-28
+- [x] Step 4: 코드 리뷰 수정 — 이슈 1 (lifespan ensure_buckets) 수정 → 리더 Approved — 2026-02-28
+- [x] **Story 1.6 완료 (done)** — 2026-02-28

@@ -3,7 +3,6 @@
 DeclarativeBase와 TimestampMixin을 검증한다.
 """
 
-
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
 

@@ -115,9 +115,7 @@ class TestAC1TestCaseSchemas:
         """AC-1: TestCaseExpectedOutput accepts retrieval_gt list."""
         from core.schemas.test_case import TestCaseExpectedOutput
 
-        out = TestCaseExpectedOutput(
-            response="AI answer", retrieval_gt=["doc_id_1", "doc_id_2"]
-        )
+        out = TestCaseExpectedOutput(response="AI answer", retrieval_gt=["doc_id_1", "doc_id_2"])
         assert out.retrieval_gt == ["doc_id_1", "doc_id_2"]
 
     # --- TestCaseMetadata ---
@@ -970,10 +968,7 @@ class TestAC6SchemaExports:
             SecurityFinding,
         )
 
-        assert all(
-            cls is not None
-            for cls in [MetricScores, SecurityFinding, EvaluationResult, EvaluationSummary]
-        )
+        assert all(cls is not None for cls in [MetricScores, SecurityFinding, EvaluationResult, EvaluationSummary])
 
     def test_ac6_import_optimization_result_schemas(self) -> None:
         """AC-6: OptimizationResult schemas importable from core.schemas."""
@@ -984,19 +979,13 @@ class TestAC6SchemaExports:
             WeakPoint,
         )
 
-        assert all(
-            cls is not None
-            for cls in [TrialResult, WeakPoint, SuggestedTestCase, OptimizationResult]
-        )
+        assert all(cls is not None for cls in [TrialResult, WeakPoint, SuggestedTestCase, OptimizationResult])
 
     def test_ac6_import_pipeline_schemas(self) -> None:
         """AC-6: Pipeline schemas importable from core.schemas."""
         from core.schemas import PipelineConfig, PipelineStage, PipelineStatus
 
-        assert all(
-            cls is not None
-            for cls in [PipelineStage, PipelineConfig, PipelineStatus]
-        )
+        assert all(cls is not None for cls in [PipelineStage, PipelineConfig, PipelineStatus])
 
     def test_ac6_existing_schemas_still_exported(self) -> None:
         """AC-6: Existing APIResponse and ErrorDetail still exported."""
@@ -1040,6 +1029,4 @@ class TestAC6SchemaExports:
         actual_all = set(core.schemas.__all__)
         missing = expected_names - actual_all
         assert not missing, f"Missing from __all__: {missing}"
-        assert len(actual_all) >= 20, (
-            f"Expected at least 20 names in __all__, got {len(actual_all)}"
-        )
+        assert len(actual_all) >= 20, f"Expected at least 20 names in __all__, got {len(actual_all)}"

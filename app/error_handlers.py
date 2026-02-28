@@ -58,9 +58,7 @@ def register_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(Exception)
-    async def unhandled_error_handler(
-        request: Request, exc: Exception
-    ) -> JSONResponse:
+    async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
         """ARFBaseError 이외의 미처리 예외를 500 응답으로 변환한다.
 
         보안을 위해 원본 에러 메시지를 노출하지 않는다.

@@ -39,15 +39,9 @@ class PipelineConfig(BaseModel):
     """
 
     experiment_id: UUID = Field(..., description="연결된 실험 ID")
-    m1_config: dict[str, Any] = Field(
-        default_factory=dict, description="M1 모듈 설정"
-    )
-    m2_config: dict[str, Any] = Field(
-        default_factory=dict, description="M2 모듈 설정"
-    )
-    m3_config: dict[str, Any] = Field(
-        default_factory=dict, description="M3 모듈 설정"
-    )
+    m1_config: dict[str, Any] = Field(default_factory=dict, description="M1 모듈 설정")
+    m2_config: dict[str, Any] = Field(default_factory=dict, description="M2 모듈 설정")
+    m3_config: dict[str, Any] = Field(default_factory=dict, description="M3 모듈 설정")
     run_m1: bool = Field(default=True, description="M1 모듈 실행 여부")
     run_m2: bool = Field(default=True, description="M2 모듈 실행 여부")
     run_m3: bool = Field(default=True, description="M3 모듈 실행 여부")
@@ -61,24 +55,10 @@ class PipelineStatus(BaseModel):
 
     pipeline_run_id: UUID = Field(..., description="파이프라인 실행 ID")
     experiment_id: UUID = Field(..., description="연결된 실험 ID")
-    stage: PipelineStage = Field(
-        default=PipelineStage.IDLE, description="현재 단계"
-    )
-    m1_progress: int = Field(
-        default=0, ge=0, le=100, description="M1 진행률 (%)"
-    )
-    m2_progress: int = Field(
-        default=0, ge=0, le=100, description="M2 진행률 (%)"
-    )
-    m3_progress: int = Field(
-        default=0, ge=0, le=100, description="M3 진행률 (%)"
-    )
-    error_message: str | None = Field(
-        default=None, description="에러 메시지"
-    )
-    started_at: datetime | None = Field(
-        default=None, description="시작 시각"
-    )
-    completed_at: datetime | None = Field(
-        default=None, description="완료 시각"
-    )
+    stage: PipelineStage = Field(default=PipelineStage.IDLE, description="현재 단계")
+    m1_progress: int = Field(default=0, ge=0, le=100, description="M1 진행률 (%)")
+    m2_progress: int = Field(default=0, ge=0, le=100, description="M2 진행률 (%)")
+    m3_progress: int = Field(default=0, ge=0, le=100, description="M3 진행률 (%)")
+    error_message: str | None = Field(default=None, description="에러 메시지")
+    started_at: datetime | None = Field(default=None, description="시작 시각")
+    completed_at: datetime | None = Field(default=None, description="완료 시각")

@@ -108,9 +108,7 @@ class TestAPIV1RouterIntegration:
 class TestLifespanDbInitialization:
     """lifespan에서 DB 초기화/정리가 올바르게 수행되는지 검증."""
 
-    def test_lifespan_initializes_db_on_startup(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_lifespan_initializes_db_on_startup(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """앱 startup 시 lifespan이 init_db를 호출하여 DB가 초기화된다."""
         import core.database
 
@@ -135,9 +133,7 @@ class TestLifespanDbInitialization:
             factory = get_session_factory()
             assert factory is not None
 
-    def test_lifespan_cleans_up_db_on_shutdown(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_lifespan_cleans_up_db_on_shutdown(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """앱 shutdown 시 lifespan이 close_db를 호출하여 DB가 정리된다."""
         import core.database
 
