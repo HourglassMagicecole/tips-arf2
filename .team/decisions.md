@@ -1,0 +1,269 @@
+# 결정사항 기록
+
+## 2026-02-27
+
+### 프로젝트 시작
+- **결정**: AI Agent 신뢰성 평가 프레임워크 개발 시작
+- **근거**: SRS v2 문서 (`docs/AI_Agent_Reliability_Framework_SRS_v2.docx`) 기반
+- **기술 스택**: FastAPI + Streamlit + Celery/Redis + PostgreSQL + MinIO
+- **외부 라이브러리**: AutoRAG, RAGAS, Promptfoo
+- **Phase 0 시작**: Step 0.1 기술 리서치부터 진행
+
+### Step 0.1 리서치 완료 — 핵심 결정사항
+- **AutoRAG (v0.3.21)**: SRS 8개 노드 전부 지원, 채택 확정. 버전 고정 + 래퍼 레이어 필요
+- **RAGAS (v0.4.3)**: 4/6 메트릭 직접 지원, NDCG/F1은 자체 구현. 채택 확정
+- **Promptfoo (v0.120.x)**: 6개 보안 카테고리 전부 지원, Node.js CLI 래퍼로 통합. 채택 확정
+- **아키텍처**: FastAPI+Streamlit(별도 프로세스), Celery+Redis, PostgreSQL+MinIO — 모두 실현 가능
+- **핵심 리스크**: (1) M1-M2-M3 오케스트레이션 복잡도 (2) 데이터 형식 변환 어댑터 (3) Node.js 의존성 (4) LLM API 비용
+- **MinIO 리스크**: 유지보수 모드 전환 확인됨. S3 호환 인터페이스(boto3)만 사용하여 교체 가능하도록 설계
+- **종합 판정**: 기술적으로 실현 가능. 리서치 보고서 경로: `_bmad-output/planning-artifacts/research/technical-research-report.md`
+
+### Step 0.2 PRD 완료 — 조건부 Approved
+- **PM 작성**: PRD 832줄, SRS 46개 요구사항 전수 매핑, AC 포함
+- **QA 리뷰**: Overall Warning, Critical 0건, Holistic 4/5, Completeness 95%
+- **리더 판정**: 조건부 Approved — Blocking 없음, Step 0.3 진행 가능
+- **보류된 개선 사항 (Story 작성 시 반영)**:
+  1. FR 3곳(M1-007, M3-005, PIP-001)의 Celery 구현 누출 제거
+  2. FR-M1-002 AC2, FR-M1-005 AC2의 측정 가능한 기준 구체화
+  3. NFR-P01/P03 "LLM API 호출 시간 제외" 조건 — **사용자 확인 완료, 유지** (LLM API 호출 시간은 외부 의존이므로 제외가 맞음)
+  4. FR-M3-010 AC별 우선순위 분리 정리
+  5. 시스템 운영 요구사항(에러 처리, 로깅, 데이터 보존) 아키텍처 설계 시 보충
+- **산출물**: `_bmad-output/planning-artifacts/prd.md`, `_bmad-output/planning-artifacts/prd-validation-report.md`
+
+### Step 0.3 아키텍처 QA 검증 기준 — 사용자 지시
+- **최우선 검증**: PRD Technical Success 6개 NFR 지표(NFR-P01~P06) 달성 가능 여부
+- **확장성 검증 제외**: 사용자 명시적 지시로 확장성은 검증 범위에서 제외
+- **추가 검증**: PRD 40개 FR 정합성, 레이어 규칙/모듈 격리, 기술적 실현 가능성
+
+### Step 0.3 아키텍처 설계 완료 — 조건부 Approved
+- **아키텍트 작성**: 9개 ADR, 40개 FR 100% 매핑, 디렉토리 구조, 데이터 스키마 포함
+- **QA 리뷰**: Overall WARNING, Critical 2건 → 수정 완료
+  - Critical 1: TestType enum 불일치 (FUNCTIONAL/RED_TEAM → TESTING/TRAINING/SECURITY) — 수정 완료
+  - Critical 2: templates 테이블 누락 — PostgreSQL 스키마에 추가 완료
+- **레이어 규칙**: PASS, **기술적 실현 가능성**: PASS (ADR 9개 모두)
+- **리더 판정**: 조건부 Approved — Critical 수정 완료, Step 0.4 진행 가능
+- **보류된 개선 사항 (Story 작성 시 반영)**:
+  1. NFR 성능 계측 방법 (LLM 호출 시간 vs 시스템 처리 시간 분리 측정)
+  2. NFR-P02/P04 벤치마크 방법 (골드 스탠다드 데이터셋 비교)
+  3. CSV/JSON 다운로드 기능 위치 명시 (FR-M2-009)
+  4. Promptfoo `redteam run` CLI 출력 형식 검증
+- **산출물**: `_bmad-output/planning-artifacts/architecture.md`, `_bmad-output/planning-artifacts/architecture-validation-report.md`
+
+### Step 0.4 Epic/Story 분해 — SM 작성 완료, 외부 리뷰 대기
+- **SM 작성**: 5 Epic, 36 Stories (P0: 29개, P1: 7개), 1126줄
+- **구조**: Epic 1(인프라 8) → Epic 2(M1 8) → Epic 3(M2 9) → Epic 4(M3 8) → Epic 5(통합 3)
+- **FR 커버리지**: 40/40 완전 매핑
+- **보류 사항 9건**: 전부 해당 Story AC에 반영 (검증 테이블 포함)
+- **리더 리뷰**: 구조/AC/의존성 확인 완료 — 외부 리뷰 요청 준비
+- **산출물**: `_bmad-output/planning-artifacts/epics.md`
+
+### Step 0.4 외부 리뷰 1차 — Changes Requested (5건)
+- 이슈 1 (H): Story 5.1 API 엔드포인트 불일치 → 수정 완료
+- 이슈 2 (H): Story 4.3/5.1 Celery 구현 누출 → 비동기 기술 중립 표현으로 수정 완료
+- 이슈 3 (M): FR-M1-006 커버리지 맵 오류 → Epic 1/1.4로 수정 완료
+- 이슈 4 (M): FR-M2-006 커버리지 맵 오류 → 3.3 제거 완료
+- 이슈 5 (M): Story 1.5 메타데이터 무기한 보존 AC 누락 → 추가 완료
+
+### Step 0.4 외부 리뷰 2차 — Changes Requested (3건, 이전 5건 수정 확인)
+- 이전 5건: 모두 정상 반영 확인 (5/5)
+- 신규 이슈 1 (H): Story 1.3에 AR-009 로그 30일 보존 AC 없음 → SM 수정 필요
+- 신규 이슈 2 (M): architecture.md L1222 코드 예시에 `{run_id}` 잔존 → **사용자 지시로 즉시 수정 완료. 3개 문서(PRD/Architecture/Epics) 모두 `GET /api/v1/pipeline/status`로 통일**
+- 신규 이슈 3 (L): 보류사항 검증표 #5에 Story 1.5 누락 → SM 수정 완료
+
+### Step 0.4 Epic/Story — 사용자 Approved
+- **최종 판정**: Approved (외부 리뷰 2회, 총 8건 이슈 전부 수정)
+- **산출물 확정**: `_bmad-output/planning-artifacts/epics.md` (5 Epic, 36 Stories, FR 40/40, 보류 9건 반영)
+- **Phase 0 완료 게이트 진입**
+
+### Phase 0 완료 — 전체 산출물 확정
+- **project-context.md**: 아키텍트 생성, 10개 섹션 (기술 스택, 구현 규칙, 코드 패턴, 테스트 규칙, 네이밍, 디렉토리, 데이터 아키텍처, 외부 서비스, 보안, NFR)
+- **프로젝트 CLAUDE.md**: 아키텍트 생성, 사용자 확정. critical_rules 영어, fatal_implications 10개, 리뷰 검증 포인트 9개
+- **Phase 0 완료 확정**: 6개 산출물 전부 확정 (리서치, PRD, 아키텍처, Epics, project-context, CLAUDE.md)
+- **다음**: Phase 1 진입 — Epic 1 (프로젝트 셋업 & 코어 인프라) 시작
+
+### Story 1.1 스토리 파일 — 사용자 Approved (Step 1 완료)
+- **SM 작성**: 963줄 → 외부 리뷰 1차 CR (4건) → 수정 → 2차 Approved
+- **이슈 1 (H)**: alembic.ini, alembic/env.py 생성 목록 누락 → Task 1.5 신설로 수정
+- **이슈 2 (M)**: fatal_implications 10개 중 6개만 기재 → 10개 전부 기재
+- **이슈 3 (M)**: MinIO healthcheck 누락 → healthcheck 추가 + service_healthy 통일
+- **이슈 4 (M)**: "전체 구조" 표현 → "디렉토리 골격" 정정
+- **산출물 확정**: `_bmad-output/implementation-artifacts/1-1-project-skeleton.md` (1035줄)
+- **다음**: Step 1.5 (ATDD 인수 테스트 생성)
+
+### Story 1.1 Step 1.5 완료 — ATDD 인수 테스트 생성 (소급 기록)
+- **TEA 수행**: Story AC 7건 기반 인수 테스트 생성
+- **산출물**:
+  - `tests/acceptance/test_story_1_1_project_skeleton.py` — AC-1~AC-6 + Alembic + Stub + DI Wiring 검증
+  - `tests/acceptance/test_story_1_1_docker_services.py` — AC-7 Docker 서비스 검증 (`@pytest.mark.docker`)
+- **린트 검사**: 통과
+- **게이트 검증**: 인수 테스트 파일 2건 존재 확인
+- **다음**: Step 2 (Dev 구현)
+
+### Story 1.1 Step 2 완료 — Dev 구현 (소급 기록)
+- **Dev (Amelia)**: Story 1.1 전체 구현 완료
+- **테스트 결과**: 인수 테스트 + 단위 테스트 **159/159 PASS**
+- **Docker 테스트 (AC-7)**: `@pytest.mark.docker` — 서브에이전트 환경 제약으로 미실행 (리스크 수용: Epic 완료 시 검증)
+- **구현 범위**: 약 50개 파일 생성 (루트 9 + app 10 + core 11 + modules 4 + frontend 1 + tests 6 + alembic 1 + scripts)
+- **fatal_implications 위반**: 없음
+- **Dev 보고서**: `.team/reports/dev/1-1.md`
+- **리더 Spot Check**: 통과
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 1.1 Step 2.5 진입 — TEA 테스트 품질 검토 대기 (소급 기록)
+- **게이트 검증**: Dev 보고서 존재 확인 (`.team/reports/dev/1-1.md`)
+- **TEA 호출 예정**: 테스트 품질 검토 (인수 테스트 통과 확인, 커버리지, AC 매핑 완전성)
+
+### Story 1.1 Step 2.5 완료 — TEA 테스트 품질 검토
+- **TEA 판정**: Approve with Comments (88/100, Good)
+- **AC 커버리지**: 7/7 전체 커버 (104함수, 169케이스)
+- **P2 권장**: 테스트 파일 760줄 (300줄 기준 초과), Docker 하드 대기 개선
+- **Critical Issues**: 없음
+- **보고서**: `.team/reports/tea/1-1_review.md`
+
+### Story 1.1 Step 3 — 외부 코드 리뷰 결과 (Changes Requested, 6건)
+- **Codex 판정**: Changes Requested
+- **이슈 1 (H)**: AC-7 Docker 기동 미실행 → **해결됨**: 리더가 실환경 검증 직접 수행, 6/6 서비스 PASS (FastAPI, Streamlit, PostgreSQL, Redis, MinIO, Celery Worker)
+- **이슈 2 (M)**: docker-compose.yml `version: "3.8"` obsolete → **수용**: 제거
+- **이슈 3 (M)**: `test_ac2_black_line_length` 값 검증 미비 → **수용**: `line-length = 120` 실제 값 검증 추가
+- **이슈 4 (M)**: `test_ac5_service_defined` 문자열 포함 검사 → **거부**: 인프라 뼈대 인수 테스트로 현 수준 충분
+- **이슈 5 (M)**: Docker 테스트 `sleep(15)` 하드 대기 → **수용(후순위)**: 개선 기록, `@pytest.mark.docker` 격리로 블로커 아님
+- **이슈 6 (L)**: 미사용 `os` import → **수용**: 제거
+- **즉시 수정**: 이슈 2, 3, 6 (3건) → Dev 위임
+
+### Story 1.1 Step 4 완료 → Approved 확정
+- **v2 재리뷰**: Codex Approved (결함 0건)
+- **리뷰 이력**: v1 CR (6건) → 3건 수정 + 2건 거부 + 1건 리더 해결 → v2 Approved
+- **AC-7 실환경 검증**: 리더 직접 `docker compose up` 실행, 6/6 PASS
+- **품질 검사**: lint All checks passed, 159/159 테스트 PASS
+- **Story 1.1 최종 상태**: done
+- **다음**: Story 1.2 (FastAPI 기본 설정 및 에러 처리)
+
+## 2026-02-28
+
+### Story 1.2 Step 1 — 스토리 파일 외부 리뷰 결과 (Changes Requested, 6건)
+- **Codex 판정**: Changes Requested
+- **이슈 1 (H)**: AR-012 CORS만 커버, RED팀 격리 누락 → **부분 수용**: AR-012는 "CORS+RED팀 격리" 2건인데 RED팀 격리는 M2 Epic 3 범위. 커버 표기를 "AR-012 부분(CORS)"으로 수정
+- **이슈 2 (H)**: create_app()이 get_settings() 먼저 호출, dependency_overrides가 CORS에 반영 안 됨 → **수용**: 테스트 픽스처 설계 수정 (create_app에 settings 파라미터 추가 또는 lru_cache 클리어)
+- **이슈 3 (M)**: AC-3 error: Optional[dict] vs 구현 Optional[ErrorDetail] 불일치 → **수용**: AC-3를 Optional[ErrorDetail]로 수정
+- **이슈 4 (M)**: /health가 raw dict, APIResponse 미사용 → **거부**: /health는 /api/v1 밖 시스템 엔드포인트, Story 1.1에서 Approved 확정
+- **이슈 5 (M)**: "v1_router 비어도 404 아님" 테스트 기준 오류 → **수용**: 빈 라우터는 404 반환, "app.routes에 등록 확인"으로 변경
+- **이슈 6 (L)**: AC-5 "준비가 된다" 측정 불가 → **수용**: 측정 가능 기준으로 변경
+- **즉시 수정**: 이슈 1, 2, 3, 5, 6 (5건) → SM 위임
+
+### Story 1.2 Step 1 — v2~v4 리뷰 이력 및 Approved 확정
+- **v2 CR (2건)**: v1_router 빈 라우터 app.routes 검증 불가(M), Task 2 /health 예외 미명시(L) → 2건 수용
+- **v3 CR (2건)**: /health가 create_app() 외부라 테스트 앱에 미포함(M), 더미 라우트 전역 오염(L) → 2건 수용
+- **v4 CR (3건)**: 별도 라우터 방식 한계(M)→거부, app→core 의존 해석 오류(M)→거부, epics.md AR-012 동기화(L)→기록
+- **리더 최종 판정**: Approved — v3 수정 확인, v4 3건은 스토리 파일 결함 아님으로 거부/기록
+- **리뷰 이력**: v1 CR(6건) → v2 CR(2건) → v3 CR(2건) → v4 CR(3건 거부) → 리더 Approved
+- **보류**: epics.md AR-012 표기를 "부분 커버"로 동기화 필요 (Epic 1 완료 시 반영)
+- **다음**: Step 1.5 (ATDD 인수 테스트 생성)
+
+### Story 1.2 Step 1.5 완료 — ATDD 인수 테스트 생성
+- **TEA 수행**: Story AC 5건 + DI 배선 기반 인수 테스트 생성
+- **산출물**: `tests/acceptance/test_story_1_2_settings_fastapi.py` (842줄, 55개 테스트)
+- **AC 커버리지**: AC-1(22), AC-2(8), AC-3(12), AC-4(5), AC-5(4), DI배선(4) = 총 55개
+- **린트**: All checks passed
+- **RED 상태**: Settings 미구현으로 ImportError 확인 (정상)
+- **Dev 체크리스트**: 6개 구현 항목 (Settings, APIResponse, get_settings, v1_router, create_app, DI배선)
+- **다음**: Step 2 (Dev 구현)
+
+### Story 1.2 Step 2 완료 — Dev 구현 + Spot Check 수정
+- **Dev 보고**: 6개 Task 전체 구현 완료 (Settings, APIResponse, get_settings, v1_router, create_app, DI배선)
+- **Spot Check 문제 발견**: 8건 실패 (2건 Docker + 6건 테스트 격리)
+- **근본 원인**: `docker_compose_up` 픽스처가 `.env.example`에서 `.env` 재생성 → `Settings()`가 `.env`에서 값 읽어 ValidationError 미발생
+- **수정 (2건)**:
+  1. 6개 "missing field" 테스트에서 `Settings()` → `Settings(_env_file=None)` — .env 존재 여부에 무관한 격리
+  2. `app/main.py` 모듈 레벨 `app = create_app()` → `try/except` 래핑 — import 시점 Settings 실패 방지
+- **수정 후 결과**: 263 passed, 2 failed (Docker만), coverage 86.67%
+- **리더 Spot Check**: 통과 — 수정 범위 최소화 확인, 기존 테스트 회귀 없음
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 1.2 Step 2.5 완료 — TEA 테스트 품질 검토
+- **TEA 판정**: Approve with Comments (88/100, Good)
+- **AC 커버리지**: 5/5 전체 Complete (인수 55 + 단위 36 + 통합 5 = 96건)
+- **P3 권장 4건**: empty_str_to_none 전용 테스트, anthropic_api_key SecretStr 검증, model_dump_json 검증, 경계값 보강 — 모두 Nice-to-have
+- **테스트 격리**: 우수 평가 (3단계 격리 + Settings(_env_file=None) 미티게이션 적절)
+- **보고서**: `.team/reports/tea/1-2_review.md`
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 1.2 Step 3 — 외부 코드 리뷰 결과 (Changes Requested, 9건)
+- **Codex 판정**: Changes Requested (H:2, M:6, L:1)
+- **이슈 1 (H)**: app/main.py:51 bare except가 모든 startup 에러 삼킴 → **수용**: except 범위 좁히기 + 로깅
+- **이슈 2 (H)**: create_app(settings) DI 미반영 → **거부**: conftest.py에서 dependency_overrides 명시적 설정, 팩토리 내부 DI 오버라이드는 전역 상태 오염 위험
+- **이슈 3 (M)**: APIResponse.status unconstrained str → **거부**: AC-3 스펙에 Literal 제약 없음, 향후 에러 핸들러 Story에서 강화
+- **이슈 4 (M)**: success/error 상호 배타 검증 없음 → **거부**: AC-3 범위 밖
+- **이슈 5 (M)**: /api/v1/ 루트가 plain dict → **거부**: 시스템 정보 엔드포인트, 비즈니스 API 아님
+- **이슈 6 (M)**: Settings 필드 제약 부족 → **거부**: AC-1에 범위 제한 미명시, TEA P3 평가와 일치
+- **이슈 7 (M)**: DI wiring 테스트가 실제 Depends 흐름 미검증 → **수용**: 실제 request flow로 개선
+- **이슈 8 (M)**: 통합 테스트 라우터 추가 우회 → **거부**: 전역 오염 방지 의도적 설계, v3 리뷰에서 논의 완료
+- **이슈 9 (L)**: conftest.py .env rename brittle → **기록**: 향후 _env_file=None 전면 적용 시 제거 가능
+- **즉시 수정**: 이슈 1, 7 (2건) → Step 4에서 Dev 위임
+
+### Story 1.2 Step 4 완료 → Approved 확정
+- **수정 2건**: 이슈 1 (로깅 추가), 이슈 7 (DI 테스트 실제 request flow)
+- **품질 검사**: 263 passed, 2 failed (Docker), 85.71% cov
+- **리더 최종 판정**: Approved — 수정 확인, 재리뷰 불필요 (변경 범위 최소)
+- **Story 1.2 최종 상태**: done
+
+### Story 1.3 Step 1 완료 — 스토리 파일 외부 리뷰 Approved
+- **SM 작성**: 704줄, AC 3건 (예외 계층, 에러 핸들러, 구조화 로깅), Task 4건
+- **v1 CR (3건)**: H2, M1
+  - 이슈 1 (H): ValidationError=422 누락 → **거부**: architecture.md "ValidationError (Pydantic)"은 Pydantic 기본 에러. 도메인 ValidationError(ARFBaseError)는 400이 정확
+  - 이슈 2 (H): isinstance vs error_code 매핑 전략 상충 → **부분 수용**: isinstance 유지 + ADR 차이점/채택 근거 명기
+  - 이슈 3 (M): References PRD 누락 → **수용**: prd.md 추가
+- **v2 Approved**: 3건 모두 해결 확인, AC 변경 없음
+- **잔여 리스크 (비차단)**: prd.md에 AR 식별자 미직접 등장 — AR은 epics.md에서 정의, PRD에는 원천 FR/NFR 존재
+- **산출물**: `_bmad-output/implementation-artifacts/1-3-domain-exceptions-logging.md`
+- **다음**: Step 1.5 (ATDD 인수 테스트 생성)
+
+### Story 1.3 Step 1.5 완료 — ATDD 인수 테스트 생성
+- **TEA 수행**: Story AC 3건 + DI 배선 기반 인수 테스트 생성
+- **산출물**: `tests/acceptance/test_story_1_3_exceptions_logging.py` (50개 테스트, 4클래스)
+- **AC 커버리지**: AC-1(17), AC-2(15), AC-3(12), DI배선(6) = 총 50개
+- **린트**: All checks passed
+- **RED 상태**: 40 failed, 16 errors, 2 passed (스텁 미구현 상태에서 정상)
+- **Dev 체크리스트**: 4개 구현 항목 (exceptions, error_handlers, logging, main.py 통합)
+- **다음**: Step 2 (Dev 구현)
+
+### Story 1.3 Step 2 완료 — Dev 구현
+- **Dev 보고**: 4개 Task 구현 완료 (exceptions 12클래스, error_handlers, logging, main.py 통합)
+- **수정 4파일 + 생성 5파일** (단위 3 + 통합 1 + 보고서 1)
+- **인수 테스트**: 58/58 PASS
+- **전체 테스트**: 418 passed, 2 failed + 8 errors (Docker만 — 기존 이슈)
+- **커버리지**: 92.36%
+- **린트**: All checks passed
+- **리더 Spot Check**: 통과
+- **주요 구현 결정**:
+  - structlog `level` → `log_level` 키 리네임 프로세서 추가
+  - `cache_logger_on_first_use=False` (테스트 격리 우선)
+- **보고서**: `.team/reports/dev/1-3.md`
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 1.3 Step 2.5 완료 — TEA 테스트 품질 검토
+- **TEA 판정**: Approved (91/100)
+- **AC 커버리지**: 4/4 Complete (AC-1, AC-2, AC-3, DI배선 모두 Complete)
+- **테스트 수**: 인수 58 + 단위 84 + 통합 21 = 163건
+- **Mock**: 0건 (fatal_implications #7 완전 준수)
+- **P3 권장 3건**: 인수 테스트 파일 979줄(분리 권장), _rename_level_key 직접 단위 테스트 부재, 로그 파일 기록 검증 부재 — 모두 Nice-to-have
+- **보고서**: `.team/reports/tea/1-3_review.md`
+- **Step 2.7**: 생략 (외부 서비스 없음)
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 1.3 Step 3 — 외부 코드 리뷰 결과 (Changes Requested, 5건)
+- **Codex 판정**: Changes Requested (H:2, M:2, L:1)
+- **이슈 1 (H)**: PrintLoggerFactory로 structlog 로그가 파일 미기록 → **수용**: stdlib.LoggerFactory로 변경
+- **이슈 2 (H)**: RequestValidationError(422) APIResponse 미통일 → **거부**: AC-2 범위 밖, FastAPI 기본 핸들러 사용
+- **이슈 3 (M)**: root_logger.handlers.clear()가 uvicorn 핸들러 제거 → **기록**: 앱 시작 전 호출, 블로커 아님
+- **이슈 4 (M)**: 로테이션 테스트가 실제 파일 기록 미검증 → **수용**: 이슈 1과 함께 수정
+- **이슈 5 (L)**: 리뷰 요청 파일 목록 불일치 → **기록**: 문서 정비
+- **즉시 수정**: 이슈 1, 4 (2건) → Step 4에서 Dev 위임
+
+### Story 1.3 Step 4 완료 → Approved 확정
+- **수정 2건**: 이슈 1 (structlog PrintLoggerFactory → stdlib.LoggerFactory + ProcessorFormatter), 이슈 4 (파일 로깅 테스트 5건 추가)
+- **수정 파일**: core/logging.py, tests/unit/core/test_logging.py
+- **품질 검사**: 423 passed, 2 failed + 8 errors (Docker만), 92.62% cov, 린트 All checks passed
+- **인수 테스트**: 58/58 PASS (회귀 없음)
+- **리더 Spot Check**: 통과 — stdlib 통합 구현 확인, ProcessorFormatter 양방향 적용 확인
+- **리더 최종 판정**: Approved — 재리뷰 불필요 (변경 범위 2파일, 수정 명확)
+- **Story 1.3 최종 상태**: done

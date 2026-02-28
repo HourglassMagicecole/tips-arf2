@@ -1,6 +1,7 @@
 """FastAPI 애플리케이션 진입점.
 
-Settings 기반 CORS 설정, 라우터 등록, 헬스체크 엔드포인트를 제공한다.
+Settings 기반 CORS 설정, 구조화 로깅, 전역 에러 핸들러, 라우터 등록,
+헬스체크 엔드포인트를 제공한다.
 """
 
 import logging as _logging
@@ -11,17 +12,22 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import v1_router
 from app.dependencies import get_settings
+from app.error_handlers import register_error_handlers
 from core.config import Settings
+from core.logging import setup_logging
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:  # noqa: UP045
     """FastAPI 앱 팩토리.
 
     Settings에서 CORS 설정을 읽어 미들웨어를 구성하고,
-    API 라우터를 등록한다.
+    구조화 로깅과 전역 에러 핸들러를 등록한다.
     """
     if settings is None:
         settings = get_settings()
+
+    # 구조화 로깅 초기화 (ADR-008)
+    setup_logging(log_level=settings.log_level)
 
     application = FastAPI(
         title="tips-arf2",
@@ -37,6 +43,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:  # noqa: UP045
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # 전역 에러 핸들러 등록 (ADR-008)
+    register_error_handlers(application)
 
     # API v1 라우터 등록
     application.include_router(v1_router, prefix="/api/v1")

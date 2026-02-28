@@ -23,6 +23,9 @@ asyncio_mode = "auto"
 addopts = "-v --tb=short"
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
+markers = [
+    "acceptance: Acceptance tests based on Story AC (ATDD)",
+]
 
 [tool.coverage.run]
 source = ["app", "core", "modules"]

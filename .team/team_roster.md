@@ -1,0 +1,32 @@
+# 팀 구성
+
+## 현재 팀원
+
+| 역할 | 상태 | 담당 업무 | 비고 |
+|------|------|-----------|------|
+| 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
+| (없음) | — | — | Story 1.4 대기 |
+
+## 이력
+
+### Phase 0 (2026-02-27)
+- 리서치 분석가: Step 0.1 기술 리서치 수행 → 완료 후 해제
+- PM: Step 0.2 PRD 작성 → 완료 후 해제
+- 아키텍트: Step 0.3 아키텍처 설계 + project-context.md/CLAUDE.md 생성 → Phase 0 완료 후 해제
+- QA 리뷰어: Step 0.2~0.3 품질 검증 → Phase 0 완료 후 해제
+- SM: Step 0.4 Epic/Story 분해 → Phase 0 완료 후 해제
+
+### Phase 1 — Story 1.1 (2026-02-27)
+- SM: Step 1 스토리 파일 생성 → 외부 리뷰 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 + Step 2.5 테스트 품질 검토 → 해제
+- Dev (Amelia): Step 2 구현 (159/159 PASS) + Step 4 코드 리뷰 수정 → Story 완료 후 해제
+
+### Phase 1 — Story 1.2 (2026-02-28)
+- SM: Step 1 스토리 파일 생성 → 외부 리뷰 v1~v4 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (55개 테스트) + Step 2.5 테스트 품질 검토 → 해제
+- Dev: Step 2 구현 (263/265 PASS, 86.67% cov) + Step 4 코드 리뷰 수정 → Story 완료 후 해제
+
+### Phase 1 — Story 1.3 (2026-02-28, 진행 중)
+- SM: Step 1 스토리 파일 생성 → v1 CR(3건) → v2 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (58개 테스트) + Step 2.5 테스트 품질 검토 (91/100 Approved) → 해제
+- Dev: Step 2 구현 (418 passed, 92.36% cov) + Step 4 수정 (이슈 1,4) → Story 완료 후 해제

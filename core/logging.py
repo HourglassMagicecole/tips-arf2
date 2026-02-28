@@ -1,4 +1,120 @@
-"""structlog 설정.
+"""structlog 기반 구조화 JSON 로깅 설정.
 
-Story 1.3에서 구현 예정.
+setup_logging()을 호출하면 전역 structlog 설정이 적용된다.
+Settings.log_level에 따라 로그 필터링이 동작한다.
+
+주요 구성:
+- structlog stdlib 통합: structlog → 표준 logging → 핸들러 체인
+- ProcessorFormatter: 파일/콘솔 핸들러 모두 JSON 형식 출력
+- TimeStamper(fmt="iso"): ISO 형식 타임스탬프
+- merge_contextvars: 요청 ID 등 컨텍스트 변수 자동 포함
+- TimedRotatingFileHandler: 30일 보존 로그 로테이션 (AR-009)
+- make_filtering_bound_logger: 설정된 레벨 이하 로그 필터링
 """
+
+import logging
+import logging.handlers
+import sys
+from pathlib import Path
+
+import structlog
+
+
+def _rename_level_key(
+    logger: object, method_name: str, event_dict: dict
+) -> dict:
+    """structlog의 'level' 키를 'log_level'로 변경한다.
+
+    add_log_level 프로세서는 'level' 키를 사용하지만,
+    프로젝트 표준은 'log_level' 키를 사용한다.
+    """
+    if "level" in event_dict:
+        event_dict["log_level"] = event_dict.pop("level")
+    return event_dict
+
+
+def setup_logging(log_level: str = "INFO", log_dir: str = "logs") -> None:
+    """structlog 구조화 로깅을 설정한다.
+
+    structlog 이벤트가 표준 logging 체인을 거쳐 파일 핸들러와 콘솔 핸들러
+    모두에 JSON 형식으로 기록된다.
+
+    구조: structlog → stdlib LoggerFactory → 표준 logging 핸들러들
+         → ProcessorFormatter로 JSON 렌더링
+
+    Args:
+        log_level: 로그 필터링 레벨 (DEBUG/INFO/WARNING/ERROR/CRITICAL)
+        log_dir: 로그 파일 저장 디렉토리 (기본값: "logs")
+    """
+    # 로그 디렉토리 생성
+    log_path = Path(log_dir)
+    log_path.mkdir(parents=True, exist_ok=True)
+
+    # 숫자 로그 레벨 변환
+    numeric_level = getattr(logging, log_level.upper(), logging.INFO)
+
+    # stdlib Formatter 쪽 프로세서: 최종 JSON 렌더링 담당
+    formatter_processors: list = [
+        structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+        _rename_level_key,
+        structlog.processors.TimeStamper(fmt="iso"),
+        structlog.processors.JSONRenderer(),
+    ]
+
+    # ProcessorFormatter: 표준 logging 핸들러에 structlog JSON 포맷 적용
+    processor_formatter = structlog.stdlib.ProcessorFormatter(
+        processors=formatter_processors,
+    )
+
+    # 표준 logging 로그 로테이션 핸들러 설정 (AR-009: 30일 보존)
+    file_handler = logging.handlers.TimedRotatingFileHandler(
+        filename=log_path / "app.log",
+        when="midnight",
+        interval=1,
+        backupCount=30,
+        encoding="utf-8",
+    )
+    file_handler.setLevel(numeric_level)
+    file_handler.setFormatter(processor_formatter)
+
+    # 콘솔 핸들러 (stdout으로 출력)
+    console_handler = logging.StreamHandler(stream=sys.stdout)
+    console_handler.setLevel(numeric_level)
+    console_handler.setFormatter(processor_formatter)
+
+    # 루트 로거 설정
+    root_logger = logging.getLogger()
+    root_logger.setLevel(numeric_level)
+    # 기존 핸들러 제거 (중복 방지)
+    root_logger.handlers.clear()
+    root_logger.addHandler(file_handler)
+    root_logger.addHandler(console_handler)
+
+    # structlog 쪽 프로세서: 이벤트 dict 가공 후 stdlib로 전달
+    structlog.configure(
+        processors=[
+            structlog.contextvars.merge_contextvars,
+            structlog.processors.add_log_level,
+            structlog.processors.StackInfoRenderer(),
+            structlog.processors.format_exc_info,
+            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
+        ],
+        wrapper_class=structlog.make_filtering_bound_logger(numeric_level),
+        context_class=dict,
+        logger_factory=structlog.stdlib.LoggerFactory(),
+        cache_logger_on_first_use=False,
+    )
+
+
+def get_logger(name: str | None = None) -> structlog.BoundLogger:
+    """structlog 로거 인스턴스를 반환한다.
+
+    Args:
+        name: 로거 이름 (모듈명 등)
+
+    Returns:
+        structlog.BoundLogger 인스턴스
+    """
+    if name:
+        return structlog.get_logger(name)
+    return structlog.get_logger()

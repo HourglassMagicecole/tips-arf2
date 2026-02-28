@@ -1,0 +1,74 @@
+<!-- CHECKPOINT: 세션 복구 시 최우선 읽기 대상 -->
+## 현재 체크포인트
+
+| 항목 | 값 |
+|------|-----|
+| Phase | Phase 1 |
+| Epic | Epic 1 (프로젝트 셋업 & 코어 인프라) |
+| Story | Story 1.4 (내부 표준 스키마 정의) |
+| Step | Step 1 대기 |
+| 상태 | Story 1.3 완료, 다음 Story 준비 |
+| 다음 액션 | SM 호출 → Story 1.4 스토리 파일 생성 |
+| 최종 갱신 | 2026-02-28 |
+
+---
+
+## Phase 0: 기획
+
+### Step 0.1: 리서치
+- [x] 도메인/기술 리서치 (AutoRAG, RAGAS, Promptfoo) — 완료 2026-02-27
+
+### Step 0.2: PRD 작성
+- [x] PM이 SRS 기반 PRD 작성 — 완료 2026-02-27
+- [x] QA 리뷰어 검증 — 조건부 Approved 2026-02-27
+
+### Step 0.3: 아키텍처 설계
+- [x] 아키텍트 설계 — 완료 2026-02-27
+- [x] QA 리뷰어 검증 — 조건부 Approved 2026-02-27 (Critical 2건 수정 완료)
+
+### Step 0.4: Epic/Story 분해
+- [x] SM Epic/Story 작성 — 완료 2026-02-27 (5 Epic, 36 Stories, FR 40/40, 보류 9건 반영)
+- [x] 외부 리뷰 2회 + 수정 완료 + 사용자 Approved — 2026-02-27
+
+### Phase 0 완료 게이트
+- [x] 리서치 보고서 ✓
+- [x] PRD — 조건부 Approved (내부 QA) ✓
+- [x] 아키텍처 — 조건부 Approved (내부 QA) ✓
+- [x] Epic/Story — Approved (외부 리뷰 + 사용자) ✓
+- [x] project-context.md 생성 — 2026-02-27 ✓
+- [x] 프로젝트 CLAUDE.md 생성 + 사용자 확정 — 2026-02-27 ✓
+- [x] **Phase 0 완료** — 2026-02-27
+
+---
+
+## Phase 1: 구현
+
+### Epic 1: 프로젝트 셋업 & 코어 인프라 (3/8 Stories)
+
+#### Story 1.1: 프로젝트 뼈대 및 개발 환경 구성
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 1차 CR (4건) → 수정 → 2차 Approved — 2026-02-27
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 테스트 파일 2건 (project_skeleton + docker_services) — 2026-02-27
+- [x] Step 2: Dev(Amelia) 구현 완료 — 159/159 PASS, 약 50개 파일 생성, Docker 테스트 미실행(환경 제약) — 2026-02-27
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (88/100) — 2026-02-27
+- [x] Step 3: 외부 코드 리뷰 — v1 CR (6건) → 3건 수정 → v2 Approved — 2026-02-27
+- [x] Step 4: 코드 리뷰 수정 — 이슈 2,3,6 수정 완료 — 2026-02-27
+- [x] AC-7 실환경 검증: Docker 6/6 PASS — 2026-02-27
+- [x] **Story 1.1 완료 (done)** — 2026-02-27
+
+#### Story 1.2: Pydantic Settings 및 FastAPI 앱 초기화
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(6건) → v2 CR(2건) → v3 CR(2건) → v4 CR(3건 거부) → 리더 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 55개 테스트 (AC-1~5 + DI배선), 842줄, RED 상태 확인 — 2026-02-28
+- [x] Step 2: Dev 구현 완료 — 263/265 PASS(Docker 2건 제외), 86.67% cov, Spot Check 수정 2건 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (88/100), P3 권장 4건 — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — CR (H:2 M:6 L:1), 이슈 1,7 수용 / 나머지 거부·기록 — 2026-02-28
+- [x] Step 4: 코드 리뷰 수정 — 이슈 1(로깅), 7(DI 테스트) 수정 → 리더 Approved — 2026-02-28
+- [x] **Story 1.2 완료 (done)** — 2026-02-28
+
+#### Story 1.3: 도메인 예외 계층 및 구조화 로깅 구성
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(3건: H2,M1) → 2건 수정 → v2 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 50개 테스트 (AC-1~3 + DI배선), RED 상태 확인 — 2026-02-28
+- [x] Step 2: Dev 구현 완료 — 418/418 PASS(Docker 제외), 92.36% cov, Spot Check 통과 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approved (91/100), AC 4/4 Complete, P3 권장 3건 — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — CR (H:2 M:2 L:1), 이슈 1,4 수용 / 나머지 거부·기록 — 2026-02-28
+- [x] Step 4: 코드 리뷰 수정 — 이슈 1(structlog stdlib 통합), 4(파일 로깅 테스트) 수정 → 리더 Approved — 2026-02-28
+- [x] **Story 1.3 완료 (done)** — 2026-02-28
