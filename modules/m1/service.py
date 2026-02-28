@@ -1,0 +1,317 @@
+"""M1Service — 합성 테스트케이스 생성 비즈니스 로직.
+
+AutoRAG Data Creation 파이프라인을 통해 LLM 기반 합성 테스트케이스를 생성한다.
+시드 데이터 S3→로컬 스테이징, 도메인 조건 프롬프트 주입, 비용 추적, 성능 계측을 수행한다.
+
+사용 규칙:
+    - autorag, pandas 등 외부 라이브러리를 직접 import하지 않는다 (fatal_implications #1)
+    - AutoRAGAdapter를 DI로 주입받아 사용한다 (ADR-005)
+    - 모든 예외는 DataGenerationError(ARFBaseError 하위)로 변환한다 (#5)
+    - LLMCostTracker로 비용을 기록한다 (#6)
+"""
+
+from __future__ import annotations
+
+import os
+import random
+import shutil
+import tempfile
+
+import structlog
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.adapters.autorag_adapter import AutoRAGAdapter, QACreationConfig
+from core.adapters.storage_adapter import StorageAdapter
+from core.exceptions import DataGenerationError
+from core.middleware.cost_tracker import LLMCostTracker
+from core.middleware.performance import measure_time
+from core.schemas.test_case import TestCase
+from modules.m1.schemas import GenerationRequest, GenerationResponse, TemplateResponse
+from modules.m1.templates import TemplateService
+
+logger = structlog.get_logger(__name__)
+
+# 추정 토큰 상수 (질문당 평균 입력/출력 토큰, 향후 실측 데이터로 보정 가능)
+_ESTIMATED_TOKENS_PER_QA = {"input": 200, "output": 300}
+
+# LLM 설정 기본값
+_DEFAULT_LLM_CONFIG = {
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "temperature": 0.7,
+}
+
+
+class M1Service:
+    """합성 테스트케이스 생성 서비스.
+
+    생성자에서 AsyncSession, AutoRAGAdapter, LLMCostTracker, StorageAdapter를
+    모두 주입받는다. API 핸들러에서 요청별로 인스턴스를 생성한다.
+
+    Args:
+        session: DB 세션 (요청별 DI).
+        autorag_adapter: AutoRAG 어댑터 (싱글턴 DI).
+        cost_tracker: LLM 비용 추적기 (DI).
+        storage_adapter: S3 스토리지 어댑터 (싱글턴 DI).
+    """
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        autorag_adapter: AutoRAGAdapter,
+        cost_tracker: LLMCostTracker,
+        storage_adapter: StorageAdapter,
+    ) -> None:
+        self._session = session
+        self._autorag_adapter = autorag_adapter
+        self._cost_tracker = cost_tracker
+        self._storage_adapter = storage_adapter
+        self._logger = logger.bind(service="M1Service")
+
+    async def generate_test_cases(
+        self, request: GenerationRequest
+    ) -> GenerationResponse:
+        """합성 테스트케이스를 생성한다.
+
+        1. 템플릿 조회
+        2. S3→로컬 스테이징
+        3. AutoRAG 파이프라인 설정 조립
+        4. 이중 타이머로 성능 계측
+        5. AutoRAG Data Creation 실행
+        6. Parquet → TestCase 변환
+        7. 도메인 메타데이터 적용
+        8. 테스트 타입 적용
+        9. LLM 비용 추적
+        10. GenerationResponse 반환
+
+        Args:
+            request: 생성 요청.
+
+        Returns:
+            GenerationResponse.
+
+        Raises:
+            DataGenerationError: 템플릿 미존재, 파이프라인 실패, 변환 실패 시.
+        """
+        try:
+            # 1. 템플릿 조회
+            template = await self._get_template(request.template_id)
+
+            # 2. S3→로컬 스테이징
+            tmp_dir = tempfile.mkdtemp()
+            try:
+                # S3에서 bytes 다운로드 (bucket, key 계약 준수)
+                data = self._storage_adapter.download(
+                    self._storage_adapter.default_bucket,
+                    request.seed_data_path,
+                )
+                # 로컬 파일로 저장 (AutoRAG가 로컬 파일을 읽으므로)
+                local_path = os.path.join(
+                    tmp_dir, os.path.basename(request.seed_data_path)
+                )
+                with open(local_path, "wb") as f:
+                    f.write(data)
+
+                # 3. AutoRAG 파이프라인 설정 조립
+                qa_config = self._build_qa_config(request, template, tmp_dir)
+
+                # 4+5. 이중 타이머로 성능 계측 + AutoRAG 실행
+                async with measure_time("m1_generate_total", category="system") as total_timer:
+                    async with measure_time("m1_llm_call", category="llm") as llm_timer:
+                        s3_path = self._autorag_adapter.create_qa_data(qa_config)
+
+                    # 6. Parquet → TestCase 변환
+                    test_cases = self._autorag_adapter.parquet_to_testcases(s3_path)
+
+                    # 7. 도메인 메타데이터 적용
+                    test_cases = self._apply_domain_metadata(test_cases, request, template)
+
+                    # 8. 테스트 타입 적용
+                    for tc in test_cases:
+                        tc.test_type = request.test_type
+
+                # 시스템 시간 = 전체 시간 - LLM 호출 시간
+                system_time = total_timer.elapsed - llm_timer.elapsed
+                llm_time = llm_timer.elapsed
+
+            finally:
+                # 임시 디렉토리 정리 (성공/실패 모두)
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+            # 9. LLM 비용 추적
+            llm_config = qa_config.llm_config
+            provider = llm_config.get("provider", "openai")
+            model = llm_config.get("model", "gpt-4o-mini")
+            estimated_input = request.num_questions * _ESTIMATED_TOKENS_PER_QA["input"]
+            estimated_output = request.num_questions * _ESTIMATED_TOKENS_PER_QA["output"]
+
+            cost_record = await self._cost_tracker.track_call(
+                module="m1",
+                operation="generate",
+                provider=provider,
+                model=model,
+                input_tokens=estimated_input,
+                output_tokens=estimated_output,
+            )
+
+            estimated_cost = getattr(cost_record, "estimated_cost_usd", None)
+
+            self._logger.info(
+                "generate_test_cases_complete",
+                total_generated=len(test_cases),
+                system_time=round(system_time, 4),
+                llm_time=round(llm_time, 4),
+            )
+
+            # 10. GenerationResponse 반환
+            return GenerationResponse(
+                test_cases=test_cases,
+                total_generated=len(test_cases),
+                generation_time_seconds=round(system_time, 4),
+                llm_time_seconds=round(llm_time, 4),
+                estimated_cost_usd=estimated_cost,
+            )
+        except DataGenerationError:
+            raise  # 이미 도메인 예외 → 그대로 전파
+        except Exception as e:
+            raise DataGenerationError(
+                message=f"테스트케이스 생성 실패: {e}",
+                error_code="GENERATION_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+    async def _get_template(self, template_id) -> TemplateResponse:
+        """템플릿을 조회한다.
+
+        TemplateService를 사용하여 DB에서 템플릿을 조회한다.
+        내부 모듈이므로 실제 객체를 사용한다 (mock 금지).
+
+        Args:
+            template_id: 조회할 템플릿 ID.
+
+        Returns:
+            TemplateResponse.
+
+        Raises:
+            DataGenerationError: 템플릿 미존재 또는 DB 조회 실패 시.
+        """
+        try:
+            service = TemplateService(self._session)
+            return await service.get_template(template_id)
+        except DataGenerationError:
+            raise
+        except SQLAlchemyError as e:
+            raise DataGenerationError(
+                message=f"템플릿 조회 중 DB 오류: {e}",
+                error_code="TEMPLATE_DB_ERROR",
+                details={"original_error": str(e), "template_id": str(template_id)},
+            ) from e
+
+    def _build_qa_config(
+        self,
+        request: GenerationRequest,
+        template: TemplateResponse,
+        local_data_path: str,
+    ) -> QACreationConfig:
+        """AutoRAG 파이프라인 설정을 조립한다.
+
+        템플릿 parameters에서 기본값을 추출하고 request 설정으로 오버라이드한다.
+        도메인 조건이 있으면 LLM 프롬프트에 주입한다.
+
+        Args:
+            request: 생성 요청.
+            template: 템플릿 응답.
+            local_data_path: S3→로컬 다운로드된 임시 경로.
+
+        Returns:
+            QACreationConfig.
+        """
+        # llm_config 소스 우선순위:
+        # 1순위: template.parameters의 llm_config
+        # 2순위: 환경변수 (OPENAI_API_KEY, LLM_MODEL 등)
+        # 3순위: 하드코딩 fallback
+        template_params = template.parameters or {}
+        llm_config = dict(template_params.get("llm_config", _DEFAULT_LLM_CONFIG))
+
+        # 도메인 조건 프롬프트 주입
+        if request.domain:
+            llm_config["domain_prompt"] = (
+                f"다음 도메인에 특화된 질문을 생성하세요: {request.domain}"
+            )
+        if request.domain_description:
+            llm_config["domain_description"] = request.domain_description
+
+        return QACreationConfig(
+            data_path_glob=f"{local_data_path}/*",
+            project_dir=local_data_path,
+            qa_size=request.num_questions,
+            llm_config=llm_config,
+            lang=request.language,
+        )
+
+    def _apply_domain_metadata(
+        self,
+        test_cases: list[TestCase],
+        request: GenerationRequest,
+        template: TemplateResponse,
+    ) -> list[TestCase]:
+        """생성된 TestCase에 도메인 메타데이터를 적용한다.
+
+        Args:
+            test_cases: 메타데이터를 적용할 TestCase 목록.
+            request: 생성 요청.
+            template: 템플릿 응답.
+
+        Returns:
+            메타데이터가 적용된 TestCase 목록.
+        """
+        # 도메인 설정
+        domain = request.domain or request.domain_description
+
+        # 난이도 분포 계산
+        difficulties = self._distribute_difficulties(
+            len(test_cases), request.difficulty_distribution
+        )
+
+        for i, tc in enumerate(test_cases):
+            tc.metadata.domain = domain
+            tc.metadata.agent_type = template.agent_type
+            if i < len(difficulties):
+                tc.metadata.difficulty = difficulties[i]
+
+        return test_cases
+
+    def _distribute_difficulties(
+        self,
+        count: int,
+        distribution: dict[str, float] | None,
+    ) -> list[str]:
+        """난이도 분포에 따라 난이도 목록을 생성한다.
+
+        Args:
+            count: 총 건수.
+            distribution: 난이도 분포 (예: {"easy": 0.3, "medium": 0.5, "hard": 0.2}).
+
+        Returns:
+            난이도 문자열 목록.
+        """
+        if not distribution:
+            return ["medium"] * count
+
+        difficulties: list[str] = []
+        remaining = count
+        sorted_items = sorted(distribution.items())
+
+        for i, (difficulty, ratio) in enumerate(sorted_items):
+            if i == len(sorted_items) - 1:
+                # 마지막 항목: 나머지 전부
+                n = remaining
+            else:
+                n = round(count * ratio)
+                remaining -= n
+            difficulties.extend([difficulty] * n)
+
+        # 셔플하여 랜덤 분배
+        random.shuffle(difficulties)
+        return difficulties[:count]

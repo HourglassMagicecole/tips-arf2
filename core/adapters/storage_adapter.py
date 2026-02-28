@@ -51,6 +51,11 @@ class StorageAdapter:
         self._default_bucket = default_bucket
         self._logger = structlog.get_logger(__name__)
 
+    @property
+    def default_bucket(self) -> str:
+        """기본 버킷 이름을 반환한다."""
+        return self._default_bucket
+
     def _handle_error(self, operation: str, error: Exception, bucket: str, key: str = "") -> None:
         """boto3 예외를 StorageError로 변환하여 raise한다.
 

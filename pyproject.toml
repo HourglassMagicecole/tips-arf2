@@ -3,6 +3,9 @@ name = "tips-arf2"
 version = "0.1.0"
 description = "AI Agent 신뢰성 평가 및 최적화 프레임워크"
 requires-python = ">=3.10"
+dependencies = [
+    "python-multipart>=0.0.22",
+]
 
 [tool.ruff]
 target-version = "py310"

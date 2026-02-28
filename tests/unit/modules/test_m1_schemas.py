@@ -1,6 +1,7 @@
 """M1 스키마 단위 테스트.
 
-TemplateResponse, TemplateListResponse 생성, ORM 변환, 필수 필드 검증.
+TemplateResponse, TemplateListResponse, GenerationRequest, GenerationResponse
+생성, ORM 변환, 필수 필드 검증.
 Mock 사용: 없음 (내부 Pydantic 스키마 검증).
 """
 
@@ -11,7 +12,13 @@ import pytest
 from pydantic import ValidationError
 
 from core.models.template import Template
-from modules.m1.schemas import TemplateListResponse, TemplateResponse
+from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, TestType
+from modules.m1.schemas import (
+    GenerationRequest,
+    GenerationResponse,
+    TemplateListResponse,
+    TemplateResponse,
+)
 
 
 class TestTemplateResponse:
@@ -118,3 +125,189 @@ class TestTemplateListResponse:
         list_resp = TemplateListResponse(templates=[], total=0)
         assert list_resp.total == 0
         assert list_resp.templates == []
+
+
+class TestGenerationRequest:
+    """GenerationRequest Pydantic 모델 검증."""
+
+    def test_create_valid_request(self) -> None:
+        """유효한 입력으로 GenerationRequest를 생성할 수 있다."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+        )
+        assert req.num_questions == 10
+        assert req.test_type == TestType.TESTING
+        assert req.language == "ko"  # 기본값
+
+    def test_missing_required_fields_raises_error(self) -> None:
+        """필수 필드(template_id, test_type, seed_data_path) 누락 시 ValidationError."""
+        with pytest.raises(ValidationError):
+            GenerationRequest(
+                num_questions=10,
+            )
+
+    def test_num_questions_min_boundary(self) -> None:
+        """num_questions=1은 허용된다."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=1,
+            seed_data_path="datasets/test/seed.txt",
+        )
+        assert req.num_questions == 1
+
+    def test_num_questions_max_boundary(self) -> None:
+        """num_questions=1000은 허용된다."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=1000,
+            seed_data_path="datasets/test/seed.txt",
+        )
+        assert req.num_questions == 1000
+
+    def test_num_questions_below_min_raises_error(self) -> None:
+        """num_questions=0은 ValidationError."""
+        with pytest.raises(ValidationError):
+            GenerationRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=0,
+                seed_data_path="datasets/test/seed.txt",
+            )
+
+    def test_num_questions_above_max_raises_error(self) -> None:
+        """num_questions=1001은 ValidationError."""
+        with pytest.raises(ValidationError):
+            GenerationRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=1001,
+                seed_data_path="datasets/test/seed.txt",
+            )
+
+    def test_difficulty_distribution_valid_sum(self) -> None:
+        """difficulty_distribution 합이 1.0이면 통과한다."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            difficulty_distribution={"easy": 0.3, "medium": 0.5, "hard": 0.2},
+        )
+        assert req.difficulty_distribution == {"easy": 0.3, "medium": 0.5, "hard": 0.2}
+
+    def test_difficulty_distribution_invalid_sum_raises_error(self) -> None:
+        """difficulty_distribution 합이 1.0이 아니면 ValueError."""
+        with pytest.raises(ValidationError):
+            GenerationRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=10,
+                seed_data_path="datasets/test/seed.txt",
+                difficulty_distribution={"easy": 0.5, "medium": 0.5, "hard": 0.5},
+            )
+
+    def test_difficulty_distribution_tolerance(self) -> None:
+        """difficulty_distribution 합이 0.99~1.01 허용 오차 내이면 통과."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            difficulty_distribution={"easy": 0.33, "medium": 0.34, "hard": 0.33},
+        )
+        assert req.difficulty_distribution is not None
+
+    def test_difficulty_distribution_none_allowed(self) -> None:
+        """difficulty_distribution=None은 허용된다."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            difficulty_distribution=None,
+        )
+        assert req.difficulty_distribution is None
+
+    def test_optional_fields_default_none(self) -> None:
+        """domain, domain_description은 기본값이 None이다."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+        )
+        assert req.domain is None
+        assert req.domain_description is None
+
+    def test_default_num_questions(self) -> None:
+        """num_questions 기본값은 50이다."""
+        req = GenerationRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            seed_data_path="datasets/test/seed.txt",
+        )
+        assert req.num_questions == 50
+
+
+class TestGenerationResponse:
+    """GenerationResponse Pydantic 모델 검증."""
+
+    def test_create_valid_response(self) -> None:
+        """유효한 입력으로 GenerationResponse를 생성할 수 있다."""
+        tc = TestCase(
+            input=TestCaseInput(query="질문", context=["문서"]),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
+            test_type=TestType.TESTING,
+        )
+        resp = GenerationResponse(
+            test_cases=[tc],
+            total_generated=1,
+            generation_time_seconds=0.5,
+        )
+        assert resp.total_generated == 1
+        assert len(resp.test_cases) == 1
+        assert resp.generation_time_seconds == 0.5
+
+    def test_llm_time_seconds_nullable(self) -> None:
+        """llm_time_seconds가 None을 허용한다."""
+        resp = GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.1,
+            llm_time_seconds=None,
+        )
+        assert resp.llm_time_seconds is None
+
+    def test_llm_time_seconds_float(self) -> None:
+        """llm_time_seconds가 float 타입을 허용한다."""
+        resp = GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.1,
+            llm_time_seconds=2.5,
+        )
+        assert resp.llm_time_seconds == 2.5
+
+    def test_estimated_cost_usd_nullable(self) -> None:
+        """estimated_cost_usd가 None을 허용한다."""
+        resp = GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.1,
+        )
+        assert resp.estimated_cost_usd is None
+
+    def test_estimated_cost_usd_float(self) -> None:
+        """estimated_cost_usd가 float 타입을 허용한다."""
+        resp = GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.1,
+            estimated_cost_usd=0.05,
+        )
+        assert resp.estimated_cost_usd == 0.05

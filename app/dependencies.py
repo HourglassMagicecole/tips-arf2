@@ -1,6 +1,7 @@
 """FastAPI 의존성 주입.
 
-Settings 싱글턴, DB 세션, StorageAdapter 등 공통 의존성을 제공한다.
+Settings 싱글턴, DB 세션, StorageAdapter, AutoRAGAdapter, LLMCostTracker 등
+공통 의존성을 제공한다.
 """
 
 from collections.abc import AsyncGenerator
@@ -11,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
-from core.database import get_async_session
+from core.database import get_async_session, get_session_factory
+from core.middleware.cost_tracker import LLMCostTracker
 
 
 @lru_cache
@@ -55,6 +57,19 @@ def get_autorag_adapter() -> AutoRAGAdapter:
         storage_adapter=storage_adapter,
         default_bucket=settings.s3_bucket_name,
     )
+
+
+@lru_cache
+def get_cost_tracker() -> LLMCostTracker:
+    """LLMCostTracker 싱글턴 인스턴스를 반환한다.
+
+    get_session_factory()를 통해 async_sessionmaker를 가져와
+    LLMCostTracker를 생성한다.
+    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    테스트 시 app.dependency_overrides로 교체 가능하다.
+    """
+    session_factory = get_session_factory()
+    return LLMCostTracker(session_factory=session_factory)
 
 
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:

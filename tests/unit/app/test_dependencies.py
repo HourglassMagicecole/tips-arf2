@@ -1,13 +1,14 @@
 """app/dependencies.py DI 함수 단위 테스트.
 
-get_settings(), get_db_session(), get_storage_adapter(), get_autorag_adapter()이
-올바르게 동작하는지 검증한다.
+get_settings(), get_db_session(), get_storage_adapter(), get_autorag_adapter(),
+get_cost_tracker()이 올바르게 동작하는지 검증한다.
 - Settings 인스턴스 반환
 - @lru_cache로 싱글턴 보장
 - cache_clear 메서드 존재
 - DB 세션 yield
 - StorageAdapter 인스턴스 반환
 - AutoRAGAdapter 인스턴스 반환
+- LLMCostTracker 인스턴스 반환
 - FastAPI dependency_overrides로 교체 가능
 """
 
@@ -20,12 +21,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import (
     get_autorag_adapter,
+    get_cost_tracker,
     get_db_session,
     get_settings,
     get_storage_adapter,
 )
 from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.config import Settings
+from core.middleware.cost_tracker import LLMCostTracker
 
 
 class TestGetSettings:
@@ -201,3 +204,55 @@ class TestGetAutoRAGAdapter:
         app.dependency_overrides[get_autorag_adapter] = lambda: mock_adapter
         assert get_autorag_adapter in app.dependency_overrides
         del app.dependency_overrides[get_autorag_adapter]
+
+
+class TestGetCostTracker:
+    """get_cost_tracker() 함수 검증."""
+
+    def test_has_cache_clear_method(self) -> None:
+        """get_cost_tracker()에 cache_clear 메서드가 존재한다 (@lru_cache 확인)."""
+        assert hasattr(get_cost_tracker, "cache_clear")
+
+    def test_returns_llm_cost_tracker_instance(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """get_cost_tracker()는 LLMCostTracker 인스턴스를 반환한다."""
+        monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
+        monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
+        monkeypatch.setenv("S3_SECRET_KEY", "testsecret")
+
+        # DB 초기화 (get_session_factory를 위해)
+        import core.database
+
+        importlib.reload(core.database)
+        from core.database import init_db
+
+        init_db("sqlite+aiosqlite:///:memory:")
+
+        get_settings.cache_clear()
+        get_cost_tracker.cache_clear()
+
+        tracker = get_cost_tracker()
+        assert isinstance(tracker, LLMCostTracker)
+
+        get_settings.cache_clear()
+        get_cost_tracker.cache_clear()
+
+    def test_dependency_overrides_pattern(self) -> None:
+        """FastAPI dependency_overrides로 get_cost_tracker를 교체할 수 있다."""
+        from app.main import create_app
+
+        test_settings = Settings(
+            database_url="postgresql+asyncpg://test:test@localhost:5432/test_db",
+            redis_url="redis://localhost:6379/1",
+            s3_endpoint_url="http://localhost:9000",
+            s3_access_key="testkey",
+            s3_secret_key="testsecret",
+            s3_bucket_name="test-bucket",
+        )
+        app = create_app(settings=test_settings)
+
+        from unittest.mock import AsyncMock
+
+        mock_tracker = AsyncMock(spec=LLMCostTracker)
+        app.dependency_overrides[get_cost_tracker] = lambda: mock_tracker
+        assert get_cost_tracker in app.dependency_overrides
+        del app.dependency_overrides[get_cost_tracker]

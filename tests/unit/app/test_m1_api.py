@@ -1,10 +1,10 @@
 """M1 API 엔드포인트 단위 테스트.
 
-GET /api/v1/m1/templates, GET /api/v1/m1/templates/{template_id}를 검증한다.
+GET /api/v1/m1/templates, GET /api/v1/m1/templates/{template_id},
+POST /api/v1/m1/generate, POST /api/v1/m1/seed-data를 검증한다.
 
-Mock 사용: get_db_session (외부 PostgreSQL DB 접근 mock 허용).
-내부 모듈 (TemplateService, Template, APIResponse) — 실제 객체 사용.
-TemplateService를 mock하지 않는다 (내부 모듈 mock 금지).
+Mock 사용: get_db_session, get_autorag_adapter, get_cost_tracker, get_storage_adapter (외부 서비스).
+내부 모듈 (TemplateService, M1Service, Template, APIResponse) — 실제 객체 사용.
 """
 
 from datetime import datetime, timezone
@@ -14,10 +14,25 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies import get_db_session, get_settings
+from app.dependencies import (
+    get_autorag_adapter,
+    get_cost_tracker,
+    get_db_session,
+    get_settings,
+    get_storage_adapter,
+)
 from app.main import create_app
+from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
+from core.middleware.cost_tracker import LLMCostTracker
 from core.models.template import Template
+from core.schemas.test_case import (
+    TestCase,
+    TestCaseExpectedOutput,
+    TestCaseInput,
+    TestType,
+)
 
 
 @pytest.fixture
@@ -209,3 +224,170 @@ class TestGetTemplateAPI:
         assert data["status"] == "error"
         assert "error" in data
         assert data["error"]["code"] == "TEMPLATE_NOT_FOUND"
+
+
+# ==============================================================================
+# POST /api/v1/m1/generate
+# ==============================================================================
+
+
+def _make_client_for_generate(test_settings, template_or_none, autorag_return=None):
+    """generate 엔드포인트용 TestClient를 생성한다."""
+    app = create_app(settings=test_settings)
+
+    mock_session = AsyncMock()
+    mock_session.get.return_value = template_or_none
+
+    mock_autorag = MagicMock(spec=AutoRAGAdapter)
+    mock_autorag.create_qa_data.return_value = "datasets/test/qa.parquet"
+    mock_autorag.parquet_to_testcases.return_value = autorag_return or [
+        TestCase(
+            input=TestCaseInput(query="테스트 질문", context=["문서"]),
+            expected_output=TestCaseExpectedOutput(
+                response="기대 응답", retrieval_gt=["doc_1"]
+            ),
+            test_type=TestType.TESTING,
+        ),
+    ]
+
+    mock_tracker = AsyncMock(spec=LLMCostTracker)
+    mock_tracker.track_call.return_value = MagicMock(estimated_cost_usd=0.05)
+
+    mock_storage = MagicMock(spec=StorageAdapter)
+    mock_storage.download.return_value = b"seed data content"  # S3→bytes 반환 계약 준수
+    mock_storage.default_bucket = "tips-arf2"
+
+    async def override_get_db_session():
+        yield mock_session
+
+    app.dependency_overrides[get_db_session] = override_get_db_session
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_autorag_adapter] = lambda: mock_autorag
+    app.dependency_overrides[get_cost_tracker] = lambda: mock_tracker
+    app.dependency_overrides[get_storage_adapter] = lambda: mock_storage
+
+    return TestClient(app)
+
+
+class TestGenerateAPI:
+    """POST /api/v1/m1/generate 엔드포인트 검증."""
+
+    def test_generate_200(self, test_settings, sample_templates) -> None:
+        """정상 요청: 200 OK."""
+        template = sample_templates[0]
+        client = _make_client_for_generate(test_settings, template)
+        response = client.post(
+            "/api/v1/m1/generate",
+            json={
+                "template_id": str(template.id),
+                "test_type": "testing",
+                "num_questions": 10,
+                "seed_data_path": "datasets/test/seed.txt",
+            },
+        )
+        assert response.status_code == 200
+
+    def test_generate_apiresponse_format(self, test_settings, sample_templates) -> None:
+        """APIResponse 형식으로 GenerationResponse를 반환한다."""
+        template = sample_templates[0]
+        client = _make_client_for_generate(test_settings, template)
+        response = client.post(
+            "/api/v1/m1/generate",
+            json={
+                "template_id": str(template.id),
+                "test_type": "testing",
+                "num_questions": 10,
+                "seed_data_path": "datasets/test/seed.txt",
+            },
+        )
+        data = response.json()
+        assert data["status"] == "success"
+        assert "data" in data
+        assert "test_cases" in data["data"]
+        assert "total_generated" in data["data"]
+
+    def test_generate_validation_error(self, test_settings, sample_templates) -> None:
+        """num_questions 범위 초과 시 422 Validation Error."""
+        template = sample_templates[0]
+        client = _make_client_for_generate(test_settings, template)
+        response = client.post(
+            "/api/v1/m1/generate",
+            json={
+                "template_id": str(template.id),
+                "test_type": "testing",
+                "num_questions": 9999,
+                "seed_data_path": "datasets/test/seed.txt",
+            },
+        )
+        assert response.status_code == 422
+
+    def test_generate_template_not_found(self, test_settings) -> None:
+        """존재하지 않는 template_id 시 에러 응답."""
+        client = _make_client_for_generate(test_settings, None)
+        response = client.post(
+            "/api/v1/m1/generate",
+            json={
+                "template_id": str(uuid4()),
+                "test_type": "testing",
+                "num_questions": 10,
+                "seed_data_path": "datasets/test/seed.txt",
+            },
+        )
+        assert response.status_code == 400
+        data = response.json()
+        assert data["status"] == "error"
+        assert data["error"]["code"] == "TEMPLATE_NOT_FOUND"
+
+
+# ==============================================================================
+# POST /api/v1/m1/seed-data
+# ==============================================================================
+
+
+def _make_client_for_seed_data(test_settings, upload_return="datasets/upload/test.txt"):
+    """seed-data 엔드포인트용 TestClient를 생성한다."""
+    app = create_app(settings=test_settings)
+
+    mock_storage = MagicMock(spec=StorageAdapter)
+    mock_storage.upload.return_value = upload_return
+
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_storage_adapter] = lambda: mock_storage
+
+    return TestClient(app)
+
+
+class TestSeedDataAPI:
+    """POST /api/v1/m1/seed-data 시드 데이터 업로드 검증."""
+
+    def test_upload_normal(self, test_settings) -> None:
+        """정상 파일 업로드 시 S3 경로가 응답에 포함된다."""
+        client = _make_client_for_seed_data(test_settings)
+        response = client.post(
+            "/api/v1/m1/seed-data",
+            files={"file": ("test.txt", b"test content", "text/plain")},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "success"
+        assert "s3_path" in data["data"]
+
+    def test_upload_unsupported_extension(self, test_settings) -> None:
+        """지원하지 않는 확장자 시 에러 응답."""
+        client = _make_client_for_seed_data(test_settings)
+        response = client.post(
+            "/api/v1/m1/seed-data",
+            files={"file": ("test.exe", b"binary content", "application/octet-stream")},
+        )
+        assert response.status_code == 400
+        data = response.json()
+        assert data["status"] == "error"
+
+    def test_upload_pdf_supported(self, test_settings) -> None:
+        """PDF 확장자는 지원된다."""
+        client = _make_client_for_seed_data(test_settings)
+        response = client.post(
+            "/api/v1/m1/seed-data",
+            files={"file": ("document.pdf", b"pdf content", "application/pdf")},
+        )
+        assert response.status_code == 200

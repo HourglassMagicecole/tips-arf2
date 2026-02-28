@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 2 (M1 합성데이터 생성 모듈) |
-| Story | Story 2.2 (Agent 유형별 템플릿 및 테스트 타입 관리) |
-| Step | Story 완료 정리 |
-| 상태 | Step 4 완료 — 이슈 1,2 수정, Spot Check 통과, Approved |
-| 다음 액션 | Story 완료 정리 체크리스트 → 다음 Story 2.3 |
-| 최종 갱신 | 2026-02-28 |
+| Story | Story 2.3 (M1 서비스 레이어 — 합성 데이터 생성 파이프라인 오케스트레이션) |
+| Step | Story 완료 → 다음 Story 준비 |
+| 상태 | Story 2.3 완료 (done) — Step 4 수정 5건 Approved |
+| 다음 액션 | Story 2.4 착수 (Step 1: SM 스토리 파일 생성) |
+| 최종 갱신 | 2026-03-01 |
 
 ---
 
@@ -145,3 +145,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:1, M:2), 이슈 1,2 수용 / 이슈 3 거부 — 2026-03-01
 - [x] Step 4: 코드 리뷰 수정 — 이슈 1(TestType enum), 이슈 2(DB 예외 변환) 수정, Spot Check Approved — 2026-03-01
 - [x] **Story 2.2 완료 (done)** — 2026-03-01
+
+#### Story 2.3: LLM 기반 합성 테스트케이스 생성 (단건)
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(5건: H3,M2) → 수정 5건 → 사용자 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 2파일 56개 테스트 (AC-1~4 + DI), RED 확인 (5F/50S/1P), 린트 통과 — 2026-03-01
+- [x] Step 2: Dev 구현 완료 — 1550 passed (Docker 제외), 97.26% cov, 인수 56/56, 단위 58, Spot Check 통과 — 2026-03-01
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (88/100, B+), P0 없음, P1 권장 3건 — 2026-03-01
+- [x] Step 3: 외부 코드 리뷰 — v1 CR(H:3, M:4), 수용 4건+부분수용 1건+거부 2건 — 2026-03-01
+- [x] Step 4: 코드 리뷰 수정 — 이슈 1+3+5+6+7 수정 (Dev A+B 병렬), 1552 passed, 97.19% cov → Approved — 2026-03-01
+- [x] **Story 2.3 완료 (done)** — 2026-03-01
