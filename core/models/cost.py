@@ -43,9 +43,7 @@ class LLMCostRecord(TimestampMixin, Base):
 
     __tablename__ = "llm_cost_tracking"
 
-    pipeline_run_id: Mapped[UUID | None] = mapped_column(
-        Uuid, nullable=True, index=True
-    )
+    pipeline_run_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True, index=True)
     module: Mapped[str] = mapped_column(String(50), nullable=False)
     operation: Mapped[str] = mapped_column(String(100), nullable=False)
     provider: Mapped[str] = mapped_column(String(50), nullable=False)

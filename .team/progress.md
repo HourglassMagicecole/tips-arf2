@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 2 (M1 합성데이터 생성 모듈) |
-| Story | Story 2.1 (AutoRAG 어댑터 구현) |
-| Step | Story 완료 → 다음 Story 준비 |
-| 상태 | Story 2.1 Approved, Story 2.2 착수 대기 |
-| 다음 액션 | Story 2.2 SM 스토리 파일 생성 (Step 1) |
+| Story | Story 2.2 (Agent 유형별 템플릿 및 테스트 타입 관리) |
+| Step | Story 완료 정리 |
+| 상태 | Step 4 완료 — 이슈 1,2 수정, Spot Check 통과, Approved |
+| 다음 액션 | Story 완료 정리 체크리스트 → 다음 Story 2.3 |
 | 최종 갱신 | 2026-02-28 |
 
 ---
@@ -136,3 +136,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:3, M:1), 이슈 1,2 거부 / 이슈 3,4 수용 → Step 4 수정 — 2026-02-28
 - [x] Step 4: 코드 리뷰 수정 — 이슈 3(DI 테스트 3건 추가), 이슈 4(suppress→mock_open 12곳) → 리더 Approved — 2026-02-28
 - [x] **Story 2.1 완료 (done)** — 2026-02-28
+
+#### Story 2.2: Agent 유형별 템플릿 및 테스트 타입 관리
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(4건: H2,M2) → 수정 4건 → 사용자 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 인수 테스트 4파일 (112개, 1,659줄), RED 확인, 린트 통과 — 2026-02-28
+- [x] Step 2: Dev 구현 — 1437 passed, 인수 112/112, 96.97% cov, 신규 12/수정 5 파일 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (91/100, A), Critical 없음, P2-P3 권장 4건 — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — CR (H:1, M:2), 이슈 1,2 수용 / 이슈 3 거부 — 2026-03-01
+- [x] Step 4: 코드 리뷰 수정 — 이슈 1(TestType enum), 이슈 2(DB 예외 변환) 수정, Spot Check Approved — 2026-03-01
+- [x] **Story 2.2 완료 (done)** — 2026-03-01

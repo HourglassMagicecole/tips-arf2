@@ -73,9 +73,7 @@ async def measure_time(operation: str, category: str = "system"):
         )
 
 
-def measure_performance(
-    operation: str, category: str = "system"
-) -> Any:
+def measure_performance(operation: str, category: str = "system") -> Any:
     """함수 실행 시간을 자동 측정하는 데코레이터.
 
     동기 함수와 비동기 함수 모두 지원한다.

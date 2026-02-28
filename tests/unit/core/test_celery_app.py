@@ -253,7 +253,9 @@ class TestDummyTaskDirectCall:
             ("pipeline.dummy", "pipeline.dummy", "default"),
         ],
     )
-    def test_dummy_task_returns_dict_with_identity(self, task_name: str, expected_task: str, expected_queue: str) -> None:
+    def test_dummy_task_returns_dict_with_identity(
+        self, task_name: str, expected_task: str, expected_queue: str
+    ) -> None:
         from core.tasks.celery_app import celery_app
 
         task = celery_app.tasks[task_name]

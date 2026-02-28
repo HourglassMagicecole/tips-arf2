@@ -165,51 +165,33 @@ class TestAC2TestcasesToParquet:
             sig.return_annotation is str or sig.return_annotation == "str"
         ), f"Return type should be str, got {sig.return_annotation}"
 
-    def test_ac2_returns_s3_path(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_returns_s3_path(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: testcases_to_parquet이 S3 경로(문자열)를 반환한다."""
-        result = autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        result = autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         assert isinstance(result, str)
         assert len(result) > 0
 
-    def test_ac2_calls_storage_upload(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_calls_storage_upload(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: StorageAdapter.upload가 올바르게 호출된다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         mock_storage_adapter.upload.assert_called_once()
         call_args = mock_storage_adapter.upload.call_args
         # 첫 번째 인자: bucket (default_bucket)
         assert call_args[0][0] == "test-bucket" or call_args.kwargs.get("bucket") == "test-bucket"
 
-    def test_ac2_upload_uses_default_bucket(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_upload_uses_default_bucket(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: 업로드 시 생성자의 default_bucket을 사용한다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         # bucket은 항상 self.default_bucket ("test-bucket")
         args = call_args[0] if call_args[0] else ()
         kwargs = call_args[1] if call_args[1] else {}
         bucket_used = args[0] if len(args) > 0 else kwargs.get("bucket", "")
-        assert bucket_used == "test-bucket", (
-            f"Should use default_bucket 'test-bucket', got '{bucket_used}'"
-        )
+        assert bucket_used == "test-bucket", f"Should use default_bucket 'test-bucket', got '{bucket_used}'"
 
-    def test_ac2_upload_data_is_parquet_bytes(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_upload_data_is_parquet_bytes(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: 업로드되는 데이터가 유효한 Parquet 바이트이다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         # 세 번째 인자: data (parquet bytes)
         args = call_args[0] if call_args[0] else ()
@@ -218,13 +200,9 @@ class TestAC2TestcasesToParquet:
         df = pd.read_parquet(io.BytesIO(data))
         assert isinstance(df, pd.DataFrame)
 
-    def test_ac2_parquet_has_correct_columns(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_parquet_has_correct_columns(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: 생성된 Parquet에 qid, query, retrieval_gt, generation_gt 컬럼이 존재한다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -235,13 +213,9 @@ class TestAC2TestcasesToParquet:
             set(df.columns)
         ), f"Columns should include {expected_columns}, got {set(df.columns)}"
 
-    def test_ac2_qid_maps_from_test_case_id(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_qid_maps_from_test_case_id(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: TestCase.id가 qid로 매핑된다 (str 변환)."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -250,13 +224,9 @@ class TestAC2TestcasesToParquet:
         for i, tc in enumerate(sample_test_cases):
             assert df.iloc[i]["qid"] == str(tc.id)
 
-    def test_ac2_query_maps_from_input_query(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_query_maps_from_input_query(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: TestCase.input.query가 query로 매핑된다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -269,9 +239,7 @@ class TestAC2TestcasesToParquet:
         self, autorag_adapter, sample_test_cases, mock_storage_adapter
     ) -> None:
         """AC-2: retrieval_gt가 2D 리스트로 래핑된다 ([retrieval_gt])."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -286,13 +254,9 @@ class TestAC2TestcasesToParquet:
         inner = row0_gt[0]
         assert list(inner) == ["doc_1", "doc_2"]
 
-    def test_ac2_generation_gt_wrapped_as_list(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_generation_gt_wrapped_as_list(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: generation_gt가 리스트로 래핑된다 ([response])."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -326,17 +290,11 @@ class TestAC2TestcasesToParquet:
             details={"original_error": "connection error"},
         )
         with pytest.raises(DataGenerationError):
-            autorag_adapter.testcases_to_parquet(
-                sample_test_cases, "datasets/test/qa.parquet"
-            )
+            autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
 
-    def test_ac2_row_count_matches_input(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac2_row_count_matches_input(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-2: 생성된 DataFrame 행 수가 입력 TestCase 수와 일치한다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -368,9 +326,7 @@ class TestAC3ParquetToTestcases:
         params = list(sig.parameters.keys())
         assert "path" in params, "parquet_to_testcases must accept 'path'"
 
-    def test_ac3_returns_list_of_testcases(
-        self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter
-    ) -> None:
+    def test_ac3_returns_list_of_testcases(self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter) -> None:
         """AC-3: parquet_to_testcases가 TestCase 리스트를 반환한다."""
         mock_storage_adapter.download.return_value = qa_parquet_bytes
 
@@ -378,9 +334,7 @@ class TestAC3ParquetToTestcases:
         assert isinstance(result, list)
         assert all(isinstance(tc, TestCase) for tc in result)
 
-    def test_ac3_correct_number_of_testcases(
-        self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter
-    ) -> None:
+    def test_ac3_correct_number_of_testcases(self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter) -> None:
         """AC-3: 반환된 TestCase 수가 Parquet 행 수와 일치한다."""
         mock_storage_adapter.download.return_value = qa_parquet_bytes
 
@@ -388,9 +342,7 @@ class TestAC3ParquetToTestcases:
         df = pd.read_parquet(io.BytesIO(qa_parquet_bytes))
         assert len(result) == len(df)
 
-    def test_ac3_query_mapped_correctly(
-        self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter
-    ) -> None:
+    def test_ac3_query_mapped_correctly(self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter) -> None:
         """AC-3: query가 TestCase.input.query로 올바르게 매핑된다."""
         mock_storage_adapter.download.return_value = qa_parquet_bytes
 
@@ -400,9 +352,7 @@ class TestAC3ParquetToTestcases:
         for i, tc in enumerate(result):
             assert tc.input.query == df.iloc[i]["query"]
 
-    def test_ac3_qid_mapped_to_uuid_id(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_qid_mapped_to_uuid_id(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: UUID 형식의 qid가 TestCase.id (UUID)로 매핑된다."""
         test_uuid = uuid4()
         df = pd.DataFrame(
@@ -420,9 +370,7 @@ class TestAC3ParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].id == test_uuid
 
-    def test_ac3_non_uuid_qid_generates_new_uuid(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_non_uuid_qid_generates_new_uuid(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: UUID 형식이 아닌 qid는 새 UUID를 생성한다."""
         df = pd.DataFrame(
             {
@@ -439,9 +387,7 @@ class TestAC3ParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert isinstance(result[0].id, UUID)
 
-    def test_ac3_retrieval_gt_flattened_from_2d_to_1d(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_retrieval_gt_flattened_from_2d_to_1d(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: retrieval_gt가 2D 리스트에서 1D 리스트로 평탄화된다."""
         df = pd.DataFrame(
             {
@@ -458,9 +404,7 @@ class TestAC3ParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].expected_output.retrieval_gt == ["doc_a", "doc_b"]
 
-    def test_ac3_retrieval_gt_empty_list_handled(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_retrieval_gt_empty_list_handled(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: 빈 retrieval_gt가 올바르게 처리된다."""
         df = pd.DataFrame(
             {
@@ -477,9 +421,7 @@ class TestAC3ParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].expected_output.retrieval_gt == []
 
-    def test_ac3_generation_gt_first_element_extracted(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_generation_gt_first_element_extracted(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: generation_gt 리스트에서 첫 번째 요소가 response로 추출된다."""
         df = pd.DataFrame(
             {
@@ -496,9 +438,7 @@ class TestAC3ParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].expected_output.response == "첫 번째 응답"
 
-    def test_ac3_generation_gt_multiple_values_uses_first(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_generation_gt_multiple_values_uses_first(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: generation_gt에 복수 값이 있으면 첫 번째만 사용한다."""
         df = pd.DataFrame(
             {
@@ -515,9 +455,7 @@ class TestAC3ParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].expected_output.response == "첫 번째 응답"
 
-    def test_ac3_default_test_type_is_testing(
-        self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter
-    ) -> None:
+    def test_ac3_default_test_type_is_testing(self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter) -> None:
         """AC-3: 변환된 TestCase의 test_type이 TestType.TESTING이다."""
         mock_storage_adapter.download.return_value = qa_parquet_bytes
 
@@ -535,9 +473,7 @@ class TestAC3ParquetToTestcases:
         for tc in result:
             assert tc.validation_status == ValidationStatus.PENDING
 
-    def test_ac3_download_uses_default_bucket(
-        self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter
-    ) -> None:
+    def test_ac3_download_uses_default_bucket(self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter) -> None:
         """AC-3: 다운로드 시 생성자의 default_bucket을 사용한다."""
         mock_storage_adapter.download.return_value = qa_parquet_bytes
 
@@ -548,9 +484,7 @@ class TestAC3ParquetToTestcases:
         bucket_used = args[0] if len(args) > 0 else kwargs.get("bucket", "")
         assert bucket_used == "test-bucket"
 
-    def test_ac3_download_failure_raises_data_generation_error(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_download_failure_raises_data_generation_error(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: S3 다운로드 실패 시 DataGenerationError가 발생한다."""
         from core.exceptions import StorageError
 
@@ -562,9 +496,7 @@ class TestAC3ParquetToTestcases:
         with pytest.raises(DataGenerationError):
             autorag_adapter.parquet_to_testcases("nonexistent/qa.parquet")
 
-    def test_ac3_invalid_parquet_missing_columns_raises_error(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac3_invalid_parquet_missing_columns_raises_error(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-3: 필수 컬럼이 누락된 Parquet 시 DataGenerationError가 발생한다."""
         # qid, query만 있고 retrieval_gt, generation_gt 누락
         df = pd.DataFrame({"qid": ["id1"], "query": ["질문"]})
@@ -575,14 +507,10 @@ class TestAC3ParquetToTestcases:
         with pytest.raises(DataGenerationError):
             autorag_adapter.parquet_to_testcases("test/invalid.parquet")
 
-    def test_ac3_roundtrip_conversion(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac3_roundtrip_conversion(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-3 + AC-2: testcases_to_parquet → parquet_to_testcases 라운드트립이 올바르다."""
         # Step 1: TestCase → Parquet
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/roundtrip/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/roundtrip/qa.parquet")
         # upload로 전달된 parquet bytes를 가져온다
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
@@ -615,9 +543,7 @@ class TestAC6ParquetSchemaCompatibility:
     Then: qa.parquet 컬럼 스키마(qid, query, retrieval_gt, generation_gt)가 올바르게 파싱된다
     """
 
-    def test_ac6_autorag_format_fixture_parseable(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac6_autorag_format_fixture_parseable(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-6: AutoRAG qa.parquet 형식 fixture가 parquet_to_testcases로 파싱 가능하다."""
         # AutoRAG 실제 출력을 모방한 DataFrame
         df = pd.DataFrame(
@@ -655,9 +581,7 @@ class TestAC6ParquetSchemaCompatibility:
         self, autorag_adapter, sample_test_cases, mock_storage_adapter
     ) -> None:
         """AC-6: testcases_to_parquet으로 생성된 Parquet에 필수 컬럼이 모두 존재한다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -667,13 +591,9 @@ class TestAC6ParquetSchemaCompatibility:
         for col in required_columns:
             assert col in df.columns, f"Column '{col}' must be present in qa.parquet"
 
-    def test_ac6_qid_column_is_string_type(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac6_qid_column_is_string_type(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-6: qid 컬럼이 string 타입이다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -682,13 +602,9 @@ class TestAC6ParquetSchemaCompatibility:
         # pandas 2.x + pyarrow may use StringDtype instead of object
         assert pd.api.types.is_string_dtype(df["qid"]), f"qid should be string type, got {df['qid'].dtype}"
 
-    def test_ac6_query_column_is_string_type(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_ac6_query_column_is_string_type(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """AC-6: query 컬럼이 string 타입이다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         args = call_args[0] if call_args[0] else ()
         data = args[2] if len(args) > 2 else call_args[1].get("data", b"")
@@ -697,9 +613,7 @@ class TestAC6ParquetSchemaCompatibility:
         # pandas 2.x + pyarrow may use StringDtype instead of object
         assert pd.api.types.is_string_dtype(df["query"]), f"query should be string type, got {df['query'].dtype}"
 
-    def test_ac6_autorag_non_uuid_qid_format_handled(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac6_autorag_non_uuid_qid_format_handled(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-6: AutoRAG 자체 생성 데이터의 비-UUID qid 형식도 파싱 가능하다."""
         df = pd.DataFrame(
             {

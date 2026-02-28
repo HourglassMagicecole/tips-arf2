@@ -149,60 +149,38 @@ class TestTestcasesToParquet:
 
     def test_returns_s3_path(self, autorag_adapter, sample_test_cases) -> None:
         """S3 경로(path)를 반환한다."""
-        result = autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        result = autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         assert result == "datasets/test/qa.parquet"
 
-    def test_calls_storage_upload(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_calls_storage_upload(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """StorageAdapter.upload가 호출된다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         mock_storage_adapter.upload.assert_called_once()
 
-    def test_upload_uses_default_bucket(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_upload_uses_default_bucket(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """upload에 default_bucket이 전달된다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         call_args = mock_storage_adapter.upload.call_args
         assert call_args[0][0] == "test-bucket"
 
-    def test_correct_columns(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_correct_columns(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """Parquet에 qid, query, retrieval_gt, generation_gt 컬럼이 존재한다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         data = mock_storage_adapter.upload.call_args[0][2]
         df = pd.read_parquet(io.BytesIO(data))
         assert set(df.columns) == {"qid", "query", "retrieval_gt", "generation_gt"}
 
-    def test_qid_mapping(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_qid_mapping(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """TestCase.id → qid (str 변환)."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         data = mock_storage_adapter.upload.call_args[0][2]
         df = pd.read_parquet(io.BytesIO(data))
         for i, tc in enumerate(sample_test_cases):
             assert df.iloc[i]["qid"] == str(tc.id)
 
-    def test_retrieval_gt_2d_list(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_retrieval_gt_2d_list(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """retrieval_gt가 2D 리스트로 래핑된다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         data = mock_storage_adapter.upload.call_args[0][2]
         df = pd.read_parquet(io.BytesIO(data))
         row0_gt = _to_python_list(df.iloc[0]["retrieval_gt"])
@@ -210,13 +188,9 @@ class TestTestcasesToParquet:
         assert isinstance(row0_gt[0], list)
         assert row0_gt[0] == ["doc_1", "doc_2"]
 
-    def test_generation_gt_list(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_generation_gt_list(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """generation_gt가 리스트로 래핑된다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         data = mock_storage_adapter.upload.call_args[0][2]
         df = pd.read_parquet(io.BytesIO(data))
         row0_gen = _to_python_list(df.iloc[0]["generation_gt"])
@@ -230,9 +204,7 @@ class TestTestcasesToParquet:
         df = pd.read_parquet(io.BytesIO(data))
         assert len(df) == 0
 
-    def test_upload_failure_raises_error(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_upload_failure_raises_error(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """S3 업로드 실패 시 DataGenerationError가 발생한다."""
         from core.exceptions import StorageError
 
@@ -242,17 +214,11 @@ class TestTestcasesToParquet:
             details={"original_error": "conn error"},
         )
         with pytest.raises(DataGenerationError):
-            autorag_adapter.testcases_to_parquet(
-                sample_test_cases, "datasets/test/qa.parquet"
-            )
+            autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
 
-    def test_row_count_matches(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_row_count_matches(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """DataFrame 행 수가 입력 TestCase 수와 일치한다."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/test/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/test/qa.parquet")
         data = mock_storage_adapter.upload.call_args[0][2]
         df = pd.read_parquet(io.BytesIO(data))
         assert len(df) == len(sample_test_cases)
@@ -272,9 +238,7 @@ class TestParquetToTestcases:
         df.to_parquet(buffer, index=False, engine="pyarrow")
         return buffer.getvalue()
 
-    def test_returns_list_of_testcases(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_returns_list_of_testcases(self, autorag_adapter, mock_storage_adapter) -> None:
         """TestCase 리스트를 반환한다."""
         df = pd.DataFrame(
             {
@@ -332,9 +296,7 @@ class TestParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].id == test_uuid
 
-    def test_non_uuid_qid_generates_new_uuid(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_non_uuid_qid_generates_new_uuid(self, autorag_adapter, mock_storage_adapter) -> None:
         """비-UUID qid → 새 UUID 생성."""
         df = pd.DataFrame(
             {
@@ -348,9 +310,7 @@ class TestParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert isinstance(result[0].id, UUID)
 
-    def test_retrieval_gt_flattened(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_retrieval_gt_flattened(self, autorag_adapter, mock_storage_adapter) -> None:
         """retrieval_gt 2D → 1D 평탄화."""
         df = pd.DataFrame(
             {
@@ -378,9 +338,7 @@ class TestParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].expected_output.retrieval_gt == []
 
-    def test_generation_gt_first_element(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_generation_gt_first_element(self, autorag_adapter, mock_storage_adapter) -> None:
         """generation_gt 리스트에서 첫 번째 요소 추출."""
         df = pd.DataFrame(
             {
@@ -394,9 +352,7 @@ class TestParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].expected_output.response == "첫 번째 응답"
 
-    def test_generation_gt_multiple_values_uses_first(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_generation_gt_multiple_values_uses_first(self, autorag_adapter, mock_storage_adapter) -> None:
         """generation_gt 다중값 → 첫 번째만 사용."""
         df = pd.DataFrame(
             {
@@ -424,9 +380,7 @@ class TestParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].test_type == TestType.TESTING
 
-    def test_default_validation_status(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_default_validation_status(self, autorag_adapter, mock_storage_adapter) -> None:
         """기본 validation_status는 ValidationStatus.PENDING."""
         df = pd.DataFrame(
             {
@@ -440,9 +394,7 @@ class TestParquetToTestcases:
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].validation_status == ValidationStatus.PENDING
 
-    def test_download_uses_default_bucket(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_download_uses_default_bucket(self, autorag_adapter, mock_storage_adapter) -> None:
         """download에 default_bucket이 전달된다."""
         df = pd.DataFrame(
             {
@@ -456,9 +408,7 @@ class TestParquetToTestcases:
         autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert mock_storage_adapter.download.call_args[0][0] == "test-bucket"
 
-    def test_download_failure_raises_error(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_download_failure_raises_error(self, autorag_adapter, mock_storage_adapter) -> None:
         """S3 다운로드 실패 시 DataGenerationError."""
         from core.exceptions import StorageError
 
@@ -470,22 +420,16 @@ class TestParquetToTestcases:
         with pytest.raises(DataGenerationError):
             autorag_adapter.parquet_to_testcases("test/qa.parquet")
 
-    def test_missing_columns_raises_error(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_missing_columns_raises_error(self, autorag_adapter, mock_storage_adapter) -> None:
         """필수 컬럼 누락 시 DataGenerationError."""
         df = pd.DataFrame({"qid": ["id1"], "query": ["질문"]})
         mock_storage_adapter.download.return_value = self._make_parquet_bytes(df)
         with pytest.raises(DataGenerationError):
             autorag_adapter.parquet_to_testcases("test/invalid.parquet")
 
-    def test_roundtrip(
-        self, autorag_adapter, sample_test_cases, mock_storage_adapter
-    ) -> None:
+    def test_roundtrip(self, autorag_adapter, sample_test_cases, mock_storage_adapter) -> None:
         """testcases_to_parquet → parquet_to_testcases 라운드트립."""
-        autorag_adapter.testcases_to_parquet(
-            sample_test_cases, "datasets/rt/qa.parquet"
-        )
+        autorag_adapter.testcases_to_parquet(sample_test_cases, "datasets/rt/qa.parquet")
         parquet_bytes = mock_storage_adapter.upload.call_args[0][2]
         mock_storage_adapter.download.return_value = parquet_bytes
 
@@ -498,9 +442,7 @@ class TestParquetToTestcases:
             assert conv.expected_output.response == orig.expected_output.response
             assert conv.expected_output.retrieval_gt == orig.expected_output.retrieval_gt
 
-    def test_ac6_fixture_verification(
-        self, autorag_adapter, mock_storage_adapter
-    ) -> None:
+    def test_ac6_fixture_verification(self, autorag_adapter, mock_storage_adapter) -> None:
         """AC-6: AutoRAG qa.parquet fixture 파싱 검증."""
         df = pd.DataFrame(
             {
@@ -660,21 +602,15 @@ class TestCreateQAData:
         call_args = mock_chunker.start_chunking.call_args
         assert call_args[0][0] == qa_config.chunk_config_path
 
-    def test_parser_exception_raises_data_generation_error(
-        self, autorag_adapter, qa_config
-    ) -> None:
+    def test_parser_exception_raises_data_generation_error(self, autorag_adapter, qa_config) -> None:
         """Parser 예외 → DataGenerationError."""
-        with patch(
-            "core.adapters.autorag_adapter.Parser", create=True
-        ) as mock_parser_cls:
+        with patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls:
             mock_parser_cls.side_effect = RuntimeError("Parser init failed")
             with pytest.raises(DataGenerationError) as exc_info:
                 autorag_adapter.create_qa_data(qa_config)
             assert "AUTORAG" in exc_info.value.error_code
 
-    def test_chunker_exception_raises_data_generation_error(
-        self, autorag_adapter, qa_config
-    ) -> None:
+    def test_chunker_exception_raises_data_generation_error(self, autorag_adapter, qa_config) -> None:
         """Chunker 예외 → DataGenerationError."""
         with (
             patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls,

@@ -164,9 +164,7 @@ class TestAC4CreateQAData:
         if call_args[0]:
             assert qa_creation_config.data_path_glob in call_args[0]
         else:
-            assert (
-                call_args.kwargs.get("data_path_glob") == qa_creation_config.data_path_glob
-            )
+            assert call_args.kwargs.get("data_path_glob") == qa_creation_config.data_path_glob
 
     @patch("core.adapters.autorag_adapter.Chunker", create=True)
     @patch("core.adapters.autorag_adapter.Parser", create=True)
@@ -245,9 +243,7 @@ class TestAC4CreateQAData:
         else:
             assert qa_creation_config.chunk_config_path in str(call_args)
 
-    def test_ac4_returns_s3_path_string(
-        self, autorag_adapter, qa_creation_config, mock_storage_adapter
-    ) -> None:
+    def test_ac4_returns_s3_path_string(self, autorag_adapter, qa_creation_config, mock_storage_adapter) -> None:
         """AC-4: create_qa_data가 S3 경로 문자열을 반환한다."""
         with (
             patch("core.adapters.autorag_adapter.Parser", create=True),
@@ -259,22 +255,16 @@ class TestAC4CreateQAData:
             assert len(result) > 0
             mock_storage_adapter.upload.assert_called_once()
 
-    def test_ac4_parser_exception_raises_data_generation_error(
-        self, autorag_adapter, qa_creation_config
-    ) -> None:
+    def test_ac4_parser_exception_raises_data_generation_error(self, autorag_adapter, qa_creation_config) -> None:
         """AC-4: Parser 단계에서 예외 발생 시 DataGenerationError로 변환된다."""
-        with patch(
-            "core.adapters.autorag_adapter.Parser", create=True
-        ) as mock_parser_cls:
+        with patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls:
             mock_parser_cls.side_effect = RuntimeError("Parser initialization failed")
 
             with pytest.raises(DataGenerationError) as exc_info:
                 autorag_adapter.create_qa_data(qa_creation_config)
             assert "AUTORAG" in exc_info.value.error_code
 
-    def test_ac4_chunker_exception_raises_data_generation_error(
-        self, autorag_adapter, qa_creation_config
-    ) -> None:
+    def test_ac4_chunker_exception_raises_data_generation_error(self, autorag_adapter, qa_creation_config) -> None:
         """AC-4: Chunker 단계에서 예외 발생 시 DataGenerationError로 변환된다."""
         with (
             patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls,
@@ -287,22 +277,16 @@ class TestAC4CreateQAData:
                 autorag_adapter.create_qa_data(qa_creation_config)
             assert "AUTORAG" in exc_info.value.error_code
 
-    def test_ac4_qa_creation_config_optional_paths_none(
-        self, autorag_adapter, qa_creation_config_minimal
-    ) -> None:
+    def test_ac4_qa_creation_config_optional_paths_none(self, autorag_adapter, qa_creation_config_minimal) -> None:
         """AC-4: parse_config_path, chunk_config_path가 None이면 기본 설정 사용."""
         assert qa_creation_config_minimal.parse_config_path is None
         assert qa_creation_config_minimal.chunk_config_path is None
 
-    def test_ac4_qa_creation_config_default_qa_size(
-        self, qa_creation_config_minimal
-    ) -> None:
+    def test_ac4_qa_creation_config_default_qa_size(self, qa_creation_config_minimal) -> None:
         """AC-4: qa_size 기본값이 100이다."""
         assert qa_creation_config_minimal.qa_size == 100
 
-    def test_ac4_qa_creation_config_default_lang(
-        self, qa_creation_config_minimal
-    ) -> None:
+    def test_ac4_qa_creation_config_default_lang(self, qa_creation_config_minimal) -> None:
         """AC-4: lang 기본값이 'ko'이다."""
         assert qa_creation_config_minimal.lang == "ko"
 
@@ -328,16 +312,14 @@ class TestAC4CreateQAData:
                 autorag_adapter.create_qa_data(qa_creation_config)
 
             # 파싱이 청킹보다 먼저 호출되어야 한다
-            assert "parse" in call_order and "chunk" in call_order, (
-                f"Both parse and chunk must be called, got: {call_order}"
-            )
-            assert call_order.index("parse") < call_order.index("chunk"), (
-                f"Parse must come before chunk, got order: {call_order}"
-            )
+            assert (
+                "parse" in call_order and "chunk" in call_order
+            ), f"Both parse and chunk must be called, got: {call_order}"
+            assert call_order.index("parse") < call_order.index(
+                "chunk"
+            ), f"Parse must come before chunk, got order: {call_order}"
 
-    def test_ac4_upload_called_after_pipeline(
-        self, autorag_adapter, qa_creation_config, mock_storage_adapter
-    ) -> None:
+    def test_ac4_upload_called_after_pipeline(self, autorag_adapter, qa_creation_config, mock_storage_adapter) -> None:
         """AC-4: 파이프라인 완료 후 S3 업로드가 호출된다."""
         with (
             patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls,

@@ -1,10 +1,11 @@
 """API v1 라우터 통합.
 
 각 모듈별 서브 라우터를 v1 라우터에 포함한다.
-현재는 구조만 준비하고, 실제 엔드포인트는 후속 Story에서 구현한다.
 """
 
 from fastapi import APIRouter
+
+from app.api.v1.m1 import router as m1_router
 
 v1_router = APIRouter()
 
@@ -15,17 +16,18 @@ async def api_v1_root() -> dict:
     return {"api": "v1"}
 
 
+# M1 모듈 라우터 (Story 2.2)
+v1_router.include_router(m1_router, prefix="/m1", tags=["m1"])
+
 # 후속 Story에서 각 모듈 라우터를 여기에 include한다:
 # from app.api.v1.transfer import router as transfer_router
 # from app.api.v1.pipeline import router as pipeline_router
-# from app.api.v1.m1 import router as m1_router
 # from app.api.v1.m2 import router as m2_router
 # from app.api.v1.m3 import router as m3_router
 # from app.api.v1.settings import router as settings_router
 #
 # v1_router.include_router(transfer_router, prefix="/transfer", tags=["transfer"])
 # v1_router.include_router(pipeline_router, prefix="/pipeline", tags=["pipeline"])
-# v1_router.include_router(m1_router, prefix="/m1", tags=["m1"])
 # v1_router.include_router(m2_router, prefix="/m2", tags=["m2"])
 # v1_router.include_router(m3_router, prefix="/m3", tags=["m3"])
 # v1_router.include_router(settings_router, prefix="/settings", tags=["settings"])

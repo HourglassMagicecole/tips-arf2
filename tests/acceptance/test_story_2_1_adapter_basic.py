@@ -163,12 +163,10 @@ class TestAC1AutoRAGAdapterClass:
         for py_file in modules_dir.rglob("*.py"):
             content = py_file.read_text()
             assert "import autorag" not in content, (
-                f"{py_file.relative_to(PROJECT_ROOT)} must NOT import autorag "
-                f"(fatal_implications #1)"
+                f"{py_file.relative_to(PROJECT_ROOT)} must NOT import autorag " f"(fatal_implications #1)"
             )
             assert "from autorag" not in content, (
-                f"{py_file.relative_to(PROJECT_ROOT)} must NOT import from autorag "
-                f"(fatal_implications #1)"
+                f"{py_file.relative_to(PROJECT_ROOT)} must NOT import from autorag " f"(fatal_implications #1)"
             )
 
     def test_ac1_no_pandas_import_in_modules(self) -> None:
@@ -179,12 +177,12 @@ class TestAC1AutoRAGAdapterClass:
 
         for py_file in modules_dir.rglob("*.py"):
             content = py_file.read_text()
-            assert "import pandas" not in content, (
-                f"{py_file.relative_to(PROJECT_ROOT)} must NOT import pandas directly"
-            )
-            assert "from pandas" not in content, (
-                f"{py_file.relative_to(PROJECT_ROOT)} must NOT import from pandas directly"
-            )
+            assert (
+                "import pandas" not in content
+            ), f"{py_file.relative_to(PROJECT_ROOT)} must NOT import pandas directly"
+            assert (
+                "from pandas" not in content
+            ), f"{py_file.relative_to(PROJECT_ROOT)} must NOT import from pandas directly"
 
     def test_ac1_qa_creation_config_exists(self) -> None:
         """AC-1: QACreationConfig Pydantic 모델이 어댑터 내부에 정의된다."""

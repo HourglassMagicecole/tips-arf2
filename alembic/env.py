@@ -16,6 +16,7 @@ from core.config import Settings
 from core.database import get_async_database_url
 from core.models.base import Base
 from core.models.experiment import Experiment  # noqa: F401 — autogenerate 감지용
+from core.models.template import Template  # noqa: F401 — autogenerate 감지용
 
 # Alembic Config 객체 (alembic.ini 값에 접근)
 config = context.config

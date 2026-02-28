@@ -65,3 +65,8 @@
 - TEA: Step 2.5 테스트 품질 검토 (92/100, A, Approve with Comments) → 해제
 - Dev A: Step 4 이슈 3 수정 (test_dependencies.py DI 테스트 3건 추가) → 해제
 - Dev B: Step 4 이슈 4 수정 (suppress→mock_open 12곳 교체) → 해제
+
+### Phase 1 — Story 2.2 (2026-02-28)
+- SM: Step 1 스토리 파일 생성 → 외부 리뷰 v1 CR(4건: H2,M2) → 수정 4건 → 사용자 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (112개 테스트, 4파일, 1,659줄, RED 확인) + Step 2.5 테스트 품질 검토 (91/100 A, Approve with Comments) → 해제
+- Dev: Step 2 구현 (1437 passed, 96.97% cov) + Step 4 이슈 1(TestType enum), 이슈 2(DB 예외 변환) 수정 → Story 완료 후 해제

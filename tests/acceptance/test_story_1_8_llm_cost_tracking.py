@@ -100,27 +100,27 @@ class TestAC1LLMCostTrackerClass:
         from core.middleware.cost_tracker import LLMCostTracker
 
         sig = inspect.signature(LLMCostTracker.track_call)
-        assert "input_tokens" in sig.parameters, (
-            f"track_call must have 'input_tokens' param, got: {list(sig.parameters)}"
-        )
+        assert (
+            "input_tokens" in sig.parameters
+        ), f"track_call must have 'input_tokens' param, got: {list(sig.parameters)}"
 
     def test_ac1_track_call_signature_has_output_tokens_param(self) -> None:
         """AC-1: track_call signature includes 'output_tokens' parameter."""
         from core.middleware.cost_tracker import LLMCostTracker
 
         sig = inspect.signature(LLMCostTracker.track_call)
-        assert "output_tokens" in sig.parameters, (
-            f"track_call must have 'output_tokens' param, got: {list(sig.parameters)}"
-        )
+        assert (
+            "output_tokens" in sig.parameters
+        ), f"track_call must have 'output_tokens' param, got: {list(sig.parameters)}"
 
     def test_ac1_track_call_signature_has_pipeline_run_id_param(self) -> None:
         """AC-1: track_call signature includes 'pipeline_run_id' parameter."""
         from core.middleware.cost_tracker import LLMCostTracker
 
         sig = inspect.signature(LLMCostTracker.track_call)
-        assert "pipeline_run_id" in sig.parameters, (
-            f"track_call must have 'pipeline_run_id' param, got: {list(sig.parameters)}"
-        )
+        assert (
+            "pipeline_run_id" in sig.parameters
+        ), f"track_call must have 'pipeline_run_id' param, got: {list(sig.parameters)}"
 
     def test_ac1_track_call_pipeline_run_id_default_none(self) -> None:
         """AC-1: pipeline_run_id has default value of None."""
@@ -135,9 +135,9 @@ class TestAC1LLMCostTrackerClass:
         from core.middleware.cost_tracker import LLMCostTracker
 
         sig = inspect.signature(LLMCostTracker.__init__)
-        assert "session_factory" in sig.parameters, (
-            f"__init__ must have 'session_factory' param, got: {list(sig.parameters)}"
-        )
+        assert (
+            "session_factory" in sig.parameters
+        ), f"__init__ must have 'session_factory' param, got: {list(sig.parameters)}"
 
 
 # ==============================================================================
@@ -160,49 +160,43 @@ class TestAC2CostPerTokenTable:
         """AC-2: COST_PER_1K_TOKENS class attribute exists on LLMCostTracker."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert hasattr(LLMCostTracker, "COST_PER_1K_TOKENS"), (
-            "LLMCostTracker must have COST_PER_1K_TOKENS class attribute"
-        )
+        assert hasattr(
+            LLMCostTracker, "COST_PER_1K_TOKENS"
+        ), "LLMCostTracker must have COST_PER_1K_TOKENS class attribute"
 
     def test_ac2_cost_per_1k_tokens_is_dict(self) -> None:
         """AC-2: COST_PER_1K_TOKENS is a dict."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert isinstance(LLMCostTracker.COST_PER_1K_TOKENS, dict), (
-            f"COST_PER_1K_TOKENS must be a dict, got: {type(LLMCostTracker.COST_PER_1K_TOKENS)}"
-        )
+        assert isinstance(
+            LLMCostTracker.COST_PER_1K_TOKENS, dict
+        ), f"COST_PER_1K_TOKENS must be a dict, got: {type(LLMCostTracker.COST_PER_1K_TOKENS)}"
 
     def test_ac2_gpt_4o_registered(self) -> None:
         """AC-2: 'gpt-4o' model is registered in COST_PER_1K_TOKENS."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert "gpt-4o" in LLMCostTracker.COST_PER_1K_TOKENS, (
-            "COST_PER_1K_TOKENS must include 'gpt-4o'"
-        )
+        assert "gpt-4o" in LLMCostTracker.COST_PER_1K_TOKENS, "COST_PER_1K_TOKENS must include 'gpt-4o'"
 
     def test_ac2_gpt_4o_mini_registered(self) -> None:
         """AC-2: 'gpt-4o-mini' model is registered in COST_PER_1K_TOKENS."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert "gpt-4o-mini" in LLMCostTracker.COST_PER_1K_TOKENS, (
-            "COST_PER_1K_TOKENS must include 'gpt-4o-mini'"
-        )
+        assert "gpt-4o-mini" in LLMCostTracker.COST_PER_1K_TOKENS, "COST_PER_1K_TOKENS must include 'gpt-4o-mini'"
 
     def test_ac2_claude_3_5_sonnet_registered(self) -> None:
         """AC-2: 'claude-3-5-sonnet' model is registered in COST_PER_1K_TOKENS."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert "claude-3-5-sonnet" in LLMCostTracker.COST_PER_1K_TOKENS, (
-            "COST_PER_1K_TOKENS must include 'claude-3-5-sonnet'"
-        )
+        assert (
+            "claude-3-5-sonnet" in LLMCostTracker.COST_PER_1K_TOKENS
+        ), "COST_PER_1K_TOKENS must include 'claude-3-5-sonnet'"
 
     def test_ac2_claude_3_haiku_registered(self) -> None:
         """AC-2: 'claude-3-haiku' model is registered in COST_PER_1K_TOKENS."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert "claude-3-haiku" in LLMCostTracker.COST_PER_1K_TOKENS, (
-            "COST_PER_1K_TOKENS must include 'claude-3-haiku'"
-        )
+        assert "claude-3-haiku" in LLMCostTracker.COST_PER_1K_TOKENS, "COST_PER_1K_TOKENS must include 'claude-3-haiku'"
 
     def test_ac2_each_model_has_input_key(self) -> None:
         """AC-2: Each registered model has 'input' cost key."""
@@ -222,9 +216,7 @@ class TestAC2CostPerTokenTable:
         """AC-2: _DEFAULT_COST class attribute exists for unregistered models."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert hasattr(LLMCostTracker, "_DEFAULT_COST"), (
-            "LLMCostTracker must have _DEFAULT_COST class attribute"
-        )
+        assert hasattr(LLMCostTracker, "_DEFAULT_COST"), "LLMCostTracker must have _DEFAULT_COST class attribute"
 
     def test_ac2_default_cost_has_input_key(self) -> None:
         """AC-2: _DEFAULT_COST has 'input' cost key."""
@@ -242,9 +234,7 @@ class TestAC2CostPerTokenTable:
         """AC-2: _estimate_cost method exists on LLMCostTracker."""
         from core.middleware.cost_tracker import LLMCostTracker
 
-        assert hasattr(LLMCostTracker, "_estimate_cost"), (
-            "LLMCostTracker must have _estimate_cost method"
-        )
+        assert hasattr(LLMCostTracker, "_estimate_cost"), "LLMCostTracker must have _estimate_cost method"
         assert callable(LLMCostTracker._estimate_cost)
 
 
@@ -283,18 +273,16 @@ class TestAC3CheckBudget:
         from core.middleware.cost_tracker import LLMCostTracker
 
         sig = inspect.signature(LLMCostTracker.check_budget)
-        assert "pipeline_run_id" in sig.parameters, (
-            f"check_budget must have 'pipeline_run_id' param, got: {list(sig.parameters)}"
-        )
+        assert (
+            "pipeline_run_id" in sig.parameters
+        ), f"check_budget must have 'pipeline_run_id' param, got: {list(sig.parameters)}"
 
     def test_ac3_check_budget_has_limit_usd_param(self) -> None:
         """AC-3: check_budget signature includes 'limit_usd' parameter."""
         from core.middleware.cost_tracker import LLMCostTracker
 
         sig = inspect.signature(LLMCostTracker.check_budget)
-        assert "limit_usd" in sig.parameters, (
-            f"check_budget must have 'limit_usd' param, got: {list(sig.parameters)}"
-        )
+        assert "limit_usd" in sig.parameters, f"check_budget must have 'limit_usd' param, got: {list(sig.parameters)}"
 
     def test_ac3_cost_limit_exceeded_error_importable(self) -> None:
         """AC-3: CostLimitExceededError is importable from core.exceptions."""
@@ -369,90 +357,74 @@ class TestAC4LLMCostRecordORM:
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "pipeline_run_id" in column_names, (
-            f"LLMCostRecord must have 'pipeline_run_id' column, got: {column_names}"
-        )
+        assert (
+            "pipeline_run_id" in column_names
+        ), f"LLMCostRecord must have 'pipeline_run_id' column, got: {column_names}"
 
     def test_ac4_has_module_column(self) -> None:
         """AC-4: LLMCostRecord has 'module' column."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "module" in column_names, (
-            f"LLMCostRecord must have 'module' column, got: {column_names}"
-        )
+        assert "module" in column_names, f"LLMCostRecord must have 'module' column, got: {column_names}"
 
     def test_ac4_has_operation_column(self) -> None:
         """AC-4: LLMCostRecord has 'operation' column."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "operation" in column_names, (
-            f"LLMCostRecord must have 'operation' column, got: {column_names}"
-        )
+        assert "operation" in column_names, f"LLMCostRecord must have 'operation' column, got: {column_names}"
 
     def test_ac4_has_provider_column(self) -> None:
         """AC-4: LLMCostRecord has 'provider' column."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "provider" in column_names, (
-            f"LLMCostRecord must have 'provider' column, got: {column_names}"
-        )
+        assert "provider" in column_names, f"LLMCostRecord must have 'provider' column, got: {column_names}"
 
     def test_ac4_has_model_column(self) -> None:
         """AC-4: LLMCostRecord has 'model' column."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "model" in column_names, (
-            f"LLMCostRecord must have 'model' column, got: {column_names}"
-        )
+        assert "model" in column_names, f"LLMCostRecord must have 'model' column, got: {column_names}"
 
     def test_ac4_has_input_tokens_column(self) -> None:
         """AC-4: LLMCostRecord has 'input_tokens' column."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "input_tokens" in column_names, (
-            f"LLMCostRecord must have 'input_tokens' column, got: {column_names}"
-        )
+        assert "input_tokens" in column_names, f"LLMCostRecord must have 'input_tokens' column, got: {column_names}"
 
     def test_ac4_has_output_tokens_column(self) -> None:
         """AC-4: LLMCostRecord has 'output_tokens' column."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "output_tokens" in column_names, (
-            f"LLMCostRecord must have 'output_tokens' column, got: {column_names}"
-        )
+        assert "output_tokens" in column_names, f"LLMCostRecord must have 'output_tokens' column, got: {column_names}"
 
     def test_ac4_has_estimated_cost_usd_column(self) -> None:
         """AC-4: LLMCostRecord has 'estimated_cost_usd' column."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "estimated_cost_usd" in column_names, (
-            f"LLMCostRecord must have 'estimated_cost_usd' column, got: {column_names}"
-        )
+        assert (
+            "estimated_cost_usd" in column_names
+        ), f"LLMCostRecord must have 'estimated_cost_usd' column, got: {column_names}"
 
     def test_ac4_has_created_at_column(self) -> None:
         """AC-4: LLMCostRecord has 'created_at' column (from TimestampMixin)."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "created_at" in column_names, (
-            f"LLMCostRecord must have 'created_at' column, got: {column_names}"
-        )
+        assert "created_at" in column_names, f"LLMCostRecord must have 'created_at' column, got: {column_names}"
 
     def test_ac4_has_updated_at_column(self) -> None:
         """AC-4: LLMCostRecord has 'updated_at' column (from TimestampMixin)."""
         from core.models.cost import LLMCostRecord
 
         column_names = [c.key for c in LLMCostRecord.__table__.columns]
-        assert "updated_at" in column_names, (
-            f"LLMCostRecord must have 'updated_at' column, got: {column_names}"
-        )
+        assert "updated_at" in column_names, f"LLMCostRecord must have 'updated_at' column, got: {column_names}"
 
     def test_ac4_pipeline_run_id_is_nullable(self) -> None:
         """AC-4: pipeline_run_id column is nullable (FK deferred to Epic 5)."""
@@ -466,9 +438,7 @@ class TestAC4LLMCostRecordORM:
         from core.models.base import TimestampMixin
         from core.models.cost import LLMCostRecord
 
-        assert issubclass(LLMCostRecord, TimestampMixin), (
-            "LLMCostRecord must inherit from TimestampMixin"
-        )
+        assert issubclass(LLMCostRecord, TimestampMixin), "LLMCostRecord must inherit from TimestampMixin"
 
     def test_ac4_inherits_base(self) -> None:
         """AC-4: LLMCostRecord inherits from Base."""
@@ -488,26 +458,20 @@ class TestAC4LLMCostRecordORM:
         import core.models
 
         assert hasattr(core.models, "__all__"), "core.models must define __all__"
-        assert "LLMCostRecord" in core.models.__all__, (
-            "'LLMCostRecord' must be in core.models.__all__"
-        )
+        assert "LLMCostRecord" in core.models.__all__, "'LLMCostRecord' must be in core.models.__all__"
 
     def test_ac4_has_repr_method(self) -> None:
         """AC-4: LLMCostRecord has __repr__ method (not inherited default)."""
         from core.models.cost import LLMCostRecord
 
         # __repr__ should be defined on the class itself, not just inherited from object
-        assert "__repr__" in LLMCostRecord.__dict__, (
-            "LLMCostRecord must define its own __repr__ method"
-        )
+        assert "__repr__" in LLMCostRecord.__dict__, "LLMCostRecord must define its own __repr__ method"
 
     def test_ac4_alembic_migration_002_exists(self) -> None:
         """AC-4: Alembic migration file 002_* exists in alembic/versions/."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
         migration_files = list(versions_dir.glob("002_*"))
-        assert len(migration_files) > 0, (
-            "Alembic migration 002_* must exist in alembic/versions/"
-        )
+        assert len(migration_files) > 0, "Alembic migration 002_* must exist in alembic/versions/"
 
     def test_ac4_alembic_migration_002_has_llm_cost_tracking(self) -> None:
         """AC-4: Alembic migration 002 references llm_cost_tracking table."""
@@ -516,9 +480,7 @@ class TestAC4LLMCostRecordORM:
         assert len(migration_files) > 0, "Migration 002_* must exist"
 
         content = migration_files[0].read_text()
-        assert "llm_cost_tracking" in content, (
-            "Migration 002 must reference 'llm_cost_tracking' table"
-        )
+        assert "llm_cost_tracking" in content, "Migration 002 must reference 'llm_cost_tracking' table"
 
     def test_ac4_alembic_migration_002_down_revision(self) -> None:
         """AC-4: Alembic migration 002 has down_revision = '001'."""
@@ -586,13 +548,9 @@ class TestAC5MeasureTimeContextManager:
         from core.middleware.performance import measure_time
 
         sig = inspect.signature(measure_time)
-        assert "category" in sig.parameters, (
-            f"measure_time must have 'category' param, got: {list(sig.parameters)}"
-        )
+        assert "category" in sig.parameters, f"measure_time must have 'category' param, got: {list(sig.parameters)}"
         param = sig.parameters["category"]
-        assert param.default == "system", (
-            f"category default must be 'system', got: {param.default}"
-        )
+        assert param.default == "system", f"category default must be 'system', got: {param.default}"
 
     def test_ac5_performance_py_file_exists(self) -> None:
         """AC-5: core/middleware/performance.py file exists."""
@@ -660,18 +618,18 @@ class TestAC6MeasurePerformanceDecorator:
         from core.middleware.performance import measure_performance
 
         sig = inspect.signature(measure_performance)
-        assert "operation" in sig.parameters, (
-            f"measure_performance must have 'operation' param, got: {list(sig.parameters)}"
-        )
+        assert (
+            "operation" in sig.parameters
+        ), f"measure_performance must have 'operation' param, got: {list(sig.parameters)}"
 
     def test_ac6_measure_performance_accepts_category_param(self) -> None:
         """AC-6: measure_performance accepts 'category' parameter."""
         from core.middleware.performance import measure_performance
 
         sig = inspect.signature(measure_performance)
-        assert "category" in sig.parameters, (
-            f"measure_performance must have 'category' param, got: {list(sig.parameters)}"
-        )
+        assert (
+            "category" in sig.parameters
+        ), f"measure_performance must have 'category' param, got: {list(sig.parameters)}"
 
     def test_ac6_exported_from_core_middleware(self) -> None:
         """AC-6: measure_performance is importable from core.middleware."""
@@ -720,9 +678,7 @@ class TestDIWiringCostTrackerAndPerformance:
         import core.middleware
 
         assert hasattr(core.middleware, "__all__"), "core.middleware must define __all__"
-        assert "LLMCostTracker" in core.middleware.__all__, (
-            "'LLMCostTracker' must be in core.middleware.__all__"
-        )
+        assert "LLMCostTracker" in core.middleware.__all__, "'LLMCostTracker' must be in core.middleware.__all__"
 
     def test_di_measure_time_exported_from_core_middleware(self) -> None:
         """DI: measure_time is importable from core.middleware."""
@@ -734,9 +690,7 @@ class TestDIWiringCostTrackerAndPerformance:
         """DI: 'measure_time' is included in core.middleware.__all__."""
         import core.middleware
 
-        assert "measure_time" in core.middleware.__all__, (
-            "'measure_time' must be in core.middleware.__all__"
-        )
+        assert "measure_time" in core.middleware.__all__, "'measure_time' must be in core.middleware.__all__"
 
     def test_di_measure_performance_exported_from_core_middleware(self) -> None:
         """DI: measure_performance is importable from core.middleware."""
@@ -748,6 +702,6 @@ class TestDIWiringCostTrackerAndPerformance:
         """DI: 'measure_performance' is included in core.middleware.__all__."""
         import core.middleware
 
-        assert "measure_performance" in core.middleware.__all__, (
-            "'measure_performance' must be in core.middleware.__all__"
-        )
+        assert (
+            "measure_performance" in core.middleware.__all__
+        ), "'measure_performance' must be in core.middleware.__all__"

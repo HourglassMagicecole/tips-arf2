@@ -43,9 +43,7 @@ class LLMCostTracker:
 
     _DEFAULT_COST: dict[str, float] = {"input": 0.003, "output": 0.015}
 
-    def __init__(
-        self, session_factory: async_sessionmaker[AsyncSession]
-    ) -> None:
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         """LLMCostTracker를 초기화한다.
 
         Args:
@@ -53,9 +51,7 @@ class LLMCostTracker:
         """
         self._session_factory = session_factory
 
-    def _estimate_cost(
-        self, model: str, input_tokens: int, output_tokens: int
-    ) -> float:
+    def _estimate_cost(self, model: str, input_tokens: int, output_tokens: int) -> float:
         """모델별 토큰 비용 테이블 기반으로 비용을 추정한다.
 
         등록된 모델은 COST_PER_1K_TOKENS에서 비용률을 조회하고,
@@ -122,9 +118,7 @@ class LLMCostTracker:
         )
         return record
 
-    async def check_budget(
-        self, pipeline_run_id: UUID, limit_usd: float
-    ) -> bool:
+    async def check_budget(self, pipeline_run_id: UUID, limit_usd: float) -> bool:
         """파이프라인의 누적 비용이 상한을 초과하는지 검사한다.
 
         Args:
@@ -167,10 +161,8 @@ class LLMCostTracker:
         """
         async with self._session_factory() as session:
             result = await session.execute(
-                select(
-                    func.coalesce(
-                        func.sum(LLMCostRecord.estimated_cost_usd), 0.0
-                    )
-                ).where(LLMCostRecord.pipeline_run_id == pipeline_run_id)
+                select(func.coalesce(func.sum(LLMCostRecord.estimated_cost_usd), 0.0)).where(
+                    LLMCostRecord.pipeline_run_id == pipeline_run_id
+                )
             )
             return float(result.scalar_one())

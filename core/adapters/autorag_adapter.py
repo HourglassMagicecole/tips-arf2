@@ -57,12 +57,8 @@ class QACreationConfig(BaseModel):
     qa_size: int = Field(default=100, description="생성할 QA 쌍 개수")
     llm_config: dict = Field(..., description="LLM 설정 (provider, model, temperature 등)")
     lang: str = Field(default="ko", description="생성 언어")
-    parse_config_path: str | None = Field(
-        default=None, description="파싱 설정 YAML 경로 (None이면 기본 설정)"
-    )
-    chunk_config_path: str | None = Field(
-        default=None, description="청킹 설정 YAML 경로 (None이면 기본 설정)"
-    )
+    parse_config_path: str | None = Field(default=None, description="파싱 설정 YAML 경로 (None이면 기본 설정)")
+    chunk_config_path: str | None = Field(default=None, description="청킹 설정 YAML 경로 (None이면 기본 설정)")
 
 
 def _to_python_list(value: object) -> list:
@@ -143,12 +139,8 @@ class AutoRAGAdapter:
                 {
                     "qid": [str(tc.id) for tc in cases],
                     "query": [tc.input.query for tc in cases],
-                    "retrieval_gt": [
-                        [tc.expected_output.retrieval_gt] for tc in cases
-                    ],
-                    "generation_gt": [
-                        [tc.expected_output.response] for tc in cases
-                    ],
+                    "retrieval_gt": [[tc.expected_output.retrieval_gt] for tc in cases],
+                    "generation_gt": [[tc.expected_output.response] for tc in cases],
                 }
             )
 

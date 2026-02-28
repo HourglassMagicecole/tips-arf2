@@ -92,17 +92,15 @@ class TestDIAutoRAGAdapterWiring:
         """DI: app/dependencies.py에 AutoRAGAdapter 관련 import가 존재한다."""
         source_file = PROJECT_ROOT / "app" / "dependencies.py"
         content = source_file.read_text()
-        assert "AutoRAGAdapter" in content or "autorag_adapter" in content, (
-            "app/dependencies.py must reference AutoRAGAdapter"
-        )
+        assert (
+            "AutoRAGAdapter" in content or "autorag_adapter" in content
+        ), "app/dependencies.py must reference AutoRAGAdapter"
 
     def test_di_dependencies_py_has_get_autorag_adapter_function(self) -> None:
         """DI: app/dependencies.py에 get_autorag_adapter 함수가 정의되어 있다."""
         source_file = PROJECT_ROOT / "app" / "dependencies.py"
         content = source_file.read_text()
-        assert "def get_autorag_adapter" in content, (
-            "app/dependencies.py must define get_autorag_adapter function"
-        )
+        assert "def get_autorag_adapter" in content, "app/dependencies.py must define get_autorag_adapter function"
 
     def test_di_get_autorag_adapter_can_be_overridden(self) -> None:
         """DI: FastAPI dependency_overrides로 get_autorag_adapter를 교체할 수 있다."""
@@ -142,10 +140,7 @@ class TestDIAutoRAGAdapterWiring:
             assert isinstance(adapter, AutoRAGAdapter)
             # AutoRAGAdapter 내부에 StorageAdapter가 있어야 함
             # (구현에 따라 _storage_adapter 또는 storage_adapter 속성)
-            has_storage = (
-                hasattr(adapter, "_storage_adapter")
-                or hasattr(adapter, "storage_adapter")
-            )
+            has_storage = hasattr(adapter, "_storage_adapter") or hasattr(adapter, "storage_adapter")
             assert has_storage, "AutoRAGAdapter must have a storage_adapter attribute"
 
         get_settings.cache_clear()

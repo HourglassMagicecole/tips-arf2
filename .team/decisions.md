@@ -761,3 +761,58 @@
 - **리더 최종 판정**: Approved — 재리뷰 불필요 (테스트 코드만 변경, 범위 경미)
 - **Story 2.1 최종 결과**: AC 6/6 Complete, TEA 92/100 A, 인수 85/85, 단위 49/49, cov 95.85%
 - **Story 2.1 완료 (done)** — 2026-02-28
+
+### Story 2.2 Step 1 — SM 스토리 파일 생성 + 외부 리뷰
+- **SM 산출물**: `_bmad-output/implementation-artifacts/2-2-agent-templates.md` (751줄, AC 6건, Task 8건)
+- **내용**: Template ORM, Alembic 마이그레이션, TemplateService, API, 시드 데이터, TestType 매핑
+- **외부 리뷰 v1**: Changes Requested (H:2, M:2)
+  - 이슈 1 (H): Mock 정책 상충 문구 → **수용**: "mock Template ORM" → "실제 인스턴스", "Service mock" → "DB 세션만 mock"
+  - 이슈 2 (H): AC-6 ↔ Task 매핑 불완전 → **수용**: 범위 노트 추가 + Task 4.3에 매핑 테스트 4건 추가
+  - 이슈 3 (M): JSON vs JSONB 타입 전략 → **수용**: Task 2.1에 sa.JSON() 선택 근거 명시
+  - 이슈 4 (M): agent_type 저장값 표준 모호 → **수용**: 한글 확정 ("역량진단", "상담", "학습멘토")
+- **수정 4건 반영 후 사용자 Approved** — 2026-02-28
+
+### Story 2.2 Step 1.5 — TEA ATDD 인수 테스트 생성
+- **TEA 산출물**: 인수 테스트 4파일 (112개 테스트, 1,659줄), ATDD 체크리스트 1파일
+- **파일 분할** (AI-P2 규칙 적용):
+  - `test_story_2_2_model_migration.py` (361줄, 39개) — AC-1, AC-2
+  - `test_story_2_2_service.py` (518줄, 31개) — AC-4, AC-6
+  - `test_story_2_2_api_seed.py` (506줄, 25개) — AC-3, AC-5
+  - `test_story_2_2_di_wiring.py` (274줄, 17개) — DI 배선 검증
+- **AC 매핑**: AC-1(15), AC-2(24), AC-3(13), AC-4(23), AC-5(12), AC-6(8), DI(17)
+- **RED 상태**: 미구현 모듈 import 실패로 자연 RED (template.py, schemas.py, templates.py 등 미존재)
+- **린트 검사**: `ruff check .` 통과
+- **기존 테스트 리그레션**: 1,256개 모두 통과 확인
+- **체크리스트**: `_bmad-output/test-artifacts/atdd-checklist-2-2.md`
+
+### Story 2.2 Step 2 — Dev 구현
+- **Dev 보고**: 8/8 Task 완료, 인수 112/112 PASS, 전체 1437 passed (2 failed: 기존 Docker 테스트)
+- **커버리지**: 96.97% (목표 80% 초과)
+- **신규 파일 12개**: template.py, 003 마이그레이션, schemas.py, templates.py, seed_templates.py, 단위 테스트 6파일, __init__ 2파일
+- **수정 파일 5개**: models/__init__.py, alembic/env.py, m1.py, router.py, m1/__init__.py
+- **핵심 디버그**: is_default 기본값 버그 → Template.__init__ 오버라이드로 해결
+- **린트/포매팅**: ruff check + black 통과
+- **리더 Spot Check**: 인수 테스트 112/112 직접 확인, 린트 직접 확인, 커버리지 96.97% 직접 확인
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 2.2 Step 2.5 — TEA 테스트 품질 검토
+- **TEA 보고**: 91/100, A 등급, Approve with Comments
+- **차원별 점수**: Determinism 95, Isolation 93, Maintainability 84, Performance 90
+- **Critical 이슈**: 없음
+- **프로젝트 규칙 준수**: Mock 정책 완벽 준수 (AsyncSession만 mock), DI 배선 17건, AC 6/6 커버
+- **권장 사항 (P2-P3)**: TestClient 헬퍼 중복 → conftest.py 공유, 마이그레이션 파일 반복 읽기 최적화, 약한 assertion 1건
+- **보고서**: `.team/reports/tea/2-2_review.md`
+- **판정**: Approve with Comments — 코드 리뷰(Step 3) 진행 차단 이슈 없음
+
+### Story 2.2 Step 3 — 외부 코드 리뷰
+- **결과**: Changes Requested (H:1, M:2)
+- **이슈 1 (H)**: CATEGORY_TESTTYPE_MAP이 str→str 형태, 서비스에서 미사용 → **수용** (TestType enum 사용으로 변경)
+- **이슈 2 (M)**: DB 실행 실패 시 SQLAlchemy 예외 미변환 → **수용** (서비스 에러 핸들링 패턴 적용)
+- **이슈 3 (M)**: 시드 유니크 제약 없음 → **거부** (AC 범위 밖, 초기 설정용 스크립트, Story 2.8에서 검토)
+
+### Story 2.2 Step 4 — 코드 리뷰 수정
+- **이슈 1 수정**: CATEGORY_TESTTYPE_MAP → dict[str, TestType], TestType enum 값 사용. assertion 강화 + test_map_values_are_testtype_enum 추가
+- **이슈 2 수정**: 3개 서비스 메서드에 try/except SQLAlchemyError → DataGenerationError 변환 추가. DB 예외 변환 테스트 5건 추가
+- **품질 검사**: 1443 passed, ruff check 통과, 97.01% cov, templates.py 100% cov
+- **Spot Check**: 인수+단위 131/131 통과 직접 확인
+- **판정**: 수정 범위 명확 (1파일 구현 + 1파일 테스트), 재리뷰 불필요 → Approved

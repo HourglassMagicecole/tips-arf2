@@ -160,9 +160,7 @@ class TestGetStorageAdapter:
 class TestGetAutoRAGAdapter:
     """get_autorag_adapter() 함수 검증."""
 
-    def test_returns_autorag_adapter_instance(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_returns_autorag_adapter_instance(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """get_autorag_adapter()는 AutoRAGAdapter 인스턴스를 반환한다."""
         monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
         monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
