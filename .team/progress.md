@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 1 (프로젝트 셋업 & 코어 인프라) |
-| Story | Story 1.6 (S3 호환 스토리지 어댑터 구현) |
-| Step | Story 1.6 완료, Story 1.7 대기 |
-| 상태 | Story 1.6 done (Step 4 Approved), 다음 Story 1.7 진행 준비 |
-| 다음 액션 | Story 1.7 시작 (SM 스토리 파일 생성) |
+| Story | Story 1.8 (LLM API 비용 추적 미들웨어) 대기 |
+| Step | Story 1.7 완료 → Story 1.8 Step 1 시작 |
+| 상태 | Story 1.7 Approved (Step 4 수정 완료, 재리뷰 불필요) |
+| 다음 액션 | Story 1.8 SM 스토리 파일 생성 |
 | 최종 갱신 | 2026-02-28 |
 
 ---
@@ -43,7 +43,7 @@
 
 ## Phase 1: 구현
 
-### Epic 1: 프로젝트 셋업 & 코어 인프라 (6/8 Stories, Story 1.7 대기)
+### Epic 1: 프로젝트 셋업 & 코어 인프라 (7/8 Stories, Story 1.8 대기)
 
 #### Story 1.1: 프로젝트 뼈대 및 개발 환경 구성
 - [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 1차 CR (4건) → 수정 → 2차 Approved — 2026-02-27
@@ -99,3 +99,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:1, M:2), 이슈 1 수용 / 이슈 2,3 거부 — 2026-02-28
 - [x] Step 4: 코드 리뷰 수정 — 이슈 1 (lifespan ensure_buckets) 수정 → 리더 Approved — 2026-02-28
 - [x] **Story 1.6 완료 (done)** — 2026-02-28
+
+#### Story 1.7: Celery + Redis 비동기 작업 큐 구성
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(6건: H1,M4,L1) → 4건 수정 → 사용자 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 59개 테스트 (AC-1~6 + DI + 규칙), 8클래스, RED 37/22 — 2026-02-28
+- [x] Step 2: Dev 구현 완료 — 938 passed (Docker 2건 제외), 97.07% cov, 인수 59/59, 단위 43/43 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (89/100, B+), P0 없음, P1 권장 2건 — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — CR (H:1, M:2, L:1), 이슈 1,2,4 수용 / 이슈 3 거부 → Step 4 수정 — 2026-02-28
+- [x] Step 4: 코드 리뷰 수정 — 이슈 1(urllib.parse), 2(exact task/queue 검증), 4(File List) 수정 완료 → 리더 Approved — 2026-02-28
+- [x] **Story 1.7 완료 (done)** — 2026-02-28
