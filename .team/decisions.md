@@ -319,3 +319,76 @@
 - **이슈 2 (L)**: datetime.utcnow naive datetime → **기록**: architecture.md 기준 UTC naive, 타임존 필요 시 후속 대응
 - **리더 최종 판정**: Approved — L 이슈만이므로 Step 4 불필요
 - **Story 1.4 최종 상태**: done
+
+### Story 1.5 Step 1 완료 — 스토리 파일 외부 리뷰 Approved
+- **SM 작성**: 560줄, AC 7건, Task 7건 (22개 서브태스크)
+- **v1 CR (7건)**: H3, M4
+  - 이슈 1 (H): 보존 정책 experiments만 → 3테이블로 확대 → **수용**: 수정 완료
+  - 이슈 2 (H): Alembic env.py 모델 import 미지시 → **수용**: 수정 완료
+  - 이슈 3 (H): alembic upgrade head 실행 검증 없음 → **수용**: Docker 테스트 추가
+  - 이슈 4 (M): 엔진 라이프사이클 모순 → **수용**: lazy init 패턴 명확화
+  - 이슈 5 (M): 의존성 방향 리스크 → **수용**: core는 URL 파라미터 수신 명확화
+  - 이슈 6 (M): 인수 테스트 task 누락 → **거부**: TEA (Step 1.5) 담당
+  - 이슈 7 (M): SQLite 테스트 호환성 → **수용**: dialect 조건부 엔진 옵션 추가
+- **v2 Approved**: 6건 수정 확인 + 거부 1건 정당성 인정
+- **산출물**: `_bmad-output/implementation-artifacts/1-5-postgresql-database-setup.md`
+- **다음**: Step 1.5 (ATDD 인수 테스트 생성)
+
+### Story 1.5 Step 1.5 완료 — ATDD 인수 테스트 생성
+- **TEA 수행**: Story AC 7건 + DI 배선 기반 인수 테스트 생성
+- **산출물**: `tests/acceptance/test_story_1_5_database_setup.py` (76개 테스트, 8클래스, 933줄)
+- **AC 커버리지**: AC-1(18), AC-2(4), AC-3(14), AC-4(18), AC-5(11), AC-6(6), AC-7(2), DI배선(3) = 총 76개
+- **린트**: All checks passed
+- **RED 상태**: 69 failed, 7 passed (7건은 Alembic 파일 존재 검증 — 기존 placeholder 존재)
+- **기존 577 테스트 회귀 없음**
+- **Dev 체크리스트**: 7개 구현 항목 (database.py, base.py, experiment.py, alembic env.py, 초기 마이그레이션, dependencies.py, retention policy)
+- **다음**: Step 2 (Dev 구현)
+
+### Story 1.5 Step 2 완료 — Dev 구현
+- **Dev 보고**: 7개 Task 구현 완료
+- **생성 8파일 + 수정 6파일**
+  - 핵심: core/database.py (lazy init), core/models/base.py (Base+TimestampMixin), core/models/experiment.py, alembic/env.py (async), alembic/versions/001_create_experiments_table.py
+  - 테스트: test_database.py(16), test_models_base.py(11), test_models_experiment.py(19), test_alembic_migration.py(11), test_dependencies.py(+4)
+- **인수 테스트**: 76/76 PASS
+- **전체 테스트**: 714 passed, 2 failed + 8 errors (Docker만 — 기존 이슈)
+- **커버리지**: 95.60%
+- **린트**: All checks passed
+- **리더 Spot Check**: 통과 — ADR-001 의존성 방향 준수 확인, lazy init 패턴 확인, dialect 분기 확인
+- **주요 구현 결정**:
+  - init_db(url) 파라미터 수신으로 core→app 역참조 방지
+  - Dialect 분기: PostgreSQL pool_size/max_overflow 적용, SQLite 옵션 없음
+  - get_async_database_url() 함수로 URL 접두사 변환 재사용
+  - 데이터 보존: Experiment 모델에 자동 삭제/TTL 미포함 (ADR-008 참조)
+- **보고서**: `.team/reports/dev/1-5.md`
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 1.5 Step 2.5 완료 — TEA 테스트 품질 검토
+- **TEA 판정**: Approve with Comments (88/100, B+)
+- **AC 커버리지**: 7/7 Complete + DI 배선 검증 포함
+- **테스트 수**: 인수 76 + 단위 61 = 137건
+- **Mock**: 0건 (fatal_implications #7 준수)
+- **P0/P1 위반**: 없음
+- **P2 권장 3건**:
+  1. 인수 테스트 파일 933줄 (300줄 초과, 분리 권고)
+  2. importlib.reload() 6회 반복 (fixture 통합 권고)
+  3. 인수/단위 테스트 간 중복 (의도적이나 부풀림 지적)
+- **P3 참고 1건**: close_db 후 get_engine RuntimeError 미검증
+- **보고서**: `.team/reports/tea/1-5_review.md`
+- **Step 2.7**: 생략 (외부 서비스 없음 — DB는 내부 인프라)
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 1.5 Step 3 — 외부 코드 리뷰 결과 (Changes Requested, 3건)
+- **Codex 판정**: Changes Requested (체크리스트 9/9 PASS, H:1, M:1, L:1)
+- **이슈 1 (H)**: init_db()/close_db() lifespan 미배선 — get_db_session이 런타임 RuntimeError → **수용**: main.py에 lifespan 이벤트 추가
+- **이슈 2 (M)**: init_db() 재호출 시 이전 엔진 미dispose → 연결 풀 누수 → **수용**: dispose guard 추가
+- **이슈 3 (L)**: test_close_db_disposes_engine에 post-condition 누락 → **수용**: close 후 RuntimeError 검증 추가
+- **즉시 수정**: 3건 모두 → Step 4에서 Dev 위임 (파일 독립, 병렬 가능)
+
+### Story 1.5 Step 4 완료 → Approved 확정
+- **수정 3건**: 이슈 1 (lifespan DB init/close), 이슈 2 (init_db 재호출 시 이전 엔진 dispose), 이슈 3 (close_db 테스트 후조건)
+- **수정 파일**: app/main.py, core/database.py, tests/unit/core/test_database.py, tests/integration/test_app_init.py (신규)
+- **품질 검사**: 717 passed, 2 failed + 8 errors (Docker만), 95.73% cov, 린트 All checks passed
+- **인수 테스트**: 76/76 PASS (회귀 없음)
+- **리더 Spot Check**: 통과 — lifespan 패턴 정확, sync dispose 패턴 정확
+- **리더 최종 판정**: Approved — 재리뷰 불필요 (변경 범위 3파일, 수정 명확)
+- **Story 1.5 최종 상태**: done

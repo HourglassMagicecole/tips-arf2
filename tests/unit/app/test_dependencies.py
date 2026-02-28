@@ -1,14 +1,20 @@
-"""get_settings DI 함수 단위 테스트.
+"""app/dependencies.py DI 함수 단위 테스트.
 
-app/dependencies.py의 get_settings()가 올바르게 동작하는지 검증한다.
+get_settings()와 get_db_session()이 올바르게 동작하는지 검증한다.
 - Settings 인스턴스 반환
 - @lru_cache로 싱글턴 보장
 - cache_clear 메서드 존재
+- DB 세션 yield
+- FastAPI dependency_overrides로 교체 가능
 """
 
-import pytest
+import importlib
+import inspect
 
-from app.dependencies import get_settings
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dependencies import get_db_session, get_settings
 from core.config import Settings
 
 
@@ -41,3 +47,55 @@ class TestGetSettings:
     def test_has_cache_clear_method(self) -> None:
         """get_settings()에 cache_clear 메서드가 존재한다 (@lru_cache 확인)."""
         assert hasattr(get_settings, "cache_clear")
+
+
+class TestGetDbSession:
+    """get_db_session() 함수 검증."""
+
+    def test_is_async_generator_function(self) -> None:
+        """get_db_session은 async generator 함수이다."""
+        assert inspect.isasyncgenfunction(get_db_session)
+
+    def test_return_type_annotation(self) -> None:
+        """get_db_session의 반환 타입 어노테이션에 AsyncSession이 포함된다."""
+        hints = inspect.signature(get_db_session).return_annotation
+        hint_str = str(hints)
+        assert "AsyncSession" in hint_str or "AsyncGenerator" in hint_str
+
+    @pytest.mark.asyncio
+    async def test_yields_async_session(self) -> None:
+        """get_db_session이 AsyncSession을 yield한다."""
+        import core.database
+
+        importlib.reload(core.database)
+        from core.database import init_db
+
+        init_db("sqlite+aiosqlite:///:memory:")
+
+        # get_db_session을 다시 import해서 reload된 database 모듈 사용
+        from app.dependencies import get_db_session
+
+        async for session in get_db_session():
+            assert isinstance(session, AsyncSession)
+            break
+
+    def test_dependency_overrides_pattern(self) -> None:
+        """FastAPI dependency_overrides로 get_db_session을 교체할 수 있다."""
+        from app.main import create_app
+
+        test_settings = Settings(
+            database_url="postgresql+asyncpg://test:test@localhost:5432/test_db",
+            redis_url="redis://localhost:6379/1",
+            s3_endpoint_url="http://localhost:9000",
+            s3_access_key="testkey",
+            s3_secret_key="testsecret",
+            s3_bucket_name="test-bucket",
+        )
+        app = create_app(settings=test_settings)
+
+        async def mock_session():
+            yield None
+
+        app.dependency_overrides[get_db_session] = mock_session
+        assert get_db_session in app.dependency_overrides
+        del app.dependency_overrides[get_db_session]

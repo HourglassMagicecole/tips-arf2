@@ -1,10 +1,12 @@
 """FastAPI 애플리케이션 진입점.
 
 Settings 기반 CORS 설정, 구조화 로깅, 전역 에러 핸들러, 라우터 등록,
-헬스체크 엔드포인트를 제공한다.
+헬스체크 엔드포인트를 제공한다. lifespan을 통해 DB 초기화/정리를 수행한다.
 """
 
 import logging as _logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import FastAPI
@@ -14,7 +16,17 @@ from app.api.router import v1_router
 from app.dependencies import get_settings
 from app.error_handlers import register_error_handlers
 from core.config import Settings
+from core.database import close_db, init_db
 from core.logging import setup_logging
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
+    """앱 시작/종료 시 DB 엔진 초기화 및 정리를 수행한다."""
+    settings = get_settings()
+    init_db(settings.database_url)
+    yield
+    await close_db()
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:  # noqa: UP045
@@ -22,6 +34,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:  # noqa: UP045
 
     Settings에서 CORS 설정을 읽어 미들웨어를 구성하고,
     구조화 로깅과 전역 에러 핸들러를 등록한다.
+    lifespan 핸들러로 DB를 초기화하고 종료 시 정리한다.
     """
     if settings is None:
         settings = get_settings()
@@ -33,6 +46,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:  # noqa: UP045
         title="tips-arf2",
         description="AI Agent 신뢰성 평가 및 최적화 프레임워크",
         version="0.1.0",
+        lifespan=lifespan,
     )
 
     # CORS 미들웨어 설정 (ADR-009, AR-012)

@@ -4,7 +4,10 @@ app/main.py의 create_app()이 올바르게 동작하는지 검증한다.
 - /health 엔드포인트 응답
 - CORS 미들웨어 설정
 - /api/v1 라우터 통합
+- lifespan DB 초기화/정리
 """
+
+import importlib
 
 import pytest
 from fastapi import APIRouter
@@ -100,3 +103,61 @@ class TestAPIV1RouterIntegration:
         response = client.get("/api/v1/test-integration")
         assert response.status_code == 200
         assert response.json() == {"integration": "ok"}
+
+
+class TestLifespanDbInitialization:
+    """lifespan에서 DB 초기화/정리가 올바르게 수행되는지 검증."""
+
+    def test_lifespan_initializes_db_on_startup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """앱 startup 시 lifespan이 init_db를 호출하여 DB가 초기화된다."""
+        import core.database
+
+        importlib.reload(core.database)
+        from core.database import get_engine, get_session_factory
+
+        # SQLite in-memory로 Settings 구성
+        monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+        monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
+        monkeypatch.setenv("S3_SECRET_KEY", "testsecret")
+        monkeypatch.setenv("CORS_ORIGINS", '["http://localhost"]')
+
+        settings = Settings()
+        application = create_app(settings=settings)
+
+        # TestClient의 with 블록 진입 시 lifespan startup이 실행된다
+        with TestClient(application):
+            # startup 이후이므로 DB 엔진과 세션 팩토리가 초기화되어 있어야 한다
+            engine = get_engine()
+            assert engine is not None
+
+            factory = get_session_factory()
+            assert factory is not None
+
+    def test_lifespan_cleans_up_db_on_shutdown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """앱 shutdown 시 lifespan이 close_db를 호출하여 DB가 정리된다."""
+        import core.database
+
+        importlib.reload(core.database)
+        from core.database import get_engine, get_session_factory
+
+        monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+        monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
+        monkeypatch.setenv("S3_SECRET_KEY", "testsecret")
+        monkeypatch.setenv("CORS_ORIGINS", '["http://localhost"]')
+
+        settings = Settings()
+        application = create_app(settings=settings)
+
+        # with 블록을 빠져나오면 lifespan shutdown이 실행된다
+        with TestClient(application):
+            pass
+
+        # shutdown 이후에는 DB가 리셋되어 접근 불가해야 한다
+        with pytest.raises(RuntimeError, match="Database not initialized"):
+            get_engine()
+        with pytest.raises(RuntimeError, match="Database not initialized"):
+            get_session_factory()
