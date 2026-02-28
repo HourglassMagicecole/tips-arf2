@@ -4,6 +4,7 @@
 이 패키지의 어댑터를 통해서만 접근한다 (ADR-005).
 """
 
+from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.adapters.storage_adapter import StorageAdapter
 
-__all__ = ["StorageAdapter"]
+__all__ = ["AutoRAGAdapter", "StorageAdapter"]

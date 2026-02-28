@@ -5,7 +5,6 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| *(현재 리더만 활성)* | | | |
 
 ## 이력
 
@@ -58,3 +57,11 @@
 - TEA: Step A-1 내부 모듈 통합 테스트 (45개, 9클래스) → 해제
 - TEA: Step C 추적성 매핑 (47/47 AC, FULL 44, PARTIAL 3) → 해제
 - 리더: Step D 회고 보고서 작성 (.team/reports/retros/epic_1.md) — Epic 1 완료
+
+### Phase 1 — Story 2.1 (2026-02-28)
+- SM: Step 1 스토리 파일 생성 → 외부 리뷰 v1 CR(5건: H2,M3) → 수정 4건 → 사용자 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (85개 테스트, 4파일, 1,547줄, 81/85 RED) → 해제
+- Dev: Step 2 구현 (1254 passed, 인수 85/85, 단위 46/46, cov 95.85%) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (92/100, A, Approve with Comments) → 해제
+- Dev A: Step 4 이슈 3 수정 (test_dependencies.py DI 테스트 3건 추가) → 해제
+- Dev B: Step 4 이슈 4 수정 (suppress→mock_open 12곳 교체) → 해제

@@ -1,11 +1,13 @@
 """app/dependencies.py DI 함수 단위 테스트.
 
-get_settings(), get_db_session(), get_storage_adapter()이 올바르게 동작하는지 검증한다.
+get_settings(), get_db_session(), get_storage_adapter(), get_autorag_adapter()이
+올바르게 동작하는지 검증한다.
 - Settings 인스턴스 반환
 - @lru_cache로 싱글턴 보장
 - cache_clear 메서드 존재
 - DB 세션 yield
 - StorageAdapter 인스턴스 반환
+- AutoRAGAdapter 인스턴스 반환
 - FastAPI dependency_overrides로 교체 가능
 """
 
@@ -16,7 +18,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db_session, get_settings, get_storage_adapter
+from app.dependencies import (
+    get_autorag_adapter,
+    get_db_session,
+    get_settings,
+    get_storage_adapter,
+)
+from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.config import Settings
 
 
@@ -147,3 +155,51 @@ class TestGetStorageAdapter:
         app.dependency_overrides[get_storage_adapter] = lambda: mock_adapter
         assert get_storage_adapter in app.dependency_overrides
         del app.dependency_overrides[get_storage_adapter]
+
+
+class TestGetAutoRAGAdapter:
+    """get_autorag_adapter() 함수 검증."""
+
+    def test_returns_autorag_adapter_instance(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """get_autorag_adapter()는 AutoRAGAdapter 인스턴스를 반환한다."""
+        monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
+        monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
+        monkeypatch.setenv("S3_SECRET_KEY", "testsecret")
+
+        get_settings.cache_clear()
+        get_storage_adapter.cache_clear()
+        get_autorag_adapter.cache_clear()
+
+        with patch("core.adapters.storage_adapter.boto3") as mock_boto3:
+            mock_boto3.client.return_value = MagicMock()
+            adapter = get_autorag_adapter()
+            assert isinstance(adapter, AutoRAGAdapter)
+
+        get_settings.cache_clear()
+        get_storage_adapter.cache_clear()
+        get_autorag_adapter.cache_clear()
+
+    def test_has_cache_clear_method(self) -> None:
+        """get_autorag_adapter()에 cache_clear 메서드가 존재한다 (@lru_cache 확인)."""
+        assert hasattr(get_autorag_adapter, "cache_clear")
+
+    def test_dependency_overrides_pattern(self) -> None:
+        """FastAPI dependency_overrides로 get_autorag_adapter를 교체할 수 있다."""
+        from app.main import create_app
+
+        test_settings = Settings(
+            database_url="postgresql+asyncpg://test:test@localhost:5432/test_db",
+            redis_url="redis://localhost:6379/1",
+            s3_endpoint_url="http://localhost:9000",
+            s3_access_key="testkey",
+            s3_secret_key="testsecret",
+            s3_bucket_name="test-bucket",
+        )
+        app = create_app(settings=test_settings)
+
+        mock_adapter = MagicMock()
+        app.dependency_overrides[get_autorag_adapter] = lambda: mock_adapter
+        assert get_autorag_adapter in app.dependency_overrides
+        del app.dependency_overrides[get_autorag_adapter]

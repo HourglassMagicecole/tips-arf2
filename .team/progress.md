@@ -4,11 +4,11 @@
 | 항목 | 값 |
 |------|-----|
 | Phase | Phase 1 |
-| Epic | Epic 1 (프로젝트 셋업 & 코어 인프라) |
-| Story | Epic 1 완료 |
-| Step | Step D (회고) 완료 → Epic 1 종료 |
-| 상태 | Step A-1 PASS, A-2 PASS, B PASS (Smoke 6/6), C PASS (47/47 AC), D 완료 (회고 보고서 작성) |
-| 다음 액션 | Epic 2 시작 게이트: 회고 액션 아이템 반영 → Story 2.1 착수 |
+| Epic | Epic 2 (M1 합성데이터 생성 모듈) |
+| Story | Story 2.1 (AutoRAG 어댑터 구현) |
+| Step | Story 완료 → 다음 Story 준비 |
+| 상태 | Story 2.1 Approved, Story 2.2 착수 대기 |
+| 다음 액션 | Story 2.2 SM 스토리 파일 생성 (Step 1) |
 | 최종 갱신 | 2026-02-28 |
 
 ---
@@ -125,3 +125,14 @@
 - [x] Step C: 추적성 매핑 — TEA 매핑 PASS (47/47 AC, FULL 44, PARTIAL 3) — 2026-02-28
 - [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_1.md), 액션 아이템 8건 (프로세스 3 + 기술부채 2 + 팀합의 3) — 2026-02-28
 - [x] **Epic 1 완료** — 2026-02-28
+
+### Epic 2: M1 합성데이터 생성 모듈 (1/8 Stories 완료)
+
+#### Story 2.1: AutoRAG 어댑터 구현 (데이터 생성 파이프라인)
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(5건: H2,M3) → 수정 4건 → 사용자 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 4파일 85개 테스트, 1,547줄, 린트 통과, 81/85 RED — 2026-02-28
+- [x] Step 2: Dev 구현 완료 — 1254 passed, 인수 85/85, 단위 46/46, cov 95.85%, Spot Check 통과 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (92/100, A), AI-C3 충족, AC 7/7 Complete — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — CR (H:3, M:1), 이슈 1,2 거부 / 이슈 3,4 수용 → Step 4 수정 — 2026-02-28
+- [x] Step 4: 코드 리뷰 수정 — 이슈 3(DI 테스트 3건 추가), 이슈 4(suppress→mock_open 12곳) → 리더 Approved — 2026-02-28
+- [x] **Story 2.1 완료 (done)** — 2026-02-28
