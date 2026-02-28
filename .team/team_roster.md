@@ -55,3 +55,6 @@
 - SM: Step 1 스토리 파일 생성 → v1 CR(4건) → 수정 → 리더 Approved → 해제
 - TEA: Step 1.5 ATDD 생성 (77개 테스트, 753줄, 74 RED) + Step 2.5 테스트 품질 검토 (91/100 A) → 해제
 - Dev: Step 2 구현 (1085 passed, 97.57% cov, 인수 77/77) + Step 4 이슈 4 수정 (session.add MagicMock) → 해제
+- TEA: Step A-1 내부 모듈 통합 테스트 (45개, 9클래스) → 해제
+- TEA: Step C 추적성 매핑 (47/47 AC, FULL 44, PARTIAL 3) → 해제
+- 리더: Step D 회고 보고서 작성 (.team/reports/retros/epic_1.md) — Epic 1 완료

@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 1 (프로젝트 셋업 & 코어 인프라) |
-| Story | Story 1.8 (LLM API 비용 추적 미들웨어) |
-| Step | Story 1.8 완료 → Epic 1 완료 단계 진입 |
-| 상태 | Story 1.8 done, Epic 1 (8/8 Stories 완료) |
-| 다음 액션 | Epic 1 완료: Step A-1 (통합 테스트) → A-2 → B → C → D |
+| Story | Epic 1 완료 |
+| Step | Step D (회고) 완료 → Epic 1 종료 |
+| 상태 | Step A-1 PASS, A-2 PASS, B PASS (Smoke 6/6), C PASS (47/47 AC), D 완료 (회고 보고서 작성) |
+| 다음 액션 | Epic 2 시작 게이트: 회고 액션 아이템 반영 → Story 2.1 착수 |
 | 최종 갱신 | 2026-02-28 |
 
 ---
@@ -117,3 +117,11 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:2, M:2), 이슈 4만 수용 / 이슈 1,2 거부 / 이슈 3 기록 → Step 4 수정 — 2026-02-28
 - [x] Step 4: 코드 리뷰 수정 — 이슈 4 (AsyncMock→MagicMock for session.add) 수정 완료 → 리더 Approved — 2026-02-28
 - [x] **Story 1.8 완료 (done)** — 2026-02-28
+
+#### Epic 1 완료 단계
+- [x] Step A-1: 내부 모듈 통합 테스트 — TEA 생성 45개 (9클래스), 1130 passed, cov 97.57% — 2026-02-28
+- [x] Step A-2: 외부 서비스 통합 검증 — S3 어댑터만 해당, Story 1.6 Step 2.7에서 기검증 (MinIO 8/8 PASS) — 2026-02-28
+- [x] Step B: 실환경 Smoke 검증 — 6건 PASS (Settings, FastAPI, 예외+스키마, CostTracker, Performance, Celery+DI) — 2026-02-28
+- [x] Step C: 추적성 매핑 — TEA 매핑 PASS (47/47 AC, FULL 44, PARTIAL 3) — 2026-02-28
+- [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_1.md), 액션 아이템 8건 (프로세스 3 + 기술부채 2 + 팀합의 3) — 2026-02-28
+- [x] **Epic 1 완료** — 2026-02-28

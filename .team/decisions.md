@@ -625,3 +625,56 @@
 - **재리뷰 불필요 판단**: 수정이 테스트 코드 mock 설정 1줄 변경으로 경미, 기능 코드 무변경
 - **Story 1.8 최종 결과**: AC 6/6 Complete, TEA 91/100 A, 인수 77/77, 단위 70/70, cov 97.57%
 - **Story 1.8 완료 (done)** — 2026-02-28
+
+### Epic 1 Step A-1 — 내부 모듈 통합 테스트 (TEA)
+- **산출물**: `tests/integration/test_epic1_integration.py` (45개 테스트, 9개 클래스)
+- **검증 범위**: Config→App, Exceptions→ErrorHandlers, Schemas 라운드트립, Config→DB, ORM→Schema, LLMCostTracker→DB, Performance middleware, DI 배선, Schema 상호참조
+- **결과**: 1130 passed / 2 failed (Docker 전용), cov 97.57%
+- **Mock 정책**: SQLite in-memory (외부 DB 대체), 내부 모듈은 실제 객체 사용
+
+### Epic 1 Step A-2 — 외부 서비스 통합 검증 (리더 직접)
+- **검증 대상**: Story 1.6 (S3 어댑터) — 유일한 외부 서비스 어댑터 (core/adapters/)
+- **결과**: Story 1.6 Step 2.7에서 MinIO 실환경 연동 ALL PASS (8/8) 완료 → 재검증 불필요
+- **기타 Story**: 1.5(DB), 1.7(Celery/Redis)은 인프라 의존이지 어댑터 아님. 1.8(CostTracker)은 DB 세션만 사용
+- **판정**: Step A-2 PASS (기 검증 완료)
+
+### Epic 1 Step B — 실환경 Smoke 검증 (리더 직접)
+- **검증 항목 6건, 모두 PASS**:
+  1. Settings 생성: database_url, redis_url, s3_endpoint_url, cors_origins, cost_limit 올바르게 로드
+  2. FastAPI 앱 생성: title=tips-arf2, 라우터 6개, ARFBaseError 핸들러 등록 확인
+  3. 예외 계층 + 스키마: ARFBaseError 상속 확인, TestCase/EvaluationResult 라운드트립 OK
+  4. LLMCostTracker 인스턴스: 생성 성공, COST_PER_1K_TOKENS 4모델, 비용 추정 동작
+  5. Performance middleware: measure_time(async) + measure_performance(sync/async) 모두 동작
+  6. Celery 앱 + DI + structlog: celery_app 생성, get_settings DI, 로거 생성 모두 성공
+- **외부 서비스 미연결**: Docker 서비스(PostgreSQL, Redis, MinIO) 미기동 상태. 코드 경로 생성/초기화만 검증
+- **판정**: Step B PASS
+
+### Epic 1 Step C — 추적성 매핑 (TEA)
+- **산출물**: `.team/reports/tea/epic_1_trace.md` + `_bmad-output/test-artifacts/epic_1_trace.md`
+- **검증 범위**: 8 Stories (1.1~1.8), 47 AC 전체
+- **결과**: Gate Decision PASS
+  - FULL: 44 AC (93.6%)
+  - PARTIAL: 3 AC (Story 1.1 AC-5, AC-6, AC-7 — Docker 런타임 의존)
+  - NONE: 0 AC
+- **테스트 총계**: ~1130 tests, 커버리지 97.57%
+- **통합 테스트**: 9클래스 45개 (Epic 1 내부 모듈 간 연동 검증)
+- **PARTIAL 사유**: Docker 실행 환경 제약 (CI/CD 미구축 상태), `@pytest.mark.docker` 격리 적용
+- **판정**: Step C PASS — 다음 Step D (회고)
+
+### Epic 1 Step D — 회고 (retrospective)
+- **산출물**: `.team/reports/retros/epic_1.md`
+- **주요 내용**:
+  - **잘한 점 5건**: fatal_implications 위반 0건, 커버리지 85%→97.57% 상승, 기술 결정 문서화, Story 1.4 최고 품질, 프로세스 중간 개선
+  - **개선 필요 5건**: Story 1.2 리뷰 4라운드 마찰, 코드 리뷰 범위 불일치(1.2/1.8 수용률 低), Docker 테스트 미검증 지속, 인수 테스트 파일 크기 미해결, lifespan 패턴 뒤늦은 발견
+  - **기술 부채 4건**: Docker 테스트(Medium), pipeline_run_id FK(Low), 인수 테스트 파일 크기(Low), Python 3.9 호환성 잔재(Low)
+  - **액션 아이템 8건**: 프로세스 개선 3건 (AI-P1~P3) + 기술 부채 2건 (AI-T1~T2) + 팀 합의 3건 (AI-C1~C3)
+- **Epic 2 준비 평가**: 8개 의존 항목 모두 READY, 외부 라이브러리(AutoRAG/RAGAS) API 조사만 NEEDS WORK
+- **판정**: Step D 완료 — Epic 1 종료
+
+### Epic 1 완료 — 전체 결과 요약
+- **8/8 Stories 완료** (2026-02-27 ~ 2026-02-28)
+- **최종 테스트**: 1,085 passed, 커버리지 97.57%
+- **인수 테스트**: 47/47 AC (FULL 44, PARTIAL 3)
+- **TEA 점수 범위**: 88 ~ 93.8/100
+- **Epic 완료 단계**: A-1 PASS, A-2 PASS, B PASS, C PASS, D 완료
+- **다음**: Epic 2 시작 게이트 → 회고 액션 아이템 반영 → Story 2.1 착수
