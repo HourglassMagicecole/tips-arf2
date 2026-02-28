@@ -310,9 +310,7 @@ class TestAC1S3LocalStaging:
 
         await service.generate_test_cases(request)
 
-        mock_storage_adapter.download.assert_called_once_with(
-            "tips-arf2", seed_path
-        )
+        mock_storage_adapter.download.assert_called_once_with("tips-arf2", seed_path)
 
     @pytest.mark.asyncio
     async def test_ac1_qa_config_uses_local_tmp_path(
@@ -405,7 +403,10 @@ class TestAC1S3LocalStaging:
 
         import unittest.mock
 
-        with unittest.mock.patch("modules.m1.service.tempfile.mkdtemp", side_effect=tracking_mkdtemp), pytest.raises(DataGenerationError):
+        with (
+            unittest.mock.patch("modules.m1.service.tempfile.mkdtemp", side_effect=tracking_mkdtemp),
+            pytest.raises(DataGenerationError),
+        ):
             await service.generate_test_cases(request)
 
         for d in created_dirs:
@@ -823,9 +824,9 @@ class TestAC1SeedDataUpload:
         """[P1] app/api/v1/m1.py에 POST /seed-data 엔드포인트가 정의되어 있다."""
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "m1.py"
         content = source_file.read_text()
-        assert "seed" in content or "seed-data" in content or "seed_data" in content, (
-            "m1.py must define seed-data upload endpoint"
-        )
+        assert (
+            "seed" in content or "seed-data" in content or "seed_data" in content
+        ), "m1.py must define seed-data upload endpoint"
 
     def test_ac1_seed_data_normal_upload(self) -> None:
         """[P1] 정상 파일 업로드 시 S3 경로가 응답에 포함된다."""

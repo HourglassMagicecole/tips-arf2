@@ -1,0 +1,252 @@
+"""RAGAS 어댑터.
+
+RAGAS v0.4.3의 평가 기능을 래핑하여
+내부 스키마(TestCase, MetricScores)와 RAGAS 형식 간 변환을 제공한다.
+
+사용 규칙:
+    - ragas import는 이 파일에서만 수행 (fatal_implications #1)
+    - RAGAS 형식은 어댑터 내부에서만 다루고 외부로는 TestCase/MetricScores만 노출 (#3)
+    - 모든 예외는 DataGenerationError(ARFBaseError 하위)로 변환 (#5)
+    - modules/에서 직접 import 금지 — DI를 통해 주입받아 사용
+"""
+
+from __future__ import annotations
+
+import structlog
+
+from core.exceptions import DataGenerationError
+from core.schemas.evaluation_result import MetricScores
+from core.schemas.test_case import TestCase
+
+# RAGAS 라이브러리 lazy import — 메서드 내부에서 수행
+# 모듈 레벨에서는 import하지 않음 (테스트 환경에서 ragas 미설치 대응)
+
+# 아래는 mock patching을 위한 모듈 레벨 이름 바인딩
+# 실제 import는 _ensure_imports()에서 수행
+SingleTurnSample = None  # type: ignore[assignment]
+EvaluationDataset = None  # type: ignore[assignment]
+evaluate = None  # type: ignore[assignment]
+
+
+class RAGASAdapter:
+    """RAGAS v0.4.3 어댑터.
+
+    TestCase ↔ RAGAS SingleTurnSample/EvaluationDataset 변환 및
+    evaluate() 함수 래핑을 제공한다.
+
+    무의존 생성: RAGASAdapter()로 인자 없이 생성 가능.
+    RAGAS 라이브러리는 lazy import하여 테스트 환경에서도 동작한다.
+    """
+
+    # 지원 메트릭 맵: 메트릭 이름 → (import 경로, 클래스명)
+    _SUPPORTED_METRICS: dict[str, tuple[str, str]] = {
+        "faithfulness": ("ragas.metrics", "Faithfulness"),
+        "answer_relevancy": ("ragas.metrics", "AnswerRelevancy"),
+        "context_precision": ("ragas.metrics", "ContextPrecision"),
+        "context_recall": ("ragas.metrics", "ContextRecall"),
+    }
+
+    # 기본 메트릭 세트 (M1 품질 검증용)
+    _DEFAULT_METRICS: list[str] = ["faithfulness", "answer_relevancy"]
+
+    def __init__(self) -> None:
+        """RAGASAdapter를 초기화한다."""
+        self._logger = structlog.get_logger(__name__)
+
+    def _handle_error(
+        self,
+        operation: str,
+        error: Exception,
+        details: dict | None = None,
+    ) -> None:
+        """RAGAS 관련 예외를 DataGenerationError로 변환하여 raise한다.
+
+        Args:
+            operation: 실패한 작업명 (EVALUATION, DATASET_CONVERSION 등)
+            error: 원본 예외
+            details: 추가 컨텍스트 정보
+
+        Raises:
+            DataGenerationError: 변환된 도메인 예외
+        """
+        error_details: dict = {"original_error": str(error)}
+        if details:
+            error_details.update(details)
+
+        self._logger.error(
+            "ragas_operation_failed",
+            operation=operation,
+            error=str(error),
+        )
+        raise DataGenerationError(
+            message=f"RAGAS {operation} 실패: {error}",
+            error_code=f"RAGAS_{operation}_FAILED",
+            details=error_details,
+        ) from error
+
+    def _ensure_imports(self) -> None:
+        """RAGAS 라이브러리를 lazy import한다.
+
+        모듈 레벨 변수에 바인딩하여 mock patching을 지원한다.
+        """
+        global SingleTurnSample, EvaluationDataset, evaluate  # noqa: PLW0603
+        if SingleTurnSample is None:
+            try:
+                from ragas import (
+                    EvaluationDataset,  # noqa: N813
+                    evaluate,
+                )
+                from ragas.dataset_schema import (  # noqa: N813
+                    SingleTurnSample,
+                )
+            except ImportError:
+                self._logger.warning("ragas library not installed")
+
+    def testcases_to_dataset(self, cases: list[TestCase]) -> object:
+        """TestCase 리스트를 RAGAS EvaluationDataset으로 변환한다.
+
+        Args:
+            cases: 변환할 TestCase 리스트
+
+        Returns:
+            EvaluationDataset 객체
+
+        Raises:
+            DataGenerationError: 변환 실패 시
+        """
+        self._ensure_imports()
+        try:
+            samples = []
+            for tc in cases:
+                sample = SingleTurnSample(
+                    user_input=tc.input.query,
+                    retrieved_contexts=tc.input.context,
+                    reference=tc.expected_output.response,
+                    response=tc.expected_output.response,
+                )
+                samples.append(sample)
+
+            dataset = EvaluationDataset(samples=samples)
+            self._logger.info(
+                "testcases_to_dataset_success",
+                count=len(cases),
+            )
+            return dataset
+        except DataGenerationError:
+            raise
+        except Exception as e:
+            self._handle_error("DATASET_CONVERSION", e)
+
+    def dataset_to_metric_scores(self, ragas_result: object) -> list[MetricScores]:
+        """RAGAS EvaluationResult에서 MetricScores 리스트를 추출한다.
+
+        Args:
+            ragas_result: RAGAS evaluate() 반환값 (EvaluationResult)
+
+        Returns:
+            MetricScores 리스트
+
+        Raises:
+            DataGenerationError: 파싱 실패 시
+        """
+        try:
+            metric_scores_list: list[MetricScores] = []
+            for score_dict in ragas_result.scores:  # type: ignore[union-attr]
+                metric_scores = MetricScores(
+                    faithfulness=score_dict.get("faithfulness"),
+                    answer_relevancy=score_dict.get("answer_relevancy"),
+                    context_precision=score_dict.get("context_precision"),
+                    context_recall=score_dict.get("context_recall"),
+                    context_f1=None,  # RAGAS에서 미지원
+                    ndcg=None,  # RAGAS에서 미지원
+                )
+                metric_scores_list.append(metric_scores)
+
+            self._logger.info(
+                "dataset_to_metric_scores_success",
+                count=len(metric_scores_list),
+            )
+            return metric_scores_list
+        except DataGenerationError:
+            raise
+        except Exception as e:
+            self._handle_error("RESULT_PARSING", e)
+            return []  # unreachable, for type checker
+
+    def _get_metrics(self, metric_names: list[str] | None = None) -> list:
+        """메트릭 인스턴스 리스트를 생성한다.
+
+        Args:
+            metric_names: 사용할 메트릭 이름 목록. None이면 기본 세트 사용.
+
+        Returns:
+            메트릭 인스턴스 리스트
+        """
+        import importlib
+
+        names = metric_names or self._DEFAULT_METRICS
+        metrics = []
+        for name in names:
+            if name not in self._SUPPORTED_METRICS:
+                self._logger.warning(
+                    "unsupported_metric_ignored",
+                    metric_name=name,
+                )
+                continue
+            module_path, class_name = self._SUPPORTED_METRICS[name]
+            try:
+                module = importlib.import_module(module_path)
+                metric_cls = getattr(module, class_name)
+                metrics.append(metric_cls())
+            except (ImportError, AttributeError) as e:
+                self._logger.warning(
+                    "metric_import_failed",
+                    metric_name=name,
+                    error=str(e),
+                )
+        return metrics
+
+    def run_evaluation(
+        self,
+        cases: list[TestCase],
+        metrics: list[str] | None = None,
+    ) -> list[MetricScores]:
+        """TestCase 리스트에 대해 RAGAS 평가를 실행한다.
+
+        Args:
+            cases: 평가할 TestCase 리스트
+            metrics: 사용할 메트릭 이름 목록. None이면 기본 세트.
+
+        Returns:
+            MetricScores 리스트
+
+        Raises:
+            DataGenerationError: 평가 실패 시
+        """
+        self._ensure_imports()
+        try:
+            dataset = self.testcases_to_dataset(cases)
+            metric_instances = self._get_metrics(metrics)
+
+            self._logger.info(
+                "run_evaluation_start",
+                case_count=len(cases),
+                metric_count=len(metric_instances),
+            )
+
+            ragas_result = evaluate(
+                dataset=dataset,
+                metrics=metric_instances,
+            )
+
+            result = self.dataset_to_metric_scores(ragas_result)
+            self._logger.info(
+                "run_evaluation_complete",
+                result_count=len(result),
+            )
+            return result
+        except DataGenerationError:
+            raise
+        except Exception as e:
+            self._handle_error("EVALUATION", e)
+            return []  # unreachable, for type checker

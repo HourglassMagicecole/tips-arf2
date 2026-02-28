@@ -4,8 +4,6 @@ Template 인스턴스 생성, 기본값, __repr__, TimestampMixin 상속을 검�
 Mock 사용: 없음 (ORM 모델 검증 — 외부 서비스 미사용).
 """
 
-
-
 from core.models.base import Base, TimestampMixin
 from core.models.template import Template
 

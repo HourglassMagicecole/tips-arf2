@@ -18,15 +18,19 @@ from app.dependencies import (
     get_autorag_adapter,
     get_cost_tracker,
     get_db_session,
+    get_ragas_adapter,
     get_settings,
     get_storage_adapter,
 )
 from app.main import create_app
 from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
+from core.exceptions import DataGenerationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.models.template import Template
+from core.schemas.evaluation_result import MetricScores
 from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
@@ -243,9 +247,7 @@ def _make_client_for_generate(test_settings, template_or_none, autorag_return=No
     mock_autorag.parquet_to_testcases.return_value = autorag_return or [
         TestCase(
             input=TestCaseInput(query="테스트 질문", context=["문서"]),
-            expected_output=TestCaseExpectedOutput(
-                response="기대 응답", retrieval_gt=["doc_1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="기대 응답", retrieval_gt=["doc_1"]),
             test_type=TestType.TESTING,
         ),
     ]
@@ -391,3 +393,92 @@ class TestSeedDataAPI:
             files={"file": ("document.pdf", b"pdf content", "application/pdf")},
         )
         assert response.status_code == 200
+
+
+# ==============================================================================
+# POST /api/v1/m1/validate
+# ==============================================================================
+
+_HIGH_SCORES = MetricScores(
+    faithfulness=0.85,
+    answer_relevancy=0.92,
+    context_precision=None,
+    context_recall=None,
+    context_f1=None,
+    ndcg=None,
+)
+
+
+def _make_client_for_validate(test_settings, ragas_return=None, ragas_error=None):
+    """validate 엔드포인트용 TestClient를 생성한다."""
+    app = create_app(settings=test_settings)
+
+    mock_ragas = MagicMock(spec=RAGASAdapter)
+    if ragas_error:
+        mock_ragas.run_evaluation.side_effect = ragas_error
+    else:
+        mock_ragas.run_evaluation.return_value = ragas_return or [_HIGH_SCORES]
+
+    mock_tracker = AsyncMock(spec=LLMCostTracker)
+    mock_tracker.track_call.return_value = MagicMock(estimated_cost_usd=0.03)
+
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_ragas_adapter] = lambda: mock_ragas
+    app.dependency_overrides[get_cost_tracker] = lambda: mock_tracker
+
+    return TestClient(app)
+
+
+class TestValidateAPI:
+    """POST /api/v1/m1/validate 엔드포인트 검증."""
+
+    def test_validate_200(self, test_settings) -> None:
+        """정상 요청: 200 OK + APIResponse 형식."""
+        client = _make_client_for_validate(test_settings)
+        response = client.post(
+            "/api/v1/m1/validate",
+            json={
+                "test_cases": [
+                    {
+                        "input": {"query": "q", "context": ["c"]},
+                        "expected_output": {"response": "r", "retrieval_gt": []},
+                        "test_type": "testing",
+                    }
+                ]
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "success"
+        assert "validated_cases" in data["data"]
+
+    def test_validate_empty_422(self, test_settings) -> None:
+        """빈 test_cases: 422 Validation Error."""
+        client = _make_client_for_validate(test_settings)
+        response = client.post(
+            "/api/v1/m1/validate",
+            json={"test_cases": []},
+        )
+        assert response.status_code == 422
+
+    def test_validate_ragas_failure(self, test_settings) -> None:
+        """RAGAS 실패 시 에러 응답."""
+        client = _make_client_for_validate(
+            test_settings,
+            ragas_error=DataGenerationError(message="실패", error_code="RAGAS_EVALUATION_FAILED"),
+        )
+        response = client.post(
+            "/api/v1/m1/validate",
+            json={
+                "test_cases": [
+                    {
+                        "input": {"query": "q", "context": ["c"]},
+                        "expected_output": {"response": "r", "retrieval_gt": []},
+                        "test_type": "testing",
+                    }
+                ]
+            },
+        )
+        assert response.status_code == 400
+        data = response.json()
+        assert data["status"] == "error"

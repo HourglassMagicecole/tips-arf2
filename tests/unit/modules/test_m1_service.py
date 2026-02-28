@@ -147,9 +147,7 @@ class TestGenerateTestCasesNormalFlow:
         assert isinstance(result, GenerationResponse)
 
     @pytest.mark.asyncio
-    async def test_test_type_overridden(
-        self, m1_service, mock_db_session, sample_template
-    ) -> None:
+    async def test_test_type_overridden(self, m1_service, mock_db_session, sample_template) -> None:
         """반환된 TestCase의 test_type이 request.test_type과 일치한다."""
         mock_db_session.get.return_value = sample_template
         request = GenerationRequest(
@@ -163,9 +161,7 @@ class TestGenerateTestCasesNormalFlow:
             assert tc.test_type == TestType.TRAINING
 
     @pytest.mark.asyncio
-    async def test_total_generated_matches(
-        self, m1_service, mock_db_session, sample_template, sample_request
-    ) -> None:
+    async def test_total_generated_matches(self, m1_service, mock_db_session, sample_template, sample_request) -> None:
         """total_generated가 올바른 건수와 일치한다."""
         mock_db_session.get.return_value = sample_template
         result = await m1_service.generate_test_cases(sample_request)
@@ -187,9 +183,7 @@ class TestGenerateTestCasesNormalFlow:
         """AutoRAGAdapter.parquet_to_testcases가 호출된다."""
         mock_db_session.get.return_value = sample_template
         await m1_service.generate_test_cases(sample_request)
-        mock_autorag_adapter.parquet_to_testcases.assert_called_once_with(
-            "datasets/test/qa.parquet"
-        )
+        mock_autorag_adapter.parquet_to_testcases.assert_called_once_with("datasets/test/qa.parquet")
 
 
 # ==============================================================================
@@ -207,9 +201,7 @@ class TestS3LocalStaging:
         """StorageAdapter.download가 (bucket, key) 계약으로 호출된다."""
         mock_db_session.get.return_value = sample_template
         await m1_service.generate_test_cases(sample_request)
-        mock_storage_adapter.download.assert_called_once_with(
-            "tips-arf2", sample_request.seed_data_path
-        )
+        mock_storage_adapter.download.assert_called_once_with("tips-arf2", sample_request.seed_data_path)
 
     @pytest.mark.asyncio
     async def test_qa_config_uses_local_tmp_path(
@@ -221,7 +213,11 @@ class TestS3LocalStaging:
         qa_config = mock_autorag_adapter.create_qa_data.call_args[0][0]
         assert isinstance(qa_config, QACreationConfig)
         # 임시 디렉토리 경로가 포함되어야 함 (S3 경로가 아닌 로컬 경로)
-        assert "tmp" in qa_config.data_path_glob.lower() or "/var" in qa_config.data_path_glob.lower() or os.sep in qa_config.data_path_glob
+        assert (
+            "tmp" in qa_config.data_path_glob.lower()
+            or "/var" in qa_config.data_path_glob.lower()
+            or os.sep in qa_config.data_path_glob
+        )
 
     @pytest.mark.asyncio
     async def test_tmp_dir_cleanup_on_success(
@@ -257,9 +253,7 @@ class TestDomainCondition:
     """도메인 조건 반영 검증."""
 
     @pytest.mark.asyncio
-    async def test_domain_metadata_applied(
-        self, m1_service, mock_db_session, sample_template, sample_request
-    ) -> None:
+    async def test_domain_metadata_applied(self, m1_service, mock_db_session, sample_template, sample_request) -> None:
         """domain 설정 시 metadata.domain에 반영된다."""
         mock_db_session.get.return_value = sample_template
         result = await m1_service.generate_test_cases(sample_request)
@@ -267,9 +261,7 @@ class TestDomainCondition:
             assert tc.metadata.domain == "코딩교육"
 
     @pytest.mark.asyncio
-    async def test_domain_description_metadata_applied(
-        self, m1_service, mock_db_session, sample_template
-    ) -> None:
+    async def test_domain_description_metadata_applied(self, m1_service, mock_db_session, sample_template) -> None:
         """domain_description 설정 시 metadata.domain에 반영된다."""
         mock_db_session.get.return_value = sample_template
         request = GenerationRequest(
@@ -294,9 +286,7 @@ class TestDomainCondition:
             assert tc.metadata.agent_type == "역량진단"
 
     @pytest.mark.asyncio
-    async def test_no_domain_default_behavior(
-        self, m1_service, mock_db_session, sample_template
-    ) -> None:
+    async def test_no_domain_default_behavior(self, m1_service, mock_db_session, sample_template) -> None:
         """도메인 미설정 시 metadata.domain이 None이다."""
         mock_db_session.get.return_value = sample_template
         request = GenerationRequest(
@@ -349,9 +339,7 @@ class TestErrorHandling:
     """에러 처리 검증."""
 
     @pytest.mark.asyncio
-    async def test_nonexistent_template_raises_error(
-        self, m1_service, mock_db_session
-    ) -> None:
+    async def test_nonexistent_template_raises_error(self, m1_service, mock_db_session) -> None:
         """존재하지 않는 template_id → DataGenerationError."""
         mock_db_session.get.return_value = None
         request = GenerationRequest(

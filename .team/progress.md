@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 2 (M1 합성데이터 생성 모듈) |
-| Story | Story 2.3 (M1 서비스 레이어 — 합성 데이터 생성 파이프라인 오케스트레이션) |
+| Story | Story 2.4 (RAGAS 기반 자동 품질 검증) |
 | Step | Story 완료 → 다음 Story 준비 |
-| 상태 | Story 2.3 완료 (done) — Step 4 수정 5건 Approved |
-| 다음 액션 | Story 2.4 착수 (Step 1: SM 스토리 파일 생성) |
+| 상태 | Story 2.4 완료 (done) — Step 4 수정 완료, 리더 Approved |
+| 다음 액션 | Story 2.5 착수 (Per-Story Step 1) |
 | 최종 갱신 | 2026-03-01 |
 
 ---
@@ -126,7 +126,7 @@
 - [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_1.md), 액션 아이템 8건 (프로세스 3 + 기술부채 2 + 팀합의 3) — 2026-02-28
 - [x] **Epic 1 완료** — 2026-02-28
 
-### Epic 2: M1 합성데이터 생성 모듈 (1/8 Stories 완료)
+### Epic 2: M1 합성데이터 생성 모듈 (4/8 Stories 완료)
 
 #### Story 2.1: AutoRAG 어댑터 구현 (데이터 생성 파이프라인)
 - [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(5건: H2,M3) → 수정 4건 → 사용자 Approved — 2026-02-28
@@ -154,3 +154,12 @@
 - [x] Step 3: 외부 코드 리뷰 — v1 CR(H:3, M:4), 수용 4건+부분수용 1건+거부 2건 — 2026-03-01
 - [x] Step 4: 코드 리뷰 수정 — 이슈 1+3+5+6+7 수정 (Dev A+B 병렬), 1552 passed, 97.19% cov → Approved — 2026-03-01
 - [x] **Story 2.3 완료 (done)** — 2026-03-01
+
+#### Story 2.4: RAGAS 기반 자동 품질 검증
+- [x] Step 1: SM 스토리 파일 생성 (751줄, AC 3건, Tasks 7건) → 외부 리뷰 v1 CR(C:1,H:2,M:3) → 수정 3건 → 사용자 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 3파일 68개 테스트 (AC-1: 28, AC-2: 25, AC-3: 15), 898줄, RED 확인, 린트 통과 — 2026-03-01
+- [x] Step 2: Dev 구현 완료 — 1684 passed (Docker 2 제외), 96.97% cov, 인수 68/68, 단위 43, 신규 4/수정 8 파일, Spot Check 통과 — 2026-03-01
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (95/100, A), AI-C3 충족, AC 3/3 Complete, P0/P1 없음 — 2026-03-01
+- [x] Step 3: 외부 코드 리뷰 — v1 CR(H:1, M:2), 3건 모두 수용 → Step 4 수정 — 2026-03-01
+- [x] Step 4: 코드 리뷰 수정 — 이슈 3건 수정 (순서 보존, ValueError 변환, track_call 조건부), 1690 passed, 96.99% cov → 리더 Approved — 2026-03-01
+- [x] **Story 2.4 완료 (done)** — 2026-03-01

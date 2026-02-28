@@ -161,9 +161,7 @@ class TestAC3ErrorHandling:
     ) -> None:
         """[P0] 존재하지 않는 template_id -> DataGenerationError(TEMPLATE_NOT_FOUND)."""
         mock_db_session.get.return_value = None
-        service = _make_m1_service(
-            mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter
-        )
+        service = _make_m1_service(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter)
         request = _make_generation_request(uuid4())
 
         with pytest.raises(DataGenerationError) as exc_info:
@@ -181,9 +179,7 @@ class TestAC3ErrorHandling:
     ) -> None:
         """[P0] TEMPLATE_NOT_FOUND 에러의 error_code가 올바르다."""
         mock_db_session.get.return_value = None
-        service = _make_m1_service(
-            mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter
-        )
+        service = _make_m1_service(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter)
         request = _make_generation_request(uuid4())
 
         with pytest.raises(DataGenerationError) as exc_info:
@@ -327,7 +323,10 @@ class TestAC3ErrorHandling:
             created_dirs.append(d)
             return d
 
-        with patch("modules.m1.service.tempfile.mkdtemp", side_effect=tracking_mkdtemp), pytest.raises(DataGenerationError):
+        with (
+            patch("modules.m1.service.tempfile.mkdtemp", side_effect=tracking_mkdtemp),
+            pytest.raises(DataGenerationError),
+        ):
             await service.generate_test_cases(request)
 
         for d in created_dirs:

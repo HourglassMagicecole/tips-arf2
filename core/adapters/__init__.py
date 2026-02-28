@@ -5,6 +5,7 @@
 """
 
 from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 
-__all__ = ["AutoRAGAdapter", "StorageAdapter"]
+__all__ = ["AutoRAGAdapter", "RAGASAdapter", "StorageAdapter"]

@@ -69,9 +69,7 @@ class M1Service:
         self._storage_adapter = storage_adapter
         self._logger = logger.bind(service="M1Service")
 
-    async def generate_test_cases(
-        self, request: GenerationRequest
-    ) -> GenerationResponse:
+    async def generate_test_cases(self, request: GenerationRequest) -> GenerationResponse:
         """합성 테스트케이스를 생성한다.
 
         1. 템플릿 조회
@@ -107,9 +105,7 @@ class M1Service:
                     request.seed_data_path,
                 )
                 # 로컬 파일로 저장 (AutoRAG가 로컬 파일을 읽으므로)
-                local_path = os.path.join(
-                    tmp_dir, os.path.basename(request.seed_data_path)
-                )
+                local_path = os.path.join(tmp_dir, os.path.basename(request.seed_data_path))
                 with open(local_path, "wb") as f:
                     f.write(data)
 
@@ -236,9 +232,7 @@ class M1Service:
 
         # 도메인 조건 프롬프트 주입
         if request.domain:
-            llm_config["domain_prompt"] = (
-                f"다음 도메인에 특화된 질문을 생성하세요: {request.domain}"
-            )
+            llm_config["domain_prompt"] = f"다음 도메인에 특화된 질문을 생성하세요: {request.domain}"
         if request.domain_description:
             llm_config["domain_description"] = request.domain_description
 
@@ -270,9 +264,7 @@ class M1Service:
         domain = request.domain or request.domain_description
 
         # 난이도 분포 계산
-        difficulties = self._distribute_difficulties(
-            len(test_cases), request.difficulty_distribution
-        )
+        difficulties = self._distribute_difficulties(len(test_cases), request.difficulty_distribution)
 
         for i, tc in enumerate(test_cases):
             tc.metadata.domain = domain

@@ -15,10 +15,12 @@ from app.dependencies import (
     get_autorag_adapter,
     get_cost_tracker,
     get_db_session,
+    get_ragas_adapter,
     get_settings,
     get_storage_adapter,
 )
 from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
 from core.exceptions import DataGenerationError
@@ -29,9 +31,12 @@ from modules.m1.schemas import (
     GenerationResponse,
     TemplateListResponse,
     TemplateResponse,
+    ValidateRequest,
+    ValidationResult,
 )
 from modules.m1.service import M1Service
 from modules.m1.templates import TemplateService
+from modules.m1.validator import M1Validator
 
 router = APIRouter()
 
@@ -158,5 +163,30 @@ async def upload_seed_data(
     return APIResponse(
         status="success",
         data={"s3_path": s3_key},
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/validate")
+async def validate_test_cases(
+    request: ValidateRequest,
+    ragas_adapter: RAGASAdapter = Depends(get_ragas_adapter),  # noqa: B008
+    cost_tracker: LLMCostTracker = Depends(get_cost_tracker),  # noqa: B008
+) -> APIResponse[ValidationResult]:
+    """테스트케이스 품질 검증을 실행한다.
+
+    Args:
+        request: 검증 요청 (test_cases 목록).
+        ragas_adapter: RAGAS 어댑터 (DI 주입).
+        cost_tracker: LLM 비용 추적기 (DI 주입).
+
+    Returns:
+        APIResponse[ValidationResult]: 검증 결과.
+    """
+    validator = M1Validator(ragas_adapter, cost_tracker)
+    result = await validator.validate_test_cases(request.test_cases)
+    return APIResponse(
+        status="success",
+        data=result,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )

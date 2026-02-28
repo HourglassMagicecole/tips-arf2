@@ -10,6 +10,7 @@ from functools import lru_cache
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
 from core.database import get_async_session, get_session_factory
@@ -57,6 +58,17 @@ def get_autorag_adapter() -> AutoRAGAdapter:
         storage_adapter=storage_adapter,
         default_bucket=settings.s3_bucket_name,
     )
+
+
+@lru_cache
+def get_ragas_adapter() -> RAGASAdapter:
+    """RAGASAdapter 싱글턴 인스턴스를 반환한다.
+
+    RAGASAdapter는 무의존 생성이므로 인자 없이 생성한다.
+    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    테스트 시 app.dependency_overrides로 교체 가능하다.
+    """
+    return RAGASAdapter()
 
 
 @lru_cache

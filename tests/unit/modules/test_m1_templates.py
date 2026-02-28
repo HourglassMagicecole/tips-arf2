@@ -250,9 +250,7 @@ class TestDBExceptionConversion:
     @pytest.mark.asyncio
     async def test_list_templates_db_error_raises_domain_error(self, mock_session) -> None:
         """list_templates: SQLAlchemyError → DataGenerationError 변환."""
-        mock_session.execute.side_effect = OperationalError(
-            "connection refused", {}, None
-        )
+        mock_session.execute.side_effect = OperationalError("connection refused", {}, None)
 
         service = TemplateService(mock_session)
 
@@ -265,9 +263,7 @@ class TestDBExceptionConversion:
     @pytest.mark.asyncio
     async def test_get_template_db_error_raises_domain_error(self, mock_session) -> None:
         """get_template: SQLAlchemyError → DataGenerationError 변환."""
-        mock_session.get.side_effect = OperationalError(
-            "connection refused", {}, None
-        )
+        mock_session.get.side_effect = OperationalError("connection refused", {}, None)
 
         service = TemplateService(mock_session)
         template_id = uuid4()
@@ -282,9 +278,7 @@ class TestDBExceptionConversion:
     @pytest.mark.asyncio
     async def test_get_templates_by_category_db_error_raises_domain_error(self, mock_session) -> None:
         """get_templates_by_category: SQLAlchemyError → DataGenerationError 변환."""
-        mock_session.execute.side_effect = OperationalError(
-            "connection refused", {}, None
-        )
+        mock_session.execute.side_effect = OperationalError("connection refused", {}, None)
 
         service = TemplateService(mock_session)
 
@@ -298,9 +292,7 @@ class TestDBExceptionConversion:
     @pytest.mark.asyncio
     async def test_db_error_is_arf_base_error(self, mock_session) -> None:
         """DB 에러 변환 결과도 ARFBaseError 하위 예외이다."""
-        mock_session.execute.side_effect = OperationalError(
-            "connection refused", {}, None
-        )
+        mock_session.execute.side_effect = OperationalError("connection refused", {}, None)
 
         service = TemplateService(mock_session)
 

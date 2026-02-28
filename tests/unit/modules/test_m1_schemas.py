@@ -1,6 +1,7 @@
 """M1 스키마 단위 테스트.
 
-TemplateResponse, TemplateListResponse, GenerationRequest, GenerationResponse
+TemplateResponse, TemplateListResponse, GenerationRequest, GenerationResponse,
+ValidationResult, BenchmarkResult, ValidateRequest
 생성, ORM 변환, 필수 필드 검증.
 Mock 사용: 없음 (내부 Pydantic 스키마 검증).
 """
@@ -14,10 +15,13 @@ from pydantic import ValidationError
 from core.models.template import Template
 from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, TestType
 from modules.m1.schemas import (
+    BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
     TemplateListResponse,
     TemplateResponse,
+    ValidateRequest,
+    ValidationResult,
 )
 
 
@@ -311,3 +315,199 @@ class TestGenerationResponse:
             estimated_cost_usd=0.05,
         )
         assert resp.estimated_cost_usd == 0.05
+
+
+class TestValidationResult:
+    """ValidationResult Pydantic 모델 검증."""
+
+    def test_create_valid_result(self) -> None:
+        """유효한 입력으로 ValidationResult를 생성할 수 있다."""
+        tc = TestCase(
+            input=TestCaseInput(query="질문", context=["문서"]),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
+            test_type=TestType.TESTING,
+        )
+        result = ValidationResult(
+            validated_cases=[tc],
+            total=1,
+            passed=1,
+            failed=0,
+            validation_time_seconds=0.5,
+        )
+        assert result.total == 1
+        assert result.passed == 1
+        assert result.failed == 0
+        assert result.validation_time_seconds == 0.5
+        assert len(result.validated_cases) == 1
+
+    def test_estimated_cost_usd_nullable(self) -> None:
+        """estimated_cost_usd가 None을 허용한다."""
+        result = ValidationResult(
+            validated_cases=[],
+            total=0,
+            passed=0,
+            failed=0,
+            validation_time_seconds=0.1,
+        )
+        assert result.estimated_cost_usd is None
+
+    def test_estimated_cost_usd_float(self) -> None:
+        """estimated_cost_usd가 float 타입을 허용한다."""
+        result = ValidationResult(
+            validated_cases=[],
+            total=0,
+            passed=0,
+            failed=0,
+            validation_time_seconds=0.1,
+            estimated_cost_usd=0.03,
+        )
+        assert result.estimated_cost_usd == 0.03
+
+    def test_empty_validated_cases(self) -> None:
+        """빈 validated_cases 리스트도 허용된다."""
+        result = ValidationResult(
+            validated_cases=[],
+            total=0,
+            passed=0,
+            failed=0,
+            validation_time_seconds=0.0,
+        )
+        assert result.validated_cases == []
+
+    def test_missing_required_field_raises_error(self) -> None:
+        """필수 필드 누락 시 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            ValidationResult(
+                validated_cases=[],
+                total=0,
+                # passed 누락
+                failed=0,
+                validation_time_seconds=0.1,
+            )
+
+
+class TestBenchmarkResult:
+    """BenchmarkResult Pydantic 모델 검증."""
+
+    def test_create_valid_result(self) -> None:
+        """유효한 입력으로 BenchmarkResult를 생성할 수 있다."""
+        result = BenchmarkResult(
+            precision=0.95,
+            recall=0.90,
+            f1=0.92,
+            meets_nfr=True,
+            total=100,
+            true_positive=85,
+            false_positive=5,
+            true_negative=5,
+            false_negative=5,
+        )
+        assert result.precision == 0.95
+        assert result.recall == 0.90
+        assert result.f1 == 0.92
+        assert result.meets_nfr is True
+        assert result.total == 100
+
+    def test_confusion_matrix_fields(self) -> None:
+        """혼동 행렬 필드(TP, FP, TN, FN)를 올바르게 저장한다."""
+        result = BenchmarkResult(
+            precision=1.0,
+            recall=1.0,
+            f1=1.0,
+            meets_nfr=True,
+            total=10,
+            true_positive=10,
+            false_positive=0,
+            true_negative=0,
+            false_negative=0,
+        )
+        assert result.true_positive == 10
+        assert result.false_positive == 0
+        assert result.true_negative == 0
+        assert result.false_negative == 0
+
+    def test_meets_nfr_false(self) -> None:
+        """F1 < 0.9일 때 meets_nfr=False로 생성 가능하다."""
+        result = BenchmarkResult(
+            precision=0.5,
+            recall=0.5,
+            f1=0.5,
+            meets_nfr=False,
+            total=10,
+            true_positive=5,
+            false_positive=5,
+            true_negative=0,
+            false_negative=0,
+        )
+        assert result.meets_nfr is False
+        assert result.f1 == 0.5
+
+    def test_missing_required_field_raises_error(self) -> None:
+        """필수 필드 누락 시 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            BenchmarkResult(
+                precision=0.95,
+                recall=0.90,
+                # f1 누락
+                meets_nfr=True,
+                total=100,
+                true_positive=85,
+                false_positive=5,
+                true_negative=5,
+                false_negative=5,
+            )
+
+    def test_zero_values(self) -> None:
+        """모든 수치가 0인 경우도 허용된다."""
+        result = BenchmarkResult(
+            precision=0.0,
+            recall=0.0,
+            f1=0.0,
+            meets_nfr=False,
+            total=0,
+            true_positive=0,
+            false_positive=0,
+            true_negative=0,
+            false_negative=0,
+        )
+        assert result.total == 0
+        assert result.f1 == 0.0
+
+
+class TestValidateRequest:
+    """ValidateRequest Pydantic 모델 검증."""
+
+    def test_create_valid_request(self) -> None:
+        """유효한 입력으로 ValidateRequest를 생성할 수 있다."""
+        tc = TestCase(
+            input=TestCaseInput(query="질문", context=["문서"]),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
+            test_type=TestType.TESTING,
+        )
+        req = ValidateRequest(test_cases=[tc])
+        assert len(req.test_cases) == 1
+
+    def test_empty_list_raises_error(self) -> None:
+        """빈 test_cases 리스트는 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            ValidateRequest(test_cases=[])
+
+    def test_missing_test_cases_raises_error(self) -> None:
+        """test_cases 필드 누락 시 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            ValidateRequest()
+
+    def test_multiple_test_cases(self) -> None:
+        """여러 테스트케이스를 포함할 수 있다."""
+        tc1 = TestCase(
+            input=TestCaseInput(query="질문1", context=["문서1"]),
+            expected_output=TestCaseExpectedOutput(response="응답1", retrieval_gt=["doc_1"]),
+            test_type=TestType.TESTING,
+        )
+        tc2 = TestCase(
+            input=TestCaseInput(query="질문2", context=["문서2"]),
+            expected_output=TestCaseExpectedOutput(response="응답2", retrieval_gt=["doc_2"]),
+            test_type=TestType.TESTING,
+        )
+        req = ValidateRequest(test_cases=[tc1, tc2])
+        assert len(req.test_cases) == 2

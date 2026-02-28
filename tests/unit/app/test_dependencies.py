@@ -1,13 +1,14 @@
 """app/dependencies.py DI 함수 단위 테스트.
 
 get_settings(), get_db_session(), get_storage_adapter(), get_autorag_adapter(),
-get_cost_tracker()이 올바르게 동작하는지 검증한다.
+get_ragas_adapter(), get_cost_tracker()이 올바르게 동작하는지 검증한다.
 - Settings 인스턴스 반환
 - @lru_cache로 싱글턴 보장
 - cache_clear 메서드 존재
 - DB 세션 yield
 - StorageAdapter 인스턴스 반환
 - AutoRAGAdapter 인스턴스 반환
+- RAGASAdapter 인스턴스 반환
 - LLMCostTracker 인스턴스 반환
 - FastAPI dependency_overrides로 교체 가능
 """
@@ -23,10 +24,12 @@ from app.dependencies import (
     get_autorag_adapter,
     get_cost_tracker,
     get_db_session,
+    get_ragas_adapter,
     get_settings,
     get_storage_adapter,
 )
 from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.ragas_adapter import RAGASAdapter
 from core.config import Settings
 from core.middleware.cost_tracker import LLMCostTracker
 
@@ -204,6 +207,48 @@ class TestGetAutoRAGAdapter:
         app.dependency_overrides[get_autorag_adapter] = lambda: mock_adapter
         assert get_autorag_adapter in app.dependency_overrides
         del app.dependency_overrides[get_autorag_adapter]
+
+
+class TestGetRAGASAdapter:
+    """get_ragas_adapter() 함수 검증."""
+
+    def test_returns_ragas_adapter_instance(self) -> None:
+        """get_ragas_adapter()는 RAGASAdapter 인스턴스를 반환한다."""
+        get_ragas_adapter.cache_clear()
+        adapter = get_ragas_adapter()
+        assert isinstance(adapter, RAGASAdapter)
+        get_ragas_adapter.cache_clear()
+
+    def test_lru_cache_returns_same_instance(self) -> None:
+        """@lru_cache로 동일 인스턴스를 반환한다."""
+        get_ragas_adapter.cache_clear()
+        first = get_ragas_adapter()
+        second = get_ragas_adapter()
+        assert first is second
+        get_ragas_adapter.cache_clear()
+
+    def test_has_cache_clear_method(self) -> None:
+        """get_ragas_adapter()에 cache_clear 메서드가 존재한다 (@lru_cache 확인)."""
+        assert hasattr(get_ragas_adapter, "cache_clear")
+
+    def test_dependency_overrides_pattern(self) -> None:
+        """FastAPI dependency_overrides로 get_ragas_adapter를 교체할 수 있다."""
+        from app.main import create_app
+
+        test_settings = Settings(
+            database_url="postgresql+asyncpg://test:test@localhost:5432/test_db",
+            redis_url="redis://localhost:6379/1",
+            s3_endpoint_url="http://localhost:9000",
+            s3_access_key="testkey",
+            s3_secret_key="testsecret",
+            s3_bucket_name="test-bucket",
+        )
+        app = create_app(settings=test_settings)
+
+        mock_adapter = MagicMock()
+        app.dependency_overrides[get_ragas_adapter] = lambda: mock_adapter
+        assert get_ragas_adapter in app.dependency_overrides
+        del app.dependency_overrides[get_ragas_adapter]
 
 
 class TestGetCostTracker:
