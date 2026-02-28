@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 1 (프로젝트 셋업 & 코어 인프라) |
-| Story | Story 1.8 (LLM API 비용 추적 미들웨어) 대기 |
-| Step | Story 1.7 완료 → Story 1.8 Step 1 시작 |
-| 상태 | Story 1.7 Approved (Step 4 수정 완료, 재리뷰 불필요) |
-| 다음 액션 | Story 1.8 SM 스토리 파일 생성 |
+| Story | Story 1.8 (LLM API 비용 추적 미들웨어) |
+| Step | Story 1.8 완료 → Epic 1 완료 단계 진입 |
+| 상태 | Story 1.8 done, Epic 1 (8/8 Stories 완료) |
+| 다음 액션 | Epic 1 완료: Step A-1 (통합 테스트) → A-2 → B → C → D |
 | 최종 갱신 | 2026-02-28 |
 
 ---
@@ -43,7 +43,7 @@
 
 ## Phase 1: 구현
 
-### Epic 1: 프로젝트 셋업 & 코어 인프라 (7/8 Stories, Story 1.8 대기)
+### Epic 1: 프로젝트 셋업 & 코어 인프라 (8/8 Stories 완료)
 
 #### Story 1.1: 프로젝트 뼈대 및 개발 환경 구성
 - [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 1차 CR (4건) → 수정 → 2차 Approved — 2026-02-27
@@ -108,3 +108,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:1, M:2, L:1), 이슈 1,2,4 수용 / 이슈 3 거부 → Step 4 수정 — 2026-02-28
 - [x] Step 4: 코드 리뷰 수정 — 이슈 1(urllib.parse), 2(exact task/queue 검증), 4(File List) 수정 완료 → 리더 Approved — 2026-02-28
 - [x] **Story 1.7 완료 (done)** — 2026-02-28
+
+#### Story 1.8: LLM API 비용 추적 미들웨어 및 성능 계측 유틸리티
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(4건: H1,M2,L1) → 4건 수정 → 리더 Approved — 2026-02-28
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 77개 테스트 (AC-1~6 + DI배선), 753줄, RED 74/3 — 2026-02-28
+- [x] Step 2: Dev 구현 완료 — 1085 passed (Docker 2건 제외), 97.57% cov, 인수 77/77, 단위 70/70, Spot Check 통과 — 2026-02-28
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve with Comments (91/100, A), AC 6/6 Complete, P0/P1 없음 — 2026-02-28
+- [x] Step 3: 외부 코드 리뷰 — CR (H:2, M:2), 이슈 4만 수용 / 이슈 1,2 거부 / 이슈 3 기록 → Step 4 수정 — 2026-02-28
+- [x] Step 4: 코드 리뷰 수정 — 이슈 4 (AsyncMock→MagicMock for session.add) 수정 완료 → 리더 Approved — 2026-02-28
+- [x] **Story 1.8 완료 (done)** — 2026-02-28

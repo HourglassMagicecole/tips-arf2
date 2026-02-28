@@ -50,3 +50,8 @@
 - SM: Step 1 스토리 파일 생성 → v1 CR(6건) → 사용자 Approved → 해제
 - TEA: Step 1.5 ATDD 생성 (59개 테스트) + Step 2.5 테스트 품질 검토 (89/100 B+) → 해제
 - Dev: Step 2 구현 (938 passed, 97.07% cov) + Step 4 수정 (이슈 1: urllib.parse, 이슈 2: exact 검증, 이슈 4: File List) → Story 완료 후 해제
+
+### Phase 1 — Story 1.8 (2026-02-28)
+- SM: Step 1 스토리 파일 생성 → v1 CR(4건) → 수정 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (77개 테스트, 753줄, 74 RED) + Step 2.5 테스트 품질 검토 (91/100 A) → 해제
+- Dev: Step 2 구현 (1085 passed, 97.57% cov, 인수 77/77) + Step 4 이슈 4 수정 (session.add MagicMock) → 해제

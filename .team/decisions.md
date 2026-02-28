@@ -558,3 +558,70 @@
 - **전체 테스트**: 938 passed, 2 failed (기존 Docker), 97.08% cov — 회귀 없음
 - **판정**: 경미한 수정 3건, 재리뷰 불필요 → **리더 Approved**
 - **Story 1.7 완료 (done)**
+
+### Story 1.8 Step 1 — SM 스토리 파일 생성 + 외부 리뷰 v1 CR (4건)
+- **SM 작성**: 639줄, AC 6개, Task 9개
+- **Codex 판정**: Changes Requested (H:1, M:2, L:1)
+- **이슈 1 (H)**: pipeline_run_id FK 제약 누락 — architecture.md에서 FK(optional) → **수용**: FK 보류 사유 명시 (pipeline_runs 테이블이 아직 미구현)
+- **이슈 2 (M)**: pipeline_run_id 타입 불일치 (DB: UUID, 메서드: str) → **수용**: UUID로 통일
+- **이슈 3 (M)**: fatal_implications 테이블이 4개만 → **수용**: 10개 전체 추가
+- **이슈 4 (L)**: AC-4에 created_at만 명시, TimestampMixin은 updated_at도 포함 → **수용**: AC 보완
+- **즉시 수정**: 4건 모두 → SM에게 위임
+- **SM 수정 완료 후 리더 Approved**: 문서 수정만이므로 재리뷰 불필요
+- **산출물**: `_bmad-output/implementation-artifacts/1-8-llm-cost-tracking-middleware.md` (651줄)
+
+### Story 1.8 Step 1.5 완료 — ATDD 인수 테스트 생성
+- **TEA 수행**: Story AC 6건 + DI 배선 기반 인수 테스트 생성
+- **산출물**: `tests/acceptance/test_story_1_8_llm_cost_tracking.py` (77개 테스트, 7클래스, 753줄)
+- **AC 커버리지**: AC-1(13), AC-2(12), AC-3(7), AC-4(22), AC-5(7), AC-6(8), DI배선(8) = 총 77개
+- **린트**: All checks passed (오류 4건 자동 수정 후)
+- **RED 상태**: 74 failed, 3 passed (3건은 CostLimitExceededError — Story 1.3에서 이미 구현)
+- **기존 938 테스트 회귀 없음**
+- **Mock**: DI 배선 테스트에서만 mock_factory 사용 (외부 서비스 DB session)
+- **ATDD 체크리스트**: `_bmad-output/test-artifacts/atdd-checklist-1-8.md`
+- **다음**: Step 2 (Dev 구현)
+
+### Story 1.8 Step 2 완료 — Dev 구현
+- **Dev 보고**: 9개 Task 전체 구현 완료
+- **신규 7파일 + 수정 2파일**:
+  - 핵심: core/models/cost.py (LLMCostRecord ORM), core/middleware/cost_tracker.py (LLMCostTracker), core/middleware/performance.py (measure_time, measure_performance)
+  - Alembic: alembic/versions/002_create_llm_cost_tracking_table.py
+  - 테스트: test_cost_model.py(29), test_cost_tracker.py(22), test_performance.py(19)
+  - 수정: core/models/__init__.py, core/middleware/__init__.py (re-export + __all__)
+- **인수 테스트**: 77/77 PASS (74 FAIL → 전부 GREEN)
+- **전체 테스트**: 1085 passed, 2 failed (Docker만 — 기존 이슈)
+- **커버리지**: 97.57% (cost_tracker 100%, performance 100%, cost.py 100%)
+- **린트**: All checks passed
+- **리더 Spot Check**: 통과 — ADR-008 준수, COST_PER_1K_TOKENS 4모델, _DEFAULT_COST fallback, session_factory DI, CostLimitExceededError 사용, pipeline_run_id UUID nullable, FK 보류 docstring, TimestampMixin 상속, 동기/비동기 데코레이터 분리
+- **보고서**: 스토리 파일 Dev Agent Record에 기록
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 1.8 Step 2.5 완료 — TEA 테스트 품질 검토
+- **TEA 판정**: Approve with Comments (91/100, A)
+- **AC 커버리지**: 6/6 Complete (AC-1~AC-6 모두 Complete)
+- **테스트 수**: 인수 77 + 단위 70 (cost_model 29 + cost_tracker 22 + performance 19) = 147건
+- **Mock**: DB 세션 + structlog만 Mock — fatal_implications #7 준수
+- **P0 이슈**: 없음
+- **P1 권장 2건**:
+  1. _estimate_cost 음수 토큰 입력 경계값 테스트 미비 (현 AC 범위 밖, 향후 보완)
+  2. track_call 로깅에 provider 필드 미포함 (AC에서 구체 필드 미명시, 위반 아님)
+- **P2 참고 2건**: setup_method 중복, 인스턴스 생성 코드 반복 (유지보수성)
+- **차원별 점수**: Determinism 93, Isolation 95, Maintainability 87, Performance 92
+- **보고서**: `_bmad-output/test-artifacts/test-review-1-8.md`
+- **Step 2.7**: 생략 (외부 서비스 직접 호출 없음 — DB는 Mock, LLM API 직접 호출 없음)
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 1.8 Step 3 — 외부 코드 리뷰 결과 (Changes Requested, 4건)
+- **Codex 판정**: Changes Requested (H:2, M:2)
+- **이슈 1 (H)**: 음수 토큰/비용 입력 검증 부재 → **거부**: AC에서 음수 검증 미요구, 내부 코드 전용 API, LLM API가 음수 토큰 반환 안 함 (YAGNI)
+- **이슈 2 (H)**: DI 검증 테스트 "실제 세션 생성" 누락 → **거부**: 단위 테스트에서 실제 DB 연결은 Mock 정책 충돌, 현재 주입/저장 + 인수 테스트 동작 검증으로 충분
+- **이슈 3 (M)**: category 값 계약 미강제 → **기록**: AC에서 강제 미요구, 향후 Literal 타입 힌트 검토
+- **이슈 4 (M)**: AsyncMock session.add() 경고 7건 → **수용**: MagicMock으로 add 명시적 설정
+- **즉시 수정**: 이슈 4 (1건) → Step 4에서 Dev 위임
+
+### Story 1.8 Step 4 — 코드 리뷰 수정 완료 + Story 완료
+- **수정 이슈**: 이슈 4 (M) — `test_cost_tracker.py` TestTrackCall.setup_method에 `self.mock_session.add = MagicMock()` 1줄 추가
+- **검증**: ruff PASS, RuntimeWarning 0건 (pytest -W error::RuntimeWarning 22/22 PASS), 전체 1085 passed / 2 failed (Docker 전용), cov 97.57%
+- **재리뷰 불필요 판단**: 수정이 테스트 코드 mock 설정 1줄 변경으로 경미, 기능 코드 무변경
+- **Story 1.8 최종 결과**: AC 6/6 Complete, TEA 91/100 A, 인수 77/77, 단위 70/70, cov 97.57%
+- **Story 1.8 완료 (done)** — 2026-02-28
