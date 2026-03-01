@@ -989,3 +989,71 @@
 - **재리뷰 불필요 판단**: 수정이 구현 코드 1파일 + 테스트 1파일로 경미, 기능 로직 변경은 방어적 수정만
 - **Story 2.4 최종 결과**: AC 3/3 Complete, TEA 95/100 A, 인수 69/69, 전체 1690 passed, cov 96.99%
 - **Story 2.4 완료 (done)** — 2026-03-01
+
+### Story 2.5 Step 1 — SM 스토리 파일 생성 완료
+- **SM 작성**: 825줄, AC 3건 (배치 일괄 실행+진행률, DB 테이블, 결과 S3 저장+성능 계측)
+- **Task 7건**: ORM 모델+Alembic(AC-2) → 배치 스키마(AC-1,3) → Celery 작업(AC-1,3) → API(AC-1,3) → M1Service.process_batch(AC-1,3) → DI 배선(AC-1) → 품질 검사
+- **설계 결정 8건**: M1Service에 process_batch 추가, 배치 항목 순차 처리, 부분 성공 허용, asyncio.run() 래퍼, items 20개 제한 등
+- **AI-C1 반영**: Celery update_state 패턴, SQLAlchemy 2.0 FK 패턴 조사 포함 (Context7 API 키 미유효로 웹 검색 기반)
+- **핸드오프 패키지**: `.team/reviews/story_review_request_2-5.md`
+- **다음**: 사용자 승인 후 외부 리뷰 실행
+
+### Story 2.5 Step 1 — 외부 리뷰 결과 및 최종 판정
+- **Codex 판정**: Changes Requested (C:2, M:2, Med:1)
+- **이슈 1 (C)**: Celery Task 책임 경계 충돌 — Task 3에서 비즈니스 로직이 직접 배치되는 것처럼 기술 → **수용**: Task 3 흐름 단순화 (Service 호출 + progress callback만)
+- **이슈 2 (C)**: Celery 인자 정책 상충 — items(list[dict]) 직접 전달이 "S3 paths ONLY" 규칙과 충돌 → **거부**: items는 설정 데이터(최대 20개, ~2KB), "대용량 데이터"에 해당하지 않음. 근거를 스토리에 명시
+- **이슈 3 (M)**: Mock 정책 충돌 — M1Service mock "상황별" 허용 → **수용**: "상황별" 삭제, "금지"로 통일. AutoRAGAdapter/StorageAdapter만 mock
+- **이슈 4 (M)**: DI 배선 "필요 시" → **수용**: "필요 시" 삭제, DI 검증 필수화
+- **이슈 5 (Med)**: 스키마 validator 누락 → **수용**: difficulty_distribution 합계, progress_percent 범위 제약 추가
+- **수정 반영 확인**: 5건 모두 반영 완료 (수용 4건, 거부 1건 근거 명시)
+- **리더 최종 판정**: Approved
+
+### Story 2.5 Step 1.5 — TEA ATDD 인수 테스트 생성 완료
+- **TEA 산출물**: 4파일, 72건 테스트, 975줄
+  - `test_story_2_5_batch_generation.py` — 248줄, 20건 (AC-1 스키마 + Celery + API)
+  - `test_story_2_5_batch_service.py` — 234줄, 7건 (AC-1+AC-3 서비스 계층)
+  - `test_story_2_5_db_schema.py` — 252줄, 20건 (AC-2 ORM 모델)
+  - `test_story_2_5_di_wiring.py` — 241줄, 25건 (DI 배선 검증)
+- **AI-P2 반영**: AC 3건이므로 파일 분할 적용. AC-1+AC-3 합산 시 300줄 초과 → batch_generation + batch_service로 분할
+- **린트 검사**: `uv run ruff check` — All checks passed
+- **Mock 정책**: 외부 서비스만 Mock (AutoRAGAdapter, StorageAdapter, LLMCostTracker, DB Session, Celery). M1Service는 실제 객체 사용
+- **DI 검증**: 25건 전용 파일로 분리, 모듈 임포트 + 메서드 시그니처 + API 엔드포인트 검증 포함
+- **다음**: Step 2 (Dev 구현 — 인수 테스트 72건 통과시키기)
+
+### Story 2.5 Step 2 — Dev 구현 완료
+- **품질 검사**: 1825 passed, 2 failed (기존 Docker 테스트, 무관), 커버리지 94.72%
+- **인수 테스트**: 72/72 PASS
+- **신규 파일 4건**: core/models/test_suite.py, core/tasks/m1_tasks.py, tests/unit/core/test_models_test_suite.py, tests/unit/core/test_m1_tasks.py
+- **수정 파일 8건**: core/models/__init__.py, core/tasks/__init__.py, modules/m1/schemas.py, modules/m1/service.py, app/api/v1/m1.py, tests/unit/modules/test_m1_schemas.py, tests/unit/modules/test_m1_service.py, tests/unit/app/test_m1_api.py
+- **리더 Spot Check**: 통과 — 어댑터 패턴, 에러 계층, Celery 책임 분리, 성능 계측, ORM 모델 구조 확인
+- **AI-P3 확인**: Celery Worker 독립 프로세스 → lifespan 등록 불필요
+- **Alembic 마이그레이션**: 스토리 파일에서 Task 1.3으로 예정되어 있었으나 Dev가 SKIP 처리 (실환경 DB 필요)
+
+### Story 2.5 Step 2.5 — TEA 테스트 품질 검토 완료
+- **점수**: 91/100 (A등급)
+- **판정**: Approve with Comments
+- **차원별**: Determinism 88, Isolation 95, Maintainability 90, Performance 93
+- **MEDIUM 위반 2건** (비블로커):
+  - random.shuffle 고정 시드 미사용 (service.py:317) — 테스트 실패 유발 안 함
+  - test_m1_schemas.py 786줄 (300줄 초과) — 배치 스키마 분리 권고
+- **강점**: Mock 정책 준수, 에러 경로 5가지 검증, 경계값 철저, Celery 상태 머신 5상태, 부분 성공 시나리오
+- **AI-C3 충족**: 91 >= 90
+
+### Story 2.5 Step 3 — 외부 코드 리뷰 결과
+- **Codex 판정**: Changes Requested (C:1, H:3, M:2)
+- **이슈 1 (C)**: Celery 작업 테스트 깊이 부족 → **수용**: 실행 경로 테스트 보강
+- **이슈 2 (H)**: Worker DB 미초기화 → **수용**: celery_app 시그널 또는 task 내부 init_db
+- **이슈 3 (H)**: Alembic 마이그레이션 미생성 → **수용**: 마이그레이션 생성 + 스토리 정정
+- **이슈 4 (H)**: 전체 실패 시 artifact_path 허위 기록 → **수용**: None 또는 빈 suite 저장
+- **이슈 5 (M)**: 성능 계측 논리 오류 → **수용**: llm_timer 제거, item별 합산만 사용
+- **이슈 6 (M)**: SUCCESS item/case 수 불일치 → **수용**: items 원본 count 사용
+- **6건 모두 수용. Step 4 병렬 수정 진행**
+
+### Story 2.5 Step 4 — 병렬 이슈 수정 완료
+- **Dev A (이슈 1+2)**: m1_tasks.py에 init_db() 추가 + 실행 경로 테스트 6건 추가. 13 passed
+- **Dev B (이슈 4+5)**: artifact_path="" (전체 실패 시) + llm_timer 제거. 35 passed, 인수 7/7
+- **Dev C (이슈 6)**: total_items 우선 사용 + total_cases fallback. 36 passed
+- **Dev D (이슈 3)**: Alembic 004_add_test_suites_table.py 생성 + 스토리 File List 정정
+- **전체 품질 검사**: 1835 passed, 2 failed (Docker 기존), 커버리지 95.47%, 인수 72/72
+- **재리뷰 불필요 판단**: 수정이 이슈별 독립적, 기능 로직 변경은 방어적 수정만, 회귀 없음
+- **Story 2.5 완료 (done)** — 2026-03-01

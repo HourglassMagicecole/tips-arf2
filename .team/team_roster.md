@@ -5,7 +5,6 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| (대기 중) | — | 다음 Story 준비 | — |
 
 ## 이력
 
@@ -81,3 +80,9 @@
 - SM: Step 1 스토리 파일 생성 (751줄, AC 3건) → 외부 리뷰 v1 CR(C:1,H:2,M:3) → 수정 3건 → 사용자 Approved → 해제
 - TEA: Step 1.5 ATDD 생성 (68개 테스트, 3파일, 898줄) + Step 2.5 테스트 품질 검토 (95/100 A, Approve with Comments) → 해제
 - Dev: Step 2 구현 (1684 passed, 96.97% cov, 인수 68/68) → 해제
+
+### Phase 1 — Story 2.5 (2026-03-01)
+- SM: Step 1 스토리 파일 생성 (825줄, AC 3건) → 외부 리뷰 CR(C:2,M:2,Med:1) → 수정 4건+거부 1건 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (72개 테스트, 4파일, 975줄, 린트 통과) + Step 2.5 테스트 품질 검토 (91/100 A, Approve with Comments) → 해제
+- Dev (Amelia): Step 2 구현 (1825 passed, 94.72% cov, 인수 72/72) → 해제
+- Dev A/B/C/D: Step 4 이슈 6건 병렬 수정 (1835 passed, 95.47% cov) → 해제

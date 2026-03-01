@@ -16,6 +16,8 @@ import os
 import random
 import shutil
 import tempfile
+from collections.abc import Callable
+from uuid import UUID, uuid4
 
 import structlog
 from sqlalchemy.exc import SQLAlchemyError
@@ -26,8 +28,15 @@ from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import DataGenerationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.middleware.performance import measure_time
-from core.schemas.test_case import TestCase
-from modules.m1.schemas import GenerationRequest, GenerationResponse, TemplateResponse
+from core.models.test_suite import TestSuiteRecord
+from core.schemas.test_case import TestCase, TestSuite
+from modules.m1.schemas import (
+    BatchItemRequest,
+    BatchResultResponse,
+    GenerationRequest,
+    GenerationResponse,
+    TemplateResponse,
+)
 from modules.m1.templates import TemplateService
 
 logger = structlog.get_logger(__name__)
@@ -307,3 +316,122 @@ class M1Service:
         # 셔플하여 랜덤 분배
         random.shuffle(difficulties)
         return difficulties[:count]
+
+    async def process_batch(
+        self,
+        experiment_id: UUID,
+        suite_name: str,
+        items: list[BatchItemRequest],
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> BatchResultResponse:
+        """배치 테스트케이스를 생성한다.
+
+        각 item에 대해 generate_test_cases를 순차 호출하고,
+        결과 TestCase를 누적하여 TestSuite를 생성한다.
+        개별 item 실패 시 로깅 후 스킵 (부분 성공).
+
+        Args:
+            experiment_id: 실험 ID.
+            suite_name: TestSuite 이름.
+            items: 배치 항목 목록.
+            progress_callback: 진행률 콜백 (completed, total).
+
+        Returns:
+            BatchResultResponse.
+
+        Raises:
+            DataGenerationError: 전체 배치 실패 시.
+        """
+        total = len(items)
+        all_test_cases: list[TestCase] = []
+        total_cost: float = 0.0
+        total_llm_time: float = 0.0
+
+        try:
+            async with measure_time("m1_batch_total", category="system") as total_timer:
+                for i, item in enumerate(items):
+                    try:
+                        # BatchItemRequest → GenerationRequest 변환
+                        gen_request = GenerationRequest(
+                            template_id=item.template_id,
+                            test_type=item.test_type,
+                            num_questions=item.num_questions,
+                            difficulty_distribution=item.difficulty_distribution,
+                            domain=item.domain,
+                            domain_description=item.domain_description,
+                            seed_data_path=item.seed_data_path,
+                            language=item.language,
+                        )
+                        result = await self.generate_test_cases(gen_request)
+                        all_test_cases.extend(result.test_cases)
+
+                        # 비용 누적
+                        if result.estimated_cost_usd is not None:
+                            total_cost += result.estimated_cost_usd
+                        if result.llm_time_seconds is not None:
+                            total_llm_time += result.llm_time_seconds
+
+                    except (DataGenerationError, Exception) as e:
+                        self._logger.warning(
+                            "batch_item_failed",
+                            item_index=i,
+                            error=str(e),
+                        )
+                        # 개별 item 실패 → 스킵 (부분 성공)
+
+                    # 진행률 콜백
+                    if progress_callback is not None:
+                        progress_callback(i + 1, total)
+
+            # 시스템 시간 = 전체 시간 - item별 LLM 시간 합산
+            system_time = total_timer.elapsed - total_llm_time
+
+            # TestSuite 생성 + S3 저장 (전부 실패 시 업로드 건너뜀)
+            suite_id = uuid4()
+            if all_test_cases:
+                test_suite = TestSuite(id=suite_id, name=suite_name, test_cases=all_test_cases)
+                artifact_path = f"test-suites/{suite_id}.json"
+                suite_json = test_suite.model_dump_json()
+                self._storage_adapter.upload(
+                    self._storage_adapter.default_bucket,
+                    artifact_path,
+                    suite_json,
+                )
+            else:
+                artifact_path = ""
+
+            # DB에 메타데이터 저장
+            record = TestSuiteRecord(
+                id=suite_id,
+                experiment_id=experiment_id,
+                name=suite_name,
+                total_cases=len(all_test_cases),
+                artifact_path=artifact_path,
+            )
+            self._session.add(record)
+            await self._session.commit()
+
+            self._logger.info(
+                "process_batch_complete",
+                suite_id=str(suite_id),
+                total_cases=len(all_test_cases),
+                system_time=round(system_time, 4),
+                llm_time=round(total_llm_time, 4),
+            )
+
+            return BatchResultResponse(
+                suite_id=suite_id,
+                artifact_path=artifact_path,
+                total_cases=len(all_test_cases),
+                generation_time_seconds=round(system_time, 4),
+                llm_time_seconds=round(total_llm_time, 4),
+                estimated_cost_usd=total_cost if total_cost > 0 else None,
+            )
+        except DataGenerationError:
+            raise
+        except Exception as e:
+            raise DataGenerationError(
+                message=f"배치 생성 실패: {e}",
+                error_code="BATCH_GENERATION_FAILED",
+                details={"original_error": str(e)},
+            ) from e

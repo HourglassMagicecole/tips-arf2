@@ -15,6 +15,11 @@ from pydantic import ValidationError
 from core.models.template import Template
 from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, TestType
 from modules.m1.schemas import (
+    BatchGenerationRequest,
+    BatchGenerationResponse,
+    BatchItemRequest,
+    BatchProgressResponse,
+    BatchResultResponse,
     BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
@@ -511,3 +516,271 @@ class TestValidateRequest:
         )
         req = ValidateRequest(test_cases=[tc1, tc2])
         assert len(req.test_cases) == 2
+
+
+# =============================================================================
+# 배치 생성 스키마 테스트 (Story 2.5)
+# =============================================================================
+
+
+class TestBatchItemRequest:
+    """BatchItemRequest Pydantic 모델 검증."""
+
+    def test_create_valid_item(self) -> None:
+        """유효한 입력으로 BatchItemRequest를 생성할 수 있다."""
+        item = BatchItemRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/seed1.txt",
+        )
+        assert item.num_questions == 10
+        assert item.language == "ko"
+
+    def test_num_questions_min_boundary(self) -> None:
+        """num_questions=1은 허용된다."""
+        item = BatchItemRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=1,
+            seed_data_path="datasets/seed1.txt",
+        )
+        assert item.num_questions == 1
+
+    def test_num_questions_max_boundary(self) -> None:
+        """num_questions=1000은 허용된다."""
+        item = BatchItemRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=1000,
+            seed_data_path="datasets/seed1.txt",
+        )
+        assert item.num_questions == 1000
+
+    def test_num_questions_below_min(self) -> None:
+        """num_questions=0은 ValidationError."""
+        with pytest.raises(ValidationError):
+            BatchItemRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=0,
+                seed_data_path="datasets/seed1.txt",
+            )
+
+    def test_num_questions_above_max(self) -> None:
+        """num_questions=1001은 ValidationError."""
+        with pytest.raises(ValidationError):
+            BatchItemRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=1001,
+                seed_data_path="datasets/seed1.txt",
+            )
+
+    def test_difficulty_distribution_valid_sum(self) -> None:
+        """difficulty_distribution 합이 1.0이면 통과."""
+        item = BatchItemRequest(
+            template_id=uuid4(),
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/seed1.txt",
+            difficulty_distribution={"easy": 0.5, "hard": 0.5},
+        )
+        assert item.difficulty_distribution is not None
+
+    def test_difficulty_distribution_invalid_sum(self) -> None:
+        """difficulty_distribution 합이 != 1.0이면 ValidationError."""
+        with pytest.raises(ValidationError):
+            BatchItemRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=10,
+                seed_data_path="datasets/seed1.txt",
+                difficulty_distribution={"easy": 0.3, "hard": 0.3},
+            )
+
+    def test_difficulty_distribution_value_out_of_range(self) -> None:
+        """difficulty_distribution 개별 값이 0.0~1.0 범위를 벗어나면 ValidationError."""
+        with pytest.raises(ValidationError):
+            BatchItemRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=10,
+                seed_data_path="datasets/seed1.txt",
+                difficulty_distribution={"easy": -0.1, "hard": 1.1},
+            )
+
+
+class TestBatchGenerationRequest:
+    """BatchGenerationRequest Pydantic 모델 검증."""
+
+    def test_create_valid_request(self) -> None:
+        """유효한 입력으로 BatchGenerationRequest를 생성할 수 있다."""
+        items = [
+            BatchItemRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=10,
+                seed_data_path="datasets/seed1.txt",
+            ),
+        ]
+        req = BatchGenerationRequest(
+            experiment_id=uuid4(),
+            suite_name="테스트 배치",
+            items=items,
+        )
+        assert len(req.items) == 1
+        assert req.suite_name == "테스트 배치"
+
+    def test_empty_items_raises_error(self) -> None:
+        """빈 items → ValueError."""
+        with pytest.raises(ValidationError):
+            BatchGenerationRequest(
+                experiment_id=uuid4(),
+                suite_name="Test",
+                items=[],
+            )
+
+    def test_items_over_20_raises_error(self) -> None:
+        """items 20개 초과 → ValueError."""
+        items = [
+            BatchItemRequest(
+                template_id=uuid4(),
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path=f"datasets/seed{i}.txt",
+            )
+            for i in range(21)
+        ]
+        with pytest.raises(ValidationError):
+            BatchGenerationRequest(
+                experiment_id=uuid4(),
+                suite_name="Test",
+                items=items,
+            )
+
+    def test_suite_name_empty_raises_error(self) -> None:
+        """suite_name이 빈 문자열이면 ValidationError."""
+        with pytest.raises(ValidationError):
+            BatchGenerationRequest(
+                experiment_id=uuid4(),
+                suite_name="",
+                items=[
+                    BatchItemRequest(
+                        template_id=uuid4(),
+                        test_type=TestType.TESTING,
+                        num_questions=5,
+                        seed_data_path="datasets/seed.txt",
+                    )
+                ],
+            )
+
+
+class TestBatchProgressResponse:
+    """BatchProgressResponse Pydantic 모델 검증."""
+
+    def test_create_valid_response(self) -> None:
+        """유효한 진행률 응답을 생성할 수 있다."""
+        resp = BatchProgressResponse(
+            task_id="abc",
+            status="PROGRESS",
+            completed_items=3,
+            total_items=5,
+            progress_percent=60.0,
+        )
+        assert resp.progress_percent == 60.0
+
+    def test_progress_percent_min_boundary(self) -> None:
+        """progress_percent=0.0은 허용된다."""
+        resp = BatchProgressResponse(
+            task_id="abc",
+            status="PENDING",
+            completed_items=0,
+            total_items=5,
+            progress_percent=0.0,
+        )
+        assert resp.progress_percent == 0.0
+
+    def test_progress_percent_max_boundary(self) -> None:
+        """progress_percent=100.0은 허용된다."""
+        resp = BatchProgressResponse(
+            task_id="abc",
+            status="SUCCESS",
+            completed_items=5,
+            total_items=5,
+            progress_percent=100.0,
+        )
+        assert resp.progress_percent == 100.0
+
+    def test_progress_percent_above_100_raises_error(self) -> None:
+        """progress_percent > 100.0 → ValidationError."""
+        with pytest.raises(ValidationError):
+            BatchProgressResponse(
+                task_id="abc",
+                status="PROGRESS",
+                completed_items=3,
+                total_items=5,
+                progress_percent=101.0,
+            )
+
+    def test_progress_percent_below_0_raises_error(self) -> None:
+        """progress_percent < 0.0 → ValidationError."""
+        with pytest.raises(ValidationError):
+            BatchProgressResponse(
+                task_id="abc",
+                status="PROGRESS",
+                completed_items=3,
+                total_items=5,
+                progress_percent=-1.0,
+            )
+
+
+class TestBatchResultResponse:
+    """BatchResultResponse Pydantic 모델 검증."""
+
+    def test_create_valid_result(self) -> None:
+        """유효한 결과 응답을 생성할 수 있다."""
+        result = BatchResultResponse(
+            suite_id=uuid4(),
+            artifact_path="test-suites/abc.json",
+            total_cases=15,
+            generation_time_seconds=1.5,
+            llm_time_seconds=0.8,
+            estimated_cost_usd=0.15,
+        )
+        assert result.total_cases == 15
+        assert result.artifact_path == "test-suites/abc.json"
+
+    def test_estimated_cost_usd_nullable(self) -> None:
+        """estimated_cost_usd가 None을 허용한다."""
+        result = BatchResultResponse(
+            suite_id=uuid4(),
+            artifact_path="test-suites/abc.json",
+            total_cases=10,
+            generation_time_seconds=1.0,
+            llm_time_seconds=0.5,
+        )
+        assert result.estimated_cost_usd is None
+
+
+class TestBatchGenerationResponse:
+    """BatchGenerationResponse Pydantic 모델 검증."""
+
+    def test_create_valid_response(self) -> None:
+        """유효한 배치 생성 응답을 생성할 수 있다."""
+        resp = BatchGenerationResponse(
+            task_id="task-123",
+            suite_name="테스트 배치",
+            total_items=3,
+        )
+        assert resp.task_id == "task-123"
+        assert resp.status == "queued"
+
+    def test_default_status_is_queued(self) -> None:
+        """status 기본값이 'queued'이다."""
+        resp = BatchGenerationResponse(
+            task_id="task-123",
+            suite_name="테스트",
+            total_items=1,
+        )
+        assert resp.status == "queued"

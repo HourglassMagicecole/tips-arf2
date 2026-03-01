@@ -5,10 +5,10 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 2 (M1 합성데이터 생성 모듈) |
-| Story | Story 2.4 (RAGAS 기반 자동 품질 검증) |
-| Step | Story 완료 → 다음 Story 준비 |
-| 상태 | Story 2.4 완료 (done) — Step 4 수정 완료, 리더 Approved |
-| 다음 액션 | Story 2.5 착수 (Per-Story Step 1) |
+| Story | Story 2.5 (배치 생성 기능 — 비동기) |
+| Step | Step 4 완료 → Story 완료 단계 |
+| 상태 | 이슈 6건 수정 완료. 1835 passed, 95.47% cov, 인수 72/72. 재리뷰 불필요 판단 |
+| 다음 액션 | Story 2.6 진행 |
 | 최종 갱신 | 2026-03-01 |
 
 ---
@@ -163,3 +163,12 @@
 - [x] Step 3: 외부 코드 리뷰 — v1 CR(H:1, M:2), 3건 모두 수용 → Step 4 수정 — 2026-03-01
 - [x] Step 4: 코드 리뷰 수정 — 이슈 3건 수정 (순서 보존, ValueError 변환, track_call 조건부), 1690 passed, 96.99% cov → 리더 Approved — 2026-03-01
 - [x] **Story 2.4 완료 (done)** — 2026-03-01
+
+#### Story 2.5: 배치 생성 기능 (비동기)
+- [x] Step 1: SM 스토리 파일 생성 (825줄, AC 3건, Task 7건) → 외부 리뷰 CR(C:2,M:2,Med:1) → 수정 4건+거부 1건 → 리더 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 (72건, 4파일, 975줄, 린트 통과) — 2026-03-01
+- [x] Step 2: Dev 구현 (1825 passed, 94.72% cov, 인수 72/72, 신규 4파일+수정 8파일) — 2026-03-01
+- [x] Step 2.5: TEA 테스트 품질 검토 (91/100 A, Approve with Comments) — 2026-03-01
+- [x] Step 3: 외부 코드 리뷰 CR(C:1,H:3,M:2) — 2026-03-01
+- [x] Step 4: 이슈 6건 병렬 수정 (Dev A/B/C/D) → 1835 passed, 95.47% cov — 2026-03-01
+- [x] **Story 2.5 완료 (done)** — 2026-03-01

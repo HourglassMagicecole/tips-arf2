@@ -143,3 +143,147 @@ class ValidateRequest(BaseModel):
         if len(v) == 0:
             raise ValueError("test_cases must contain at least one TestCase")
         return v
+
+
+# =============================================================================
+# 배치 생성 관련 스키마 (Story 2.5)
+# =============================================================================
+
+# 배치 항목 최대 수 (과도한 배치 방지)
+MAX_BATCH_ITEMS = 20
+
+
+class BatchItemRequest(BaseModel):
+    """배치 생성 개별 항목 요청 스키마.
+
+    GenerationRequest와 필드 구조가 동일하나 명시적으로 분리.
+    향후 리팩토링 시 통합 가능.
+
+    Args:
+        template_id: 사용할 템플릿 ID.
+        test_type: 테스트 타입 (testing/training/security).
+        num_questions: 생성할 질문 수 (1~1000, 기본값 50).
+        difficulty_distribution: 난이도 분포 (합이 1.0, 허용 오차 0.01).
+        domain: 도메인 카테고리 (선택).
+        domain_description: 도메인 설명 텍스트 (선택).
+        seed_data_path: 시드 데이터 S3 경로.
+        language: 생성 언어 (기본값 "ko").
+    """
+
+    template_id: UUID
+    test_type: TestType
+    num_questions: int = Field(default=50, ge=1, le=1000)
+    difficulty_distribution: dict[str, float] | None = None
+    domain: str | None = None
+    domain_description: str | None = None
+    seed_data_path: str
+    language: str = "ko"
+
+    @field_validator("difficulty_distribution")
+    @classmethod
+    def validate_difficulty_distribution(cls, v: dict[str, float] | None) -> dict[str, float] | None:
+        """difficulty_distribution 값의 합이 1.0이어야 한다 (허용 오차 0.01).
+
+        각 값은 0.0~1.0 범위여야 한다.
+        """
+        if v is None:
+            return v
+        for key, val in v.items():
+            if val < 0.0 or val > 1.0:
+                raise ValueError(f"difficulty_distribution 값은 0.0~1.0 범위여야 합니다: {key}={val}")
+        total = sum(v.values())
+        if abs(total - 1.0) > 0.01:
+            raise ValueError(f"difficulty_distribution 합이 1.0이어야 합니다 (현재: {total})")
+        return v
+
+
+class BatchGenerationRequest(BaseModel):
+    """배치 생성 요청 스키마.
+
+    Args:
+        experiment_id: 실험 ID (experiments FK).
+        suite_name: TestSuite 이름.
+        items: 배치 항목 목록 (1~20개).
+    """
+
+    experiment_id: UUID
+    suite_name: str = Field(..., min_length=1, max_length=255)
+    items: list[BatchItemRequest]
+
+    @field_validator("items")
+    @classmethod
+    def items_not_empty(cls, v: list[BatchItemRequest]) -> list[BatchItemRequest]:
+        """items는 최소 1개 이상이어야 한다."""
+        if len(v) == 0:
+            raise ValueError("items must contain at least one BatchItemRequest")
+        return v
+
+    @field_validator("items")
+    @classmethod
+    def items_max_limit(cls, v: list[BatchItemRequest]) -> list[BatchItemRequest]:
+        """items 최대 20개 제한 (과도한 배치 방지)."""
+        if len(v) > MAX_BATCH_ITEMS:
+            raise ValueError(f"items는 최대 {MAX_BATCH_ITEMS}개까지 허용됩니다 (현재: {len(v)}개)")
+        return v
+
+
+class BatchGenerationResponse(BaseModel):
+    """배치 생성 응답 스키마.
+
+    Celery 작업 등록 후 반환.
+
+    Args:
+        task_id: Celery 작업 ID.
+        suite_name: TestSuite 이름.
+        total_items: 전체 배치 항목 수.
+        status: 작업 상태 ("queued").
+    """
+
+    task_id: str
+    suite_name: str
+    total_items: int
+    status: str = "queued"
+
+
+class BatchResultResponse(BaseModel):
+    """배치 결과 응답 스키마.
+
+    배치 완료 시 결과.
+
+    Args:
+        suite_id: 생성된 TestSuite ID.
+        artifact_path: S3 저장 경로.
+        total_cases: 전체 생성된 TestCase 수.
+        generation_time_seconds: 시스템 처리 시간.
+        llm_time_seconds: LLM API 호출 시간.
+        estimated_cost_usd: 추정 비용.
+    """
+
+    suite_id: UUID
+    artifact_path: str
+    total_cases: int
+    generation_time_seconds: float
+    llm_time_seconds: float
+    estimated_cost_usd: float | None = None
+
+
+class BatchProgressResponse(BaseModel):
+    """배치 진행률 응답 스키마.
+
+    Args:
+        task_id: Celery 작업 ID.
+        status: 작업 상태 (PENDING/STARTED/PROGRESS/SUCCESS/FAILURE).
+        completed_items: 완료된 항목 수.
+        total_items: 전체 항목 수.
+        progress_percent: 진행률 (0.0~100.0).
+        result: 완료 시 결과.
+        error: 실패 시 에러 메시지.
+    """
+
+    task_id: str
+    status: str
+    completed_items: int = 0
+    total_items: int = 0
+    progress_percent: float = Field(default=0.0, ge=0.0, le=100.0)
+    result: BatchResultResponse | None = None
+    error: str | None = None

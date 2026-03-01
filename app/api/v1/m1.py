@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from uuid import UUID, uuid4
 
+from celery.result import AsyncResult
 from fastapi import APIRouter, Depends, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +27,12 @@ from core.config import Settings
 from core.exceptions import DataGenerationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.schemas.response import APIResponse
+from core.tasks.m1_tasks import run_batch_generation
 from modules.m1.schemas import (
+    BatchGenerationRequest,
+    BatchGenerationResponse,
+    BatchProgressResponse,
+    BatchResultResponse,
     GenerationRequest,
     GenerationResponse,
     TemplateListResponse,
@@ -188,5 +194,132 @@ async def validate_test_cases(
     return APIResponse(
         status="success",
         data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# =============================================================================
+# 배치 생성 API (Story 2.5)
+# =============================================================================
+
+
+@router.post("/batch")
+async def start_batch_generation(
+    request: BatchGenerationRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[BatchGenerationResponse]:
+    """배치 생성 요청을 등록한다.
+
+    Celery 작업을 생성하고 task_id를 반환한다.
+    실제 생성은 Celery Worker에서 비동기로 처리된다.
+
+    Args:
+        request: 배치 생성 요청 (experiment_id, suite_name, items).
+        session: DB 세션 (DI 주입).
+
+    Returns:
+        APIResponse[BatchGenerationResponse]: 작업 등록 결과.
+    """
+    # experiment_id 존재 확인
+    from core.models.experiment import Experiment
+
+    experiment = await session.get(Experiment, request.experiment_id)
+    if experiment is None:
+        raise DataGenerationError(
+            message=f"실험을 찾을 수 없습니다: {request.experiment_id}",
+            error_code="EXPERIMENT_NOT_FOUND",
+            details={"experiment_id": str(request.experiment_id)},
+        )
+
+    # Celery 작업 전송
+    items_data = [item.model_dump(mode="json") for item in request.items]
+    task = run_batch_generation.delay(
+        experiment_id=str(request.experiment_id),
+        suite_name=request.suite_name,
+        items=items_data,
+    )
+
+    return APIResponse(
+        status="success",
+        data=BatchGenerationResponse(
+            task_id=task.id,
+            suite_name=request.suite_name,
+            total_items=len(request.items),
+            status="queued",
+        ),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/batch/{task_id}/progress")
+async def get_batch_progress(
+    task_id: str,
+) -> APIResponse[BatchProgressResponse]:
+    """배치 생성 진행률을 조회한다.
+
+    Celery AsyncResult로 작업 상태와 메타데이터를 조회한다.
+
+    Args:
+        task_id: Celery 작업 ID.
+
+    Returns:
+        APIResponse[BatchProgressResponse]: 진행률 정보.
+    """
+    result = AsyncResult(task_id)
+
+    if result.state == "PENDING":
+        progress = BatchProgressResponse(
+            task_id=task_id,
+            status="PENDING",
+            completed_items=0,
+            total_items=0,
+            progress_percent=0.0,
+        )
+    elif result.state in ("STARTED", "PROGRESS"):
+        info = result.info or {}
+        completed = info.get("completed", 0)
+        total = info.get("total", 0)
+        percent = (completed / total * 100.0) if total > 0 else 0.0
+        progress = BatchProgressResponse(
+            task_id=task_id,
+            status=result.state,
+            completed_items=completed,
+            total_items=total,
+            progress_percent=round(percent, 1),
+        )
+    elif result.state == "SUCCESS":
+        data = result.result or {}
+        batch_result = BatchResultResponse.model_validate(data)
+        # SUCCESS 시 completed/total은 원본 item 수를 우선 사용한다.
+        # Celery task 결과에 total_items가 포함되면 그 값을 사용하고,
+        # 없으면 total_cases(생성된 케이스 수)로 fallback한다.
+        total_items_count = data.get("total_items", data.get("total_cases", 0))
+        progress = BatchProgressResponse(
+            task_id=task_id,
+            status="SUCCESS",
+            completed_items=total_items_count,
+            total_items=total_items_count,
+            progress_percent=100.0,
+            result=batch_result,
+        )
+    elif result.state == "FAILURE":
+        error_msg = str(result.info) if result.info else "Unknown error"
+        progress = BatchProgressResponse(
+            task_id=task_id,
+            status="FAILURE",
+            completed_items=0,
+            total_items=0,
+            progress_percent=0.0,
+            error=error_msg,
+        )
+    else:
+        progress = BatchProgressResponse(
+            task_id=task_id,
+            status=result.state,
+        )
+
+    return APIResponse(
+        status="success",
+        data=progress,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )

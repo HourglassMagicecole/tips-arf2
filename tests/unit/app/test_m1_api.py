@@ -1,14 +1,16 @@
 """M1 API 엔드포인트 단위 테스트.
 
 GET /api/v1/m1/templates, GET /api/v1/m1/templates/{template_id},
-POST /api/v1/m1/generate, POST /api/v1/m1/seed-data를 검증한다.
+POST /api/v1/m1/generate, POST /api/v1/m1/seed-data,
+POST /api/v1/m1/batch, GET /api/v1/m1/batch/{task_id}/progress를 검증한다.
 
-Mock 사용: get_db_session, get_autorag_adapter, get_cost_tracker, get_storage_adapter (외부 서비스).
+Mock 사용: get_db_session, get_autorag_adapter, get_cost_tracker, get_storage_adapter,
+           Celery run_batch_generation.delay, AsyncResult (외부 서비스).
 내부 모듈 (TemplateService, M1Service, Template, APIResponse) — 실제 객체 사용.
 """
 
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -482,3 +484,347 @@ class TestValidateAPI:
         assert response.status_code == 400
         data = response.json()
         assert data["status"] == "error"
+
+
+# ==============================================================================
+# POST /api/v1/m1/batch
+# ==============================================================================
+
+
+def _make_client_for_batch(test_settings, experiment_or_none):
+    """batch 엔드포인트용 TestClient를 생성한다.
+
+    Celery run_batch_generation.delay를 mock한다 (외부 인프라).
+    """
+    app = create_app(settings=test_settings)
+
+    mock_session = AsyncMock()
+    mock_session.get.return_value = experiment_or_none
+
+    async def override_get_db_session():
+        yield mock_session
+
+    app.dependency_overrides[get_db_session] = override_get_db_session
+    app.dependency_overrides[get_settings] = lambda: test_settings
+
+    return TestClient(app)
+
+
+def _batch_request_json(experiment_id, num_items=1):
+    """배치 요청 JSON을 생성한다."""
+    items = [
+        {
+            "template_id": str(uuid4()),
+            "test_type": "testing",
+            "num_questions": 10,
+            "seed_data_path": f"datasets/test/seed_{i}.txt",
+        }
+        for i in range(num_items)
+    ]
+    return {
+        "experiment_id": str(experiment_id),
+        "suite_name": "테스트 스위트",
+        "items": items,
+    }
+
+
+class TestBatchAPI:
+    """POST /api/v1/m1/batch 엔드포인트 검증."""
+
+    @patch("app.api.v1.m1.run_batch_generation")
+    def test_batch_200(self, mock_task, test_settings) -> None:
+        """정상 요청: 200 OK + Celery task_id 반환."""
+        from core.models.experiment import Experiment
+
+        experiment = Experiment(id=uuid4(), name="test-exp", description="테스트")
+        mock_task.delay.return_value = MagicMock(id="celery-task-id-123")
+        client = _make_client_for_batch(test_settings, experiment)
+
+        response = client.post(
+            "/api/v1/m1/batch",
+            json=_batch_request_json(experiment.id),
+        )
+        assert response.status_code == 200
+
+    @patch("app.api.v1.m1.run_batch_generation")
+    def test_batch_apiresponse_format(self, mock_task, test_settings) -> None:
+        """APIResponse 형식으로 BatchGenerationResponse를 반환한다."""
+        from core.models.experiment import Experiment
+
+        experiment = Experiment(id=uuid4(), name="test-exp", description="테스트")
+        mock_task.delay.return_value = MagicMock(id="celery-task-id-456")
+        client = _make_client_for_batch(test_settings, experiment)
+
+        response = client.post(
+            "/api/v1/m1/batch",
+            json=_batch_request_json(experiment.id, num_items=2),
+        )
+        data = response.json()
+
+        assert data["status"] == "success"
+        assert "data" in data
+        assert data["data"]["task_id"] == "celery-task-id-456"
+        assert data["data"]["suite_name"] == "테스트 스위트"
+        assert data["data"]["total_items"] == 2
+        assert data["data"]["status"] == "queued"
+
+    @patch("app.api.v1.m1.run_batch_generation")
+    def test_batch_has_metadata(self, mock_task, test_settings) -> None:
+        """응답에 metadata가 포함된다."""
+        from core.models.experiment import Experiment
+
+        experiment = Experiment(id=uuid4(), name="test-exp", description="테스트")
+        mock_task.delay.return_value = MagicMock(id="task-id")
+        client = _make_client_for_batch(test_settings, experiment)
+
+        response = client.post(
+            "/api/v1/m1/batch",
+            json=_batch_request_json(experiment.id),
+        )
+        data = response.json()
+        assert "metadata" in data
+        assert "requested_at" in data["metadata"]
+
+    def test_batch_empty_items_422(self, test_settings) -> None:
+        """빈 items 리스트: 422 Validation Error."""
+        client = _make_client_for_batch(test_settings, None)
+        response = client.post(
+            "/api/v1/m1/batch",
+            json={
+                "experiment_id": str(uuid4()),
+                "suite_name": "empty-suite",
+                "items": [],
+            },
+        )
+        assert response.status_code == 422
+
+    def test_batch_over_max_items_422(self, test_settings) -> None:
+        """21개 items: 422 Validation Error (최대 20개)."""
+        client = _make_client_for_batch(test_settings, None)
+        response = client.post(
+            "/api/v1/m1/batch",
+            json=_batch_request_json(uuid4(), num_items=21),
+        )
+        assert response.status_code == 422
+
+    def test_batch_experiment_not_found(self, test_settings) -> None:
+        """존재하지 않는 experiment_id: 에러 응답 (400)."""
+        client = _make_client_for_batch(test_settings, None)
+        response = client.post(
+            "/api/v1/m1/batch",
+            json=_batch_request_json(uuid4()),
+        )
+        assert response.status_code == 400
+        data = response.json()
+        assert data["status"] == "error"
+        assert data["error"]["code"] == "EXPERIMENT_NOT_FOUND"
+
+    @patch("app.api.v1.m1.run_batch_generation")
+    def test_batch_celery_delay_called(self, mock_task, test_settings) -> None:
+        """Celery delay()가 올바른 인수로 호출된다."""
+        from core.models.experiment import Experiment
+
+        experiment = Experiment(id=uuid4(), name="test-exp", description="테스트")
+        mock_task.delay.return_value = MagicMock(id="task-id")
+        client = _make_client_for_batch(test_settings, experiment)
+
+        request_json = _batch_request_json(experiment.id, num_items=3)
+        client.post("/api/v1/m1/batch", json=request_json)
+
+        mock_task.delay.assert_called_once()
+        call_kwargs = mock_task.delay.call_args.kwargs
+        assert call_kwargs["experiment_id"] == str(experiment.id)
+        assert call_kwargs["suite_name"] == "테스트 스위트"
+        assert len(call_kwargs["items"]) == 3
+
+
+# ==============================================================================
+# GET /api/v1/m1/batch/{task_id}/progress
+# ==============================================================================
+
+
+class TestBatchProgressAPI:
+    """GET /api/v1/m1/batch/{task_id}/progress 엔드포인트 검증."""
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_pending(self, mock_async_result_cls, test_settings) -> None:
+        """PENDING 상태: status=PENDING, progress=0."""
+        mock_result = MagicMock()
+        mock_result.state = "PENDING"
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-123/progress")
+        assert response.status_code == 200
+        data = response.json()
+
+        assert data["status"] == "success"
+        assert data["data"]["task_id"] == "task-123"
+        assert data["data"]["status"] == "PENDING"
+        assert data["data"]["progress_percent"] == 0.0
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_in_progress(self, mock_async_result_cls, test_settings) -> None:
+        """PROGRESS 상태: 진행률 계산."""
+        mock_result = MagicMock()
+        mock_result.state = "PROGRESS"
+        mock_result.info = {"completed": 3, "total": 5}
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-456/progress")
+        data = response.json()
+
+        assert data["data"]["status"] == "PROGRESS"
+        assert data["data"]["completed_items"] == 3
+        assert data["data"]["total_items"] == 5
+        assert data["data"]["progress_percent"] == 60.0
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_success(self, mock_async_result_cls, test_settings) -> None:
+        """SUCCESS 상태: 100% + BatchResultResponse 포함."""
+        suite_id = uuid4()
+        mock_result = MagicMock()
+        mock_result.state = "SUCCESS"
+        mock_result.result = {
+            "suite_id": str(suite_id),
+            "artifact_path": "test-suites/abc.json",
+            "total_cases": 30,
+            "generation_time_seconds": 10.5,
+            "llm_time_seconds": 8.2,
+            "estimated_cost_usd": 0.15,
+        }
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-789/progress")
+        data = response.json()
+
+        assert data["data"]["status"] == "SUCCESS"
+        assert data["data"]["progress_percent"] == 100.0
+        assert data["data"]["result"] is not None
+        assert data["data"]["result"]["suite_id"] == str(suite_id)
+        assert data["data"]["result"]["total_cases"] == 30
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_success_uses_total_items_over_total_cases(
+        self, mock_async_result_cls, test_settings
+    ) -> None:
+        """SUCCESS 상태: total_items가 있으면 total_cases 대신 우선 사용한다."""
+        suite_id = uuid4()
+        mock_result = MagicMock()
+        mock_result.state = "SUCCESS"
+        mock_result.result = {
+            "suite_id": str(suite_id),
+            "artifact_path": "test-suites/abc.json",
+            "total_cases": 30,
+            "total_items": 5,  # 원본 item 수
+            "generation_time_seconds": 10.5,
+            "llm_time_seconds": 8.2,
+            "estimated_cost_usd": 0.15,
+        }
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-items/progress")
+        data = response.json()
+
+        assert data["data"]["status"] == "SUCCESS"
+        assert data["data"]["completed_items"] == 5
+        assert data["data"]["total_items"] == 5
+        assert data["data"]["progress_percent"] == 100.0
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_success_fallback_to_total_cases(
+        self, mock_async_result_cls, test_settings
+    ) -> None:
+        """SUCCESS 상태: total_items가 없으면 total_cases로 fallback한다."""
+        suite_id = uuid4()
+        mock_result = MagicMock()
+        mock_result.state = "SUCCESS"
+        mock_result.result = {
+            "suite_id": str(suite_id),
+            "artifact_path": "test-suites/abc.json",
+            "total_cases": 30,
+            "generation_time_seconds": 10.5,
+            "llm_time_seconds": 8.2,
+            "estimated_cost_usd": 0.15,
+        }
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-fallback/progress")
+        data = response.json()
+
+        assert data["data"]["completed_items"] == 30
+        assert data["data"]["total_items"] == 30
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_failure(self, mock_async_result_cls, test_settings) -> None:
+        """FAILURE 상태: error 메시지 포함."""
+        mock_result = MagicMock()
+        mock_result.state = "FAILURE"
+        mock_result.info = Exception("작업 실패")
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-fail/progress")
+        data = response.json()
+
+        assert data["data"]["status"] == "FAILURE"
+        assert data["data"]["progress_percent"] == 0.0
+        assert data["data"]["error"] is not None
+        assert "작업 실패" in data["data"]["error"]
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_apiresponse_format(self, mock_async_result_cls, test_settings) -> None:
+        """APIResponse 형식 확인."""
+        mock_result = MagicMock()
+        mock_result.state = "PENDING"
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-any/progress")
+        data = response.json()
+
+        assert data["status"] == "success"
+        assert "data" in data
+        assert "metadata" in data
+
+    @patch("app.api.v1.m1.AsyncResult")
+    def test_progress_unknown_state(self, mock_async_result_cls, test_settings) -> None:
+        """알 수 없는 상태: 기본 응답."""
+        mock_result = MagicMock()
+        mock_result.state = "REVOKED"
+        mock_async_result_cls.return_value = mock_result
+
+        app = create_app(settings=test_settings)
+        app.dependency_overrides[get_settings] = lambda: test_settings
+        client = TestClient(app)
+
+        response = client.get("/api/v1/m1/batch/task-revoked/progress")
+        data = response.json()
+
+        assert data["data"]["status"] == "REVOKED"
+        assert data["data"]["task_id"] == "task-revoked"

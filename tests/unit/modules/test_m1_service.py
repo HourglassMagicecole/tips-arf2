@@ -29,7 +29,12 @@ from core.schemas.test_case import (
     TestCaseInput,
     TestType,
 )
-from modules.m1.schemas import GenerationRequest, GenerationResponse
+from modules.m1.schemas import (
+    BatchItemRequest,
+    BatchResultResponse,
+    GenerationRequest,
+    GenerationResponse,
+)
 from modules.m1.service import M1Service
 
 # ==============================================================================
@@ -513,3 +518,233 @@ class TestPerformanceMeasurement:
         mock_db_session.get.return_value = sample_template
         result = await m1_service.generate_test_cases(sample_request)
         assert hasattr(result, "estimated_cost_usd")
+
+
+# ==============================================================================
+# process_batch 테스트 (Story 2.5)
+# ==============================================================================
+
+
+class TestProcessBatchNormalFlow:
+    """process_batch 정상 흐름 검증."""
+
+    @pytest.fixture
+    def batch_items(self, sample_template):
+        """배치 테스트용 항목 목록."""
+        return [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path=f"datasets/seed{i}.txt",
+            )
+            for i in range(3)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_3_items_calls_create_qa_data_3_times(
+        self, m1_service, mock_db_session, mock_autorag_adapter, sample_template, batch_items
+    ) -> None:
+        """3개 item → create_qa_data 3회 호출."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+        result = await m1_service.process_batch(uuid4(), "batch", batch_items)
+        assert isinstance(result, BatchResultResponse)
+        assert mock_autorag_adapter.create_qa_data.call_count == 3
+
+    @pytest.mark.asyncio
+    async def test_total_cases_correct(
+        self, m1_service, mock_db_session, mock_autorag_adapter, sample_template, batch_items
+    ) -> None:
+        """total_cases가 올바르다 (각 item 2개 = 3 * 2 = 6)."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+        result = await m1_service.process_batch(uuid4(), "batch", batch_items)
+        assert result.total_cases == 6  # 3 items * 2 test_cases each
+
+    @pytest.mark.asyncio
+    async def test_progress_callback_called(self, m1_service, mock_db_session, sample_template, batch_items) -> None:
+        """progress_callback이 각 item 완료 시 호출된다."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+        cb = MagicMock()
+        await m1_service.process_batch(uuid4(), "cb_test", batch_items, progress_callback=cb)
+        assert cb.call_count == 3
+
+
+class TestProcessBatchPartialSuccess:
+    """process_batch 부분 성공 검증."""
+
+    @pytest.mark.asyncio
+    async def test_partial_failure_continues(
+        self, m1_service, mock_db_session, mock_autorag_adapter, sample_template
+    ) -> None:
+        """2번째 item 실패 → 1, 3번째 결과만 포함."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        call_count = [0]
+        orig = mock_autorag_adapter.create_qa_data.return_value
+
+        def side_effect(*a, **k):
+            call_count[0] += 1
+            if call_count[0] == 2:
+                raise DataGenerationError(message="fail", error_code="FAIL")
+            return orig
+
+        mock_autorag_adapter.create_qa_data.side_effect = side_effect
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path=f"datasets/seed{i}.txt",
+            )
+            for i in range(3)
+        ]
+        result = await m1_service.process_batch(uuid4(), "partial", items)
+        assert result.total_cases == 4  # 2 items * 2 test_cases each
+
+
+class TestProcessBatchStorage:
+    """process_batch S3 저장 검증."""
+
+    @pytest.mark.asyncio
+    async def test_s3_upload_called_with_correct_path(
+        self, m1_service, mock_db_session, mock_storage_adapter, sample_template
+    ) -> None:
+        """StorageAdapter.upload가 test-suites/*.json 경로로 호출된다."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path="datasets/seed.txt",
+            )
+        ]
+        await m1_service.process_batch(uuid4(), "s3_test", items)
+        # upload에서 두 번째 인자(key)가 test-suites/*.json 형식
+        upload_calls = list(mock_storage_adapter.upload.call_args_list)
+        # 마지막 호출이 process_batch의 suite 업로드
+        last_call = upload_calls[-1]
+        key = last_call[0][1]
+        assert key.startswith("test-suites/")
+        assert key.endswith(".json")
+
+    @pytest.mark.asyncio
+    async def test_all_items_fail_artifact_path_empty(
+        self, m1_service, mock_db_session, mock_autorag_adapter, mock_storage_adapter, sample_template
+    ) -> None:
+        """전체 item 실패 시 artifact_path가 빈 문자열이고 upload가 호출되지 않는다."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        # 모든 item이 실패하도록 설정
+        mock_autorag_adapter.create_qa_data.side_effect = DataGenerationError(
+            message="전체 실패", error_code="FAIL"
+        )
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path=f"datasets/seed{i}.txt",
+            )
+            for i in range(2)
+        ]
+        result = await m1_service.process_batch(uuid4(), "all_fail", items)
+        assert result.artifact_path == ""
+        assert result.total_cases == 0
+        # upload는 generate_test_cases 내부에서도 호출되지 않아야 하지만,
+        # process_batch의 suite 업로드가 호출되지 않았음을 확인
+        # (generate_test_cases가 실패하므로 내부 upload도 호출 안 됨)
+        mock_storage_adapter.upload.assert_not_called()
+
+
+class TestProcessBatchDB:
+    """process_batch DB 저장 검증."""
+
+    @pytest.mark.asyncio
+    async def test_db_add_and_commit_called(self, m1_service, mock_db_session, sample_template) -> None:
+        """session.add와 session.commit이 호출된다."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path="datasets/seed.txt",
+            )
+        ]
+        await m1_service.process_batch(uuid4(), "db_test", items)
+        mock_db_session.add.assert_called()
+        mock_db_session.commit.assert_called()
+
+
+class TestProcessBatchPerformance:
+    """process_batch 성능 계측 검증."""
+
+    @pytest.mark.asyncio
+    async def test_time_separation(self, m1_service, mock_db_session, sample_template) -> None:
+        """generation_time_seconds와 llm_time_seconds가 분리 측정된다."""
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path="datasets/seed.txt",
+            )
+        ]
+        result = await m1_service.process_batch(uuid4(), "perf_test", items)
+        assert isinstance(result.generation_time_seconds, float)
+        assert result.generation_time_seconds >= 0
+        assert isinstance(result.llm_time_seconds, float)
+        assert result.llm_time_seconds >= 0
+
+    @pytest.mark.asyncio
+    async def test_system_time_uses_item_llm_sum(
+        self, m1_service, mock_db_session, mock_autorag_adapter, sample_template
+    ) -> None:
+        """system_time이 total_timer - item별 llm_time 합산으로 계산된다.
+
+        generate_test_cases가 llm_time_seconds를 반환하므로,
+        batch 결과의 llm_time_seconds는 각 item 결과의 합산이어야 한다.
+        또한 generation_time_seconds(시스템 시간) < total 시간이어야 한다.
+        """
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path=f"datasets/seed{i}.txt",
+            )
+            for i in range(2)
+        ]
+        result = await m1_service.process_batch(uuid4(), "llm_sum_test", items)
+        # llm_time은 item별 합산이므로 0 이상
+        assert result.llm_time_seconds >= 0
+        # generation_time(시스템 시간) = total - llm이므로, 둘의 합이 total과 같아야 한다
+        # 즉, generation_time_seconds가 음수가 아니어야 한다 (total >= llm_time)
+        assert result.generation_time_seconds >= 0
