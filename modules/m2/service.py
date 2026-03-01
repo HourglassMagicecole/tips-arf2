@@ -33,6 +33,8 @@ from modules.m2.schemas import (
     TestSuiteSummary,
     TestSuiteUploadRequest,
     TestSuiteUploadResponse,
+    TransferResultsRequest,
+    TransferResultsResponse,
 )
 
 logger = structlog.get_logger(__name__)
@@ -185,9 +187,7 @@ class M2Service:
         artifact_path = f"test-suites/{suite_id}.json"
 
         # 3. JSON 직렬화 (suite_id와 name을 일관되게 설정)
-        updated_suite = request.test_suite.model_copy(
-            update={"id": suite_id, "name": request.suite_name}
-        )
+        updated_suite = request.test_suite.model_copy(update={"id": suite_id, "name": request.suite_name})
         json_data = updated_suite.model_dump_json()
 
         # 4. S3 업로드
@@ -413,7 +413,8 @@ class M2Service:
         return record
 
     async def list_evaluation_runs(
-        self, experiment_id: UUID | None = None,
+        self,
+        experiment_id: UUID | None = None,
     ) -> list[EvaluationRunRecord]:
         """평가 실행 목록을 조회한다.
 
@@ -443,6 +444,128 @@ class M2Service:
         )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
+
+    async def transfer_to_m3(
+        self,
+        request: TransferResultsRequest,
+    ) -> TransferResultsResponse:
+        """M2→M3 평가 결과를 S3에 저장하고 DB 메타데이터를 갱신한다.
+
+        EvaluationResult 배열과 aggregate_metrics를 JSON 직렬화하여
+        S3에 업로드하고, EvaluationRunRecord의 artifact_path를 갱신한다.
+
+        Args:
+            request: 전달 요청 (evaluation_run_id, results, aggregate_metrics).
+
+        Returns:
+            TransferResultsResponse (evaluation_run_id, artifact_path, total_results,
+            total_passed, total_failed).
+
+        Raises:
+            EvaluationError: EVALUATION_RUN_NOT_FOUND, EVALUATION_NOT_COMPLETED,
+                             TRANSFER_FAILED.
+        """
+        # 1. EvaluationRunRecord 존재 확인
+        record = await self._session.get(
+            EvaluationRunRecord,
+            request.evaluation_run_id,
+        )
+        if record is None:
+            raise EvaluationError(
+                message=f"평가 실행 기록을 찾을 수 없습니다: {request.evaluation_run_id}",
+                error_code="EVALUATION_RUN_NOT_FOUND",
+                details={"evaluation_run_id": str(request.evaluation_run_id)},
+            )
+
+        # 2. status == "completed" 확인
+        if record.status != "completed":
+            raise EvaluationError(
+                message=f"평가가 완료되지 않았습니다 (현재 상태: {record.status})",
+                error_code="EVALUATION_NOT_COMPLETED",
+                details={
+                    "evaluation_run_id": str(request.evaluation_run_id),
+                    "current_status": record.status,
+                },
+            )
+
+        # 3. JSON 직렬화
+        artifact_path = f"evaluations/{request.evaluation_run_id}/results.json"
+        json_data = json.dumps(
+            {
+                "results": [r.model_dump(mode="json") for r in request.results],
+                "aggregate_metrics": request.aggregate_metrics.model_dump(mode="json"),
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        # 4. S3 업로드
+        try:
+            self._storage_adapter.upload(
+                self._storage_adapter.default_bucket,
+                artifact_path,
+                json_data,
+            )
+        except StorageError as e:
+            raise EvaluationError(
+                message=f"평가 결과 전달 실패: {e}",
+                error_code="TRANSFER_FAILED",
+                details={
+                    "evaluation_run_id": str(request.evaluation_run_id),
+                    "original_error": str(e),
+                },
+            ) from e
+
+        # 5. DB artifact_path 갱신 (best-effort cleanup on failure)
+        try:
+            record.artifact_path = artifact_path
+            await self._session.commit()
+        except Exception as e:
+            await self._session.rollback()
+            # best-effort S3 보상 삭제
+            try:
+                self._storage_adapter.delete(
+                    self._storage_adapter.default_bucket,
+                    artifact_path,
+                )
+                self._logger.warning(
+                    "s3_compensating_delete_success",
+                    artifact_path=artifact_path,
+                )
+            except Exception as cleanup_err:
+                self._logger.warning(
+                    "s3_compensating_delete_failed",
+                    artifact_path=artifact_path,
+                    cleanup_error=str(cleanup_err),
+                )
+            raise EvaluationError(
+                message=f"평가 결과 저장 실패: {e}",
+                error_code="TRANSFER_FAILED",
+                details={
+                    "evaluation_run_id": str(request.evaluation_run_id),
+                    "original_error": str(e),
+                },
+            ) from e
+
+        # 6. pass_status 집계
+        total_passed = sum(1 for r in request.results if r.pass_status)
+        total_failed = len(request.results) - total_passed
+
+        self._logger.info(
+            "evaluation_results_transferred",
+            evaluation_run_id=str(request.evaluation_run_id),
+            artifact_path=artifact_path,
+            total_results=len(request.results),
+            total_passed=total_passed,
+            total_failed=total_failed,
+        )
+
+        return TransferResultsResponse(
+            evaluation_run_id=request.evaluation_run_id,
+            artifact_path=artifact_path,
+            total_results=len(request.results),
+            total_passed=total_passed,
+            total_failed=total_failed,
+        )
 
     @staticmethod
     async def test_agent_connection(

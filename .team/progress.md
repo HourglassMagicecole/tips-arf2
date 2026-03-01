@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 3 (M2 테스트 자동화 모듈) |
-| Story | Story 3.6 (RED팀 보안 테스트 실행 및 결과 통합) |
-| Step | Step 1 (SM 스토리 파일 생성) |
+| Story | Story 3.6 (M3로 결과 자동 전달 API) |
+| Step | Story 3.7 준비 |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 3.5 완료, Story 3.6 착수 대기 |
-| 다음 액션 | SM에게 Story 3.6 스토리 파일 생성 지시 |
+| 상태 | Story 3.6 완료 (AC 4/4, TEA 93/100, 30/30 인수, 리더 Approved), Story 3.7 착수 |
+| 다음 액션 | SM에게 Story 3.7 상세 파일 생성 지시 |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -250,3 +250,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:3, M:2), 5건 전부 수용 → Step 4 수정 — 2026-03-02
 - [x] Step 4: v1 수정 (Dev A: 이슈2+4 service.py, Dev B: 이슈1+3+5 frontend+schemas) → v2 CR(H:1,M:1) → v2 수정 (api_key RED팀 경로 연결 + 테스트 7건) → 리더 Approved — 2026-03-02
 - [x] **Story 3.5 완료 (done)** — 2689 passed, 95.97% cov — 2026-03-02
+
+#### Story 3.6: M3로 결과 자동 전달 API (ITestToOptimize)
+- [x] Step 1: SM 스토리 파일 생성 (AC 4건, Task 6건) → 외부 리뷰 CR(H:3,M:2) → 5건 수용 → 리더 Approved — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 30개 테스트 (AC-1:6, AC-2:3, AC-3:5, AC-4:5, DI:11), 820줄, 린트 통과 — 2026-03-02
+- [x] Step 2: Dev 구현 완료 — Task 6/6, 인수 30/30, 전체 2719 passed, 95.92% cov, 신규 0파일+수정 4파일, Spot Check 통과 — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 — 93/100 A, Approve with Comments, AC 4/4 FULL, P0 없음, P1 1건(권장) — 2026-03-02
+- [x] Step 3: 외부 코드 리뷰 — CR (C:2,H:1,M:2), 수용 2건(이슈3 문서+이슈4 코드)+거부 3건 → Step 4 수정 — 2026-03-02
+- [x] Step 4: v1 수정 (이슈3 문서 정정 + 이슈4 warning 로그) → 30/30 PASS → 리더 Approved — 2026-03-02
+- [x] **Story 3.6 완료 (done)** — AC 4/4, TEA 93/100, 2719 passed, 95.92% cov — 2026-03-02

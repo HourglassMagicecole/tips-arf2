@@ -16,9 +16,9 @@ from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
-from core.schemas.evaluation_result import MetricScores, SecurityFinding
+from core.schemas.evaluation_result import EvaluationResult, MetricScores, SecurityFinding
 from core.schemas.test_case import TestSuite
 
 # ==============================================================================
@@ -408,3 +408,50 @@ class EvaluationRunCreateRequest(BaseModel):
     experiment_id: UUID
     suite_id: UUID
     agent_endpoint: str = Field(..., min_length=1)
+
+
+# ==============================================================================
+# Story 3.6: M2→M3 Transfer 스키마 (ITestToOptimize)
+# ==============================================================================
+
+
+class TransferResultsRequest(BaseModel):
+    """M2→M3 평가 결과 전달 요청.
+
+    EvaluationResult 배열과 집계 메트릭을 M3 최적화 모듈로 전달한다.
+
+    Attributes:
+        evaluation_run_id: 평가 실행 기록 UUID (evaluation_runs FK).
+        results: 전달할 평가 결과 배열 (빈 리스트 금지).
+        aggregate_metrics: 집계된 메트릭 점수.
+    """
+
+    evaluation_run_id: UUID
+    results: list[EvaluationResult]
+    aggregate_metrics: MetricScores
+
+    @field_validator("results")
+    @classmethod
+    def results_must_not_be_empty(cls, v: list[EvaluationResult]) -> list[EvaluationResult]:
+        """results가 빈 리스트이면 ValueError를 발생시킨다."""
+        if len(v) == 0:
+            raise ValueError("results must not be empty")
+        return v
+
+
+class TransferResultsResponse(BaseModel):
+    """M2→M3 평가 결과 전달 응답.
+
+    Attributes:
+        evaluation_run_id: 원본 평가 실행 UUID.
+        artifact_path: S3 저장 경로.
+        total_results: 전달된 EvaluationResult 건수.
+        total_passed: pass_status=True 건수.
+        total_failed: pass_status=False 건수.
+    """
+
+    evaluation_run_id: UUID
+    artifact_path: str
+    total_results: int
+    total_passed: int
+    total_failed: int

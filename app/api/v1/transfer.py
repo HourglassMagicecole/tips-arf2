@@ -1,7 +1,7 @@
 """모듈 간 전달 API.
 
 Story 2.6: POST /testcases — ISynthToTest (M1→M2) 전달.
-Story 3.6: POST /results — ITestToOptimize (M2→M3) 전달 (예정).
+Story 3.6: POST /results — ITestToOptimize (M2→M3) 전달.
 Story 4.6: POST /feedback — IOptimizeToSynth (M3→M1) 전달 (예정).
 """
 
@@ -22,6 +22,8 @@ from core.middleware.cost_tracker import LLMCostTracker
 from core.schemas.response import APIResponse
 from modules.m1.schemas import TransferTestCasesRequest, TransferTestCasesResponse
 from modules.m1.service import M1Service
+from modules.m2.schemas import TransferResultsRequest, TransferResultsResponse
+from modules.m2.service import M2Service
 
 router = APIRouter()
 
@@ -56,6 +58,37 @@ async def transfer_testcases(
         storage_adapter=storage_adapter,
     )
     result = await service.transfer_to_m2(request)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/results")
+async def transfer_results(
+    request: TransferResultsRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[TransferResultsResponse]:
+    """M2→M3 평가 결과 전달 API.
+
+    완료된 평가 결과(EvaluationResult 배열)를 S3에 저장하고
+    EvaluationRunRecord의 artifact_path를 갱신한다.
+
+    Args:
+        request: 전달 요청 (evaluation_run_id, results, aggregate_metrics).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[TransferResultsResponse].
+    """
+    service = M2Service(
+        session=session,
+        storage_adapter=storage_adapter,
+    )
+    result = await service.transfer_to_m3(request)
     return APIResponse(
         status="success",
         data=result,

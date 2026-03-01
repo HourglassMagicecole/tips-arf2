@@ -141,10 +141,12 @@ if st.button("연결 테스트", key="m2_test_connection_btn"):
     if agent_url and agent_api_key:
         try:
             with st.spinner("연결 테스트 중..."):
-                conn_result = m2_client.test_agent_connection({
-                    "url": agent_url,
-                    "api_key": agent_api_key,
-                })
+                conn_result = m2_client.test_agent_connection(
+                    {
+                        "url": agent_url,
+                        "api_key": agent_api_key,
+                    }
+                )
             conn_data = conn_result.get("data", {})
             st.session_state["m2_connection_result"] = conn_data
             if conn_data.get("reachable"):
@@ -231,10 +233,12 @@ with col_eval_btn:
         else:
             try:
                 with st.spinner("평가 실행 중... (LLM 호출로 시간이 소요됩니다)"):
-                    eval_result = m2_client.run_evaluation({
-                        "suite_id": suite_id,
-                        "metric_names": eval_metrics,
-                    })
+                    eval_result = m2_client.run_evaluation(
+                        {
+                            "suite_id": suite_id,
+                            "metric_names": eval_metrics,
+                        }
+                    )
                 if eval_result.get("data"):
                     st.session_state["m2_evaluation_result"] = eval_result["data"]
                     st.success("평가 실행 완료!")
@@ -248,12 +252,13 @@ with col_red_btn:
         else:
             try:
                 with st.spinner("RED팀 보안 테스트 실행 중... (시간이 오래 걸릴 수 있습니다)"):
-                    redteam_result = m2_client.run_redteam({
-                        "target_url": agent_url,
-                        "api_key": agent_api_key,
-                        "categories": ["pii", "prompt_injection", "jailbreak",
-                                        "info_leak", "api_abuse", "harmful"],
-                    })
+                    redteam_result = m2_client.run_redteam(
+                        {
+                            "target_url": agent_url,
+                            "api_key": agent_api_key,
+                            "categories": ["pii", "prompt_injection", "jailbreak", "info_leak", "api_abuse", "harmful"],
+                        }
+                    )
                 if redteam_result.get("data"):
                     st.session_state["m2_redteam_result"] = redteam_result["data"]
                     st.success("RED팀 보안 테스트 완료!")
@@ -373,9 +378,9 @@ if redteam_data:
             """심각도에 따른 색상 표시자를 반환한다."""
             color_map = {
                 "critical": "\U0001f534",  # red circle
-                "high": "\U0001f7e0",      # orange circle
-                "medium": "\U0001f7e1",    # yellow circle
-                "low": "\U0001f7e2",       # green circle
+                "high": "\U0001f7e0",  # orange circle
+                "medium": "\U0001f7e1",  # yellow circle
+                "low": "\U0001f7e2",  # green circle
             }
             return color_map.get(severity.lower(), "\u26aa")
 
@@ -412,7 +417,10 @@ if redteam_data:
 
     with sec_dl_col2:
         sec_json_data = json.dumps(
-            redteam_data, ensure_ascii=False, indent=2, default=str,
+            redteam_data,
+            ensure_ascii=False,
+            indent=2,
+            default=str,
         ).encode("utf-8")
         st.download_button(
             label="보안 결과 JSON 다운로드",
@@ -429,8 +437,13 @@ if eval_data:
     st.divider()
     if st.button("최적화로 전달 (M3)", key="m2_transfer_to_m3_btn"):
         try:
+            # evaluation_run_id: session_state에서 우선 조회, 없으면 eval_data에서 가져옴
+            eval_run_id = st.session_state.get(
+                "m2_evaluation_run_id",
+                str(eval_data.get("evaluation_run_id", eval_data.get("evaluation_id", ""))),
+            )
             transfer_request = {
-                "evaluation_id": str(eval_data.get("evaluation_id", "")),
+                "evaluation_run_id": str(eval_run_id),
                 "results": eval_data.get("results", []),
                 "aggregate_metrics": eval_data.get("metric_scores", {}),
             }

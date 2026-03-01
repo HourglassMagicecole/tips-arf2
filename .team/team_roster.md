@@ -148,3 +148,9 @@
 - Dev A: Step 4 v1 이슈 2+4 수정 (service.py auth + partial update) → 해제
 - Dev B: Step 4 v1 이슈 1+3+5 수정 (schemas + evaluator + frontend) → 해제
 - Dev: Step 4 v2 수정 (api_key RED팀 경로 연결 + 테스트 7건, 2689 passed, 95.97% cov) → 해제
+
+### Phase 1 — Story 3.6 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 (AC 4건, Task 6건) → 외부 리뷰 CR(H:3,M:2) → 5건 수용 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (30개 테스트, 820줄, AC 4건 전체 커버, DI 11개) → 해제
+- Dev: Step 2 구현 완료 (Task 6/6, 인수 30/30, 2719 passed, 95.92% cov, Spot Check 통과) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (93/100 A, Approve with Comments, AC 4/4 FULL) → 해제
