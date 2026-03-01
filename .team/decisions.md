@@ -1274,3 +1274,74 @@
 - **최종 결과**: 7/7 P0 Stories 완료, 2,017 passed, 95.83% cov, 28/28 AC FULL PASS
 - **완료 절차**: A-1(통합 36개) → A-2(외부 미검증) → B(Smoke 8/9) → C(추적성 PASS) → D(회고 9건)
 - **다음**: Epic 3 시작 게이트 → Story 3.1 착수
+
+## 2026-03-01 (Epic 3)
+
+### Epic 3 시작 게이트 — Epic 2 회고 액션 아이템 반영
+- **실행 모드**: Epic 자동 (사용자 선택)
+- **외부 리뷰**: 일괄 사전 승인
+- **Epic 2 회고 액션 아이템 반영 판정**:
+  - AI-P1 (UI 세션 상태 검증): **반영** — Story 3.5 Dev 자기 검증에 session_state 키 충돌/stale/None 방어 확인 추가
+  - AI-P2 (Mock autospec 강화): **반영** — Story 3.1부터 TEA+Dev에 `spec=True`/`autospec=True` 강제 지시
+  - AI-P3 (AC 범위 섹션 유지): **반영** — 코드 리뷰 패키지에 AC 범위 테이블 계속 포함
+  - AI-T1 (Celery Worker 초기화): **반영** — Story 3.7에서 Worker 초기화 보장 패턴 포함
+  - AI-T2 (외부 라이브러리 실환경): **해당 없음** — Epic 5 후순위
+  - AI-C1 (Context7 대안): **반영** — 웹 검색, GitHub 직접 참조 우선 활용
+  - AI-C2 (TEA 90+ 유지): **반영** — 동일 기준 유지
+  - AI-C3 (보상 로직 표준화): **반영** — Story 3.6, 3.7 M2Service에 best-effort cleanup 적용
+  - AI-C4 (Promptfoo CLI 전략): **반영** — Story 3.4 SM 단계에서 subprocess Mock + 타임아웃 전략 결정
+
+### Story 3.1 Step 1 완료 — SM 스토리 파일 생성 + 외부 리뷰
+- **SM 산출물**: `_bmad-output/implementation-artifacts/3-1-testsuite-loading-agent-endpoint.md` (891줄, AC 3건 14 BDD 시나리오, 9 Tasks)
+- **외부 리뷰 결과**: CR (H:1, M:2, L:1) — 리뷰어가 코드베이스 대조하여 4건 이슈 발견
+- **판정**:
+  - 이슈 1 (H: AC-3 API 수 불일치): **거부** — 리뷰 요청 패키지의 AC 설명이 과도했을 뿐, 스토리 파일의 AC-3은 epics.md와 일치. 단일 ping 엔드포인트로 충분
+  - 이슈 2 (M: multipart vs JSON body): **거부** — JSON body 업로드가 프로젝트 패턴에 적합
+  - 이슈 3 (M: ping에 DB/S3 의존성 불필요): **수용** — test_agent_connection을 @staticmethod로 변경, 라우터에서 session/storage_adapter 제거
+  - 이슈 4 (L: ATDD 누락): **거부** — ATDD는 Step 1.5 TEA 범위
+- **리더 판정**: 이슈 3 수정 후 Approved. Step 1.5 진행
+
+### Story 3.1 Step 1.5 완료 — TEA ATDD 인수 테스트 생성
+- **산출물**: 4개 인수 테스트 파일 (1,183줄, 43건)
+  - `test_story_3_1_suite_loading.py` (378줄, 15건) — AC-1: S3 로딩, 요약 정보, 에러 시나리오
+  - `test_story_3_1_suite_upload.py` (321줄, 9건) — AC-2: 수동 업로드, 스키마 검증, S3 보상 삭제
+  - `test_story_3_1_agent_endpoint.py` (352줄, 16건) — AC-3: 연결 성공/실패/타임아웃/DNS/마스킹/URL 검증
+  - `test_story_3_1_di_wiring.py` (132줄, 10건) — DI 배선: M2Service, 라우터, 의존성
+- **RED 상태**: 39건 RED (33 FAILED + 6 ERROR), 4건 기존 인프라 PASS (core 스키마, DI 함수)
+- **린트**: ruff check 통과
+- **기존 테스트**: 2017 passed (기존 Docker 2건 실패 유지, 회귀 없음)
+- **AI-P2 적용**: AC 3건이므로 4파일로 분할, 각 파일 300줄 전후
+- **다음**: Step 2 (Dev 구현) 위임
+
+### Story 3.1 Step 2 완료 — Dev 구현
+- **Task 1-9 모두 done**
+- **신규 파일 5건**: modules/m2/schemas.py (6개 모델), modules/m2/service.py (4개 메서드), tests/unit/modules/test_m2_schemas.py (28개), tests/unit/modules/test_m2_service.py (15개), tests/integration/test_api_m2.py (9개)
+- **수정 파일 2건**: app/api/v1/m2.py (스텁→4 엔드포인트), app/api/router.py (m2_router 등록)
+- **테스트 결과**: 2108 passed / 2 failed (Docker 기존) / 커버리지 96.01%
+- **인수 테스트**: 43/43 ALL PASSED (RED→GREEN 전환 성공)
+- **설계 결정**: test_agent_connection @staticmethod (DB/S3 무관), httpx 직접 사용 (fatal_implications 대상 아님), best-effort S3 cleanup
+- **커버리지 미달 라인**: service.py 293-300 (httpx.RequestError + Exception 경계 핸들러, 96% 충분)
+- **AI-P3 확인**: lifespan 관련 변경 없음 (M2Service는 요청 시 인스턴스화)
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 3.1 Step 2.5 완료 — TEA 테스트 품질 검토
+- **판정**: Approve with Comments (91/100, A)
+- **AC 매핑**: 3/3 AC FULL 커버
+- **P0/P1 이슈**: 없음
+- **P3 권고 3건**: httpx import 위치 정리, APIResponse 형식 확장, service.py 미커버 경계 핸들러
+- **AI-C3 확인**: 91점 >= 90 기준 충족
+- **다음**: Step 3 (외부 코드 리뷰 요청)
+
+### Story 3.1 Step 3 외부 코드 리뷰 — CR (H:2, M:3)
+- **이슈 1 (H)**: suite_id 무결성 — S3 JSON 내부 id ≠ DB/경로 id → **수용** — model_copy(update={"id": suite_id}) 적용
+- **이슈 2 (H)**: name 불일치 — DB에 suite_name, JSON에 test_suite.name → **수용** — model_copy(update={"name": request.suite_name}) 적용
+- **이슈 3 (M)**: S3 업로드 실패 StorageError 미catch → **수용** — try/except StorageError → EvaluationError(UPLOAD_FAILED) 변환 추가
+- **이슈 4 (M)**: DB commit 실패 시 rollback 누락 → **수용** — await self._session.rollback() 추가
+- **이슈 5 (M)**: 리뷰 문서 변경 범위 불일치 → **거부** — 인수 테스트 파일은 Step 1.5 TEA 산출물로 코드 리뷰 대상이 아님
+- **수정 결과**: 2108 passed, 95.90% cov, 린트 0 에러
+- **리더 판정**: Approved
+
+### Story 3.1 완료
+- **전체 결과**: 인수 43/43, 단위+통합 48, 전체 2108 passed, 95.90% cov
+- **코드 리뷰**: v1 CR(H:2,M:3) → 4건 수정 → Approved
+- **다음**: Story 3.2

@@ -4,12 +4,12 @@
 | 항목 | 값 |
 |------|-----|
 | Phase | Phase 1 |
-| Epic | Epic 2 (M1 합성데이터 생성 모듈) |
-| Story | Epic 2 완료 |
-| Step | Epic 2 완료 — Step D (회고) 완료 |
-| 실행 모드 | 반자동 |
-| 상태 | Epic 2 전체 완료 (7/7 P0 Story, 28/28 AC FULL, 회고 완료) |
-| 다음 액션 | Epic 3 시작 게이트 (Epic 2 회고 액션 아이템 반영) → Story 3.1 착수 |
+| Epic | Epic 3 (M2 테스트 자동화 모듈) |
+| Story | Story 3.1 (TestSuite 로딩 및 Agent 엔드포인트 설정) |
+| Step | Story 3.2 대기 |
+| 실행 모드 | Epic 자동 |
+| 상태 | Story 3.1 완료 (done), 다음 Story 3.2 착수 대기 |
+| 다음 액션 | SM에게 Story 3.2 스토리 파일 생성 위임 |
 | 최종 갱신 | 2026-03-01 |
 
 ---
@@ -201,3 +201,16 @@
 - [x] Step C: 추적성 매핑 — TEA 매핑 PASS (28/28 AC, FULL 28, PARTIAL 0) — 2026-03-01
 - [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_2.md), 액션 아이템 9건 (프로세스 3 + 기술부채 2 + 팀합의 4) — 2026-03-01
 - [x] **Epic 2 완료** — 2026-03-01
+
+### Epic 3: M2 테스트 자동화 모듈 (0/7 P0 Stories, Story 3.8~3.9는 P1)
+
+- Epic 3 시작 게이트 완료 — Epic 2 회고 액션 아이템 9건 반영 판정, Epic 자동 모드 선택 — 2026-03-01
+
+#### Story 3.1: TestSuite 로딩 및 Agent 엔드포인트 설정
+- [x] Step 1: SM 스토리 파일 생성 (891줄, AC 3건 14 시나리오) → 외부 리뷰 CR(H:1,M:2,L:1) → 이슈 3 수용(ping @staticmethod) + 나머지 3건 거부 → 리더 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 (43건, 4파일, 1183줄, 39 RED + 4 기존 PASS) → 린트 통과 — 2026-03-01
+- [x] Step 2: Dev 구현 완료 — Task 1-9 전부 done, 인수 43/43 PASS, 단위 28+15=43, 통합 9, 전체 2108 passed (Docker 2 제외), 96.01% cov, 신규 5파일+수정 2파일, 린트 0 에러 — 2026-03-01
+- [x] Step 2.5: TEA 테스트 품질 검토 — 91/100 A, Approve with Comments, AC 3/3 FULL, P0/P1 없음, P3 권고 3건 — 2026-03-01
+- [x] Step 3: 외부 코드 리뷰 — CR (H:2, M:3), 4건 수용 + 1건 거부 → Step 4 수정 — 2026-03-01
+- [x] Step 4: 코드 리뷰 수정 — 이슈 1(suite_id 일관성), 이슈 2(name 일관성), 이슈 3(S3 upload StorageError catch), 이슈 4(rollback 추가) — 2108 passed, 95.90% cov → 리더 Approved — 2026-03-01
+- [x] **Story 3.1 완료 (done)** — 2026-03-01

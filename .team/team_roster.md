@@ -5,6 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
+| (대기 중 — 코드 리뷰 준비) | | Story 3.1 Step 3 외부 코드 리뷰 | Epic 3 |
 
 ## 이력
 
@@ -93,6 +94,12 @@
 - Dev: Step 2 구현 (1883 passed, 95.66% cov, 인수 26/26) → 해제
 - TEA: Step 2.5 테스트 품질 검토 (93/100 A, Approve with Comments) → 해제
 - Dev A/B/C: Step 4 이슈 5건 병렬 수정 (1890 passed, 95.70% cov) → 해제
+
+### Phase 1 — Story 3.1 (2026-03-01)
+- SM: Step 1 스토리 파일 생성 (891줄, AC 3건, 14 시나리오) → 외부 리뷰 CR(H:1,M:2,L:1) → 이슈 3 수용 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (43개 테스트, 4파일, 1183줄, 39 RED + 4 PASS) → 해제
+- Dev: Step 2 구현 (Task 1-9, 2108 passed, 96.01% cov, 인수 43/43 PASS, 신규 5파일 + 수정 2파일) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (91/100 A, Approve with Comments) → 해제
 
 ### Phase 1 — Story 2.7 (2026-03-01)
 - SM: Step 1 스토리 파일 생성 → 외부 리뷰 v1 CR(H:3,M:3) → 6건 수정 → v2 CR(H:2,M:3) → 5건 수정 → 리더 Approved → 해제

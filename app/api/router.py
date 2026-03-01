@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.api.v1.experiments import router as experiments_router
 from app.api.v1.m1 import router as m1_router
+from app.api.v1.m2 import router as m2_router
 from app.api.v1.transfer import router as transfer_router
 
 v1_router = APIRouter()
@@ -27,13 +28,14 @@ v1_router.include_router(transfer_router, prefix="/transfer", tags=["transfer"])
 # Experiments 라우터 (Story 2.7 Task 1.5)
 v1_router.include_router(experiments_router, prefix="/experiments", tags=["experiments"])
 
+# M2 모듈 라우터 (Story 3.1)
+v1_router.include_router(m2_router, prefix="/m2", tags=["m2"])
+
 # 후속 Story에서 각 모듈 라우터를 여기에 include한다:
 # from app.api.v1.pipeline import router as pipeline_router
-# from app.api.v1.m2 import router as m2_router
 # from app.api.v1.m3 import router as m3_router
 # from app.api.v1.settings import router as settings_router
 #
 # v1_router.include_router(pipeline_router, prefix="/pipeline", tags=["pipeline"])
-# v1_router.include_router(m2_router, prefix="/m2", tags=["m2"])
 # v1_router.include_router(m3_router, prefix="/m3", tags=["m3"])
 # v1_router.include_router(settings_router, prefix="/settings", tags=["settings"])
