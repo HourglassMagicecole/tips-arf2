@@ -1126,3 +1126,108 @@
 - **재리뷰 불필요 판단**: 수정이 방어적 (validator 추가, 에러 처리 개선, 테스트 추가), 기능 로직 변경 없음, 이전 Story 동일 패턴
 - **Story 2.6 최종 결과**: AC 2/2 Complete, TEA 93/100 A, 인수 26/26, 단위 29, 전체 1890 passed, cov 95.70%
 - **Story 2.6 완료 (done)** — 2026-03-01
+
+### Story 2.7 Step 1 — 외부 리뷰 결과 (Changes Requested, H:3 M:3)
+- **SM 작성**: 594줄, AC 4건 (입력 폼, 생성 실행/진행률, 결과/M2 전달, HTTP 클라이언트)
+- **외부 리뷰 v1**: Changes Requested (H:3, M:3)
+- **이슈 판정**:
+  - 이슈 1 (H): 텍스트 입력 경로 미연결 — AC는 "텍스트 + 파일" 인데 Task 2.2는 파일만 → **수용**: 텍스트→임시파일→upload_seed_data 변환 경로 추가
+  - 이슈 2 (H): experiment_id/suite_name 수집 미공식화 — Dev Notes에만 언급 → **수용**: Task 2.1 폼에 입력 필드 추가 (UUID 직접 입력 + uuid4 자동 생성 옵션)
+  - 이슈 3 (H): test_type 대소문자 불일치 (AC "Testing" vs 스키마 "testing") → **수용**: multiselect 옵션을 소문자 enum 값으로 통일
+  - 이슈 4 (M): 범위 테이블 3_test_evaluation.py → Story 3.7 오류 → **수용**: Story 3.5로 정정 (epics.md 확인)
+  - 이슈 5 (M): fatal_implications #9 검증 게이트 Task 없음 → **수용**: Task 4에 import 검증 단계 추가
+  - 이슈 6 (M): API client 에러 처리 계약 모호 → **수용**: 예외 raise + 에러 메시지 포함으로 명확화
+- **리뷰어 질문 답변**:
+  - 텍스트 입력 → 임시 파일로 변환 후 upload_seed_data 호출 (seed_data_path 필수이므로)
+  - experiment_id → UUID 직접 입력. uuid4 자동 생성 옵션 제공 (실험 목록 API 없음)
+- **다음**: SM에게 6건 수정 위임 → 수정 후 재리뷰
+
+### Story 2.7 Step 1 — 외부 리뷰 v2 결과 (Changes Requested, H:2 M:3)
+- **v2 리뷰**: Changes Requested (H:2, M:3)
+- **이슈 판정**:
+  - 이슈 1 (H): AC-1 BDD에 experiment_id/suite_name 미포함 → **수용**: AC-1에 **And** 절 추가
+  - 이슈 2 (H): experiment_id uuid4() 기본값이 DB 검증과 충돌 → **수용**: uuid4() 제거. Experiment 모델은 Story 1.5에서 구현 완료이므로 간이 실험 API 2건(POST 생성 + GET 목록) 추가. api_client에 create_experiment, list_experiments 메서드 추가. Task 2.1 폼에 "기존 실험 선택 or 새 실험 생성" UI 추가
+  - 이슈 3 (M): grep && 체인 불완전 → **수용**: `;`로 분리하여 두 검사 모두 실행
+  - 이슈 4 (M): file_uploader 위치 충돌 → **수용**: form 외부로 통일 (설계 결정 #3 방향)
+  - 이슈 5 (M): ApiClientError non-JSON fallback 미명시 → **수용**: try/except로 JSON 파싱 실패 시 str(e) fallback
+- **범위 확장 결정**: experiment CRUD 간이 API는 기존 Experiment 모델 위에 얇은 레이어만 추가 (엔드포인트 2건 + 스키마 2건). 별도 Story 불필요
+- **다음**: SM에게 5건 수정 위임 → 수정 완료 → 리더 Approved
+
+### Story 2.7 Step 1 완료 — 리더 Approved
+- **리뷰 이력**: v1 CR(H:3, M:3) → 6건 수정 → v2 CR(H:2, M:3) → 5건 수정 → 리더 Approved
+- **범위 확장**: Task 1.5 간이 실험 관리 API(GET 목록 + POST 생성) 추가. Experiment 모델은 Story 1.5에서 구현 완료이므로 엔드포인트/스키마만 추가
+- **핵심 변경 사항**: experiment_id uuid4() 자동생성 → 기존 실험 selectbox + 새 실험 생성 UI, file_uploader 폼 밖 배치, ApiClientError non-JSON fallback, fatal_implications #9 grep 검증 게이트
+- **산출물**: `_bmad-output/implementation-artifacts/2-7-m1-streamlit-ui.md` (Status: ready-for-dev)
+
+### Story 2.7 Step 1.5 완료 — TEA ATDD 인수 테스트 생성
+- **산출물**: 인수 테스트 60개, 2파일 분할 (AI-P2 적용)
+  - `tests/acceptance/test_story_2_7_api_client.py` — 33개 (AC-4 + Task 1.5 + DI 배선)
+  - `tests/acceptance/test_story_2_7_data_generation_page.py` — 27개 (AC-1, AC-2, AC-3)
+- **RED 확인**: 46 failed + 13 errors + 1 passed (구현 전이므로 정상)
+- **기존 회귀**: 없음 (1890 passed, Docker 2건은 기존 이슈)
+- **Dev 구현 체크리스트**: (1) frontend/api_client.py (M1ApiClient), (2) core/schemas/experiment.py, (3) app/api/v1/experiments.py, (4) app/main.py 라우터 등록, (5) frontend/pages/2_data_generation.py
+- **다음**: Step 2 (Dev 구현)
+
+### Story 2.7 Step 2 완료 — Dev 구현
+- **Dev 보고**: 인수 60/60 PASS, 단위 23개, 전체 1973 passed, 커버리지 95.81%
+- **신규 파일**: frontend/api_client.py, frontend/pages/2_data_generation.py, core/schemas/experiment.py, app/api/v1/experiments.py, tests/unit/frontend/test_api_client.py, tests/unit/app/test_experiments_api.py
+- **수정 파일**: app/api/router.py (experiments 라우터 등록)
+- **Spot Check**: DI 배선 확인 (experiments_router 등록), fatal_implications #9 통과, 린트 통과
+- **기존 실패 2건**: Story 1.1 Docker 테스트 (본 Story 무관)
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 2.7 Step 2.5 완료 — TEA 테스트 품질 검토
+- **점수**: 91/100 (A-)
+- **판정**: Approve with Comments
+- **AI-C3 목표 충족**: 90점 이상 달성
+- **감점 요인**: (1) 인수 테스트 일부 문자열 존재 검사 위주 -4, (2) experiments API DB 에러 경로 미검증 -3, (3) api_client close/context manager 없음 -2
+- **Critical/High 이슈**: 없음
+- **산출물**: `.team/reports/tea/2-7_review.md`
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 2.7 Step 3 — 외부 코드 리뷰 v1 결과 (Changes Requested, H:3 M:4 L:1)
+- **리뷰 결과**: Changes Requested (H:3, M:4, L:1 = 총 8건)
+- **이슈 판정**:
+  - 이슈 1 (H): 배치 결과→AC-3 결과 테이블 미연결 — BatchResultResponse에 test_cases 없음 → **수용**: 배치 결과에서 test_cases 추출 로직 추가
+  - 이슈 2 (H): 시드 파일 업로드 rerun 반복 호출 + seed_data_path 클리어 없음 → **수용**: 업로드 중복 방지 + 클리어 로직 추가
+  - 이슈 3 (H): PENDING만 검증 요구인데 전체 전달 → **수용**: PENDING 필터링 추가
+  - 이슈 4 (M): validation_status 색상 표시 미구현 → **수용**: column_config로 색상 추가
+  - 이슈 5 (M): selected_template 미사용 → **수용**: 템플릿 선택 시 state 갱신
+  - 이슈 6 (M): httpx.RequestError → ApiClientError 변환 누락 → **수용**: 네트워크 에러 처리 추가
+  - 이슈 7 (L): 실험 이름 공백-only 허용 → **수용**: strip validator 추가
+  - 이슈 8 (M): File List에 인수 테스트 파일 누락 → **수용**: 문서 갱신
+- **다음**: Step 4 병렬 수정
+
+### Story 2.7 Step 4 — 코드 리뷰 수정 완료 (8건 병렬 수정)
+- **배치 전략**: Dev A(이슈 1-5: 2_data_generation.py), Dev B(이슈 6-7: api_client.py + experiment.py), 리더(이슈 8: 문서)
+- **Dev A 수정**:
+  - 이슈 1: BatchResultResponse에서 suite_id 기반 배치 요약 표시 분기
+  - 이슈 2: uploaded_file_key 중복 방지 + None 시 클리어
+  - 이슈 3: PENDING 상태만 필터링 후 validate 호출
+  - 이슈 4: _status_display() 함수로 이모지 상태 표시
+  - 이슈 5: selected_template session_state 저장 + selectbox default index
+- **Dev B 수정**:
+  - 이슈 6: _request() 래퍼 메서드 (httpx.RequestError → ApiClientError(status_code=0)), 11개 메서드 리팩토링
+  - 이슈 7: ExperimentCreateRequest에 name strip validator 추가
+- **리더 수정**: 이슈 8 — 스토리 파일 File List에 인수 테스트 3파일 추가
+- **통합 검증**: 1979 passed (2 failed Docker 기존), 95.83% cov, 린트 통과
+- **다음**: v2 재리뷰 요청
+
+### Story 2.7 Step 4 v2 — 재리뷰 결과 + 수정 (H:1, M:2 = 3건)
+- **v2 리뷰 결과**: Changes Requested (H:1, M:2)
+- **이슈 판정**:
+  - 이슈 1 (H): 배치 결과 M2 전달 버튼 없음 → **부분 수용**: 배치 결과에 M2 안내 메시지 추가 (test_cases 조회 API 부재로 직접 전달 불가 — 후속 개선)
+  - 이슈 2 (M): 업로드 실패 시 stale seed_data_path → **수용**: except에서 state 클리어
+  - 이슈 3 (M): name strip 미수행 → **수용**: return v → return v.strip()
+- **수정 배치**: Dev A(이슈1,2: page 파일) + Dev B(이슈3: schema 파일) 병렬
+- **통합 검증**: 1981 passed, 95.83% cov, 린트 통과
+- **다음**: v3 재리뷰 요청
+
+### Story 2.7 Step 4 v3 — 재리뷰 결과 + 리더 Approved
+- **v3 리뷰 결과**: Changes Requested (M:2, L:1)
+- **이슈 판정**:
+  - 이슈 1 (M): name+size 중복 판별 에지케이스 → **거부**: 극히 드문 시나리오, Streamlit rerun 방지 목적
+  - 이슈 2 (M): 인수 테스트 소스 분석 중심 → **거부**: Streamlit 페이지 구조적 한계, 프로젝트 설계 결정
+  - 이슈 3 (L): batch_result None 방어 → **수용**: `get("result") or {}` 방어 코드 적용
+- **리더 판정**: **Approved** (v1→v2→v3 심각도 지속 하락, 남은 이슈 M:2 거부 사유 타당)
+- **최종 결과**: 1981 passed, 95.83% cov, 인수 64/64

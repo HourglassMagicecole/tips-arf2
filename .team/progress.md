@@ -5,10 +5,11 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 2 (M1 합성데이터 생성 모듈) |
-| Story | Story 2.6 (M2로 TestSuite 전달 API — ISynthToTest) |
-| Step | Story 2.6 완료 → Story 2.7 진입 |
-| 상태 | Story 2.6 Approved, Epic 2 진행 중 (5/8 Stories) |
-| 다음 액션 | Story 2.7 Step 1 (SM 스토리 파일 생성) |
+| Story | Story 2.7 (M1 Streamlit UI 페이지) |
+| Step | Story 2.7 완료 → Epic 2 완료 단계 |
+| 실행 모드 | 반자동 |
+| 상태 | Story 2.7 리더 Approved, 1981 passed, 95.83% cov |
+| 다음 액션 | Epic 2 완료 (Step A-1 내부 통합 → A-2 외부 검증 → B Smoke → C 추적성 → D 회고) |
 | 최종 갱신 | 2026-03-01 |
 
 ---
@@ -126,7 +127,7 @@
 - [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_1.md), 액션 아이템 8건 (프로세스 3 + 기술부채 2 + 팀합의 3) — 2026-02-28
 - [x] **Epic 1 완료** — 2026-02-28
 
-### Epic 2: M1 합성데이터 생성 모듈 (5/8 Stories 완료)
+### Epic 2: M1 합성데이터 생성 모듈 (7/8 Stories 완료, Story 2.8은 P1)
 
 #### Story 2.1: AutoRAG 어댑터 구현 (데이터 생성 파이프라인)
 - [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(5건: H2,M3) → 수정 4건 → 사용자 Approved — 2026-02-28
@@ -181,3 +182,14 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (C:1, H:1, M:3), 5건 수용 → Step 4 수정 — 2026-03-01
 - [x] Step 4: 코드 리뷰 수정 — 이슈 5건 병렬 수정 (Dev A/B/C), 1890 passed, 95.70% cov → 리더 Approved — 2026-03-01
 - [x] **Story 2.6 완료 (done)** — 2026-03-01
+
+#### Story 2.7: M1 Streamlit UI 페이지
+- [x] Step 1: SM 스토리 파일 생성 → 외부 리뷰 v1 CR(H:3, M:3) → 6건 수정 → v2 CR(H:2, M:3) → 5건 수정 → 리더 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 60개 생성 (2파일: api_client 33개 + page 27개, 린트 통과, RED 확인) — 2026-03-01
+- [x] Step 2: Dev 구현 완료 — 신규 7파일 + 수정 1파일, 인수 60/60 PASS, 단위 23개, 전체 1973 passed, 95.81% cov — 2026-03-01
+- [x] Step 2.5: TEA 테스트 품질 검토 (91/100 A-, Approve with Comments) — 2026-03-01
+- [x] Step 3: 외부 코드 리뷰 v1 CR(H:3, M:4, L:1) — 8건 모두 수용 — 2026-03-01
+- [x] Step 4: 코드 리뷰 v1 수정 — Dev A(이슈1-5) + Dev B(이슈6-7) 병렬 + 리더(이슈8 문서), 1979 passed, 95.83% cov — 2026-03-01
+- [x] Step 4: 코드 리뷰 v2 수정 — Dev A(이슈1: M2안내, 이슈2: stale path) + Dev B(이슈3: name trim), 1981 passed, 95.83% cov — 2026-03-01
+- [x] Step 4: 코드 리뷰 v3 — 이슈 M:2 거부 + L:1 수용(batch_result None 방어) → 리더 Approved — 2026-03-01
+- [x] **Story 2.7 완료 (done)** — 2026-03-01

@@ -93,3 +93,13 @@
 - Dev: Step 2 구현 (1883 passed, 95.66% cov, 인수 26/26) → 해제
 - TEA: Step 2.5 테스트 품질 검토 (93/100 A, Approve with Comments) → 해제
 - Dev A/B/C: Step 4 이슈 5건 병렬 수정 (1890 passed, 95.70% cov) → 해제
+
+### Phase 1 — Story 2.7 (2026-03-01)
+- SM: Step 1 스토리 파일 생성 → 외부 리뷰 v1 CR(H:3,M:3) → 6건 수정 → v2 CR(H:2,M:3) → 5건 수정 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (60개 테스트, 2파일, 린트 통과, RED 확인) → 해제
+- Dev (Amelia): Step 2 구현 (1973 passed, 95.81% cov, 인수 60/60) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (91/100 A-, Approve with Comments) → 해제
+- Dev A: Step 4 이슈 1-5 수정 (2_data_generation.py 5건) → 해제
+- Dev B: Step 4 이슈 6-7 수정 (api_client.py + experiment.py) → 해제
+- Dev A: Step 4 v2 이슈 1-2 수정 (M2 안내 + stale path) → 해제
+- Dev B: Step 4 v2 이슈 3 수정 (name trim) → 해제
