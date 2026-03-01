@@ -3,7 +3,6 @@
 TestSuiteRecord 인스턴스 생성, 필수 필드, FK 타입, TimestampMixin 상속을 검증한다.
 """
 
-
 from sqlalchemy import inspect as sa_inspect
 
 from core.models.base import Base, TimestampMixin

@@ -25,17 +25,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.autorag_adapter import AutoRAGAdapter, QACreationConfig
 from core.adapters.storage_adapter import StorageAdapter
-from core.exceptions import DataGenerationError
+from core.exceptions import DataGenerationError, StorageError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.middleware.performance import measure_time
+from core.models.experiment import Experiment
 from core.models.test_suite import TestSuiteRecord
-from core.schemas.test_case import TestCase, TestSuite
+from core.schemas.test_case import TestCase, TestSuite, ValidationStatus
 from modules.m1.schemas import (
     BatchItemRequest,
     BatchResultResponse,
     GenerationRequest,
     GenerationResponse,
     TemplateResponse,
+    TransferTestCasesRequest,
+    TransferTestCasesResponse,
 )
 from modules.m1.templates import TemplateService
 
@@ -316,6 +319,123 @@ class M1Service:
         # 셔플하여 랜덤 분배
         random.shuffle(difficulties)
         return difficulties[:count]
+
+    async def transfer_to_m2(
+        self,
+        request: TransferTestCasesRequest,
+    ) -> TransferTestCasesResponse:
+        """검증 통과(PASSED) TestCase만 필터링하여 M2로 전달한다.
+
+        1. experiment_id 존재 확인
+        2. PASSED 상태 TestCase만 필터링
+        3. PASSED 0건이면 DataGenerationError 발생
+        4. TestSuite 생성 + S3에 JSON 업로드
+        5. TestSuiteRecord DB 저장
+        6. TransferTestCasesResponse 반환
+
+        Args:
+            request: 전달 요청 (experiment_id, suite_name, test_cases).
+
+        Returns:
+            TransferTestCasesResponse (suite_id, artifact_path, 건수 상세).
+
+        Raises:
+            DataGenerationError: experiment 미존재, PASSED 0건, S3/DB 실패 시.
+        """
+        try:
+            # 1. experiment_id 존재 확인
+            experiment = await self._session.get(Experiment, request.experiment_id)
+            if experiment is None:
+                raise DataGenerationError(
+                    message=f"실험을 찾을 수 없습니다: {request.experiment_id}",
+                    error_code="EXPERIMENT_NOT_FOUND",
+                    details={"experiment_id": str(request.experiment_id)},
+                )
+
+            # 2. PASSED 필터링
+            total_received = len(request.test_cases)
+            passed_cases = [tc for tc in request.test_cases if tc.validation_status == ValidationStatus.PASSED]
+            total_passed = len(passed_cases)
+            total_excluded = total_received - total_passed
+
+            # 3. PASSED 0건 → 에러
+            if total_passed == 0:
+                raise DataGenerationError(
+                    message="전달할 PASSED 상태의 TestCase가 없습니다.",
+                    error_code="NO_PASSED_TESTCASES",
+                    details={
+                        "total_received": total_received,
+                        "total_excluded": total_excluded,
+                    },
+                )
+
+            # 4. TestSuite 생성 + S3 업로드
+            suite_id = uuid4()
+            test_suite = TestSuite(
+                id=suite_id,
+                name=request.suite_name,
+                test_cases=passed_cases,
+            )
+            artifact_path = f"test-suites/{suite_id}.json"
+            suite_json = test_suite.model_dump_json()
+            try:
+                self._storage_adapter.upload(
+                    self._storage_adapter.default_bucket,
+                    artifact_path,
+                    suite_json,
+                )
+            except StorageError as e:
+                raise DataGenerationError(
+                    message=f"S3 저장 실패: {e}",
+                    error_code="TRANSFER_FAILED",
+                    details={"original_error": str(e)},
+                ) from e
+
+            # 5. DB에 메타데이터 저장 (실패 시 best-effort S3 보상 삭제)
+            record = TestSuiteRecord(
+                id=suite_id,
+                experiment_id=request.experiment_id,
+                name=request.suite_name,
+                total_cases=total_passed,
+                artifact_path=artifact_path,
+            )
+            self._session.add(record)
+            try:
+                await self._session.commit()
+            except SQLAlchemyError as e:
+                # best-effort S3 보상 삭제 (orphan 방지)
+                try:
+                    self._storage_adapter.delete(
+                        self._storage_adapter.default_bucket,
+                        artifact_path,
+                    )
+                except Exception:
+                    self._logger.warning("s3_cleanup_failed", artifact_path=artifact_path)
+                raise DataGenerationError(
+                    message=f"DB 저장 실패: {e}",
+                    error_code="TRANSFER_FAILED",
+                    details={"original_error": str(e)},
+                ) from e
+
+            self._logger.info(
+                "transfer_to_m2_complete",
+                suite_id=str(suite_id),
+                total_received=total_received,
+                total_passed=total_passed,
+                total_excluded=total_excluded,
+            )
+
+            # 6. 응답 반환
+            return TransferTestCasesResponse(
+                suite_id=suite_id,
+                artifact_path=artifact_path,
+                total_received=total_received,
+                total_passed=total_passed,
+                total_excluded=total_excluded,
+            )
+
+        except DataGenerationError:
+            raise  # 도메인 예외 → 그대로 전파
 
     async def process_batch(
         self,

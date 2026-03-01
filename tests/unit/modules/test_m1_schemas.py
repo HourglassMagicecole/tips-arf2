@@ -25,6 +25,7 @@ from modules.m1.schemas import (
     GenerationResponse,
     TemplateListResponse,
     TemplateResponse,
+    TransferTestCasesResponse,
     ValidateRequest,
     ValidationResult,
 )
@@ -784,3 +785,157 @@ class TestBatchGenerationResponse:
             total_items=1,
         )
         assert resp.status == "queued"
+
+
+# =============================================================================
+# Transfer 스키마 테스트 (Story 2.6)
+# =============================================================================
+
+
+class TestTransferTestCasesRequest:
+    """TransferTestCasesRequest Pydantic 모델 검증."""
+
+    def test_create_valid_request(self) -> None:
+        """유효한 입력으로 TransferTestCasesRequest를 생성할 수 있다."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        tc = TestCase(
+            input=TestCaseInput(query="질문", context=["문서"]),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
+            test_type=TestType.TESTING,
+        )
+        req = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="테스트 전달",
+            test_cases=[tc],
+        )
+        assert req.suite_name == "테스트 전달"
+        assert len(req.test_cases) == 1
+
+    def test_empty_test_cases_raises_error(self) -> None:
+        """빈 test_cases 리스트는 ValueError가 발생한다."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        with pytest.raises(ValidationError):
+            TransferTestCasesRequest(
+                experiment_id=uuid4(),
+                suite_name="빈 리스트",
+                test_cases=[],
+            )
+
+    def test_suite_name_min_length(self) -> None:
+        """suite_name 빈 문자열은 ValidationError가 발생한다."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        tc = TestCase(
+            input=TestCaseInput(query="질문", context=["문서"]),
+            expected_output=TestCaseExpectedOutput(response="응답"),
+            test_type=TestType.TESTING,
+        )
+        with pytest.raises(ValidationError):
+            TransferTestCasesRequest(
+                experiment_id=uuid4(),
+                suite_name="",
+                test_cases=[tc],
+            )
+
+    def test_multiple_test_cases(self) -> None:
+        """여러 TestCase를 포함할 수 있다."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        tc1 = TestCase(
+            input=TestCaseInput(query="질문1", context=["문서1"]),
+            expected_output=TestCaseExpectedOutput(response="응답1"),
+            test_type=TestType.TESTING,
+        )
+        tc2 = TestCase(
+            input=TestCaseInput(query="질문2", context=["문서2"]),
+            expected_output=TestCaseExpectedOutput(response="응답2"),
+            test_type=TestType.TESTING,
+        )
+        req = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="다중 케이스",
+            test_cases=[tc1, tc2],
+        )
+        assert len(req.test_cases) == 2
+
+
+class TestTransferTestCasesResponse:
+    """TransferTestCasesResponse Pydantic 모델 검증."""
+
+    def test_create_valid_response(self) -> None:
+        """유효한 입력으로 TransferTestCasesResponse를 생성할 수 있다."""
+        from modules.m1.schemas import TransferTestCasesResponse
+
+        resp = TransferTestCasesResponse(
+            suite_id=uuid4(),
+            artifact_path="test-suites/abc.json",
+            total_received=5,
+            total_passed=3,
+            total_excluded=2,
+        )
+        assert resp.total_received == 5
+        assert resp.total_passed == 3
+        assert resp.total_excluded == 2
+
+    def test_fields_correctness(self) -> None:
+        """필드 값이 올바르게 저장된다."""
+        from modules.m1.schemas import TransferTestCasesResponse
+
+        sid = uuid4()
+        resp = TransferTestCasesResponse(
+            suite_id=sid,
+            artifact_path="test-suites/xyz.json",
+            total_received=10,
+            total_passed=8,
+            total_excluded=2,
+        )
+        assert resp.suite_id == sid
+        assert resp.artifact_path == "test-suites/xyz.json"
+
+    def test_total_received_equals_sum(self) -> None:
+        """total_received == total_passed + total_excluded 검증."""
+        from modules.m1.schemas import TransferTestCasesResponse
+
+        resp = TransferTestCasesResponse(
+            suite_id=uuid4(),
+            artifact_path="test-suites/abc.json",
+            total_received=7,
+            total_passed=5,
+            total_excluded=2,
+        )
+        assert resp.total_received == resp.total_passed + resp.total_excluded
+
+    def test_total_mismatch_raises_error(self) -> None:
+        """total_received != total_passed + total_excluded 시 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TransferTestCasesResponse(
+                suite_id=uuid4(),
+                artifact_path="test-suites/abc.json",
+                total_received=5,
+                total_passed=3,
+                total_excluded=1,  # 3 + 1 = 4 != 5
+            )
+
+    def test_total_mismatch_zero_excluded_raises_error(self) -> None:
+        """total_excluded=0이고 total_received != total_passed 시 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TransferTestCasesResponse(
+                suite_id=uuid4(),
+                artifact_path="test-suites/abc.json",
+                total_received=10,
+                total_passed=8,
+                total_excluded=0,  # 8 + 0 = 8 != 10
+            )
+
+    def test_all_zeros_valid(self) -> None:
+        """total_received=0, total_passed=0, total_excluded=0은 합계 검증을 통과한다."""
+        resp = TransferTestCasesResponse(
+            suite_id=uuid4(),
+            artifact_path="test-suites/empty.json",
+            total_received=0,
+            total_passed=0,
+            total_excluded=0,
+        )
+        assert resp.total_received == 0

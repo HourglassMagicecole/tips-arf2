@@ -716,9 +716,7 @@ class TestBatchProgressAPI:
         assert data["data"]["result"]["total_cases"] == 30
 
     @patch("app.api.v1.m1.AsyncResult")
-    def test_progress_success_uses_total_items_over_total_cases(
-        self, mock_async_result_cls, test_settings
-    ) -> None:
+    def test_progress_success_uses_total_items_over_total_cases(self, mock_async_result_cls, test_settings) -> None:
         """SUCCESS 상태: total_items가 있으면 total_cases 대신 우선 사용한다."""
         suite_id = uuid4()
         mock_result = MagicMock()
@@ -747,9 +745,7 @@ class TestBatchProgressAPI:
         assert data["data"]["progress_percent"] == 100.0
 
     @patch("app.api.v1.m1.AsyncResult")
-    def test_progress_success_fallback_to_total_cases(
-        self, mock_async_result_cls, test_settings
-    ) -> None:
+    def test_progress_success_fallback_to_total_cases(self, mock_async_result_cls, test_settings) -> None:
         """SUCCESS 상태: total_items가 없으면 total_cases로 fallback한다."""
         suite_id = uuid4()
         mock_result = MagicMock()

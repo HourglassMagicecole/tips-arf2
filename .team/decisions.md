@@ -1057,3 +1057,72 @@
 - **전체 품질 검사**: 1835 passed, 2 failed (Docker 기존), 커버리지 95.47%, 인수 72/72
 - **재리뷰 불필요 판단**: 수정이 이슈별 독립적, 기능 로직 변경은 방어적 수정만, 회귀 없음
 - **Story 2.5 완료 (done)** — 2026-03-01
+
+### Story 2.6 Step 1 — SM 스토리 파일 생성 + 외부 리뷰
+- **SM 산출물**: `_bmad-output/implementation-artifacts/2-6-m2-testsuite-transfer-api.md` (607줄, AC 2건, Task 5건)
+- **내용**: ISynthToTest 인터페이스 구현 — PASSED 필터링, S3 저장, DB 메타데이터, Transfer API 엔드포인트
+- **설계 결정**: M1Service에 transfer_to_m2 메서드 추가 (별도 TransferService 불필요), 동기 API (LLM 미호출), PASSED 0건 시 에러 반환
+- **핵심 제약**: modules/m1/에서 modules/m2/ 직접 import 금지 (fatal_implications #2)
+- **외부 리뷰 v1**: Changes Requested (H:2, M:2, L:1)
+  - 이슈 1 (H): Task 3.1 DI 시그니처 자기모순 — 엔드포인트에 autorag_adapter, cost_tracker 누락 → **수용**: 4개 의존성 모두 포함
+  - 이슈 2 (H): Task 2.1 DB 저장 예시에 id=suite_id 누락 — 응답 ID ≠ DB ID 위험 → **수용**: id=suite_id 명시
+  - 이슈 3 (M): AC 원문 "사용자에게 표시" 누락 → **수용**: Story 2.7 범위 추적 문구 추가
+  - 이슈 4 (M): Task 4 라우터 등록 테스트 → test_dependencies.py 파일 역할 불일치 → **수용**: test_transfer_api.py로 변경
+  - 이슈 5 (L): 건수 필드 metadata 중복 → **수용**: data 필드만 사용
+- **수정 5건 반영 후 리더 Approved** — 재리뷰 불필요 (문서 수정만)
+
+### Story 2.6 Step 1.5 — TEA ATDD 인수 테스트 생성
+- **TEA 산출물**: `tests/acceptance/test_story_2_6_transfer_api.py` (26개 테스트, 688줄)
+- **AC 커버리지**: AC-1:11개 (PASSED 필터링, S3 저장, DB 메타데이터, 에러 처리), AC-2:4개 (응답 형식, 스키마 필드, 빈 리스트, 미존재 실험), DI:11개 (메서드/라우터/엔드포인트, 스키마, ADR-003)
+- **ATDD 체크리스트**: `_bmad-output/test-artifacts/atdd-checklist-2-6.md`
+- **린트**: All checks passed
+- **RED 상태**: 22 failed, 0 errors, 4 passed (4건은 기존 코드 확인: transfer.py 존재, M1Service 4파라미터, DI import, m2 import 없음)
+- **기존 테스트 회귀**: 1,835 passed, 2 failed (Docker 기존), 95.47% cov
+- **Mock 규칙**: 외부만 (StorageAdapter, AsyncSession, AutoRAGAdapter, LLMCostTracker), 내부는 실제 객체
+- **AI-P2 확인**: AC 2건 < 3건 → 단일 파일 유지 (688줄은 다소 길지만 허용 범위)
+- **리더 Spot Check**: 통과 — Given-When-Then 주석, @pytest.mark.acceptance, 에러 경로 커버, ADR-003 준수 테스트 포함
+
+### Story 2.6 Step 2 — Dev 구현
+- **변경 파일**: 신규 1개 (tests/unit/app/test_transfer_api.py), 수정 6개 (schemas.py, service.py, transfer.py, router.py, test_m1_schemas.py, test_m1_service.py)
+- **구현 내용**: TransferTestCasesRequest/Response 스키마, M1Service.transfer_to_m2() 메서드, POST /api/v1/transfer/testcases 엔드포인트, 라우터 등록
+- **인수 테스트**: 26/26 PASS (리더 직접 확인)
+- **단위 테스트**: 22개 신규 (스키마 7 + 서비스 8 + API 7)
+- **전체 테스트**: 1,883 passed, 2 failed (Docker 기존), 95.66% cov
+- **린트**: All checks passed
+- **주요 결정**: M1Service에 transfer_to_m2 추가 (별도 서비스 불필요), PASSED 필터링 서비스 레이어, experiment 확인 서비스 내부, StorageError→DataGenerationError 래핑
+- **리더 Spot Check**: 통과 — 어댑터 패턴 준수, m2 import 없음, 4개 DI 주입, APIResponse 패턴, 에러 계층 정확
+
+### Story 2.6 Step 2.5 — TEA 테스트 품질 검토
+- **TEA 판정**: Approve with Comments (93/100, A)
+- **AC 커버리지**: AC-1 Complete (11개), AC-2 Complete (4+5개), DI Complete (11개)
+- **P0**: 없음
+- **P1**: 없음
+- **P2**: 3건 (SQLAlchemyError 래핑 경로 미테스트, suite_name 경계값, 반복 import)
+- **Mock 규칙 위반**: 0건
+- **fatal_implications 검증 테스트**: 존재 (test_no_m2_import_in_m1_service)
+- **AI-C3 확인**: 93 ≥ 90 충족
+- **Step 2.7 건너뜀**: 신규 외부 서비스 어댑터 없음 (기존 StorageAdapter 재사용만)
+
+### Story 2.6 Step 3 — 외부 코드 리뷰 결과 (Changes Requested, C:1 H:1 M:3)
+- **체크리스트**: 9/9 항목 검증 완료
+- **이슈 1 (C)**: TransferTestCasesResponse에 합계 검증 validator 없음 → **수용**: model_validator 추가
+- **이슈 2 (H)**: S3 upload 후 DB commit 실패 시 orphan S3 객체 — 보상 삭제 없음 → **수용**: best-effort cleanup 추가
+- **이슈 3 (M)**: except Exception 과도 → 구체적 예외만 catch → **수용**
+- **이슈 4 (M)**: Story File List 불완전 → **수용**: 갱신
+- **이슈 5 (M)**: DB commit 실패 보상 테스트 누락 → **수용**: 이슈 2 수정 시 함께 추가
+- **병렬 배치**: 이슈 1(schemas.py) + 이슈 4(스토리 파일) 병렬, 이슈 2+3(service.py) 순차, 이슈 5(테스트) 이슈 2 후
+
+### Story 2.6 Step 4 — 코드 리뷰 수정 완료 + Story 완료
+- **병렬 배치**: Dev A (이슈 1, schemas.py) + Dev B (이슈 2+3+5, service.py+테스트) + Dev C (이슈 4, 스토리 파일)
+- **수정 내용**:
+  - 이슈 1 (C): TransferTestCasesResponse에 `@model_validator(mode="after")` 추가. total_received != total_passed + total_excluded → ValueError. 단위 테스트 3건 추가
+  - 이슈 2 (H): S3 upload 후 DB commit 실패 시 best-effort S3 delete 추가. `self._storage_adapter.delete()` 호출, 실패해도 경고 로그만
+  - 이슈 3 (M): `except Exception` 제거 → `except StorageError` + `except SQLAlchemyError` 명시적 catch만 유지
+  - 이슈 4 (M): Story File List 갱신 — 모든 변경 파일 반영
+  - 이슈 5 (M): TestTransferToM2Compensation 클래스 추가 — DB commit 실패 시 S3 delete 호출/에러코드/S3 삭제 실패/성공 경로 4건 테스트
+- **수정 파일**: modules/m1/schemas.py, modules/m1/service.py, tests/unit/modules/test_m1_schemas.py, tests/unit/modules/test_m1_service.py, 스토리 파일 (총 5파일)
+- **품질 검사**: 1,890 passed, 2 failed (Docker 전용), 95.70% cov, 린트 All checks passed
+- **인수 테스트**: 26/26 PASS (회귀 없음)
+- **재리뷰 불필요 판단**: 수정이 방어적 (validator 추가, 에러 처리 개선, 테스트 추가), 기능 로직 변경 없음, 이전 Story 동일 패턴
+- **Story 2.6 최종 결과**: AC 2/2 Complete, TEA 93/100 A, 인수 26/26, 단위 29, 전체 1890 passed, cov 95.70%
+- **Story 2.6 완료 (done)** — 2026-03-01

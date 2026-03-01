@@ -85,9 +85,7 @@ class TestRunBatchGenerationExecution:
         mock_asyncio.run.return_value = {"suite_id": "s1", "total": 1}
 
         with patch.object(run_batch_generation, "update_state"):
-            result = run_batch_generation(
-                self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS
-            )
+            result = run_batch_generation(self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS)
 
         mock_asyncio.run.assert_called_once()
         assert result == {"suite_id": "s1", "total": 1}
@@ -103,9 +101,7 @@ class TestRunBatchGenerationExecution:
         mock_asyncio.run.return_value = {"suite_id": "s1", "total": 1}
 
         with patch.object(run_batch_generation, "update_state") as mock_update:
-            run_batch_generation(
-                self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS
-            )
+            run_batch_generation(self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS)
 
         mock_update.assert_called_once_with(
             state="PROGRESS",
@@ -124,9 +120,7 @@ class TestRunBatchGenerationExecution:
         mock_asyncio.run.return_value = expected
 
         with patch.object(run_batch_generation, "update_state"):
-            result = run_batch_generation(
-                self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS
-            )
+            result = run_batch_generation(self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS)
 
         assert result == expected
 
@@ -149,9 +143,7 @@ class TestRunBatchGenerationExecution:
             patch.object(run_batch_generation, "update_state"),
             pytest.raises(DataGenerationError) as exc_info,
         ):
-            run_batch_generation(
-                self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS
-            )
+            run_batch_generation(self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS)
 
         assert exc_info.value is error
         assert exc_info.value.error_code == "GENERATION_FAILED"
@@ -170,9 +162,7 @@ class TestRunBatchGenerationExecution:
             patch.object(run_batch_generation, "update_state"),
             pytest.raises(DataGenerationError) as exc_info,
         ):
-            run_batch_generation(
-                self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS
-            )
+            run_batch_generation(self.EXPERIMENT_ID, self.SUITE_NAME, self.ITEMS)
 
         assert exc_info.value.error_code == "BATCH_GENERATION_FAILED"
         assert "unexpected failure" in exc_info.value.message
@@ -192,9 +182,7 @@ class TestRunBatchGenerationExecution:
         mock_asyncio.run.return_value = {"suite_id": "s1", "total": 5}
 
         with patch.object(run_batch_generation, "update_state") as mock_update:
-            run_batch_generation(
-                self.EXPERIMENT_ID, self.SUITE_NAME, items
-            )
+            run_batch_generation(self.EXPERIMENT_ID, self.SUITE_NAME, items)
 
         mock_update.assert_called_once_with(
             state="PROGRESS",

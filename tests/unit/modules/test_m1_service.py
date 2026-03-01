@@ -650,9 +650,7 @@ class TestProcessBatchStorage:
         mock_db_session.commit = AsyncMock()
 
         # 모든 item이 실패하도록 설정
-        mock_autorag_adapter.create_qa_data.side_effect = DataGenerationError(
-            message="전체 실패", error_code="FAIL"
-        )
+        mock_autorag_adapter.create_qa_data.side_effect = DataGenerationError(message="전체 실패", error_code="FAIL")
 
         items = [
             BatchItemRequest(
@@ -748,3 +746,338 @@ class TestProcessBatchPerformance:
         # generation_time(시스템 시간) = total - llm이므로, 둘의 합이 total과 같아야 한다
         # 즉, generation_time_seconds가 음수가 아니어야 한다 (total >= llm_time)
         assert result.generation_time_seconds >= 0
+
+
+# ==============================================================================
+# transfer_to_m2 테스트 (Story 2.6)
+# ==============================================================================
+
+
+class TestTransferToM2NormalFlow:
+    """transfer_to_m2 정상 흐름 검증."""
+
+    @pytest.fixture
+    def passed_tc(self):
+        """PASSED 상태 TestCase."""
+        from core.schemas.test_case import ValidationStatus
+
+        return TestCase(
+            input=TestCaseInput(
+                query="PASSED 테스트",
+                context=["컨텍스트"],
+            ),
+            expected_output=TestCaseExpectedOutput(
+                response="응답",
+                retrieval_gt=["doc_1"],
+            ),
+            test_type=TestType.TESTING,
+            validation_status=ValidationStatus.PASSED,
+        )
+
+    @pytest.fixture
+    def failed_tc(self):
+        """FAILED 상태 TestCase."""
+        from core.schemas.test_case import ValidationStatus
+
+        return TestCase(
+            input=TestCaseInput(
+                query="FAILED 테스트",
+                context=["컨텍스트"],
+            ),
+            expected_output=TestCaseExpectedOutput(
+                response="응답",
+            ),
+            test_type=TestType.TESTING,
+            validation_status=ValidationStatus.FAILED,
+        )
+
+    @pytest.fixture
+    def pending_tc(self):
+        """PENDING 상태 TestCase."""
+        from core.schemas.test_case import ValidationStatus
+
+        return TestCase(
+            input=TestCaseInput(
+                query="PENDING 테스트",
+                context=["컨텍스트"],
+            ),
+            expected_output=TestCaseExpectedOutput(
+                response="응답",
+            ),
+            test_type=TestType.TESTING,
+            validation_status=ValidationStatus.PENDING,
+        )
+
+    @pytest.mark.asyncio
+    async def test_mixed_cases_filters_passed_only(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc, failed_tc, pending_tc
+    ) -> None:
+        """혼합 TestCase 5건(PASSED 3, FAILED 1, PENDING 1) → PASSED 3건만 포함."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        cases = [passed_tc, failed_tc, passed_tc, pending_tc, passed_tc]
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="혼합 테스트",
+            test_cases=cases,
+        )
+        result = await m1_service.transfer_to_m2(request)
+        assert result.total_received == 5
+        assert result.total_passed == 3
+        assert result.total_excluded == 2
+
+    @pytest.mark.asyncio
+    async def test_all_passed_excludes_none(self, m1_service, mock_db_session, mock_storage_adapter, passed_tc) -> None:
+        """전부 PASSED → total_excluded == 0."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="전부 PASSED",
+            test_cases=[passed_tc, passed_tc],
+        )
+        result = await m1_service.transfer_to_m2(request)
+        assert result.total_passed == 2
+        assert result.total_excluded == 0
+
+    @pytest.mark.asyncio
+    async def test_zero_passed_raises_error(self, m1_service, mock_db_session, failed_tc, pending_tc) -> None:
+        """전부 FAILED/PENDING → DataGenerationError(NO_PASSED_TESTCASES)."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="전부 실패",
+            test_cases=[failed_tc, pending_tc],
+        )
+        with pytest.raises(DataGenerationError) as exc_info:
+            await m1_service.transfer_to_m2(request)
+        assert exc_info.value.error_code == "NO_PASSED_TESTCASES"
+
+    @pytest.mark.asyncio
+    async def test_s3_upload_called(self, m1_service, mock_db_session, mock_storage_adapter, passed_tc) -> None:
+        """S3에 upload가 호출되고 경로가 올바르다."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="S3 테스트",
+            test_cases=[passed_tc],
+        )
+        result = await m1_service.transfer_to_m2(request)
+        mock_storage_adapter.upload.assert_called_once()
+        args = mock_storage_adapter.upload.call_args[0]
+        assert args[0] == "tips-arf2"
+        assert args[1].startswith("test-suites/")
+        assert args[1].endswith(".json")
+        assert result.artifact_path == args[1]
+
+    @pytest.mark.asyncio
+    async def test_db_record_saved(self, m1_service, mock_db_session, mock_storage_adapter, passed_tc) -> None:
+        """TestSuiteRecord가 DB에 저장된다."""
+        from core.models.test_suite import TestSuiteRecord
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        exp_id = uuid4()
+        request = TransferTestCasesRequest(
+            experiment_id=exp_id,
+            suite_name="DB 저장 테스트",
+            test_cases=[passed_tc],
+        )
+        await m1_service.transfer_to_m2(request)
+
+        mock_db_session.add.assert_called_once()
+        record = mock_db_session.add.call_args[0][0]
+        assert isinstance(record, TestSuiteRecord)
+        assert record.experiment_id == exp_id
+        assert record.name == "DB 저장 테스트"
+        assert record.total_cases == 1
+
+    @pytest.mark.asyncio
+    async def test_storage_error_wrapped(self, m1_service, mock_db_session, mock_storage_adapter, passed_tc) -> None:
+        """StorageError → DataGenerationError 래핑."""
+        from core.exceptions import StorageError
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_storage_adapter.upload.side_effect = StorageError(
+            message="S3 실패",
+            error_code="STORAGE_ERROR",
+        )
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="에러 테스트",
+            test_cases=[passed_tc],
+        )
+        with pytest.raises(DataGenerationError):
+            await m1_service.transfer_to_m2(request)
+
+    @pytest.mark.asyncio
+    async def test_experiment_not_found(self, m1_service, mock_db_session, passed_tc) -> None:
+        """experiment_id 미존재 → DataGenerationError(EXPERIMENT_NOT_FOUND)."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.get = AsyncMock(return_value=None)
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="미존재 실험",
+            test_cases=[passed_tc],
+        )
+        with pytest.raises(DataGenerationError) as exc_info:
+            await m1_service.transfer_to_m2(request)
+        assert exc_info.value.error_code == "EXPERIMENT_NOT_FOUND"
+
+    @pytest.mark.asyncio
+    async def test_pending_excluded(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc, pending_tc
+    ) -> None:
+        """PENDING 상태도 제외 대상이다."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="PENDING 제외 테스트",
+            test_cases=[passed_tc, pending_tc],
+        )
+        result = await m1_service.transfer_to_m2(request)
+        assert result.total_passed == 1
+        assert result.total_excluded == 1
+
+
+# ==============================================================================
+# transfer_to_m2 DB 보상 테스트 (이슈 5)
+# ==============================================================================
+
+
+class TestTransferToM2Compensation:
+    """transfer_to_m2 DB commit 실패 시 S3 보상 삭제 검증."""
+
+    @pytest.fixture
+    def passed_tc(self):
+        """PASSED 상태 TestCase."""
+        from core.schemas.test_case import ValidationStatus
+
+        return TestCase(
+            input=TestCaseInput(
+                query="PASSED 테스트",
+                context=["컨텍스트"],
+            ),
+            expected_output=TestCaseExpectedOutput(
+                response="응답",
+                retrieval_gt=["doc_1"],
+            ),
+            test_type=TestType.TESTING,
+            validation_status=ValidationStatus.PASSED,
+        )
+
+    @pytest.mark.asyncio
+    async def test_db_commit_failure_calls_s3_delete(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """DB commit 실패 시 S3 보상 삭제가 호출된다."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock(side_effect=SQLAlchemyError("DB 실패"))
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="보상 삭제 테스트",
+            test_cases=[passed_tc],
+        )
+        with pytest.raises(DataGenerationError) as exc_info:
+            await m1_service.transfer_to_m2(request)
+
+        # DataGenerationError(TRANSFER_FAILED) 발생 확인
+        assert exc_info.value.error_code == "TRANSFER_FAILED"
+        # S3 보상 삭제(delete) 호출 확인
+        mock_storage_adapter.delete.assert_called_once()
+        # delete 인자: (default_bucket, artifact_path)
+        delete_args = mock_storage_adapter.delete.call_args[0]
+        assert delete_args[0] == "tips-arf2"
+        assert delete_args[1].startswith("test-suites/")
+        assert delete_args[1].endswith(".json")
+
+    @pytest.mark.asyncio
+    async def test_db_commit_failure_raises_data_generation_error(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """DB commit 실패 시 DataGenerationError(TRANSFER_FAILED)가 발생한다."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock(side_effect=SQLAlchemyError("커밋 실패"))
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="DB 실패 테스트",
+            test_cases=[passed_tc],
+        )
+        with pytest.raises(DataGenerationError) as exc_info:
+            await m1_service.transfer_to_m2(request)
+
+        assert exc_info.value.error_code == "TRANSFER_FAILED"
+        assert "DB 저장 실패" in exc_info.value.message
+
+    @pytest.mark.asyncio
+    async def test_db_commit_failure_s3_delete_failure_still_raises(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """DB commit 실패 + S3 삭제도 실패 → DataGenerationError를 그대로 전파한다."""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock(side_effect=SQLAlchemyError("커밋 실패"))
+        # S3 삭제도 실패하도록 설정 (best-effort — 무시하고 계속 진행)
+        mock_storage_adapter.delete = MagicMock(side_effect=Exception("S3 삭제 실패"))
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="이중 실패 테스트",
+            test_cases=[passed_tc],
+        )
+        # S3 삭제 실패와 무관하게 DataGenerationError가 발생해야 한다
+        with pytest.raises(DataGenerationError) as exc_info:
+            await m1_service.transfer_to_m2(request)
+
+        assert exc_info.value.error_code == "TRANSFER_FAILED"
+
+    @pytest.mark.asyncio
+    async def test_successful_commit_does_not_call_s3_delete(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """정상 흐름에서는 S3 삭제(delete)가 호출되지 않는다."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="정상 흐름 테스트",
+            test_cases=[passed_tc],
+        )
+        await m1_service.transfer_to_m2(request)
+
+        # 정상 흐름에서는 delete 호출 없어야 함
+        mock_storage_adapter.delete.assert_not_called()

@@ -12,7 +12,7 @@ ValidateRequest: 품질 검증 요청.
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core.schemas.test_case import TestCase, TestType
 
@@ -287,3 +287,63 @@ class BatchProgressResponse(BaseModel):
     progress_percent: float = Field(default=0.0, ge=0.0, le=100.0)
     result: BatchResultResponse | None = None
     error: str | None = None
+
+
+# =============================================================================
+# Transfer 관련 스키마 (Story 2.6)
+# =============================================================================
+
+
+class TransferTestCasesRequest(BaseModel):
+    """M1→M2 TestSuite 전달 요청 스키마.
+
+    검증 완료된 TestCase 배열을 받아 PASSED 항목만 필터링하여
+    M2 테스트 모듈로 전달하기 위한 요청.
+
+    Args:
+        experiment_id: 실험 ID (experiments FK).
+        suite_name: 생성할 TestSuite 이름.
+        test_cases: 전달할 TestCase 배열 (빈 리스트 금지).
+    """
+
+    experiment_id: UUID
+    suite_name: str = Field(..., min_length=1, max_length=255)
+    test_cases: list[TestCase]
+
+    @field_validator("test_cases")
+    @classmethod
+    def test_cases_not_empty(cls, v: list[TestCase]) -> list[TestCase]:
+        """test_cases는 최소 1개 이상이어야 한다."""
+        if len(v) == 0:
+            raise ValueError("test_cases must contain at least one TestCase")
+        return v
+
+
+class TransferTestCasesResponse(BaseModel):
+    """M1→M2 TestSuite 전달 응답 스키마.
+
+    전달 결과 상세 (원본/PASSED/제외 건수)를 포함한다.
+
+    Args:
+        suite_id: 생성된 TestSuite ID.
+        artifact_path: S3 저장 경로 (test-suites/{suite_id}.json).
+        total_received: 수신된 전체 TestCase 수.
+        total_passed: PASSED 필터 후 포함된 TestCase 수.
+        total_excluded: 제외된 TestCase 수 (FAILED/PENDING).
+    """
+
+    suite_id: UUID
+    artifact_path: str
+    total_received: int
+    total_passed: int
+    total_excluded: int
+
+    @model_validator(mode="after")
+    def validate_totals(self) -> "TransferTestCasesResponse":
+        """total_received == total_passed + total_excluded 합계 검증."""
+        if self.total_received != self.total_passed + self.total_excluded:
+            raise ValueError(
+                f"total_received({self.total_received}) != "
+                f"total_passed({self.total_passed}) + total_excluded({self.total_excluded})"
+            )
+        return self
