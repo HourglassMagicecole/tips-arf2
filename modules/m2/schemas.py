@@ -1,21 +1,157 @@
 """M2 모듈 전용 Pydantic v2 스키마.
 
-TestSuite 로딩/업로드 요청·응답, Agent 엔드포인트 설정, 연결 테스트 결과 스키마를 정의한다.
+TestSuite 로딩/업로드 요청·응답, Agent 엔드포인트 설정, 연결 테스트 결과,
+평가 메트릭 선택/응답 스키마를 정의한다.
 
 사용 규칙:
     - 모든 스키마는 Pydantic v2 BaseModel 사용 (v1 스타일 class Config 금지)
     - HttpUrl 타입으로 URL 유효성 자동 검증
     - core/schemas/test_case.py의 TestSuite를 직접 참조 (내부 스키마 경유)
+    - MetricCategory enum은 str 상속으로 JSON 직렬화 호환
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+from enum import Enum
 from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl
 
+from core.schemas.evaluation_result import MetricScores
 from core.schemas.test_case import TestSuite
+
+# ==============================================================================
+# 평가 메트릭 스키마 (Story 3.2)
+# ==============================================================================
+
+
+class MetricCategory(str, Enum):
+    """평가 메트릭 카테고리.
+
+    3개 카테고리로 메트릭을 분류한다:
+    - RETRIEVAL: 검색 품질 (Context Precision, Recall, F1, NDCG)
+    - GENERATION: 생성 품질 (Answer Relevancy, Faithfulness)
+    - SECURITY: 보안 (RED팀 테스트)
+    """
+
+    RETRIEVAL = "retrieval"
+    GENERATION = "generation"
+    SECURITY = "security"
+
+
+class AvailableMetric(BaseModel):
+    """사용 가능한 평가 메트릭 정보.
+
+    Attributes:
+        name: 메트릭 식별자 (예: "context_precision").
+        display_name: UI 표시 이름 (예: "Context Precision").
+        category: 메트릭 카테고리.
+        source: 메트릭 제공자 ("ragas", "custom", "promptfoo").
+        description: 메트릭 설명.
+    """
+
+    name: str
+    display_name: str
+    category: MetricCategory
+    source: str
+    description: str
+
+
+class MetricSelectionRequest(BaseModel):
+    """메트릭 선택 요청.
+
+    Attributes:
+        suite_id: 평가 대상 TestSuite UUID.
+        metric_names: 선택한 메트릭 이름 목록 (최소 1개).
+    """
+
+    suite_id: UUID
+    metric_names: list[str] = Field(..., min_length=1)
+
+
+class EvaluationResponse(BaseModel):
+    """평가 결과 응답.
+
+    Attributes:
+        evaluation_id: 평가 실행 UUID.
+        suite_id: 평가 대상 TestSuite UUID.
+        metric_scores: 집계된 메트릭 점수.
+        evaluated_metrics: 평가된 메트릭 이름 목록.
+        total_cases: 평가된 TestCase 수.
+        llm_cost_usd: LLM 호출 비용 (USD). track_call() 반환 record.estimated_cost_usd 매핑.
+        system_time_ms: 시스템 처리 시간 (ms). LLM 호출 시간 제외.
+        llm_time_ms: LLM API 호출 시간 (ms). RAGAS evaluate 호출 시간으로 근사.
+        evaluated_at: 평가 시각.
+    """
+
+    evaluation_id: UUID
+    suite_id: UUID
+    metric_scores: MetricScores
+    evaluated_metrics: list[str]
+    total_cases: int
+    llm_cost_usd: float | None = None
+    system_time_ms: float
+    llm_time_ms: float
+    evaluated_at: datetime
+
+
+# AVAILABLE_METRICS: 3개 카테고리별 메트릭 목록 상수
+AVAILABLE_METRICS: list[AvailableMetric] = [
+    # Retrieval (RAGAS)
+    AvailableMetric(
+        name="context_precision",
+        display_name="Context Precision",
+        category=MetricCategory.RETRIEVAL,
+        source="ragas",
+        description="검색된 컨텍스트의 정밀도",
+    ),
+    AvailableMetric(
+        name="context_recall",
+        display_name="Context Recall",
+        category=MetricCategory.RETRIEVAL,
+        source="ragas",
+        description="검색된 컨텍스트의 재현율",
+    ),
+    # Retrieval (Custom — Story 3.3 범위, 미리 정의만)
+    AvailableMetric(
+        name="context_f1",
+        display_name="Context F1",
+        category=MetricCategory.RETRIEVAL,
+        source="custom",
+        description="Context Precision과 Recall의 조화 평균",
+    ),
+    AvailableMetric(
+        name="ndcg",
+        display_name="NDCG",
+        category=MetricCategory.RETRIEVAL,
+        source="custom",
+        description="순위 기반 검색 품질 (nDCG)",
+    ),
+    # Generation (RAGAS)
+    AvailableMetric(
+        name="answer_relevancy",
+        display_name="Answer Relevancy",
+        category=MetricCategory.GENERATION,
+        source="ragas",
+        description="응답의 관련성",
+    ),
+    AvailableMetric(
+        name="faithfulness",
+        display_name="Faithfulness",
+        category=MetricCategory.GENERATION,
+        source="ragas",
+        description="응답의 사실 충실도",
+    ),
+    # Security (Promptfoo — Story 3.4 범위, 미리 정의만)
+    AvailableMetric(
+        name="security_redteam",
+        display_name="RED Team Security",
+        category=MetricCategory.SECURITY,
+        source="promptfoo",
+        description="RED팀 보안 테스트",
+    ),
+]
 
 
 class TestSuiteSummary(BaseModel):

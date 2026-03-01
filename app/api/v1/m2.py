@@ -1,12 +1,15 @@
 """M2 모듈 API — 테스트 자동화 엔드포인트.
 
-TestSuite 로딩/업로드, 요약 정보 조회, Agent 연결 테스트 엔드포인트를 제공한다.
+TestSuite 로딩/업로드, 요약 정보 조회, Agent 연결 테스트,
+평가 메트릭 조회/실행 엔드포인트를 제공한다.
 
 엔드포인트 목록:
-    GET  /suites/{suite_id}          — TestSuite 로딩 (AC-1)
-    GET  /suites/{suite_id}/summary  — TestSuite 요약 정보 (AC-1)
-    POST /suites/upload              — TestSuite 수동 업로드 (AC-2)
-    POST /agent/test-connection      — Agent 연결 테스트 (AC-3)
+    GET  /suites/{suite_id}          — TestSuite 로딩 (Story 3.1 AC-1)
+    GET  /suites/{suite_id}/summary  — TestSuite 요약 정보 (Story 3.1 AC-1)
+    POST /suites/upload              — TestSuite 수동 업로드 (Story 3.1 AC-2)
+    POST /agent/test-connection      — Agent 연결 테스트 (Story 3.1 AC-3)
+    GET  /metrics                    — 사용 가능 메트릭 조회 (Story 3.2 AC-1)
+    POST /evaluate                   — 평가 실행 (Story 3.2 AC-2, AC-3, AC-4)
 """
 
 from __future__ import annotations
@@ -17,13 +20,20 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db_session, get_storage_adapter
+from app.dependencies import get_cost_tracker, get_db_session, get_ragas_adapter, get_storage_adapter
+from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
+from core.middleware.cost_tracker import LLMCostTracker
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.response import APIResponse
+from modules.m2.evaluator import M2Evaluator
 from modules.m2.schemas import (
     AgentConnectionResult,
     AgentEndpointConfig,
+    AvailableMetric,
+    EvaluationResponse,
+    MetricCategory,
+    MetricSelectionRequest,
     TestSuiteLoadResponse,
     TestSuiteSummary,
     TestSuiteUploadRequest,
@@ -137,6 +147,74 @@ async def test_agent_connection_endpoint(
         APIResponse[AgentConnectionResult].
     """
     result = await M2Service.test_agent_connection(config)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# ==============================================================================
+# 평가 메트릭 엔드포인트 (Story 3.2)
+# ==============================================================================
+
+
+@router.get("/metrics")
+async def get_available_metrics(
+    category: MetricCategory | None = None,
+) -> APIResponse[list[AvailableMetric]]:
+    """사용 가능한 평가 메트릭 목록을 반환한다.
+
+    category 파라미터로 카테고리별 필터링 가능.
+    FastAPI가 MetricCategory Enum 유효성을 자동 검증하여,
+    유효하지 않은 값은 422를 반환한다.
+
+    Args:
+        category: 필터링할 카테고리 (선택). None이면 전체 반환.
+
+    Returns:
+        APIResponse[list[AvailableMetric]].
+    """
+    metrics = M2Evaluator.get_available_metrics(category=category)
+    return APIResponse(
+        status="success",
+        data=metrics,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/evaluate")
+async def run_evaluation(
+    request: MetricSelectionRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+    ragas_adapter: RAGASAdapter = Depends(get_ragas_adapter),  # noqa: B008
+    cost_tracker: LLMCostTracker = Depends(get_cost_tracker),  # noqa: B008
+) -> APIResponse[EvaluationResponse]:
+    """평가를 실행한다.
+
+    선택된 메트릭으로 TestSuite를 평가하고 결과를 반환한다.
+
+    Args:
+        request: 메트릭 선택 요청 (suite_id, metric_names).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+        ragas_adapter: RAGAS 어댑터 (DI).
+        cost_tracker: LLM 비용 추적기 (DI).
+
+    Returns:
+        APIResponse[EvaluationResponse].
+    """
+    evaluator = M2Evaluator(
+        session=session,
+        storage_adapter=storage_adapter,
+        ragas_adapter=ragas_adapter,
+        cost_tracker=cost_tracker,
+    )
+    result = await evaluator.run_evaluation(
+        suite_id=request.suite_id,
+        metric_names=request.metric_names,
+    )
     return APIResponse(
         status="success",
         data=result,

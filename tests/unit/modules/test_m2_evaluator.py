@@ -1,0 +1,459 @@
+"""M2Evaluator 단위 테스트.
+
+Story 3.2 Task 6: get_available_metrics, validate_metric_selection,
+run_evaluation 메서드 검증.
+
+Mock: RAGASAdapter, StorageAdapter, AsyncSession, LLMCostTracker.
+Internal: MetricScores, TestCase, EvaluationResponse 실제 객체.
+"""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock, create_autospec
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.adapters.ragas_adapter import RAGASAdapter
+from core.adapters.storage_adapter import StorageAdapter
+from core.exceptions import DataGenerationError, EvaluationError
+from core.middleware.cost_tracker import LLMCostTracker
+from core.schemas.evaluation_result import MetricScores
+from core.schemas.test_case import (
+    TestCase,
+    TestCaseExpectedOutput,
+    TestCaseInput,
+    TestSuite,
+    TestType,
+)
+from modules.m2.evaluator import M2Evaluator
+from modules.m2.schemas import MetricCategory
+
+# ==============================================================================
+# Fixtures
+# ==============================================================================
+
+
+@pytest.fixture
+def mock_deps():
+    """M2Evaluator 의존성 Mock 셋."""
+    mock_session = AsyncMock(spec=AsyncSession)
+    mock_storage = create_autospec(StorageAdapter, instance=True)
+    mock_storage.default_bucket = "tips-arf2"
+    mock_ragas = create_autospec(RAGASAdapter, instance=True)
+    mock_cost_tracker = create_autospec(LLMCostTracker, instance=True)
+    return mock_session, mock_storage, mock_ragas, mock_cost_tracker
+
+
+@pytest.fixture
+def sample_test_suite():
+    """테스트용 TestSuite."""
+    cases = [
+        TestCase(
+            input=TestCaseInput(query="RAG 품질?", context=["RAG는 검색+생성"]),
+            expected_output=TestCaseExpectedOutput(response="Precision 등", retrieval_gt=["d1"]),
+            test_type=TestType.TESTING,
+        ),
+        TestCase(
+            input=TestCaseInput(query="벡터 검색?", context=["벡터DB로 유사 문서"]),
+            expected_output=TestCaseExpectedOutput(response="임베딩 유사도", retrieval_gt=["d2"]),
+            test_type=TestType.TESTING,
+        ),
+        TestCase(
+            input=TestCaseInput(query="LLM 평가?", context=["LLM 대규모 언어 모델"]),
+            expected_output=TestCaseExpectedOutput(response="Faithfulness", retrieval_gt=["d3"]),
+            test_type=TestType.TESTING,
+        ),
+    ]
+    return TestSuite(name="evaluator-test-suite", test_cases=cases)
+
+
+@pytest.fixture
+def mock_suite_record():
+    """TestSuiteRecord DB mock."""
+    record = MagicMock()
+    record.id = uuid4()
+    record.artifact_path = "test-suites/test.json"
+    return record
+
+
+@pytest.fixture
+def cost_record_mock():
+    """LLMCostRecord mock."""
+    record = MagicMock()
+    record.estimated_cost_usd = 0.0
+    return record
+
+
+# ==============================================================================
+# get_available_metrics
+# ==============================================================================
+
+
+class TestGetAvailableMetrics:
+    """get_available_metrics() 테스트."""
+
+    def test_get_available_metrics_all(self) -> None:
+        """전체 -> 7개."""
+        result = M2Evaluator.get_available_metrics()
+        assert len(result) == 7
+
+    def test_get_available_metrics_retrieval(self) -> None:
+        """category=RETRIEVAL -> 4개."""
+        result = M2Evaluator.get_available_metrics(category=MetricCategory.RETRIEVAL)
+        assert len(result) == 4
+        assert all(m.category == MetricCategory.RETRIEVAL for m in result)
+
+    def test_get_available_metrics_generation(self) -> None:
+        """category=GENERATION -> 2개."""
+        result = M2Evaluator.get_available_metrics(category=MetricCategory.GENERATION)
+        assert len(result) == 2
+        assert all(m.category == MetricCategory.GENERATION for m in result)
+
+    def test_get_available_metrics_security(self) -> None:
+        """category=SECURITY -> 1개."""
+        result = M2Evaluator.get_available_metrics(category=MetricCategory.SECURITY)
+        assert len(result) == 1
+        assert result[0].category == MetricCategory.SECURITY
+
+
+# ==============================================================================
+# validate_metric_selection
+# ==============================================================================
+
+
+class TestValidateMetricSelection:
+    """validate_metric_selection() 테스트."""
+
+    def test_validate_valid_ragas_metrics(self) -> None:
+        """유효한 RAGAS 메트릭 -> 성공."""
+        result = M2Evaluator.validate_metric_selection(["context_precision", "faithfulness"])
+        assert "context_precision" in result
+        assert "faithfulness" in result
+
+    def test_validate_unsupported_metric(self) -> None:
+        """미정의 메트릭 -> EvaluationError(UNSUPPORTED_METRIC)."""
+        with pytest.raises(EvaluationError) as exc_info:
+            M2Evaluator.validate_metric_selection(["nonexistent"])
+        assert "UNSUPPORTED_METRIC" in exc_info.value.error_code
+
+    def test_validate_custom_metric_not_implemented(self) -> None:
+        """source=custom 메트릭 -> EvaluationError(METRIC_NOT_IMPLEMENTED)."""
+        with pytest.raises(EvaluationError) as exc_info:
+            M2Evaluator.validate_metric_selection(["context_f1"])
+        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+
+    def test_validate_promptfoo_metric_not_implemented(self) -> None:
+        """source=promptfoo 메트릭 -> EvaluationError(METRIC_NOT_IMPLEMENTED)."""
+        with pytest.raises(EvaluationError) as exc_info:
+            M2Evaluator.validate_metric_selection(["security_redteam"])
+        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+
+    def test_validate_all_ragas_metrics(self) -> None:
+        """4개 RAGAS 메트릭 모두 유효."""
+        result = M2Evaluator.validate_metric_selection([
+            "context_precision",
+            "context_recall",
+            "answer_relevancy",
+            "faithfulness",
+        ])
+        assert len(result) == 4
+
+    def test_validate_duplicate_metrics_deduplicated(self) -> None:
+        """중복 메트릭 -> 중복 제거 후 반환."""
+        result = M2Evaluator.validate_metric_selection([
+            "context_precision",
+            "context_precision",
+            "faithfulness",
+        ])
+        assert len(result) == 2
+        assert result == ["context_precision", "faithfulness"]
+
+
+# ==============================================================================
+# run_evaluation
+# ==============================================================================
+
+
+class TestRunEvaluation:
+    """run_evaluation() 테스트."""
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_empty_metrics_rejected(self, mock_deps) -> None:
+        """빈 메트릭 목록 -> EvaluationError(EMPTY_METRIC_SELECTION)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        with pytest.raises(EvaluationError) as exc_info:
+            await evaluator.run_evaluation(
+                suite_id=uuid4(),
+                metric_names=[],
+            )
+        assert "EMPTY_METRIC_SELECTION" in exc_info.value.error_code
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_retrieval_success(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """Retrieval 메트릭 평가 성공."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85, context_recall=0.9),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision", "context_recall"],
+        )
+
+        assert result.metric_scores.context_precision == pytest.approx(0.85)
+        assert result.metric_scores.context_recall == pytest.approx(0.9)
+        assert "context_precision" in result.evaluated_metrics
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_generation_success(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """Generation 메트릭 평가 성공."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(answer_relevancy=0.92, faithfulness=0.88),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["answer_relevancy", "faithfulness"],
+        )
+
+        assert result.metric_scores.answer_relevancy == pytest.approx(0.92)
+        assert result.metric_scores.faithfulness == pytest.approx(0.88)
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_all_ragas_metrics(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """4개 RAGAS 메트릭 동시 평가."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(
+                context_precision=0.82,
+                context_recall=0.88,
+                answer_relevancy=0.90,
+                faithfulness=0.85,
+            ),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+        )
+
+        assert result.metric_scores.context_precision is not None
+        assert result.metric_scores.context_recall is not None
+        assert result.metric_scores.answer_relevancy is not None
+        assert result.metric_scores.faithfulness is not None
+        assert len(result.evaluated_metrics) == 4
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_aggregate_multi_case(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """여러 TestCase 점수를 aggregate(평균)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.8),
+            MetricScores(context_precision=0.9),
+            MetricScores(context_precision=0.7),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision"],
+        )
+
+        # aggregate = (0.8 + 0.9 + 0.7) / 3 = 0.8
+        assert result.metric_scores.context_precision == pytest.approx(0.8, abs=0.01)
+        assert result.total_cases == 3
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_suite_not_found(self, mock_deps) -> None:
+        """존재하지 않는 suite_id -> EvaluationError(SUITE_NOT_FOUND)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=None)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await evaluator.run_evaluation(
+                suite_id=uuid4(),
+                metric_names=["context_precision"],
+            )
+        assert "SUITE_NOT_FOUND" in exc_info.value.error_code
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_ragas_failure(
+        self, mock_deps, sample_test_suite, mock_suite_record
+    ) -> None:
+        """RAGAS DataGenerationError -> EvaluationError(EVALUATION_FAILED)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.side_effect = DataGenerationError(
+            message="RAGAS error",
+            error_code="RAGAS_EVALUATION_FAILED",
+        )
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await evaluator.run_evaluation(
+                suite_id=mock_suite_record.id,
+                metric_names=["context_precision"],
+            )
+        assert "EVALUATION_FAILED" in exc_info.value.error_code
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_time_tracking(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """system_time_ms >= 0, llm_time_ms >= 0."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision"],
+        )
+
+        assert result.system_time_ms >= 0
+        assert result.llm_time_ms >= 0
+        total_approx = result.system_time_ms + result.llm_time_ms
+        assert total_approx >= 0
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_cost_tracking(
+        self, mock_deps, sample_test_suite, mock_suite_record
+    ) -> None:
+        """track_call 전체 인자 + llm_cost_usd 매핑."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(faithfulness=0.88),
+        ]
+        cost_record = MagicMock()
+        cost_record.estimated_cost_usd = 0.042
+        cost_tracker.track_call = AsyncMock(return_value=cost_record)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["faithfulness"],
+        )
+
+        # track_call 호출 검증
+        cost_tracker.track_call.assert_awaited_once()
+        call_kwargs = cost_tracker.track_call.call_args
+        if call_kwargs.kwargs:
+            assert call_kwargs.kwargs.get("module") == "m2"
+            assert call_kwargs.kwargs.get("operation") == "ragas_evaluation"
+            assert "provider" in call_kwargs.kwargs
+            assert "model" in call_kwargs.kwargs
+
+        # llm_cost_usd 매핑
+        assert result.llm_cost_usd == 0.042
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_cost_tracking_failure(
+        self, mock_deps, sample_test_suite, mock_suite_record
+    ) -> None:
+        """track_call 실패 -> llm_cost_usd=None (500이 아닌 정상 응답)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85),
+        ]
+        cost_tracker.track_call = AsyncMock(side_effect=RuntimeError("DB down"))
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision"],
+        )
+
+        # track_call 실패해도 결과는 정상 반환, llm_cost_usd만 None
+        assert result.metric_scores.context_precision == pytest.approx(0.85)
+        assert result.llm_cost_usd is None

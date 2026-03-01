@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 3 (M2 테스트 자동화 모듈) |
-| Story | Story 3.1 (TestSuite 로딩 및 Agent 엔드포인트 설정) |
-| Step | Story 3.2 대기 |
+| Story | Story 3.3 (커스텀 메트릭 구현 — Context F1, NDCG) |
+| Step | Step 1 (SM 스토리 파일 생성) |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 3.1 완료 (done), 다음 Story 3.2 착수 대기 |
-| 다음 액션 | SM에게 Story 3.2 스토리 파일 생성 위임 |
+| 상태 | Story 3.2 완료, Story 3.3 착수 준비 |
+| 다음 액션 | SM에게 Story 3.3 상세 파일 생성 위임 |
 | 최종 갱신 | 2026-03-01 |
 
 ---
@@ -214,3 +214,9 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:2, M:3), 4건 수용 + 1건 거부 → Step 4 수정 — 2026-03-01
 - [x] Step 4: 코드 리뷰 수정 — 이슈 1(suite_id 일관성), 이슈 2(name 일관성), 이슈 3(S3 upload StorageError catch), 이슈 4(rollback 추가) — 2108 passed, 95.90% cov → 리더 Approved — 2026-03-01
 - [x] **Story 3.1 완료 (done)** — 2026-03-01
+
+#### Story 3.2: RAGAS 기반 RAG 품질 평가 (Retrieval + Generation)
+- [x] Step 1: SM 스토리 파일 생성 (AC 4건, Task 8건) → 외부 리뷰 CR(H:3,M:3) → 6건 수정 → 리더 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 60개 테스트 (4파일: metric_selection 21, retrieval 12, generation 10, cost_performance 17), 1331줄, 56 RED + 4 기존 PASS, 린트 통과 — 2026-03-01
+- [x] Step 2: Dev 구현 완료 — Task 1-8 전부 done, 인수 60/60 PASS, 단위 스키마 20+서비스 10=30, 통합 7, 전체 2214 passed (Docker 2 제외), 95.84% cov, 신규 3파일+수정 3파일, 린트 0 에러 — 2026-03-01
+- [x] Step 2.5: TEA 테스트 품질 검토 — Approve, AC 4/4 FULL, 인수 60/60, 단위 30, 통합 7, 커버리지 95.84% — 2026-03-01

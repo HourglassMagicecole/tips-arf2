@@ -1,18 +1,21 @@
 """M2 API 통합 테스트.
 
 Task 8: FastAPI TestClient를 사용한 M2 엔드포인트 통합 테스트.
-StorageAdapter와 DB 세션은 dependency_overrides로 교체.
+StorageAdapter, DB 세션, RAGASAdapter, LLMCostTracker는 dependency_overrides로 교체.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies import get_db_session, get_storage_adapter
+from app.dependencies import get_cost_tracker, get_db_session, get_ragas_adapter, get_storage_adapter
 from app.main import create_app
+from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
+from core.middleware.cost_tracker import LLMCostTracker
+from core.schemas.evaluation_result import MetricScores
 from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
@@ -85,7 +88,24 @@ def suite_record():
 
 
 @pytest.fixture
-def test_client(mock_storage_adapter, mock_db_session):
+def mock_ragas_adapter():
+    """RAGASAdapter mock for DI override."""
+    adapter = create_autospec(RAGASAdapter, instance=True)
+    return adapter
+
+
+@pytest.fixture
+def mock_cost_tracker():
+    """LLMCostTracker mock for DI override."""
+    tracker = create_autospec(LLMCostTracker, instance=True)
+    cost_record = MagicMock()
+    cost_record.estimated_cost_usd = 0.0
+    tracker.track_call = AsyncMock(return_value=cost_record)
+    return tracker
+
+
+@pytest.fixture
+def test_client(mock_storage_adapter, mock_db_session, mock_ragas_adapter, mock_cost_tracker):
     """FastAPI TestClient with DI overrides."""
     app = create_app()
 
@@ -94,6 +114,8 @@ def test_client(mock_storage_adapter, mock_db_session):
 
     app.dependency_overrides[get_db_session] = override_session
     app.dependency_overrides[get_storage_adapter] = lambda: mock_storage_adapter
+    app.dependency_overrides[get_ragas_adapter] = lambda: mock_ragas_adapter
+    app.dependency_overrides[get_cost_tracker] = lambda: mock_cost_tracker
 
     return TestClient(app, raise_server_exceptions=False)
 
@@ -280,3 +302,122 @@ class TestAPIResponseFormat:
         assert "status" in body
         assert "error" in body
         assert body["status"] == "error"
+
+
+# ==============================================================================
+# GET /metrics (Story 3.2)
+# ==============================================================================
+
+
+class TestGetMetricsAPI:
+    """GET /api/v1/m2/metrics 통합 테스트."""
+
+    def test_get_metrics_all(self, test_client):
+        """전체 메트릭 -> 200 + 7개."""
+        response = test_client.get("/api/v1/m2/metrics")
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["status"] == "success"
+        assert len(body["data"]) == 7
+
+    def test_get_metrics_by_category(self, test_client):
+        """category=retrieval -> 4개."""
+        response = test_client.get("/api/v1/m2/metrics?category=retrieval")
+        assert response.status_code == 200
+
+        body = response.json()
+        assert len(body["data"]) == 4
+        for metric in body["data"]:
+            assert metric["category"] == "retrieval"
+
+    def test_get_metrics_invalid_category(self, test_client):
+        """category=invalid -> 422 (FastAPI Enum 자동 검증)."""
+        response = test_client.get("/api/v1/m2/metrics?category=invalid")
+        assert response.status_code == 422
+
+
+# ==============================================================================
+# POST /evaluate (Story 3.2)
+# ==============================================================================
+
+
+class TestRunEvaluationAPI:
+    """POST /api/v1/m2/evaluate 통합 테스트."""
+
+    def test_run_evaluation_success(
+        self, test_client, mock_db_session, mock_storage_adapter, mock_ragas_adapter, mock_cost_tracker
+    ):
+        """정상 평가 -> 200 + evaluation_id, metric_scores."""
+        # suite record mock
+        suite_record = MagicMock()
+        suite_record.id = uuid4()
+        suite_record.artifact_path = "test-suites/test.json"
+        mock_db_session.get = AsyncMock(return_value=suite_record)
+
+        # S3에서 TestSuite 반환
+        suite = TestSuite(
+            name="eval test",
+            test_cases=[
+                TestCase(
+                    input=TestCaseInput(query="질문", context=["문서"]),
+                    expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["d1"]),
+                    test_type=TestType.TESTING,
+                ),
+            ],
+        )
+        mock_storage_adapter.download.return_value = suite.model_dump_json().encode()
+
+        # RAGAS 평가 결과
+        mock_ragas_adapter.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85),
+        ]
+
+        payload = {
+            "suite_id": str(suite_record.id),
+            "metric_names": ["context_precision"],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["status"] == "success"
+        assert body["data"]["evaluation_id"] is not None
+        assert body["data"]["metric_scores"]["context_precision"] is not None
+
+    def test_run_evaluation_unsupported_metric(self, test_client):
+        """미지원 메트릭 -> 400 + UNSUPPORTED_METRIC."""
+        payload = {
+            "suite_id": str(uuid4()),
+            "metric_names": ["nonexistent_metric"],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 400
+
+        body = response.json()
+        assert body["status"] == "error"
+        assert body["error"]["code"] == "UNSUPPORTED_METRIC"
+
+    def test_run_evaluation_suite_not_found(self, test_client, mock_db_session):
+        """존재하지 않는 suite_id -> 400 + SUITE_NOT_FOUND."""
+        mock_db_session.get = AsyncMock(return_value=None)
+
+        payload = {
+            "suite_id": str(uuid4()),
+            "metric_names": ["context_precision"],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 400
+
+        body = response.json()
+        assert body["status"] == "error"
+        assert body["error"]["code"] == "SUITE_NOT_FOUND"
+
+    def test_run_evaluation_empty_metrics(self, test_client):
+        """빈 metric_names -> 422 (Pydantic min_length=1)."""
+        payload = {
+            "suite_id": str(uuid4()),
+            "metric_names": [],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 422

@@ -1,0 +1,287 @@
+"""M2 RAG 품질 평가 서비스.
+
+RAGASAdapter를 통해 Retrieval/Generation 메트릭을 평가하고,
+LLMCostTracker로 비용을 추적한다.
+
+M2Service(TestSuite 관리)와 분리된 별도 클래스로,
+평가 전용 의존성(RAGASAdapter, LLMCostTracker)을 DI로 주입받는다.
+
+사용 규칙:
+    - RAGAS 직접 import 금지 — RAGASAdapter를 통해 접근 (ADR-005)
+    - 모든 예외는 EvaluationError(ARFBaseError 하위)로 변환 (#5)
+    - LLM 비용은 LLMCostTracker.track_call()로 기록 (ADR-008)
+    - 성능 분리 측정: LLM 시간과 시스템 시간을 분리 (NFR-P03)
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.adapters.ragas_adapter import RAGASAdapter
+from core.adapters.storage_adapter import StorageAdapter
+from core.exceptions import DataGenerationError, EvaluationError, StorageError
+from core.middleware.cost_tracker import LLMCostTracker
+from core.models.test_suite import TestSuiteRecord
+from core.schemas.evaluation_result import MetricScores
+from core.schemas.test_case import TestSuite
+from modules.m2.schemas import (
+    AVAILABLE_METRICS,
+    AvailableMetric,
+    EvaluationResponse,
+    MetricCategory,
+)
+
+logger = structlog.get_logger(__name__)
+
+
+class M2Evaluator:
+    """M2 RAG 품질 평가 서비스.
+
+    RAGASAdapter를 통해 Retrieval/Generation 메트릭을 평가하고,
+    LLMCostTracker로 비용을 추적한다.
+
+    Args:
+        session: DB 세션 (요청별 DI).
+        storage_adapter: S3 스토리지 어댑터.
+        ragas_adapter: RAGAS 어댑터 (평가 실행).
+        cost_tracker: LLM 비용 추적기.
+    """
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        storage_adapter: StorageAdapter,
+        ragas_adapter: RAGASAdapter,
+        cost_tracker: LLMCostTracker,
+    ) -> None:
+        self._session = session
+        self._storage_adapter = storage_adapter
+        self._ragas_adapter = ragas_adapter
+        self._cost_tracker = cost_tracker
+        self._logger = logger.bind(service="M2Evaluator")
+
+    @staticmethod
+    def get_available_metrics(
+        category: MetricCategory | None = None,
+    ) -> list[AvailableMetric]:
+        """사용 가능한 메트릭 목록을 반환한다.
+
+        Args:
+            category: 필터링할 카테고리. None이면 전체 반환.
+
+        Returns:
+            AvailableMetric 리스트.
+        """
+        if category is None:
+            return list(AVAILABLE_METRICS)
+        return [m for m in AVAILABLE_METRICS if m.category == category]
+
+    @staticmethod
+    def validate_metric_selection(metric_names: list[str]) -> list[str]:
+        """요청된 메트릭 이름을 검증한다.
+
+        AVAILABLE_METRICS에 정의된 이름이어야 하고,
+        source가 "ragas"인 메트릭만 현재 실행 가능하다.
+
+        Args:
+            metric_names: 검증할 메트릭 이름 목록.
+
+        Returns:
+            검증된 메트릭 이름 리스트.
+
+        Raises:
+            EvaluationError: UNSUPPORTED_METRIC (정의되지 않은 이름) 또는
+                METRIC_NOT_IMPLEMENTED (정의되었으나 비활성 source).
+        """
+        known_metrics = {m.name: m for m in AVAILABLE_METRICS}
+
+        for name in metric_names:
+            if name not in known_metrics:
+                raise EvaluationError(
+                    message=f"지원하지 않는 메트릭입니다: {name}",
+                    error_code="UNSUPPORTED_METRIC",
+                    details={"metric_name": name, "available": list(known_metrics.keys())},
+                )
+            metric = known_metrics[name]
+            if metric.source not in ("ragas",):
+                raise EvaluationError(
+                    message=f"아직 구현되지 않은 메트릭입니다: {name} (source={metric.source})",
+                    error_code="METRIC_NOT_IMPLEMENTED",
+                    details={"metric_name": name, "source": metric.source},
+                )
+
+        # 중복 제거 (순서 유지)
+        seen: set[str] = set()
+        unique: list[str] = []
+        for name in metric_names:
+            if name not in seen:
+                seen.add(name)
+                unique.append(name)
+        return unique
+
+    async def run_evaluation(
+        self,
+        suite_id: UUID,
+        metric_names: list[str],
+    ) -> EvaluationResponse:
+        """TestSuite에 대해 RAGAS 평가를 실행한다.
+
+        Args:
+            suite_id: 평가 대상 TestSuite UUID.
+            metric_names: 평가할 메트릭 이름 목록.
+
+        Returns:
+            EvaluationResponse (집계된 메트릭 점수, 비용, 성능 정보).
+
+        Raises:
+            EvaluationError: SUITE_NOT_FOUND, EVALUATION_FAILED, UNSUPPORTED_METRIC 등.
+        """
+        # 0. 빈 목록 방어 (API는 min_length=1로 막지만, 서비스 직접 호출 방어)
+        if not metric_names:
+            raise EvaluationError(
+                message="평가할 메트릭을 하나 이상 지정해야 합니다.",
+                error_code="EMPTY_METRIC_SELECTION",
+                details={"metric_names": metric_names},
+            )
+
+        # 1. 메트릭 검증
+        validated_metrics = self.validate_metric_selection(metric_names)
+
+        # 2. TestSuite 로딩 (DB → S3 → 파싱)
+        test_suite = await self._load_test_suite(suite_id)
+
+        # 3. 성능 측정 시작
+        total_start = time.monotonic()
+
+        # 4. RAGAS 평가 (LLM 호출 포함)
+        llm_start = time.monotonic()
+        try:
+            per_case_scores = self._ragas_adapter.run_evaluation(
+                test_suite.test_cases, validated_metrics
+            )
+        except DataGenerationError as e:
+            raise EvaluationError(
+                message=f"RAGAS 평가 실패: {e.message}",
+                error_code="EVALUATION_FAILED",
+                details=e.details,
+            ) from e
+        llm_end = time.monotonic()
+
+        # 5. 성능 측정 종료
+        total_end = time.monotonic()
+        llm_time_ms = (llm_end - llm_start) * 1000
+        system_time_ms = ((total_end - total_start) - (llm_end - llm_start)) * 1000
+
+        # 6. LLM 비용 추적
+        try:
+            cost_record = await self._cost_tracker.track_call(
+                module="m2",
+                operation="ragas_evaluation",
+                provider="openai",
+                model="gpt-4o",
+                input_tokens=0,
+                output_tokens=0,
+            )
+            llm_cost_usd = cost_record.estimated_cost_usd
+        except Exception as e:
+            self._logger.warning("cost_tracking_failed", error=str(e))
+            llm_cost_usd = None
+
+        # 7. MetricScores aggregate (여러 TestCase 평균)
+        aggregate_scores = self._aggregate_scores(per_case_scores, validated_metrics)
+
+        # 8. EvaluationResponse 반환
+        return EvaluationResponse(
+            evaluation_id=uuid4(),
+            suite_id=suite_id,
+            metric_scores=aggregate_scores,
+            evaluated_metrics=validated_metrics,
+            total_cases=len(per_case_scores),
+            llm_cost_usd=llm_cost_usd,
+            system_time_ms=system_time_ms,
+            llm_time_ms=llm_time_ms,
+            evaluated_at=datetime.now(timezone.utc),
+        )
+
+    async def _load_test_suite(self, suite_id: UUID) -> TestSuite:
+        """DB → S3에서 TestSuite를 로딩한다.
+
+        M2Service.load_test_suite()와 동일한 패턴이지만,
+        순환 의존을 피하기 위해 직접 구현한다.
+
+        Args:
+            suite_id: 로딩할 TestSuite UUID.
+
+        Returns:
+            파싱된 TestSuite 객체.
+
+        Raises:
+            EvaluationError: SUITE_NOT_FOUND, SUITE_LOAD_FAILED.
+        """
+        # 1. DB 레코드 조회
+        record = await self._session.get(TestSuiteRecord, suite_id)
+        if record is None:
+            raise EvaluationError(
+                message=f"TestSuite를 찾을 수 없습니다: {suite_id}",
+                error_code="SUITE_NOT_FOUND",
+                details={"suite_id": str(suite_id)},
+            )
+
+        # 2. S3에서 JSON 다운로드
+        try:
+            data = self._storage_adapter.download(
+                self._storage_adapter.default_bucket,
+                record.artifact_path,
+            )
+        except StorageError as e:
+            raise EvaluationError(
+                message=f"TestSuite 로딩 실패: {e}",
+                error_code="SUITE_LOAD_FAILED",
+                details={"suite_id": str(suite_id), "artifact_path": record.artifact_path},
+            ) from e
+
+        # 3. JSON 파싱
+        try:
+            return TestSuite.model_validate_json(data)
+        except Exception as e:
+            raise EvaluationError(
+                message=f"TestSuite JSON이 유효하지 않습니다: {e}",
+                error_code="INVALID_TESTSUITE",
+                details={"suite_id": str(suite_id), "parse_error": str(e)},
+            ) from e
+
+    @staticmethod
+    def _aggregate_scores(
+        per_case_scores: list[MetricScores],
+        metric_names: list[str],
+    ) -> MetricScores:
+        """여러 TestCase의 점수를 평균하여 aggregate MetricScores를 생성한다.
+
+        Args:
+            per_case_scores: 개별 TestCase 메트릭 점수 리스트.
+            metric_names: 집계할 메트릭 이름 목록.
+
+        Returns:
+            집계된 MetricScores 객체.
+        """
+        if not per_case_scores:
+            return MetricScores()
+
+        aggregated: dict[str, float | None] = {}
+        for metric_name in metric_names:
+            values = []
+            for score in per_case_scores:
+                val = getattr(score, metric_name, None)
+                if val is not None:
+                    values.append(val)
+            if values:
+                aggregated[metric_name] = sum(values) / len(values)
+            else:
+                aggregated[metric_name] = None
+
+        return MetricScores(**aggregated)
