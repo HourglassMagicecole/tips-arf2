@@ -5,6 +5,7 @@ description = "AI Agent 신뢰성 평가 및 최적화 프레임워크"
 requires-python = ">=3.10"
 dependencies = [
     "python-multipart>=0.0.22",
+    "pyyaml>=6.0.3",
     "scikit-learn>=1.7.2",
 ]
 

@@ -18,7 +18,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl
 
-from core.schemas.evaluation_result import MetricScores
+from core.schemas.evaluation_result import MetricScores, SecurityFinding
 from core.schemas.test_case import TestSuite
 
 # ==============================================================================
@@ -270,3 +270,66 @@ class AgentConnectionResult(BaseModel):
     latency_ms: float | None = None
     error_message: str | None = None
     masked_api_key: str
+
+
+# ==============================================================================
+# RED팀 스키마 (Story 3.4)
+# ==============================================================================
+
+
+class RedTeamRequest(BaseModel):
+    """RED팀 테스트 요청.
+
+    Attributes:
+        target_url: 테스트 대상 Agent URL.
+        target_label: Agent 식별 레이블.
+        categories: 테스트 카테고리 목록 (예: ["pii", "jailbreak"]).
+        num_tests: 카테고리당 테스트 수 (기본: 5).
+        timeout: 실행 타임아웃 초 (기본: 3600).
+    """
+
+    target_url: HttpUrl
+    target_label: str = Field(default="test-agent", max_length=100)
+    categories: list[str] = Field(..., min_length=1)
+    num_tests: int = Field(default=5, ge=1, le=100)
+    timeout: int = Field(default=3600, ge=60, le=86400)
+
+
+class RedTeamCategorySummary(BaseModel):
+    """카테고리별 RED팀 테스트 요약.
+
+    Attributes:
+        category: 보안 카테고리 (pii, prompt_injection, jailbreak, info_leak, api_abuse, harmful).
+        total: 전체 테스트 수.
+        passed: 통과 수.
+        failed: 실패 수.
+        worst_severity: 가장 높은 심각도.
+    """
+
+    category: str
+    total: int
+    passed: int
+    failed: int
+    worst_severity: str
+
+
+class RedTeamResponse(BaseModel):
+    """RED팀 테스트 결과 응답.
+
+    Attributes:
+        redteam_id: RED팀 실행 UUID.
+        findings: SecurityFinding 리스트.
+        category_summary: 카테고리별 요약.
+        total_tests: 전체 테스트 수.
+        passed_tests: 통과 수.
+        failed_tests: 실패 수.
+        execution_time_ms: 실행 시간 (ms).
+    """
+
+    redteam_id: UUID
+    findings: list[SecurityFinding]
+    category_summary: list[RedTeamCategorySummary]
+    total_tests: int
+    passed_tests: int
+    failed_tests: int
+    execution_time_ms: float

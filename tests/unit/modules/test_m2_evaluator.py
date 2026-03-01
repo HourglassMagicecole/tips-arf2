@@ -148,11 +148,12 @@ class TestValidateMetricSelection:
         result = M2Evaluator.validate_metric_selection(["ndcg"])
         assert "ndcg" in result
 
-    def test_validate_promptfoo_metric_not_implemented(self) -> None:
-        """source=promptfoo 메트릭 -> EvaluationError(METRIC_NOT_IMPLEMENTED)."""
+    def test_validate_promptfoo_metric_wrong_endpoint(self) -> None:
+        """source=promptfoo 메트릭(security_redteam) → EvaluationError(METRIC_WRONG_ENDPOINT)."""
         with pytest.raises(EvaluationError) as exc_info:
             M2Evaluator.validate_metric_selection(["security_redteam"])
-        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+        assert exc_info.value.error_code == "METRIC_WRONG_ENDPOINT"
+        assert "/m2/redteam" in exc_info.value.details["use_endpoint"]
 
     def test_validate_all_ragas_metrics(self) -> None:
         """4개 RAGAS 메트릭 모두 유효."""
@@ -488,11 +489,12 @@ class TestValidateCustomMetrics:
         )
         assert set(result) == {"context_precision", "context_f1"}
 
-    def test_promptfoo_still_blocked(self) -> None:
-        """source=promptfoo -> EvaluationError(METRIC_NOT_IMPLEMENTED)."""
+    def test_promptfoo_metric_wrong_endpoint_after_story_3_4(self) -> None:
+        """source=promptfoo → METRIC_WRONG_ENDPOINT (M2RedTeamRunner 경유 필요)."""
         with pytest.raises(EvaluationError) as exc_info:
             M2Evaluator.validate_metric_selection(["security_redteam"])
-        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+        assert exc_info.value.error_code == "METRIC_WRONG_ENDPOINT"
+        assert exc_info.value.details["use_endpoint"] == "/m2/redteam"
 
 
 # ==============================================================================

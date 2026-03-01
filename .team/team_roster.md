@@ -5,6 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
+| (없음) | — | Story 3.4 완료, Story 3.5 대기 | Epic 3 |
 
 ## 이력
 
@@ -131,3 +132,10 @@
 - Dev: Step 2 구현 (2319 passed, 95.95% cov) → 해제
 - Dev A/B: Step 4 v1 수정 (이슈 4건 병렬) → 해제
 - Dev: Step 4 v2 수정 (llm_time_ms) → 해제
+
+### Phase 1 — Story 3.4 (2026-03-01)
+- SM: Step 1 스토리 파일 생성 (AC 5건, Task 11건) → 외부 리뷰 CR(C:1,H:4,M:3) → 수정 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (101개 테스트, 4파일) + Step 2.5 테스트 품질 검토 (92/100 A) → 해제
+- Dev: Step 2 구현 (2479 passed, 95.74% cov) → 해제
+- Dev A/B: Step 4 v1 수정 (이슈 1 METRIC_WRONG_ENDPOINT + 이슈 4+5 문서) → 해제
+- Dev A/B: Step 4 v2 수정 (이슈 1 uuid 파일명 + 이슈 2 File List) → 해제

@@ -1,7 +1,7 @@
 """FastAPI 의존성 주입.
 
-Settings 싱글턴, DB 세션, StorageAdapter, AutoRAGAdapter, LLMCostTracker 등
-공통 의존성을 제공한다.
+Settings 싱글턴, DB 세션, StorageAdapter, AutoRAGAdapter, RAGASAdapter,
+PromptfooAdapter, LLMCostTracker 등 공통 의존성을 제공한다.
 """
 
 from collections.abc import AsyncGenerator
@@ -10,11 +10,13 @@ from functools import lru_cache
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
 from core.database import get_async_session, get_session_factory
 from core.middleware.cost_tracker import LLMCostTracker
+from modules.m2.redteam import M2RedTeamRunner  # noqa: F401 — Story 3.5 라우터에서 사용 예정
 
 
 @lru_cache
@@ -82,6 +84,21 @@ def get_cost_tracker() -> LLMCostTracker:
     """
     session_factory = get_session_factory()
     return LLMCostTracker(session_factory=session_factory)
+
+
+@lru_cache
+def get_promptfoo_adapter() -> PromptfooAdapter:
+    """PromptfooAdapter 싱글턴 인스턴스를 반환한다.
+
+    Settings에서 promptfoo_path와 promptfoo_timeout을 가져와 생성한다.
+    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    테스트 시 app.dependency_overrides로 교체 가능하다.
+    """
+    settings = get_settings()
+    return PromptfooAdapter(
+        promptfoo_path=settings.promptfoo_path,
+        default_timeout=settings.promptfoo_timeout,
+    )
 
 
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:

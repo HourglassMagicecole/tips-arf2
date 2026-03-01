@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 3 (M2 테스트 자동화 모듈) |
-| Story | Story 3.4 (다음 착수 예정) |
+| Story | Story 3.5 (M2 Streamlit UI — 테스트 평가 페이지) |
 | Step | Step 1 (SM 스토리 파일 생성) |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 3.3 완료 → Story 3.4 착수 대기 |
-| 다음 액션 | SM 호출: Story 3.4 상세 파일 생성 |
+| 상태 | Story 3.4 완료 → Story 3.5 착수 |
+| 다음 액션 | SM 호출하여 Story 3.5 스토리 파일 생성 |
 | 최종 갱신 | 2026-03-01 |
 
 ---
@@ -232,3 +232,12 @@
 - [x] Step 4: 이슈 4건 병렬 수정 완료 (Dev A: 이슈 1,2 코드 / Dev B: 이슈 3,4 문서) — 2331 passed, 95.96% cov — 2026-03-01
 - [x] Step 4: v2 재리뷰 CR (M:1, llm_time_ms) → v2 수정 (타이밍 이동) → 2331 passed, 95.97% cov → 리더 Approved — 2026-03-01
 - [x] **Story 3.3 완료 (done)** — 2026-03-01
+
+#### Story 3.4: Promptfoo 기반 보안/RED팀 테스트
+- [x] Step 1: SM 스토리 파일 생성 (AC 5건, Task 11건) → 외부 리뷰 CR(C:1,H:4,M:3) → 7건 수정+1건 거부 → 리더 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 4파일 101개 테스트 (AC-1:36, AC-2:19, AC-3:19, AC-4+5:27), 97 RED + 4 PASS, 린트 통과 — 2026-03-01
+- [x] Step 2: Dev 구현 완료 — Task 11/11, 인수 101/101, 단위 47, 전체 2479 passed, 95.74% cov, 신규 5파일+수정 6파일, Spot Check 통과 — 2026-03-01
+- [x] Step 2.5: TEA 테스트 품질 검토 — 92/100 A, Approve with Comments, P0 없음, AC 5/5 FULL — 2026-03-01
+- [x] Step 3: 외부 코드 리뷰 — CR (H:2, M:2, L:1), 수용 3건+거부 2건 → Step 4 수정 — 2026-03-01
+- [x] Step 4: v1 수정 (Dev A: METRIC_WRONG_ENDPOINT, Dev B: 문서 정정) → v2 CR(H:1,M:2) → v2 수정 (Dev A: uuid 파일명, Dev B: File List) → 리더 Approved — 2026-03-01
+- [x] **Story 3.4 완료 (done)** — 2471 passed, 95.74% cov — 2026-03-01

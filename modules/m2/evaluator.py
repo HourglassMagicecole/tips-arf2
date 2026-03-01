@@ -113,6 +113,12 @@ class M2Evaluator:
                 pass  # RAGAS 메트릭은 기존 로직 유지
             elif metric.source == "custom" and metric.name in CustomMetrics.IMPLEMENTED_CUSTOM_METRICS:
                 pass  # 구현 완료된 커스텀 메트릭만 허용
+            elif metric.source == "promptfoo":
+                raise EvaluationError(
+                    message=f"보안/RED팀 메트릭은 /m2/redteam 엔드포인트를 사용하세요: {name}",
+                    error_code="METRIC_WRONG_ENDPOINT",
+                    details={"metric_name": name, "source": metric.source, "use_endpoint": "/m2/redteam"},
+                )
             else:
                 raise EvaluationError(
                     message=f"아직 구현되지 않은 메트릭입니다: {name} (source={metric.source})",

@@ -1495,3 +1495,85 @@
 - **검증**: 2331 passed (Docker 2 제외), 95.97% cov, 린트 통과, 회귀 없음
 - **리더 판정**: v1 이슈 4/4 전부 확인 + v2 이슈 1건 경미한 수정 (타이밍 코드 3줄 이동) → **리더 Approved** (v3 재리뷰 불필요)
 - **Story 3.3 최종 결과**: AC 4/4 Complete, TEA 93/100 A, 인수 60/60, 전체 2331 passed, 95.97% cov
+
+### Story 3.4 착수 — AI-C4 Promptfoo CLI 테스트 전략 결정 (2026-03-01)
+- **subprocess.run Mock 전략**: Promptfoo는 Node.js CLI → `core/adapters/promptfoo_adapter.py`에서 `subprocess.run` 호출. 테스트에서는 subprocess.run을 Mock (output JSON fixture 제공)
+- **Node.js 불필요**: 단위/인수 테스트에서 Node.js/Promptfoo 설치 불필요. 실환경 연동은 Epic 완료 Step A-2에서 검증
+- **타임아웃**: subprocess timeout 파라미터 + `PromptfooTimeoutError`(subprocess.TimeoutExpired → 래핑), 실행 실패 → `PromptfooExecutionError`(CalledProcessError → 래핑)
+- **CLI 출력 형식 검증**: Story 파일에 실제 promptfoo redteam run JSON 출력 예시를 포함하여 파서 호환성 보장 (보류사항 #9)
+- **출처**: AI-C4 (Epic 2 회고 액션 아이템)
+
+### Story 3.4 Step 1 — SM 스토리 파일 생성 + 외부 리뷰 (2026-03-01)
+- **SM Agent**: Story 3.4 (Promptfoo 기반 보안/RED팀 테스트) 상세 파일 생성
+- **산출물**: `_bmad-output/implementation-artifacts/3-4-promptfoo-redteam-security-test.md`
+- **구조**: AC 5건, Task 11건, Dev Notes (어댑터 패턴, CLI JSON 출력 예시, subprocess Mock 전략)
+- **Codex 리뷰 결과**: Changes Requested (C:1, H:4, M:3)
+- **이슈 1 (C)**: AC-5 비동기 실행 미설계 → **수용**: asyncio.to_thread 패턴 추가, Story 3.7 의존성 명시
+- **이슈 2 (H)**: DI get_session→get_db_session 불일치 → **수용**: 실제 함수명으로 수정
+- **이슈 3 (H)**: jailbreak vs jailbreak-templates 불일치 → **수용**: PRD 기준 jailbreak-templates로 통일
+- **이슈 4 (H)**: harmful:privacy vs training-data 매핑 → **수용**: training-data 매핑 추가
+- **이슈 5 (H)**: async 내 동기 subprocess 블로킹 → **수용**: asyncio.to_thread 패턴 적용
+- **이슈 6 (M)**: Task 11 AC 매핑 없음 → **수용**: AC #1-5 전체 매핑 추가
+- **이슈 7 (M)**: File List 인수 테스트 Task 미정의 → **거부**: TEA Step 1.5 담당, 주석 보완만
+- **이슈 8 (M)**: Task 6 autospec 미명시 → **수용**: AI-P2 규칙 명시 추가
+- **SM 수정 완료 → 리더 Approved** (문서 정합성 보정만, 재리뷰 불필요)
+
+### Story 3.4 — Step 1.5 완료 (TEA ATDD 인수 테스트 생성) — 2026-03-01
+- **TEA 보고**: 인수 테스트 4파일 101개 생성
+  - `test_story_3_4_promptfoo_adapter.py` (36건): AC-1 PromptfooAdapter + DI 배선
+  - `test_story_3_4_security_test.py` (19건): AC-2 보안 3종 (PII, 인젝션, 탈옥)
+  - `test_story_3_4_redteam_test.py` (19건): AC-3 RED팀 3종 (정보유출, API오용, 유해)
+  - `test_story_3_4_finding_mapping.py` (27건): AC-4 SecurityFinding 매핑 + AC-5 비동기 + DI
+- **RED 상태**: 97 FAILED + 4 PASSED (기존 SecurityFinding 스키마), 린트 통과
+- **기존 테스트 회귀 없음**: 2331 passed, 2 failed (Docker 전용)
+- **ATDD 체크리스트**: `_bmad-output/test-artifacts/atdd-checklist-3-4.md`
+- **다음 액션**: Step 2 (Dev 구현)
+
+### Story 3.4 — Step 2 완료 (Dev 구현) — 2026-03-01
+- **Dev 보고**: Task 11/11 완료
+- **신규 파일 5개**: promptfoo_adapter.py, redteam.py, test_promptfoo_adapter.py, test_m2_redteam.py, promptfoo_redteam_output.json
+- **수정 파일 6개**: schemas.py, evaluator.py, dependencies.py, test_m2_evaluator.py, test_story_3_2/3_3 (promptfoo 활성화 반영)
+- **인수 테스트**: 101/101 PASS
+- **단위 테스트**: 47개 추가 (PromptfooAdapter 24 + M2RedTeamRunner 23)
+- **전체**: 2479 passed, 2 failed (Docker), 95.74% cov
+- **린트**: All checks passed
+- **아키텍처 검증**: subprocess modules/ 미사용, 어댑터 패턴 준수, asyncio.to_thread 사용, autospec 적용
+- **기존 테스트 회귀**: 4건 업데이트 (promptfoo source 활성화로 인한 의도된 변경)
+- **리더 Spot Check**: 통과
+- **다음 액션**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 3.4 — Step 2.5 완료 (TEA 테스트 품질 검토) — 2026-03-01
+- **TEA 점수**: 92/100 (Determinism 24 + Isolation 22 + Maintainability 23 + Performance 23)
+- **판정**: Approve with Comments
+- **P0**: 없음
+- **P1 1건**: MagicMock(spec=) → create_autospec 일관성 (AI-P2, 실질 위험 낮음)
+- **P2 3건**: asyncio.to_thread 패치 구현 결합, description 필터링, 중복 fixture 통합
+- **AC 커버리지**: 5/5 FULL
+- **AI-C2 충족**: 92점 ≥ 90점 목표
+- **다음 액션**: Step 3 (외부 코드 리뷰)
+
+### Story 3.4 — Step 3 외부 코드 리뷰 결과 — 2026-03-01
+- **Codex 리뷰**: Changes Requested (H:2, M:2, L:1)
+- **이슈 1 (H)**: security_redteam 메트릭이 validate 통과하지만 evaluate() 실행 경로 없음 → **수용**: promptfoo 메트릭은 evaluate()가 아닌 /m2/redteam으로 안내
+- **이슈 2 (H)**: 동시 실행 파일 충돌 → **거부**: working_dir=None이면 tempfile.mkdtemp() 생성(93행), DI에서도 working_dir 미지정. run_redteam은 config_path를 매개변수로 받으므로 충돌 없음
+- **이슈 3 (M)**: check=True 불일치 → **거부**: 수동 returncode 처리는 더 세밀한 에러 메시지(stderr 포함)를 제공하는 설계 결정
+- **이슈 4 (M)**: 스토리 문서 Dev Record 불일치 → **수용**: 문서 수정
+- **이슈 5 (L)**: Status/Task 체크 미갱신 → **수용**: Status→review, Task [x] 갱신
+- **수용 3건, 거부 2건** → Step 4 수정 진행
+- **병렬 배치**: Dev A (이슈 1: evaluator.py 코드) + Dev B (이슈 4+5: 스토리 파일 문서)
+
+### Story 3.4 — Step 4 v2 재리뷰 결과 — 2026-03-01
+- **Codex v2 리뷰**: Changes Requested (H:1, M:2)
+- **이슈 1 (H)**: 동시 실행 파일 충돌 — 싱글턴+고정 파일명 → **수용**: uuid 기반 파일명으로 수정
+- **이슈 2 (M)**: Story File List 불일치 → **수용**: 누락 파일 추가
+- **이슈 3 (M)**: 동시 실행 방어 테스트 없음 → **거부**: 이슈 1 코드 수정으로 근본 원인 해결, 동시 실행 테스트는 통합 범위
+- **수용 2건, 거부 1건** → Step 4 v2 수정 진행
+- **병렬 배치**: Dev A (이슈 1: promptfoo_adapter.py uuid 파일명) + Dev B (이슈 2: 스토리 File List)
+
+### Story 3.4 — Step 4 v2 수정 완료 + 리더 Approved — 2026-03-01
+- **Dev A**: uuid 기반 파일명 적용 — `core/adapters/promptfoo_adapter.py`에 `import uuid`, `redteam_config_{run_id}.yaml`/`redteam_output_{run_id}.json` 변경, 테스트 3파일 uuid mock 업데이트
+- **Dev B**: Story File List에 누락 4파일 추가 (pyproject.toml + 테스트 3파일), Change Log v2 항목 추가
+- **통합 검증**: 2471 passed, 95.74% cov, ruff passed — 회귀 없음
+- **리더 판정**: **Approved** — v2 수정(uuid 파일명 + 문서)이 간단하고 검증 완료, v3 재리뷰 불필요
+- **전체 리뷰 이력**: v1 CR(H:2,M:2,L:1) → 수용3+거부2 → v2 CR(H:1,M:2) → 수용2+거부1 → v2 수정 → 리더 Approved
+- **Story 3.4 완료** → 다음: Story 3.5

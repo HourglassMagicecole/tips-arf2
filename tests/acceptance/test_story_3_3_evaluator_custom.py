@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
-from core.exceptions import EvaluationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.schemas.evaluation_result import MetricScores
 from core.schemas.test_case import (
@@ -137,14 +136,15 @@ class TestAC4ValidateCustomMetrics:
             "ndcg",
         }
 
-    def test_promptfoo_still_blocked(self) -> None:
-        """[P0] source="promptfoo"인 메트릭은 여전히 METRIC_NOT_IMPLEMENTED."""
+    def test_promptfoo_metric_wrong_endpoint_after_story_3_4(self) -> None:
+        """[P0] source="promptfoo"인 메트릭은 METRIC_WRONG_ENDPOINT 에러 발생."""
+        from core.exceptions import EvaluationError
         from modules.m2.evaluator import M2Evaluator
 
         with pytest.raises(EvaluationError) as exc_info:
             M2Evaluator.validate_metric_selection(["security_redteam"])
-
-        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+        assert exc_info.value.error_code == "METRIC_WRONG_ENDPOINT"
+        assert exc_info.value.details["use_endpoint"] == "/m2/redteam"
 
 
 # ==============================================================================

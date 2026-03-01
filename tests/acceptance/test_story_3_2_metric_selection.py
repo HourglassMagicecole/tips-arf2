@@ -317,11 +317,12 @@ class TestAC1ValidateMetricSelection:
         result = M2Evaluator.validate_metric_selection(["context_f1"])
         assert "context_f1" in result
 
-    def test_promptfoo_metric_not_implemented(self) -> None:
-        """[P0] source=promptfoo 메트릭(security_redteam) → EvaluationError(METRIC_NOT_IMPLEMENTED)."""
+    def test_promptfoo_metric_wrong_endpoint(self) -> None:
+        """[P0] source=promptfoo 메트릭(security_redteam) → METRIC_WRONG_ENDPOINT 에러."""
         from core.exceptions import EvaluationError
         from modules.m2.evaluator import M2Evaluator
 
         with pytest.raises(EvaluationError) as exc_info:
             M2Evaluator.validate_metric_selection(["security_redteam"])
-        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+        assert exc_info.value.error_code == "METRIC_WRONG_ENDPOINT"
+        assert exc_info.value.details["use_endpoint"] == "/m2/redteam"
