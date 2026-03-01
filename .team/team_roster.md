@@ -103,3 +103,6 @@
 - Dev B: Step 4 이슈 6-7 수정 (api_client.py + experiment.py) → 해제
 - Dev A: Step 4 v2 이슈 1-2 수정 (M2 안내 + stale path) → 해제
 - Dev B: Step 4 v2 이슈 3 수정 (name trim) → 해제
+- TEA: Step A-1 내부 모듈 통합 테스트 (36개, 7클래스) → 해제
+- TEA: Step C 추적성 매핑 (28/28 AC FULL, PASS) → 해제
+- 리더: Step D 회고 보고서 작성 (.team/reports/retros/epic_2.md) — Epic 2 완료

@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 2 (M1 합성데이터 생성 모듈) |
-| Story | Story 2.7 (M1 Streamlit UI 페이지) |
-| Step | Story 2.7 완료 → Epic 2 완료 단계 |
+| Story | Epic 2 완료 |
+| Step | Epic 2 완료 — Step D (회고) 완료 |
 | 실행 모드 | 반자동 |
-| 상태 | Story 2.7 리더 Approved, 1981 passed, 95.83% cov |
-| 다음 액션 | Epic 2 완료 (Step A-1 내부 통합 → A-2 외부 검증 → B Smoke → C 추적성 → D 회고) |
+| 상태 | Epic 2 전체 완료 (7/7 P0 Story, 28/28 AC FULL, 회고 완료) |
+| 다음 액션 | Epic 3 시작 게이트 (Epic 2 회고 액션 아이템 반영) → Story 3.1 착수 |
 | 최종 갱신 | 2026-03-01 |
 
 ---
@@ -193,3 +193,11 @@
 - [x] Step 4: 코드 리뷰 v2 수정 — Dev A(이슈1: M2안내, 이슈2: stale path) + Dev B(이슈3: name trim), 1981 passed, 95.83% cov — 2026-03-01
 - [x] Step 4: 코드 리뷰 v3 — 이슈 M:2 거부 + L:1 수용(batch_result None 방어) → 리더 Approved — 2026-03-01
 - [x] **Story 2.7 완료 (done)** — 2026-03-01
+
+#### Epic 2 완료 단계
+- [x] Step A-1: 내부 모듈 통합 테스트 — TEA 생성 36개 (7클래스), 2017 passed, 회귀 없음 — 2026-03-01
+- [x] Step A-2: 외부 서비스 통합 검증 — S3 기검증(Epic 1), AutoRAG/RAGAS 미검증(미설치) — 2026-03-01
+- [x] Step B: 실환경 Smoke 검증 — 구현체 6/6 생성, FastAPI 10라우트, 헬스체크 200 OK — 2026-03-01
+- [x] Step C: 추적성 매핑 — TEA 매핑 PASS (28/28 AC, FULL 28, PARTIAL 0) — 2026-03-01
+- [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_2.md), 액션 아이템 9건 (프로세스 3 + 기술부채 2 + 팀합의 4) — 2026-03-01
+- [x] **Epic 2 완료** — 2026-03-01

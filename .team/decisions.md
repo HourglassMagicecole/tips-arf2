@@ -1231,3 +1231,46 @@
   - 이슈 3 (L): batch_result None 방어 → **수용**: `get("result") or {}` 방어 코드 적용
 - **리더 판정**: **Approved** (v1→v2→v3 심각도 지속 하락, 남은 이슈 M:2 거부 사유 타당)
 - **최종 결과**: 1981 passed, 95.83% cov, 인수 64/64
+
+### Epic 2 Step A-1 — 내부 모듈 통합 테스트 (TEA 생성)
+- **테스트 수**: 36개 (7클래스)
+- **클래스**: M1ServiceOrchestration(4), M1ValidatorIntegration(6), BatchGenerationIntegration(4), TransferToM2Integration(4), SchemaConversionIntegration(5), APILayerIntegration(5), DIWiringIntegration(8)
+- **Mock 범위**: 외부만 (AutoRAGAdapter, RAGASAdapter, StorageAdapter, LLMCostTracker, AsyncSession)
+- **전체 결과**: 2017 passed (2 failed Docker 기존), 회귀 없음
+- **다음**: Step A-2 외부 서비스 통합 검증
+
+### Epic 2 Step A-2 — 외부 서비스 통합 검증
+- **S3/MinIO**: Epic 1 Step 2.7에서 기검증 (8/8 PASS), Epic 2는 재사용만 → 재검증 불필요
+- **AutoRAG**: 미설치(ModuleNotFoundError) → **미검증** (명시적 리스크)
+- **RAGAS**: 미설치(ModuleNotFoundError) → **미검증** (명시적 리스크)
+
+### Epic 2 Step B — 실환경 Smoke 검증
+- **구현체 생성** (Mock 없이 실제 생성자): 6/6 PASS
+  - StorageAdapter, AutoRAGAdapter, RAGASAdapter, LLMCostTracker, M1Validator, M1Service
+- **FastAPI 앱**: M1 관련 라우트 10개 확인
+- **헬스체크**: 200 OK
+- **DB 연동 API**: 미검증 (DB 미초기화 — 런타임 환경 필요)
+- **다음**: Step C 추적성 매핑
+
+### Epic 2 Step C — 추적성 매핑 (TEA)
+- **AC 총 수**: 28개 (7 Stories × 2~6 AC)
+- **FULL 커버리지**: 28/28 (100%)
+- **PARTIAL**: 0건
+- **NONE**: 0건
+- **Gate Decision**: **PASS** — P0 100%, 전체 100%, 모든 AC가 인수+단위 테스트로 커버
+- **테스트 규모**: 인수 20파일(~350건+), 단위 14파일(~250건+), 통합 1파일(~30건+)
+- **제한 사항**: Alembic 마이그레이션 실행 미검증(DB 미실행), Streamlit E2E 미포함(코드 구조 기반), 외부 라이브러리 Mock 기반
+- **보고서**: `.team/reports/tea/epic_2_trace.md`
+- **다음**: Step D 회고
+
+### Epic 2 Step D — 회고 (retrospective)
+- **보고서**: `.team/reports/retros/epic_2.md` (331줄)
+- **잘한 점**: 어댑터 패턴 외부 라이브러리 적용 성공(위반 0건), 28/28 AC 100% FULL, TEA 평균 91.6, 인수 테스트 분할 정착, 코드 리뷰에서 실질적 버그 조기 발견
+- **개선 필요**: Story 2.7 UI 3라운드 리뷰, Story 2.3 TEA 88점(90 미달), AutoRAG/RAGAS 실환경 미검증, Context7 조사 불완전
+- **이전 회고 추적**: Epic 1 액션 아이템 8건 중 6건 이행, 1건 부분 이행(AI-C1), 2건 해당 없음(후순위)
+- **액션 아이템 9건**: 프로세스 3(UI 세션 검증, Mock autospec, AC 범위 유지) + 기술부채 2(Worker 초기화 표준화, 실환경 검증) + 팀합의 4(Context7 대안, TEA 90+, 보상 패턴, Promptfoo 전략)
+
+### Epic 2 완료
+- **최종 결과**: 7/7 P0 Stories 완료, 2,017 passed, 95.83% cov, 28/28 AC FULL PASS
+- **완료 절차**: A-1(통합 36개) → A-2(외부 미검증) → B(Smoke 8/9) → C(추적성 PASS) → D(회고 9건)
+- **다음**: Epic 3 시작 게이트 → Story 3.1 착수
