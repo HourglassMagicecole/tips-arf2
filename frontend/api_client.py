@@ -66,9 +66,7 @@ class M1ApiClient:
         try:
             response = http_method(url, **kwargs)
         except httpx.RequestError as e:
-            raise ApiClientError(
-                f"서버 연결 실패: {e}", status_code=0
-            ) from e
+            raise ApiClientError(f"서버 연결 실패: {e}", status_code=0) from e
         return self._handle_response(response)
 
     def list_templates(self, agent_type: str | None = None) -> dict:

@@ -111,9 +111,7 @@ class TestM1ApiClientMethods:
         call_kwargs = mock_httpx_client.get.call_args
         assert call_kwargs.kwargs.get("params", {}).get("agent_type") == "역량진단"
 
-    def test_list_templates_with_all_filter_sends_empty_params(
-        self, api_client, mock_httpx_client
-    ) -> None:
+    def test_list_templates_with_all_filter_sends_empty_params(self, api_client, mock_httpx_client) -> None:
         """agent_type="전체"일 때 파라미터를 보내지 않는다."""
         expected = {"status": "success", "data": {"templates": [], "total": 0}}
         mock_httpx_client.get.return_value = _make_ok_response(expected)

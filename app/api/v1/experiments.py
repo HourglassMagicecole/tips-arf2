@@ -34,13 +34,9 @@ async def list_experiments(
     Returns:
         APIResponse[ExperimentListResponse]: 실험 목록.
     """
-    result = await session.execute(
-        select(Experiment).order_by(Experiment.created_at.desc())
-    )
+    result = await session.execute(select(Experiment).order_by(Experiment.created_at.desc()))
     experiments = result.scalars().all()
-    experiment_responses = [
-        ExperimentResponse.model_validate(exp) for exp in experiments
-    ]
+    experiment_responses = [ExperimentResponse.model_validate(exp) for exp in experiments]
     return APIResponse(
         status="success",
         data=ExperimentListResponse(

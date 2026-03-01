@@ -83,9 +83,7 @@ class TestAC4ApiClientExists:
             mock_client_cls.assert_called_once()
             call_kwargs = mock_client_cls.call_args
             # timeout 인자가 전달되었는지 확인
-            assert call_kwargs.kwargs.get("timeout") is not None or (
-                len(call_kwargs.args) > 0
-            )
+            assert call_kwargs.kwargs.get("timeout") is not None or (len(call_kwargs.args) > 0)
 
 
 # ==============================================================================
@@ -134,9 +132,7 @@ class TestAC4ApiClientMethods:
         assert "/api/v1/m1/templates" in str(call_args)
         assert result["status"] == "success"
 
-    def test_list_templates_with_agent_type_filter(
-        self, api_client, mock_httpx_client
-    ) -> None:
+    def test_list_templates_with_agent_type_filter(self, api_client, mock_httpx_client) -> None:
         """[P0] list_templates(agent_type=X)가 쿼리 파라미터를 전달한다."""
         expected = {"status": "success", "data": {"templates": [], "total": 0}}
         mock_httpx_client.get.return_value = _make_ok_response(expected)
@@ -296,9 +292,7 @@ class TestAC4ApiClientMethods:
 class TestAC4ErrorHandling:
     """AC-4: HTTP 에러 시 ApiClientError 변환 검증."""
 
-    def test_http_error_raises_api_client_error(
-        self, api_client, mock_httpx_client
-    ) -> None:
+    def test_http_error_raises_api_client_error(self, api_client, mock_httpx_client) -> None:
         """[P0] Given HTTP 400 에러 응답(JSON)
         When API 메서드를 호출하면
         Then ApiClientError가 raise된다.
@@ -309,9 +303,7 @@ class TestAC4ErrorHandling:
 
         error_response = MagicMock()
         error_response.status_code = 400
-        error_response.json.return_value = {
-            "error": {"message": "Invalid request", "code": "BAD_REQUEST"}
-        }
+        error_response.json.return_value = {"error": {"message": "Invalid request", "code": "BAD_REQUEST"}}
         error_response.raise_for_status.side_effect = httpx.HTTPStatusError(
             "Bad Request",
             request=MagicMock(),
@@ -351,9 +343,7 @@ class TestAC4ErrorHandling:
         # non-JSON fallback: 원본 HTTPStatusError str을 사용
         assert len(exc_info.value.message) > 0
 
-    def test_network_error_raises_api_client_error(
-        self, api_client, mock_httpx_client
-    ) -> None:
+    def test_network_error_raises_api_client_error(self, api_client, mock_httpx_client) -> None:
         """[P0] Given 서버에 연결할 수 없을 때
         When API 메서드를 호출하면
         Then ApiClientError(status_code=0)가 raise된다.
@@ -370,9 +360,7 @@ class TestAC4ErrorHandling:
         assert exc_info.value.status_code == 0
         assert "서버 연결 실패" in exc_info.value.message
 
-    def test_timeout_error_raises_api_client_error(
-        self, api_client, mock_httpx_client
-    ) -> None:
+    def test_timeout_error_raises_api_client_error(self, api_client, mock_httpx_client) -> None:
         """[P0] Given 서버 응답이 타임아웃일 때
         When API 메서드를 호출하면
         Then ApiClientError(status_code=0)가 raise된다.
@@ -503,13 +491,9 @@ class TestDIExperimentsWiring:
         source_file = PROJECT_ROOT / "app" / "api" / "router.py"
         content = source_file.read_text()
         active_lines = [
-            line
-            for line in content.splitlines()
-            if "experiment" in line.lower() and not line.strip().startswith("#")
+            line for line in content.splitlines() if "experiment" in line.lower() and not line.strip().startswith("#")
         ]
-        assert (
-            len(active_lines) > 0
-        ), "app/api/router.py must include experiments router (not just comments)"
+        assert len(active_lines) > 0, "app/api/router.py must include experiments router (not just comments)"
 
     def test_frontend_api_client_no_forbidden_imports(self) -> None:
         """[P0] frontend/api_client.py에서 금지 import가 없다 (fatal_implications #9).
@@ -530,8 +514,7 @@ class TestDIExperimentsWiring:
         ]
         for pattern in forbidden_patterns:
             assert pattern not in content, (
-                f"frontend/api_client.py must NOT contain '{pattern}' "
-                f"(fatal_implications #9)"
+                f"frontend/api_client.py must NOT contain '{pattern}' " f"(fatal_implications #9)"
             )
 
     def test_frontend_pages_no_forbidden_imports(self) -> None:
@@ -557,7 +540,4 @@ class TestDIExperimentsWiring:
         for py_file in py_files:
             content = Path(py_file).read_text()
             for pattern in forbidden_patterns:
-                assert pattern not in content, (
-                    f"{py_file} must NOT contain '{pattern}' "
-                    f"(fatal_implications #9)"
-                )
+                assert pattern not in content, f"{py_file} must NOT contain '{pattern}' " f"(fatal_implications #9)"

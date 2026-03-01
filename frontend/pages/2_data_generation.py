@@ -122,9 +122,7 @@ st.subheader("생성 조건")
 
 with st.form("generation_form"):
     # 실험 선택
-    experiment_options = [""] + [
-        f"{exp['name']} ({exp['id']})" for exp in experiments_list
-    ]
+    experiment_options = [""] + [f"{exp['name']} ({exp['id']})" for exp in experiments_list]
     experiment_ids = [""] + [exp["id"] for exp in experiments_list]
     selected_exp_idx = st.selectbox(
         "기존 실험 선택",
@@ -251,9 +249,7 @@ if submitted:
             elif not seed_data_path and seed_text:
                 # 텍스트만 있는 경우: bytes로 변환하여 업로드
                 try:
-                    upload_result = client.upload_seed_data(
-                        seed_text.encode("utf-8"), "seed_text.txt"
-                    )
+                    upload_result = client.upload_seed_data(seed_text.encode("utf-8"), "seed_text.txt")
                     seed_data_path = upload_result.get("data", {}).get("s3_path")
                 except ApiClientError as e:
                     st.error(f"시드 데이터 업로드 실패: {e.message}")
@@ -292,16 +288,18 @@ if submitted:
                         # 배치 생성 (테스트 타입 2개 이상)
                         items = []
                         for tt in test_types:
-                            items.append({
-                                "template_id": template_id,
-                                "test_type": tt,
-                                "num_questions": num_questions,
-                                "difficulty_distribution": difficulty_distribution,
-                                "domain": domain_category if domain_category else None,
-                                "domain_description": domain_description if domain_description else None,
-                                "seed_data_path": seed_data_path,
-                                "language": language,
-                            })
+                            items.append(
+                                {
+                                    "template_id": template_id,
+                                    "test_type": tt,
+                                    "num_questions": num_questions,
+                                    "difficulty_distribution": difficulty_distribution,
+                                    "domain": domain_category if domain_category else None,
+                                    "domain_description": domain_description if domain_description else None,
+                                    "seed_data_path": seed_data_path,
+                                    "language": language,
+                                }
+                            )
                         batch_request = {
                             "experiment_id": experiment_id,
                             "suite_name": suite_name,
@@ -356,10 +354,7 @@ if gen_data:
     batch_total_cases = gen_data.get("total_cases")
     if batch_suite_id and not test_cases:
         # 배치 완료 결과 — test_cases는 S3에 저장됨 (요약만 표시)
-        st.info(
-            f"배치 생성 완료: Suite ID {str(batch_suite_id)[:8]}..., "
-            f"총 {batch_total_cases}건 생성됨"
-        )
+        st.info(f"배치 생성 완료: Suite ID {str(batch_suite_id)[:8]}..., " f"총 {batch_total_cases}건 생성됨")
         gen_time = gen_data.get("generation_time_seconds", 0)
         llm_time = gen_data.get("llm_time_seconds", 0)
         cost = gen_data.get("estimated_cost_usd")
@@ -379,12 +374,8 @@ if gen_data:
         # 단건 생성 결과 — test_cases 테이블 표시
         # 요약 통계
         total = len(test_cases)
-        passed = sum(
-            1 for tc in test_cases if tc.get("validation_status") == "PASSED"
-        )
-        failed = sum(
-            1 for tc in test_cases if tc.get("validation_status") == "FAILED"
-        )
+        passed = sum(1 for tc in test_cases if tc.get("validation_status") == "PASSED")
+        failed = sum(1 for tc in test_cases if tc.get("validation_status") == "FAILED")
         pending = total - passed - failed
 
         col1, col2, col3, col4 = st.columns(4)
@@ -404,31 +395,29 @@ if gen_data:
             return status_map.get(status, status)
 
         # DataFrame 생성
-        df = pd.DataFrame([
-            {
-                "ID": str(tc.get("id", ""))[:8],
-                "질문": str(tc.get("input", {}).get("query", ""))[:50],
-                "테스트 타입": tc.get("test_type", ""),
-                "검증 상태": _status_display(tc.get("validation_status", "PENDING")),
-                "난이도": tc.get("metadata", {}).get("difficulty", "-")
-                if isinstance(tc.get("metadata"), dict) else "-",
-            }
-            for tc in test_cases
-        ])
+        df = pd.DataFrame(
+            [
+                {
+                    "ID": str(tc.get("id", ""))[:8],
+                    "질문": str(tc.get("input", {}).get("query", ""))[:50],
+                    "테스트 타입": tc.get("test_type", ""),
+                    "검증 상태": _status_display(tc.get("validation_status", "PENDING")),
+                    "난이도": (
+                        tc.get("metadata", {}).get("difficulty", "-") if isinstance(tc.get("metadata"), dict) else "-"
+                    ),
+                }
+                for tc in test_cases
+            ]
+        )
         st.dataframe(df, use_container_width=True)
 
         # 품질 검증 버튼
         # 이슈 3: PENDING 상태인 케이스만 필터링하여 검증
-        pending_cases = [
-            tc for tc in test_cases
-            if tc.get("validation_status", "PENDING") == "PENDING"
-        ]
+        pending_cases = [tc for tc in test_cases if tc.get("validation_status", "PENDING") == "PENDING"]
         if pending_cases and st.button("품질 검증 실행"):
             try:
                 with st.spinner("품질 검증 중..."):
-                    validate_result = client.validate_test_cases(
-                        {"test_cases": pending_cases}
-                    )
+                    validate_result = client.validate_test_cases({"test_cases": pending_cases})
                 if validate_result.get("data"):
                     st.session_state["validation_result"] = validate_result["data"]
                     # 결과 갱신: 검증된 케이스로 PENDING 케이스를 교체
@@ -436,10 +425,7 @@ if gen_data:
                     if validated:
                         validated_ids = {str(vc.get("id")) for vc in validated}
                         # PENDING이 아닌 기존 케이스 유지 + 검증 결과로 교체
-                        updated_cases = [
-                            tc for tc in test_cases
-                            if str(tc.get("id")) not in validated_ids
-                        ]
+                        updated_cases = [tc for tc in test_cases if str(tc.get("id")) not in validated_ids]
                         updated_cases.extend(validated)
                         st.session_state["generation_result"]["test_cases"] = updated_cases
                     st.success("품질 검증 완료!")
@@ -471,8 +457,7 @@ if gen_data:
                         total_passed = tr_data.get("total_passed", 0)
                         total_excluded = tr_data.get("total_excluded", 0)
                         st.success(
-                            f"M2로 {total_passed}건 전달 완료 "
-                            f"(원본 {total_received}건 중 {total_excluded}건 제외)"
+                            f"M2로 {total_passed}건 전달 완료 " f"(원본 {total_received}건 중 {total_excluded}건 제외)"
                         )
                 except ApiClientError as e:
                     st.error(f"M2 전달 실패: {e.message}")

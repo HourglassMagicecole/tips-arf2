@@ -121,9 +121,7 @@ def mock_autorag_adapter(mock_storage_adapter: MagicMock) -> MagicMock:
     # create_qa_data 반환값: S3 경로
     adapter.create_qa_data.return_value = "datasets/test/qa.parquet"
     # parquet_to_testcases 반환값: TestCase 리스트
-    adapter.parquet_to_testcases.return_value = [
-        _make_test_case(query=f"질문 {i}") for i in range(3)
-    ]
+    adapter.parquet_to_testcases.return_value = [_make_test_case(query=f"질문 {i}") for i in range(3)]
     return adapter
 
 
@@ -953,10 +951,7 @@ class TestSchemaConversionIntegration:
 
     def test_validation_result_contains_all_cases(self) -> None:
         """ValidationResult가 원래 cases 순서를 보존한다."""
-        cases = [
-            _make_test_case(query=f"질문 {i}", validation_status=ValidationStatus.PASSED)
-            for i in range(5)
-        ]
+        cases = [_make_test_case(query=f"질문 {i}", validation_status=ValidationStatus.PASSED) for i in range(5)]
         result = ValidationResult(
             validated_cases=cases,
             total=5,

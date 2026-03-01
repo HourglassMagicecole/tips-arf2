@@ -29,9 +29,7 @@ class TestAC1PageAndFormStructure:
 
     def test_data_generation_page_exists(self) -> None:
         """[P0] frontend/pages/2_data_generation.py 파일이 존재한다."""
-        assert (
-            PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        ).exists()
+        assert (PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py").exists()
 
     def test_page_references_api_client(self) -> None:
         """[P0] 페이지 파일이 api_client를 import하거나 참조한다.
@@ -42,9 +40,9 @@ class TestAC1PageAndFormStructure:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "api_client" in content or "M1ApiClient" in content, (
-            "Page must reference api_client for FastAPI communication"
-        )
+        assert (
+            "api_client" in content or "M1ApiClient" in content
+        ), "Page must reference api_client for FastAPI communication"
 
     def test_page_has_form_widget(self) -> None:
         """[P0] 페이지에 st.form 관련 코드가 존재한다.
@@ -69,9 +67,7 @@ class TestAC1PageAndFormStructure:
         """[P0] 페이지에 테스트 타입 선택(testing/training/security)이 존재한다."""
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "test_type" in content or "multiselect" in content, (
-            "Page must have test type selection"
-        )
+        assert "test_type" in content or "multiselect" in content, "Page must have test type selection"
 
     def test_page_test_type_uses_lowercase_values(self) -> None:
         """[P0] 테스트 타입이 소문자 enum 값(testing, training, security)을 사용한다.
@@ -84,9 +80,7 @@ class TestAC1PageAndFormStructure:
         content = page_file.read_text()
         lowercase_types = ['"testing"', '"training"', '"security"']
         found_any = any(t in content for t in lowercase_types)
-        assert found_any, (
-            "Page must use lowercase test type values: testing, training, security"
-        )
+        assert found_any, "Page must use lowercase test type values: testing, training, security"
 
 
 @pytest.mark.acceptance
@@ -102,9 +96,7 @@ class TestAC1ExperimentSelection:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "list_experiments" in content, (
-            "Page must call list_experiments to load experiment options"
-        )
+        assert "list_experiments" in content, "Page must call list_experiments to load experiment options"
 
     def test_page_calls_create_experiment(self) -> None:
         """[P0] 페이지가 "새 실험 생성" 시 api_client.create_experiment를 호출한다.
@@ -115,9 +107,7 @@ class TestAC1ExperimentSelection:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "create_experiment" in content, (
-            "Page must call create_experiment for new experiment creation"
-        )
+        assert "create_experiment" in content, "Page must call create_experiment for new experiment creation"
 
     def test_page_has_suite_name_input(self) -> None:
         """[P0] 페이지에 TestSuite 이름 입력 필드가 존재한다.
@@ -140,9 +130,7 @@ class TestAC1DifficultyDistribution:
         """[P0] 페이지에 난이도 분포 슬라이더가 존재한다."""
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        has_difficulty = (
-            "difficulty" in content.lower() or "slider" in content.lower()
-        )
+        has_difficulty = "difficulty" in content.lower() or "slider" in content.lower()
         assert has_difficulty, "Page must have difficulty distribution sliders"
 
     def test_page_validates_difficulty_sum(self) -> None:
@@ -155,13 +143,8 @@ class TestAC1DifficultyDistribution:
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
         # 합계 검증 로직이 존재하는지 확인 (abs, 1.0, warning 등)
-        has_validation = (
-            "1.0" in content
-            and ("warning" in content.lower() or "abs(" in content)
-        )
-        assert has_validation, (
-            "Page must validate difficulty distribution sum equals 1.0"
-        )
+        has_validation = "1.0" in content and ("warning" in content.lower() or "abs(" in content)
+        assert has_validation, "Page must validate difficulty distribution sum equals 1.0"
 
 
 # ==============================================================================
@@ -191,9 +174,7 @@ class TestAC2GenerationExecution:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "upload_seed_data" in content, (
-            "Page must call upload_seed_data for seed data S3 upload"
-        )
+        assert "upload_seed_data" in content, "Page must call upload_seed_data for seed data S3 upload"
 
     def test_page_handles_text_to_upload_conversion(self) -> None:
         """[P0] 텍스트 입력만 있을 때 text.encode("utf-8")로 변환하여 업로드한다.
@@ -205,9 +186,7 @@ class TestAC2GenerationExecution:
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
         has_encode = "encode" in content or "bytes" in content.lower()
-        assert has_encode, (
-            "Page must convert text seed data to bytes for upload"
-        )
+        assert has_encode, "Page must convert text seed data to bytes for upload"
 
     def test_page_warns_when_no_seed_data(self) -> None:
         """[P0] 시드 데이터가 없을 때 경고를 표시하고 생성을 중단한다.
@@ -219,9 +198,7 @@ class TestAC2GenerationExecution:
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
         # 시드 데이터 미입력 경고 (st.warning 호출)
-        assert "warning" in content.lower(), (
-            "Page must show warning when no seed data provided"
-        )
+        assert "warning" in content.lower(), "Page must show warning when no seed data provided"
 
     def test_page_calls_generate_for_single_type(self) -> None:
         """[P0] 테스트 타입 1개 선택 시 generate_test_cases를 호출한다.
@@ -232,9 +209,7 @@ class TestAC2GenerationExecution:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "generate_test_cases" in content, (
-            "Page must call generate_test_cases for single-type generation"
-        )
+        assert "generate_test_cases" in content, "Page must call generate_test_cases for single-type generation"
 
     def test_page_calls_batch_for_multi_type(self) -> None:
         """[P0] 테스트 타입 2개 이상 선택 시 start_batch_generation을 호출한다.
@@ -245,9 +220,7 @@ class TestAC2GenerationExecution:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "start_batch_generation" in content, (
-            "Page must call start_batch_generation for multi-type batch"
-        )
+        assert "start_batch_generation" in content, "Page must call start_batch_generation for multi-type batch"
 
 
 @pytest.mark.acceptance
@@ -275,9 +248,7 @@ class TestAC2ProgressDisplay:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "get_batch_progress" in content, (
-            "Page must poll batch progress via get_batch_progress"
-        )
+        assert "get_batch_progress" in content, "Page must poll batch progress via get_batch_progress"
 
 
 # ==============================================================================
@@ -298,17 +269,13 @@ class TestAC3ResultDisplay:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "dataframe" in content.lower(), (
-            "Page must use st.dataframe to display results"
-        )
+        assert "dataframe" in content.lower(), "Page must use st.dataframe to display results"
 
     def test_page_imports_pandas(self) -> None:
         """[P0] 페이지가 pandas를 사용하여 DataFrame을 생성한다."""
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "pandas" in content or "pd" in content, (
-            "Page must import pandas for DataFrame conversion"
-        )
+        assert "pandas" in content or "pd" in content, "Page must import pandas for DataFrame conversion"
 
     def test_page_shows_result_counts(self) -> None:
         """[P0] 결과 요약 통계(전체/PASSED/FAILED 건수)를 표시한다.
@@ -336,9 +303,7 @@ class TestAC3TransferToM2:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "transfer_to_m2" in content, (
-            "Page must call transfer_to_m2 for M2 handoff"
-        )
+        assert "transfer_to_m2" in content, "Page must call transfer_to_m2 for M2 handoff"
 
     def test_page_shows_transfer_result_counts(self) -> None:
         """[P0] 전달 결과(원본/전달/제외 건수)를 화면에 표시한다.
@@ -349,14 +314,9 @@ class TestAC3TransferToM2:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        has_transfer_result = (
-            "total_passed" in content
-            or "total_excluded" in content
-            or "total_received" in content
-        )
+        has_transfer_result = "total_passed" in content or "total_excluded" in content or "total_received" in content
         assert has_transfer_result, (
-            "Page must display transfer result counts "
-            "(total_received, total_passed, total_excluded)"
+            "Page must display transfer result counts " "(total_received, total_passed, total_excluded)"
         )
 
     def test_page_uses_session_state(self) -> None:
@@ -368,9 +328,7 @@ class TestAC3TransferToM2:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "session_state" in content, (
-            "Page must use st.session_state for state management"
-        )
+        assert "session_state" in content, "Page must use st.session_state for state management"
 
     def test_page_calls_validate_test_cases(self) -> None:
         """[P0] 페이지가 validate_test_cases를 호출하여 품질 검증을 수행한다.
@@ -381,6 +339,4 @@ class TestAC3TransferToM2:
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        assert "validate_test_cases" in content, (
-            "Page must call validate_test_cases for quality validation"
-        )
+        assert "validate_test_cases" in content, "Page must call validate_test_cases for quality validation"
