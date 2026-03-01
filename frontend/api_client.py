@@ -1,4 +1,4 @@
-"""M1 관련 FastAPI HTTP 클라이언트.
+"""FastAPI HTTP 클라이언트.
 
 Streamlit 프론트엔드에서 FastAPI 백엔드와 통신하기 위한 동기 HTTP 클라이언트.
 httpx.Client (동기)를 사용한다 — Streamlit은 동기 실행 모델.
@@ -24,19 +24,11 @@ class ApiClientError(Exception):
         super().__init__(message)
 
 
-class M1ApiClient:
-    """M1 모듈 HTTP 클라이언트.
+class _BaseApiClient:
+    """공통 HTTP 요청/응답 처리 베이스 클래스.
 
-    모든 M1 관련 API 호출이 이 클래스를 통해 이루어진다.
-    Streamlit에서 DB/S3에 직접 접근하지 않는다 (fatal_implications #9).
+    _handle_response, _request 로직을 M1ApiClient, M2ApiClient에서 공유한다.
     """
-
-    def __init__(self) -> None:
-        self.base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
-        self.client = httpx.Client(
-            base_url=self.base_url,
-            timeout=httpx.Timeout(30.0, read=120.0),
-        )
 
     def _handle_response(self, response: httpx.Response) -> dict:
         """공통 응답 처리: raise_for_status + JSON 파싱.
@@ -68,6 +60,21 @@ class M1ApiClient:
         except httpx.RequestError as e:
             raise ApiClientError(f"서버 연결 실패: {e}", status_code=0) from e
         return self._handle_response(response)
+
+
+class M1ApiClient(_BaseApiClient):
+    """M1 모듈 HTTP 클라이언트.
+
+    모든 M1 관련 API 호출이 이 클래스를 통해 이루어진다.
+    Streamlit에서 DB/S3에 직접 접근하지 않는다 (fatal_implications #9).
+    """
+
+    def __init__(self) -> None:
+        self.base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+        self.client = httpx.Client(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(30.0, read=120.0),
+        )
 
     def list_templates(self, agent_type: str | None = None) -> dict:
         """GET /api/v1/m1/templates — 템플릿 목록 조회."""
@@ -112,3 +119,57 @@ class M1ApiClient:
     def create_experiment(self, name: str) -> dict:
         """POST /api/v1/experiments — 실험 생성."""
         return self._request("POST", "/api/v1/experiments", json={"name": name})
+
+
+class M2ApiClient(_BaseApiClient):
+    """M2 모듈 HTTP 클라이언트.
+
+    모든 M2 관련 API 호출이 이 클래스를 통해 이루어진다.
+    RED팀 테스트 기본 timeout(3600초)을 고려하여 read timeout을 크게 설정한다.
+    Streamlit에서 DB/S3에 직접 접근하지 않는다 (fatal_implications #9).
+    """
+
+    def __init__(self) -> None:
+        self.base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+        self.client = httpx.Client(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(30.0, read=3660.0),
+        )
+
+    def test_agent_connection(self, config: dict) -> dict:
+        """POST /api/v1/m2/agent/test-connection — Agent 연결 테스트."""
+        return self._request("POST", "/api/v1/m2/agent/test-connection", json=config)
+
+    def get_available_metrics(self, category: str | None = None) -> dict:
+        """GET /api/v1/m2/metrics — 사용 가능 메트릭 조회."""
+        params = {"category": category} if category else {}
+        return self._request("GET", "/api/v1/m2/metrics", params=params)
+
+    def list_test_suites(self) -> dict:
+        """GET /api/v1/m2/suites — TestSuite 목록 조회."""
+        return self._request("GET", "/api/v1/m2/suites")
+
+    def run_evaluation(self, request: dict) -> dict:
+        """POST /api/v1/m2/evaluate — 평가 실행."""
+        return self._request("POST", "/api/v1/m2/evaluate", json=request)
+
+    def run_redteam(self, request: dict) -> dict:
+        """POST /api/v1/m2/redteam — RED팀 테스트 실행."""
+        return self._request("POST", "/api/v1/m2/redteam", json=request)
+
+    def get_evaluation_run(self, run_id: str) -> dict:
+        """GET /api/v1/m2/evaluation-runs/{run_id} — 평가 실행 결과 조회."""
+        return self._request("GET", f"/api/v1/m2/evaluation-runs/{run_id}")
+
+    def list_evaluation_runs(self, experiment_id: str | None = None) -> dict:
+        """GET /api/v1/m2/evaluation-runs — 평가 실행 목록 조회."""
+        params = {"experiment_id": experiment_id} if experiment_id else {}
+        return self._request("GET", "/api/v1/m2/evaluation-runs", params=params)
+
+    def transfer_to_m3(self, request: dict) -> dict:
+        """POST /api/v1/transfer/results — M3 전달 (Story 3.6 연동 대비)."""
+        return self._request("POST", "/api/v1/transfer/results", json=request)
+
+    def list_experiments(self) -> dict:
+        """GET /api/v1/experiments — 실험 목록 조회."""
+        return self._request("GET", "/api/v1/experiments")

@@ -79,6 +79,7 @@ class EvaluationResponse(BaseModel):
         metric_scores: 집계된 메트릭 점수.
         evaluated_metrics: 평가된 메트릭 이름 목록.
         total_cases: 평가된 TestCase 수.
+        results: 개별 TestCase별 평가 결과 목록. UI 테이블 표시용.
         llm_cost_usd: LLM 호출 비용 (USD). track_call() 반환 record.estimated_cost_usd 매핑.
         system_time_ms: 시스템 처리 시간 (ms). LLM 호출 시간 제외.
         llm_time_ms: LLM API 호출 시간 (ms). RAGAS evaluate 호출 시간으로 근사.
@@ -90,6 +91,7 @@ class EvaluationResponse(BaseModel):
     metric_scores: MetricScores
     evaluated_metrics: list[str]
     total_cases: int
+    results: list[dict] | None = None
     llm_cost_usd: float | None = None
     system_time_ms: float
     llm_time_ms: float
@@ -282,6 +284,7 @@ class RedTeamRequest(BaseModel):
 
     Attributes:
         target_url: 테스트 대상 Agent URL.
+        api_key: Agent API 키 (선택). Promptfoo config에 전달할 때 사용.
         target_label: Agent 식별 레이블.
         categories: 테스트 카테고리 목록 (예: ["pii", "jailbreak"]).
         num_tests: 카테고리당 테스트 수 (기본: 5).
@@ -289,6 +292,7 @@ class RedTeamRequest(BaseModel):
     """
 
     target_url: HttpUrl
+    api_key: str | None = Field(default=None, description="Agent API 키 (선택)")
     target_label: str = Field(default="test-agent", max_length=100)
     categories: list[str] = Field(..., min_length=1)
     num_tests: int = Field(default=5, ge=1, le=100)
@@ -333,3 +337,74 @@ class RedTeamResponse(BaseModel):
     passed_tests: int
     failed_tests: int
     execution_time_ms: float
+
+
+# ==============================================================================
+# Story 3.5 스키마 확장
+# ==============================================================================
+
+
+class TestSuiteListItem(BaseModel):
+    """TestSuite 목록 조회 항목.
+
+    UI 드롭다운에서 TestSuite를 선택할 때 사용한다.
+
+    Attributes:
+        id: TestSuite UUID.
+        name: TestSuite 이름.
+        total_cases: 전체 TestCase 건수.
+        created_at: 생성 시각.
+    """
+
+    id: UUID
+    name: str
+    total_cases: int
+    created_at: datetime
+
+
+class EvaluationRunResponse(BaseModel):
+    """평가 실행 기록 응답.
+
+    Attributes:
+        id: 평가 실행 UUID.
+        experiment_id: 실험 UUID.
+        suite_id: TestSuite UUID.
+        agent_endpoint: 평가 대상 Agent URL.
+        status: 실행 상태 (pending/running/completed/failed).
+        aggregate_metrics: 집계 메트릭 (JSONB).
+        total_cases: 전체 TestCase 수.
+        passed_cases: 통과 TestCase 수.
+        security_findings_count: 보안 이슈 건수.
+        artifact_path: S3 결과 경로.
+        started_at: 실행 시작 시각.
+        completed_at: 실행 완료 시각.
+        created_at: 생성 시각.
+    """
+
+    id: UUID
+    experiment_id: UUID
+    suite_id: UUID
+    agent_endpoint: str
+    status: str
+    aggregate_metrics: dict | None = None
+    total_cases: int
+    passed_cases: int
+    security_findings_count: int
+    artifact_path: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class EvaluationRunCreateRequest(BaseModel):
+    """평가 실행 기록 생성 요청.
+
+    Attributes:
+        experiment_id: 실험 UUID.
+        suite_id: TestSuite UUID.
+        agent_endpoint: 평가 대상 Agent URL.
+    """
+
+    experiment_id: UUID
+    suite_id: UUID
+    agent_endpoint: str = Field(..., min_length=1)

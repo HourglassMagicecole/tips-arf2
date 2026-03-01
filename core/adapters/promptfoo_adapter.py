@@ -101,6 +101,7 @@ class PromptfooAdapter:
         plugins: list[str],
         strategies: list[str] | None = None,
         num_tests: int = 5,
+        api_key: str | None = None,
     ) -> str:
         """RED팀 설정 YAML 파일을 생성한다.
 
@@ -110,6 +111,7 @@ class PromptfooAdapter:
             plugins: Promptfoo 플러그인 ID 목록.
             strategies: Promptfoo 전략 목록 (기본: ["jailbreak", "prompt-injection"]).
             num_tests: 플러그인당 테스트 수 (기본: 5).
+            api_key: Agent API 키 (선택). 지정 시 Authorization Bearer 헤더를 targets에 추가.
 
         Returns:
             생성된 YAML 파일 절대 경로.
@@ -117,8 +119,14 @@ class PromptfooAdapter:
         Raises:
             RedTeamError: YAML 생성 실패 시.
         """
+        target: dict = {"id": target_url, "label": target_label}
+        if api_key:
+            target["config"] = {
+                "headers": {"Authorization": f"Bearer {api_key}"},
+            }
+
         config = {
-            "targets": [{"id": target_url, "label": target_label}],
+            "targets": [target],
             "redteam": {
                 "plugins": plugins,
                 "strategies": strategies or ["jailbreak", "prompt-injection"],

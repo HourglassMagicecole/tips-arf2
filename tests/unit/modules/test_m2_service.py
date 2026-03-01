@@ -382,6 +382,28 @@ class TestAgentConnection:
         assert result.latency_ms >= 0
 
     @pytest.mark.asyncio
+    async def test_agent_connection_sends_auth_header(self, valid_agent_config):
+        """api_key 존재 시 Authorization: Bearer 헤더 전송."""
+        import httpx
+
+        mock_response = AsyncMock()
+        mock_response.status_code = 200
+
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get = AsyncMock(return_value=mock_response)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("modules.m2.service.httpx.AsyncClient", return_value=mock_client):
+            await M2Service.test_agent_connection(valid_agent_config)
+
+        # get() 호출 시 headers 인자 확인
+        call_kwargs = mock_client.get.call_args
+        assert "headers" in call_kwargs.kwargs or (len(call_kwargs.args) > 1 or "headers" in (call_kwargs.kwargs or {}))
+        headers = call_kwargs.kwargs.get("headers", {})
+        assert headers.get("Authorization") == f"Bearer {valid_agent_config.api_key}"
+
+    @pytest.mark.asyncio
     async def test_agent_connection_server_error(self, valid_agent_config):
         """500 응답 -> reachable=False."""
         import httpx

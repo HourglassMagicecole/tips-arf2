@@ -18,10 +18,12 @@ from uuid import UUID, uuid4
 
 import httpx
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import EvaluationError, StorageError
+from core.models.evaluation_run import EvaluationRunRecord
 from core.models.experiment import Experiment
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.test_case import TestSuite
@@ -252,6 +254,196 @@ class M2Service:
             total_cases=len(request.test_suite.test_cases),
         )
 
+    async def create_evaluation_run(
+        self,
+        experiment_id: UUID,
+        suite_id: UUID,
+        agent_endpoint: str,
+    ) -> EvaluationRunRecord:
+        """평가 실행 기록을 생성한다.
+
+        Args:
+            experiment_id: 연결할 Experiment UUID.
+            suite_id: 평가 대상 TestSuite UUID.
+            agent_endpoint: 평가 대상 Agent URL.
+
+        Returns:
+            생성된 EvaluationRunRecord.
+
+        Raises:
+            EvaluationError: EXPERIMENT_NOT_FOUND, SUITE_NOT_FOUND, CREATE_EVALUATION_RUN_FAILED.
+        """
+        # Experiment 존재 확인
+        experiment = await self._session.get(Experiment, experiment_id)
+        if experiment is None:
+            raise EvaluationError(
+                message=f"Experiment를 찾을 수 없습니다: {experiment_id}",
+                error_code="EXPERIMENT_NOT_FOUND",
+                details={"experiment_id": str(experiment_id)},
+            )
+
+        # TestSuite 존재 확인
+        suite = await self._session.get(TestSuiteRecord, suite_id)
+        if suite is None:
+            raise EvaluationError(
+                message=f"TestSuite를 찾을 수 없습니다: {suite_id}",
+                error_code="SUITE_NOT_FOUND",
+                details={"suite_id": str(suite_id)},
+            )
+
+        try:
+            record = EvaluationRunRecord(
+                experiment_id=experiment_id,
+                suite_id=suite_id,
+                agent_endpoint=agent_endpoint,
+            )
+            self._session.add(record)
+            await self._session.commit()
+            await self._session.refresh(record)
+        except Exception as e:
+            await self._session.rollback()
+            raise EvaluationError(
+                message=f"평가 실행 기록 생성 실패: {e}",
+                error_code="CREATE_EVALUATION_RUN_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+        self._logger.info(
+            "evaluation_run_created",
+            run_id=str(record.id),
+            experiment_id=str(experiment_id),
+            suite_id=str(suite_id),
+        )
+        return record
+
+    async def update_evaluation_run(
+        self,
+        run_id: UUID,
+        status: str,
+        aggregate_metrics: dict | None = None,
+        total_cases: int | None = None,
+        passed_cases: int | None = None,
+        security_findings_count: int | None = None,
+        artifact_path: str | None = None,
+    ) -> EvaluationRunRecord:
+        """평가 실행 기록을 갱신한다.
+
+        Args:
+            run_id: 갱신할 실행 기록 UUID.
+            status: 새 상태 값.
+            aggregate_metrics: 집계 메트릭 (JSONB).
+            total_cases: 전체 TestCase 수 (None이면 기존 값 유지).
+            passed_cases: 통과 TestCase 수 (None이면 기존 값 유지).
+            security_findings_count: 보안 이슈 건수 (None이면 기존 값 유지).
+            artifact_path: S3 결과 경로.
+
+        Returns:
+            갱신된 EvaluationRunRecord.
+
+        Raises:
+            EvaluationError: EVALUATION_RUN_NOT_FOUND, UPDATE_EVALUATION_RUN_FAILED.
+        """
+        record = await self._session.get(EvaluationRunRecord, run_id)
+        if record is None:
+            raise EvaluationError(
+                message=f"평가 실행 기록을 찾을 수 없습니다: {run_id}",
+                error_code="EVALUATION_RUN_NOT_FOUND",
+                details={"run_id": str(run_id)},
+            )
+
+        try:
+            record.status = status
+            if aggregate_metrics is not None:
+                record.aggregate_metrics = aggregate_metrics
+            if total_cases is not None:
+                record.total_cases = total_cases
+            if passed_cases is not None:
+                record.passed_cases = passed_cases
+            if security_findings_count is not None:
+                record.security_findings_count = security_findings_count
+            if artifact_path is not None:
+                record.artifact_path = artifact_path
+
+            from datetime import datetime as dt
+            from datetime import timezone as tz
+
+            if status == "running" and record.started_at is None:
+                record.started_at = dt.now(tz.utc)
+            if status in ("completed", "failed"):
+                record.completed_at = dt.now(tz.utc)
+
+            await self._session.commit()
+            await self._session.refresh(record)
+        except EvaluationError:
+            raise
+        except Exception as e:
+            await self._session.rollback()
+            raise EvaluationError(
+                message=f"평가 실행 기록 갱신 실패: {e}",
+                error_code="UPDATE_EVALUATION_RUN_FAILED",
+                details={"run_id": str(run_id), "original_error": str(e)},
+            ) from e
+
+        self._logger.info(
+            "evaluation_run_updated",
+            run_id=str(run_id),
+            status=status,
+        )
+        return record
+
+    async def get_evaluation_run(self, run_id: UUID) -> EvaluationRunRecord:
+        """평가 실행 기록을 조회한다.
+
+        Args:
+            run_id: 조회할 실행 기록 UUID.
+
+        Returns:
+            EvaluationRunRecord.
+
+        Raises:
+            EvaluationError: EVALUATION_RUN_NOT_FOUND.
+        """
+        record = await self._session.get(EvaluationRunRecord, run_id)
+        if record is None:
+            raise EvaluationError(
+                message=f"평가 실행 기록을 찾을 수 없습니다: {run_id}",
+                error_code="EVALUATION_RUN_NOT_FOUND",
+                details={"run_id": str(run_id)},
+            )
+        return record
+
+    async def list_evaluation_runs(
+        self, experiment_id: UUID | None = None,
+    ) -> list[EvaluationRunRecord]:
+        """평가 실행 목록을 조회한다.
+
+        Args:
+            experiment_id: 필터링할 Experiment UUID (선택).
+
+        Returns:
+            EvaluationRunRecord 리스트.
+        """
+        stmt = select(EvaluationRunRecord).order_by(
+            EvaluationRunRecord.created_at.desc(),
+        )
+        if experiment_id is not None:
+            stmt = stmt.where(EvaluationRunRecord.experiment_id == experiment_id)
+
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_test_suites(self) -> list[TestSuiteRecord]:
+        """TestSuite 목록을 조회한다 (UI 드롭다운용).
+
+        Returns:
+            TestSuiteRecord 리스트 (created_at 내림차순).
+        """
+        stmt = select(TestSuiteRecord).order_by(
+            TestSuiteRecord.created_at.desc(),
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
     @staticmethod
     async def test_agent_connection(
         config: AgentEndpointConfig,
@@ -270,9 +462,13 @@ class M2Service:
         masked_key = config.mask_api_key()
 
         try:
+            headers: dict[str, str] = {}
+            if config.api_key:
+                headers["Authorization"] = f"Bearer {config.api_key}"
+
             start = time.monotonic()
             async with httpx.AsyncClient(timeout=config.timeout_seconds) as client:
-                response = await client.get(str(config.url))
+                response = await client.get(str(config.url), headers=headers)
             elapsed_ms = (time.monotonic() - start) * 1000
 
             if 200 <= response.status_code < 300:

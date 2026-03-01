@@ -1,15 +1,21 @@
 """M2 모듈 API — 테스트 자동화 엔드포인트.
 
 TestSuite 로딩/업로드, 요약 정보 조회, Agent 연결 테스트,
-평가 메트릭 조회/실행 엔드포인트를 제공한다.
+평가 메트릭 조회/실행, RED팀 테스트, 평가 실행 기록 CRUD
+엔드포인트를 제공한다.
 
 엔드포인트 목록:
+    GET  /suites                     — TestSuite 목록 조회 (Story 3.5 AC-1)
     GET  /suites/{suite_id}          — TestSuite 로딩 (Story 3.1 AC-1)
     GET  /suites/{suite_id}/summary  — TestSuite 요약 정보 (Story 3.1 AC-1)
     POST /suites/upload              — TestSuite 수동 업로드 (Story 3.1 AC-2)
     POST /agent/test-connection      — Agent 연결 테스트 (Story 3.1 AC-3)
     GET  /metrics                    — 사용 가능 메트릭 조회 (Story 3.2 AC-1)
     POST /evaluate                   — 평가 실행 (Story 3.2 AC-2, AC-3, AC-4)
+    POST /redteam                    — RED팀 테스트 (Story 3.5 AC-3)
+    POST /evaluation-runs            — 평가 실행 기록 생성 (Story 3.5 AC-2)
+    GET  /evaluation-runs            — 평가 실행 목록 조회 (Story 3.5 AC-2)
+    GET  /evaluation-runs/{run_id}   — 평가 실행 단일 조회 (Story 3.5 AC-2)
 """
 
 from __future__ import annotations
@@ -20,20 +26,33 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_cost_tracker, get_db_session, get_ragas_adapter, get_storage_adapter
+from app.dependencies import (
+    get_cost_tracker,
+    get_db_session,
+    get_promptfoo_adapter,
+    get_ragas_adapter,
+    get_storage_adapter,
+)
+from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.middleware.cost_tracker import LLMCostTracker
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.response import APIResponse
 from modules.m2.evaluator import M2Evaluator
+from modules.m2.redteam import M2RedTeamRunner
 from modules.m2.schemas import (
     AgentConnectionResult,
     AgentEndpointConfig,
     AvailableMetric,
     EvaluationResponse,
+    EvaluationRunCreateRequest,
+    EvaluationRunResponse,
     MetricCategory,
     MetricSelectionRequest,
+    RedTeamRequest,
+    RedTeamResponse,
+    TestSuiteListItem,
     TestSuiteLoadResponse,
     TestSuiteSummary,
     TestSuiteUploadRequest,
@@ -42,6 +61,43 @@ from modules.m2.schemas import (
 from modules.m2.service import M2Service
 
 router = APIRouter()
+
+
+# ==============================================================================
+# TestSuite 목록 조회 (Story 3.5 AC-1)
+# ==============================================================================
+
+
+@router.get("/suites")
+async def list_suites(
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[list[TestSuiteListItem]]:
+    """TestSuite 목록을 조회한다 (UI 드롭다운용).
+
+    Args:
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[list[TestSuiteListItem]].
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    records = await service.list_test_suites()
+    items = [
+        TestSuiteListItem(
+            id=r.id,
+            name=r.name,
+            total_cases=r.total_cases,
+            created_at=r.created_at,
+        )
+        for r in records
+    ]
+    return APIResponse(
+        status="success",
+        data=items,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
 
 
 @router.get("/suites/{suite_id}")
@@ -218,5 +274,175 @@ async def run_evaluation(
     return APIResponse(
         status="success",
         data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# ==============================================================================
+# RED팀 테스트 엔드포인트 (Story 3.5 AC-3)
+# ==============================================================================
+
+
+@router.post("/redteam")
+async def run_redteam_endpoint(
+    request: RedTeamRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+    promptfoo_adapter: PromptfooAdapter = Depends(get_promptfoo_adapter),  # noqa: B008
+) -> APIResponse[RedTeamResponse]:
+    """RED팀 보안 테스트를 실행한다.
+
+    PromptfooAdapter를 통해 RED팀 테스트를 실행하고 결과를 반환한다.
+
+    Args:
+        request: RED팀 테스트 요청.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+        promptfoo_adapter: Promptfoo CLI 어댑터 (DI).
+
+    Returns:
+        APIResponse[RedTeamResponse].
+    """
+    runner = M2RedTeamRunner(
+        session=session,
+        storage_adapter=storage_adapter,
+        promptfoo_adapter=promptfoo_adapter,
+    )
+    result = await runner.run_redteam(request)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# ==============================================================================
+# 평가 실행 기록 CRUD (Story 3.5 AC-2)
+# ==============================================================================
+
+
+@router.post("/evaluation-runs")
+async def create_evaluation_run(
+    request: EvaluationRunCreateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[EvaluationRunResponse]:
+    """평가 실행 기록을 생성한다.
+
+    Args:
+        request: 생성 요청 (experiment_id, suite_id, agent_endpoint).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[EvaluationRunResponse].
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    record = await service.create_evaluation_run(
+        experiment_id=request.experiment_id,
+        suite_id=request.suite_id,
+        agent_endpoint=request.agent_endpoint,
+    )
+    resp = EvaluationRunResponse(
+        id=record.id,
+        experiment_id=record.experiment_id,
+        suite_id=record.suite_id,
+        agent_endpoint=record.agent_endpoint,
+        status=record.status,
+        aggregate_metrics=record.aggregate_metrics,
+        total_cases=record.total_cases,
+        passed_cases=record.passed_cases,
+        security_findings_count=record.security_findings_count,
+        artifact_path=record.artifact_path,
+        started_at=record.started_at,
+        completed_at=record.completed_at,
+        created_at=record.created_at,
+    )
+    return APIResponse(
+        status="success",
+        data=resp,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/evaluation-runs")
+async def list_evaluation_runs(
+    experiment_id: UUID | None = None,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[list[EvaluationRunResponse]]:
+    """평가 실행 목록을 조회한다.
+
+    Args:
+        experiment_id: 필터링할 Experiment UUID (선택).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[list[EvaluationRunResponse]].
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    records = await service.list_evaluation_runs(experiment_id=experiment_id)
+    items = [
+        EvaluationRunResponse(
+            id=r.id,
+            experiment_id=r.experiment_id,
+            suite_id=r.suite_id,
+            agent_endpoint=r.agent_endpoint,
+            status=r.status,
+            aggregate_metrics=r.aggregate_metrics,
+            total_cases=r.total_cases,
+            passed_cases=r.passed_cases,
+            security_findings_count=r.security_findings_count,
+            artifact_path=r.artifact_path,
+            started_at=r.started_at,
+            completed_at=r.completed_at,
+            created_at=r.created_at,
+        )
+        for r in records
+    ]
+    return APIResponse(
+        status="success",
+        data=items,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/evaluation-runs/{run_id}")
+async def get_evaluation_run(
+    run_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[EvaluationRunResponse]:
+    """평가 실행 기록을 조회한다.
+
+    Args:
+        run_id: 조회할 실행 기록 UUID.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[EvaluationRunResponse].
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    record = await service.get_evaluation_run(run_id)
+    resp = EvaluationRunResponse(
+        id=record.id,
+        experiment_id=record.experiment_id,
+        suite_id=record.suite_id,
+        agent_endpoint=record.agent_endpoint,
+        status=record.status,
+        aggregate_metrics=record.aggregate_metrics,
+        total_cases=record.total_cases,
+        passed_cases=record.passed_cases,
+        security_findings_count=record.security_findings_count,
+        artifact_path=record.artifact_path,
+        started_at=record.started_at,
+        completed_at=record.completed_at,
+        created_at=record.created_at,
+    )
+    return APIResponse(
+        status="success",
+        data=resp,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )

@@ -244,13 +244,17 @@ class M2Evaluator:
         # 9. MetricScores aggregate (여러 TestCase 평균)
         aggregate_scores = self._aggregate_scores(per_case_scores, validated_metrics)
 
-        # 10. EvaluationResponse 반환
+        # 10. 개별 TestCase 결과 구성 (UI 테이블 표시용)
+        case_results = self._build_case_results(test_suite, per_case_scores)
+
+        # 11. EvaluationResponse 반환
         return EvaluationResponse(
             evaluation_id=uuid4(),
             suite_id=suite_id,
             metric_scores=aggregate_scores,
             evaluated_metrics=validated_metrics,
             total_cases=len(per_case_scores),
+            results=case_results,
             llm_cost_usd=llm_cost_usd,
             system_time_ms=system_time_ms,
             llm_time_ms=llm_time_ms,
@@ -303,6 +307,37 @@ class M2Evaluator:
                 error_code="INVALID_TESTSUITE",
                 details={"suite_id": str(suite_id), "parse_error": str(e)},
             ) from e
+
+    @staticmethod
+    def _build_case_results(
+        test_suite: TestSuite,
+        per_case_scores: list[MetricScores],
+    ) -> list[dict]:
+        """개별 TestCase 결과를 UI 테이블 표시용 딕셔너리 리스트로 변환한다.
+
+        Args:
+            test_suite: 평가 대상 TestSuite.
+            per_case_scores: 개별 TestCase 메트릭 점수 리스트.
+
+        Returns:
+            각 TestCase의 평가 결과 딕셔너리 리스트.
+        """
+        results: list[dict] = []
+        for i, case in enumerate(test_suite.test_cases):
+            scores = per_case_scores[i] if i < len(per_case_scores) else MetricScores()
+            metrics_dict = scores.model_dump(exclude_none=True)
+            # pass_status: 모든 메트릭이 None이 아닌 값 중 0.5 이상이면 PASS
+            metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
+            pass_status = all(v >= 0.5 for v in metric_values) if metric_values else True
+
+            results.append({
+                "testcase_id": str(case.id),
+                "actual_output": "",  # 현재 Agent 호출 없이 메트릭만 계산하므로 빈 문자열
+                "expected_output": case.expected_output.response if case.expected_output else "-",
+                "metrics": metrics_dict,
+                "pass_status": pass_status,
+            })
+        return results
 
     @staticmethod
     def _aggregate_scores(

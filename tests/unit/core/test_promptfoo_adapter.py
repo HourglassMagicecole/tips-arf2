@@ -178,6 +178,37 @@ class TestCreateRedteamConfig:
 
         assert config["redteam"]["strategies"] == ["crescendo", "jailbreak"]
 
+    def test_create_config_with_api_key(self, adapter: PromptfooAdapter) -> None:
+        """api_key 지정 → YAML targets에 Authorization Bearer 헤더 포함."""
+        config_path = adapter.create_redteam_config(
+            target_url="http://localhost:8000/api",
+            target_label="test-agent",
+            plugins=["pii:direct"],
+            api_key="sk-test-key-12345",
+        )
+
+        with open(config_path) as f:
+            config = yaml.safe_load(f)
+
+        target = config["targets"][0]
+        assert "config" in target
+        assert target["config"]["headers"]["Authorization"] == "Bearer sk-test-key-12345"
+
+    def test_create_config_without_api_key(self, adapter: PromptfooAdapter) -> None:
+        """api_key=None → YAML targets에 config/headers 미포함."""
+        config_path = adapter.create_redteam_config(
+            target_url="http://localhost:8000/api",
+            target_label="test-agent",
+            plugins=["pii:direct"],
+            api_key=None,
+        )
+
+        with open(config_path) as f:
+            config = yaml.safe_load(f)
+
+        target = config["targets"][0]
+        assert "config" not in target
+
     def test_create_config_failure(self) -> None:
         """쓰기 불가 디렉토리 → RedTeamError."""
         adapter = PromptfooAdapter(working_dir="/nonexistent/impossible/path")

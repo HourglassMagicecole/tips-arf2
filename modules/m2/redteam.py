@@ -107,6 +107,7 @@ class M2RedTeamRunner:
                 target_label=request.target_label or "test-agent",
                 plugins=plugins,
                 num_tests=request.num_tests,
+                api_key=request.api_key,
             )
         except RedTeamError:
             raise

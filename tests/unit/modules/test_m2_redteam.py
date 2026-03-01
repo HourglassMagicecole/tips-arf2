@@ -169,6 +169,43 @@ class TestRunRedteam:
         assert "harmful:hate" in plugins
 
     @pytest.mark.asyncio
+    async def test_run_redteam_passes_api_key(
+        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
+    ) -> None:
+        """api_key 지정 → create_redteam_config에 api_key 전달."""
+        mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
+        mock_promptfoo.run_redteam.return_value = []
+
+        request = RedTeamRequest(
+            target_url="http://localhost:8000/api",
+            api_key="sk-test-key-12345",
+            categories=["pii"],
+        )
+
+        await runner.run_redteam(request)
+
+        call_kwargs = mock_promptfoo.create_redteam_config.call_args
+        assert call_kwargs.kwargs.get("api_key") == "sk-test-key-12345"
+
+    @pytest.mark.asyncio
+    async def test_run_redteam_api_key_none(
+        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
+    ) -> None:
+        """api_key 미지정 → create_redteam_config에 api_key=None 전달."""
+        mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
+        mock_promptfoo.run_redteam.return_value = []
+
+        request = RedTeamRequest(
+            target_url="http://localhost:8000/api",
+            categories=["pii"],
+        )
+
+        await runner.run_redteam(request)
+
+        call_kwargs = mock_promptfoo.create_redteam_config.call_args
+        assert call_kwargs.kwargs.get("api_key") is None
+
+    @pytest.mark.asyncio
     async def test_run_redteam_unknown_category(self, runner: M2RedTeamRunner) -> None:
         """categories=["nonexistent"] → RedTeamError(UNKNOWN_REDTEAM_CATEGORY)."""
         request = RedTeamRequest(

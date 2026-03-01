@@ -385,6 +385,56 @@ class TestRunEvaluationAPI:
         assert body["data"]["evaluation_id"] is not None
         assert body["data"]["metric_scores"]["context_precision"] is not None
 
+    def test_run_evaluation_response_contains_results(
+        self, test_client, mock_db_session, mock_storage_adapter, mock_ragas_adapter, mock_cost_tracker
+    ):
+        """평가 응답에 results 필드(개별 TestCase 결과 리스트)가 포함되는지 검증."""
+        suite_record = MagicMock()
+        suite_record.id = uuid4()
+        suite_record.artifact_path = "test-suites/results_test.json"
+        mock_db_session.get = AsyncMock(return_value=suite_record)
+
+        suite = TestSuite(
+            name="results test",
+            test_cases=[
+                TestCase(
+                    input=TestCaseInput(query="질문1", context=["문서1"]),
+                    expected_output=TestCaseExpectedOutput(response="응답1", retrieval_gt=["d1"]),
+                    test_type=TestType.TESTING,
+                ),
+                TestCase(
+                    input=TestCaseInput(query="질문2", context=["문서2"]),
+                    expected_output=TestCaseExpectedOutput(response="응답2", retrieval_gt=["d2"]),
+                    test_type=TestType.TESTING,
+                ),
+            ],
+        )
+        mock_storage_adapter.download.return_value = suite.model_dump_json().encode()
+
+        mock_ragas_adapter.run_evaluation.return_value = [
+            MetricScores(context_precision=0.9),
+            MetricScores(context_precision=0.7),
+        ]
+
+        payload = {
+            "suite_id": str(suite_record.id),
+            "metric_names": ["context_precision"],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["status"] == "success"
+        # results 필드 존재 및 개별 케이스 검증
+        assert "results" in body["data"]
+        results = body["data"]["results"]
+        assert isinstance(results, list)
+        assert len(results) == 2
+        for r in results:
+            assert "testcase_id" in r
+            assert "metrics" in r
+            assert "pass_status" in r
+
     def test_run_evaluation_unsupported_metric(self, test_client):
         """미지원 메트릭 -> 400 + UNSUPPORTED_METRIC."""
         payload = {

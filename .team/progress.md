@@ -5,12 +5,12 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 3 (M2 테스트 자동화 모듈) |
-| Story | Story 3.5 (M2 Streamlit UI — 테스트 평가 페이지) |
+| Story | Story 3.6 (RED팀 보안 테스트 실행 및 결과 통합) |
 | Step | Step 1 (SM 스토리 파일 생성) |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 3.4 완료 → Story 3.5 착수 |
-| 다음 액션 | SM 호출하여 Story 3.5 스토리 파일 생성 |
-| 최종 갱신 | 2026-03-01 |
+| 상태 | Story 3.5 완료, Story 3.6 착수 대기 |
+| 다음 액션 | SM에게 Story 3.6 스토리 파일 생성 지시 |
+| 최종 갱신 | 2026-03-02 |
 
 ---
 
@@ -241,3 +241,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (H:2, M:2, L:1), 수용 3건+거부 2건 → Step 4 수정 — 2026-03-01
 - [x] Step 4: v1 수정 (Dev A: METRIC_WRONG_ENDPOINT, Dev B: 문서 정정) → v2 CR(H:1,M:2) → v2 수정 (Dev A: uuid 파일명, Dev B: File List) → 리더 Approved — 2026-03-01
 - [x] **Story 3.4 완료 (done)** — 2471 passed, 95.74% cov — 2026-03-01
+
+#### Story 3.5: 평가 결과 대시보드 (M2 Streamlit UI)
+- [x] Step 1: SM 스토리 파일 생성 (AC 3건, Task 12건) → 외부 리뷰 CR(M:2,L:1) → 3건 수용 → 리더 Approved — 2026-03-01
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 4파일 92건 (AC-1:14, AC-2:24, AC-3:23, AC-1+3:31), 60 RED + 23 PASS + 8 SKIP, 린트 통과 — 2026-03-01
+- [x] Step 2: Dev 구현 — 2679 passed, 95.92% cov, 신규 118 테스트 (단위 96 + 통합 17 + 인수 92 포함 = 210건), 12 Task 전부 완료, AI-P1(session_state) + AI-P2(autospec) 검증 — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 — 91/100 A, Approve with Comments, P0 없음, P1 3건(autospec 부분 미준수), P2 3건 — 2026-03-02
+- [x] Step 3: 외부 코드 리뷰 — CR (H:3, M:2), 5건 전부 수용 → Step 4 수정 — 2026-03-02
+- [x] Step 4: v1 수정 (Dev A: 이슈2+4 service.py, Dev B: 이슈1+3+5 frontend+schemas) → v2 CR(H:1,M:1) → v2 수정 (api_key RED팀 경로 연결 + 테스트 7건) → 리더 Approved — 2026-03-02
+- [x] **Story 3.5 완료 (done)** — 2689 passed, 95.97% cov — 2026-03-02

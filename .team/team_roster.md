@@ -5,7 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| (없음) | — | Story 3.4 완료, Story 3.5 대기 | Epic 3 |
+| (비어 있음) | — | — | — |
 
 ## 이력
 
@@ -139,3 +139,12 @@
 - Dev: Step 2 구현 (2479 passed, 95.74% cov) → 해제
 - Dev A/B: Step 4 v1 수정 (이슈 1 METRIC_WRONG_ENDPOINT + 이슈 4+5 문서) → 해제
 - Dev A/B: Step 4 v2 수정 (이슈 1 uuid 파일명 + 이슈 2 File List) → 해제
+
+### Phase 1 — Story 3.5 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 → 외부 리뷰 CR(M:2,L:1) → 3건 수용 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (92개 테스트, 4파일, 60 RED) → 해제
+- Dev: Step 2 구현 (2679 passed, 95.92% cov, 118 신규 테스트, Task 12/12) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (91/100 A, Approve with Comments) → 해제
+- Dev A: Step 4 v1 이슈 2+4 수정 (service.py auth + partial update) → 해제
+- Dev B: Step 4 v1 이슈 1+3+5 수정 (schemas + evaluator + frontend) → 해제
+- Dev: Step 4 v2 수정 (api_key RED팀 경로 연결 + 테스트 7건, 2689 passed, 95.97% cov) → 해제

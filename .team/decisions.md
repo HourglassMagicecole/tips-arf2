@@ -1577,3 +1577,88 @@
 - **리더 판정**: **Approved** — v2 수정(uuid 파일명 + 문서)이 간단하고 검증 완료, v3 재리뷰 불필요
 - **전체 리뷰 이력**: v1 CR(H:2,M:2,L:1) → 수용3+거부2 → v2 CR(H:1,M:2) → 수용2+거부1 → v2 수정 → 리더 Approved
 - **Story 3.4 완료** → 다음: Story 3.5
+
+### Story 3.5 — Step 1 완료 (SM 스토리 파일 생성 + 외부 리뷰) — 2026-03-01
+- **SM Agent**: Story 3.5 (평가 결과 대시보드, M2 Streamlit UI) 상세 파일 생성 — AC 3건, Task 12건
+- **외부 리뷰**: CR(M:2, L:1)
+  - 이슈 1 (M): "브라우저 새로고침" → "Streamlit re-run/session 내 유지"로 수정 → 수용
+  - 이슈 2 (M): read timeout 300s → 3660s (RED팀 3600s 기본 + 60s 여유) → 수용
+  - 이슈 3 (L): ORM 예시 Mapped 타입 불완전 → datetime | None으로 수정 → 수용
+- **3건 수용**, 리더 직접 수정 완료 → **리더 Approved**
+- **핵심 설계**: Plotly 차트(바/레이더), EvaluationRunRecord ORM, M2ApiClient, session_state m2_ 접두사, M3 전달 버튼(Story 3.6 대비)
+
+### Story 3.5 — Step 1.5 완료 (TEA ATDD 인수 테스트 생성) — 2026-03-01
+- **TEA Agent**: 인수 테스트 4파일 92건 생성
+  - test_story_3_5_evaluation_run_model.py (24건) — AC-2: ORM 모델, FK, 기본값, JSONB
+  - test_story_3_5_evaluation_ui.py (14건) — AC-1: 페이지 존재, session_state, 메트릭 카테고리, API 키 마스킹
+  - test_story_3_5_evaluation_dashboard.py (23건) — AC-3: Plotly 차트, 보안 요약, CSV/JSON, M3 전달
+  - test_story_3_5_api_endpoints.py (31건) — AC-1+3: M2ApiClient, 라우터, 스키마, DI, M2Service 확장
+- **RED 상태**: 60 FAILED + 23 PASSED + 8 SKIPPED + 13 ERROR (ImportError)
+- **기존 회귀**: 없음 (2471 passed)
+- **린트**: 통과
+- **AI-P1 적용**: session_state m2_ 접두사 충돌 검증 포함
+- **AI-P2 적용**: Mock autospec=True 사용
+
+### Story 3.5 — Step 2 완료 (Dev 구현) — 2026-03-02
+- **Dev Agent**: Task 12건 전부 완료 (ORM, API Client, 엔드포인트, Service, Streamlit UI, 차트, 테이블, 보안 섹션, CSV/JSON, M3 전달, 단위 테스트, 통합 테스트)
+- **품질 검사**: ruff 통과, 2679 passed, 95.92% cov (이전 95.74%)
+- **신규 테스트**: 118개 (단위 96 + 통합 17 + 인수 92에서 이전 포함)
+  - test_evaluation_run_model.py (34건): ORM 구조, FK, 기본값, nullable, 컬럼 타입, repr, re-export
+  - test_m2_service_evaluation_runs.py (20건): create/update/get/list CRUD + DI 메서드 존재
+  - test_m2_api_client.py (21건): HTTP 호출 11개 메서드 + 에러 처리 + 초기화 + timeout
+  - test_charts.py (21건): bar chart 색상 코딩 + radar chart 폐합 폴리곤 + 빈 입력
+  - test_api_m2_evaluation_runs.py (11건): POST/GET evaluation-runs, GET suites, APIResponse 형식
+  - test_api_m2_redteam.py (6건): POST redteam, 유효성 검증, 응답 형식
+- **기존 회귀**: 없음 (2 failed / 22 errors 는 Story 1.1 Docker + DB 통합 — 기존 이슈)
+- **자기 검증**: session_state m2_ 접두사(AI-P1), Mock autospec(AI-P2), DI 배선, 금지사항 10건 준수
+- **설계 결정**: _BaseApiClient 추출(M1/M2 공유), M2 read timeout 3660초, GET /suites 라우팅 순서, update_evaluation_run 자동 타임스탬프
+- **Dev 보고서**: `.team/reports/dev/3-5.md`
+- **리더 Spot Check 통과**: 보고서 수치 확인, 테스트 118건 재실행 PASS
+- **다음**: Step 2.5 TEA 테스트 품질 검토
+
+### Story 3.5 — Step 2.5 완료 (TEA 테스트 품질 검토) — 2026-03-02
+- **TEA 판정**: Approve with Comments (91/100, A)
+- **AC 커버리지**: 3/3 AC 모든 Then/And 절 커버됨
+- **P0 (Critical)**: 없음
+- **P1 (High) 3건** (-6점):
+  1. httpx.Client Mock에 autospec=True 미사용 (AI-P2 부분 미준수)
+  2. M2Service 단위 테스트 AsyncSession Mock에 spec 미사용
+  3. 통합 테스트 AsyncSession Mock에도 spec 미사용
+- **P2 (Medium) 3건** (-3점): 파일 기반 검증 false positive 가능성, 인수/단위 중복, 바 차트 색상 분기 불완전
+- **AI-P1 (session_state)**: 준수 — m2_ 접두사, 키 충돌 테스트 포함
+- **AI-P2 (Mock autospec)**: 부분 준수 — StorageAdapter/PromptfooAdapter는 autospec, httpx/AsyncSession은 미적용
+- **DI 배선 검증**: 충분 (6가지 항목 PASS)
+- **TEA 보고서**: `.team/reports/tea/3-5_review.md`
+- **AI-C2 충족**: 목표 90+ → 실제 91
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 3.5 — Step 3 외부 코드 리뷰 결과 (Changes Requested, H:3 M:2) — 2026-03-02
+- **Codex 판정**: Changes Requested
+- **이슈 1 (H)**: eval_data["results"] 참조하지만 EvaluationResponse에 results 필드 없음 → **수용**: evaluate 응답에 개별 case results 포함 필요
+- **이슈 2 (H)**: Agent API 키가 test_agent_connection에 사용 안 됨 → **수용**: Authorization 헤더 추가
+- **이슈 3 (H)**: RED팀 실행에 API 키 미포함 → **수용**: request payload에 api_key 포함
+- **이슈 4 (M)**: update_evaluation_run 부분 업데이트 시 카운트 0으로 덮어쓸 위험 → **수용**: None 기본값 + 조건부 할당
+- **이슈 5 (M)**: Suite/Experiment 선택 해제 시 이전 값 남음 → **수용**: else절로 None 초기화
+- **5건 전부 수용** → Step 4 병렬 수정 진행
+- **병렬 배치**: Dev A (이슈 2+4: modules/m2/service.py) + Dev B (이슈 1+3+5: frontend + schemas + API)
+
+### Story 3.5 — Step 4 v1 수정 완료 — 2026-03-02
+- **Dev A**: 이슈 2(test_agent_connection Authorization 헤더) + 이슈 4(update_evaluation_run None 기본값) — service.py 수정, 테스트 3건 추가
+- **Dev B**: 이슈 1(EvaluationResponse results 필드 + evaluator _build_case_results) + 이슈 3(RedTeamRequest api_key) + 이슈 5(selectbox else None 초기화) — schemas.py, evaluator.py, frontend 수정
+- **통합 검증**: 2682 passed, 96% cov, ruff passed — 회귀 없음
+- **다음**: v1 재리뷰 요청
+
+### Story 3.5 — Step 4 v2 리뷰 결과 (Changes Requested, H:1 M:1) — 2026-03-02
+- **이슈 1 (H)**: api_key가 RED팀 실행 경로에 전달 안 됨 — redteam.py→promptfoo_adapter.py 체인 미연결 → **수용**: 전체 경로에 api_key 전달
+- **이슈 2 (M)**: api_key 전달 + evaluate results 검증 테스트 부족 → **수용**: 통합 테스트 보강
+- **기존 이슈 확인 상태**: 이슈 1(results)=부분확인, 이슈 2(auth)=확인, 이슈 3(api_key)=미해결, 이슈 4(partial update)=확인, 이슈 5(deselect)=확인
+- **Dev 배치**: 단일 Dev (redteam.py + promptfoo_adapter.py + api/m2.py + 테스트)
+
+### Story 3.5 — Step 4 v2 수정 완료 + 리더 Approved — 2026-03-02
+- **Dev**: api_key RED팀 실행 경로 전체 연결 — `core/adapters/promptfoo_adapter.py`에 api_key param + Authorization Bearer 헤더, `modules/m2/redteam.py`에서 `api_key=request.api_key` 전달
+- **회귀 방지 테스트 7건 추가**: promptfoo_adapter 2건, m2_redteam 2건, integration/api_m2_redteam 2건, integration/api_m2 evaluate results 1건
+- **통합 검증**: 2689 passed, 95.97% cov, ruff passed — 회귀 없음
+- **리더 판정**: **Approved** — v2 수정(api_key 경로 연결 2파일 + 테스트 7건)이 간단하고 검증 완료, v3 재리뷰 불필요
+- **전체 리뷰 이력**: v1 CR(H:3,M:2) → 5건 수용 → v1 수정 → v2 CR(H:1,M:1) → 2건 수용 → v2 수정 → 리더 Approved
+- **Story 3.5 최종 결과**: AC 3/3 Complete, TEA 91/100 A, 인수 92/92, 전체 2689 passed, 95.97% cov
+- **Story 3.5 완료** → 다음: Story 3.6
