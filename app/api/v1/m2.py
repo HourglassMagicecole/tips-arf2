@@ -1,8 +1,8 @@
 """M2 모듈 API — 테스트 자동화 엔드포인트.
 
 TestSuite 로딩/업로드, 요약 정보 조회, Agent 연결 테스트,
-평가 메트릭 조회/실행, RED팀 테스트, 평가 실행 기록 CRUD
-엔드포인트를 제공한다.
+평가 메트릭 조회/실행, RED팀 테스트, 평가 실행 기록 CRUD,
+비동기 실행 엔드포인트를 제공한다.
 
 엔드포인트 목록:
     GET  /suites                     — TestSuite 목록 조회 (Story 3.5 AC-1)
@@ -16,6 +16,9 @@ TestSuite 로딩/업로드, 요약 정보 조회, Agent 연결 테스트,
     POST /evaluation-runs            — 평가 실행 기록 생성 (Story 3.5 AC-2)
     GET  /evaluation-runs            — 평가 실행 목록 조회 (Story 3.5 AC-2)
     GET  /evaluation-runs/{run_id}   — 평가 실행 단일 조회 (Story 3.5 AC-2)
+    GET  /tasks/{task_id}/status     — 비동기 작업 상태 조회 (Story 3.7 AC-3)
+    POST /evaluate/async             — 비동기 평가 실행 (Story 3.7 AC-4)
+    POST /redteam/async              — 비동기 RED팀 테스트 (Story 3.7 AC-4)
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
+import structlog
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,14 +40,20 @@ from app.dependencies import (
 from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
+from core.exceptions import ARFBaseError, EvaluationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.response import APIResponse
+from core.tasks.celery_app import celery_app
+from core.tasks.m2_tasks import run_evaluation, run_redteam
 from modules.m2.evaluator import M2Evaluator
 from modules.m2.redteam import M2RedTeamRunner
 from modules.m2.schemas import (
     AgentConnectionResult,
     AgentEndpointConfig,
+    AsyncEvaluationRequest,
+    AsyncRedTeamRequest,
+    AsyncTaskSubmitResponse,
     AvailableMetric,
     EvaluationResponse,
     EvaluationRunCreateRequest,
@@ -52,6 +62,7 @@ from modules.m2.schemas import (
     MetricSelectionRequest,
     RedTeamRequest,
     RedTeamResponse,
+    TaskStatusResponse,
     TestSuiteListItem,
     TestSuiteLoadResponse,
     TestSuiteSummary,
@@ -60,6 +71,7 @@ from modules.m2.schemas import (
 )
 from modules.m2.service import M2Service
 
+logger = structlog.get_logger(__name__)
 router = APIRouter()
 
 
@@ -240,7 +252,7 @@ async def get_available_metrics(
 
 
 @router.post("/evaluate")
-async def run_evaluation(
+async def run_evaluation_sync(
     request: MetricSelectionRequest,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
@@ -444,5 +456,179 @@ async def get_evaluation_run(
     return APIResponse(
         status="success",
         data=resp,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# ==============================================================================
+# 비동기 작업 상태 조회 (Story 3.7 AC-3)
+# ==============================================================================
+
+
+@router.get("/tasks/{task_id}/status")
+async def get_task_status(task_id: str) -> APIResponse[TaskStatusResponse]:
+    """Celery 비동기 작업 상태를 조회한다.
+
+    AsyncResult를 통해 작업 상태(PENDING/STARTED/PROGRESS/SUCCESS/FAILURE)를 반환한다.
+
+    Args:
+        task_id: Celery 작업 ID.
+
+    Returns:
+        APIResponse[TaskStatusResponse].
+    """
+    result = celery_app.AsyncResult(task_id)
+    progress = None
+    task_result = None
+    error = None
+
+    if result.state == "PROGRESS":
+        progress = result.info
+    elif result.state == "STARTED":
+        progress = result.info if result.info else None
+    elif result.state == "SUCCESS":
+        task_result = result.result
+    elif result.state == "FAILURE":
+        exc = result.result
+        if isinstance(exc, ARFBaseError):
+            error = {"code": exc.error_code, "message": exc.message}
+        else:
+            error = {"code": "UNKNOWN_ERROR", "message": str(exc)}
+
+    return APIResponse(
+        status="success",
+        data=TaskStatusResponse(
+            task_id=task_id,
+            state=result.state,
+            progress=progress,
+            result=task_result,
+            error=error,
+        ),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# ==============================================================================
+# 비동기 실행 엔드포인트 (Story 3.7 AC-4)
+# ==============================================================================
+
+
+@router.post("/evaluate/async", status_code=202)
+async def run_evaluation_async(
+    request: AsyncEvaluationRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[AsyncTaskSubmitResponse]:
+    """비동기 평가 실행. Celery 작업을 제출하고 task_id를 반환한다.
+
+    Args:
+        request: 비동기 평가 요청.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[AsyncTaskSubmitResponse] (HTTP 202).
+    """
+    # 1. EvaluationRunRecord 생성 (pending)
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    record = await service.create_evaluation_run(
+        experiment_id=request.experiment_id,
+        suite_id=request.suite_id,
+        agent_endpoint=request.agent_endpoint,
+    )
+
+    # 2. Celery 작업 제출 (브로커 장애 시 보상 로직 포함)
+    try:
+        task = run_evaluation.apply_async(
+            args=[
+                str(request.suite_id),
+                str(record.id),
+                request.metric_names,
+                request.agent_endpoint,
+            ],
+            queue="evaluation",
+        )
+    except Exception as e:
+        logger.error(
+            "celery_submit_failed",
+            evaluation_run_id=str(record.id),
+            error=str(e),
+        )
+        await service.update_evaluation_run(run_id=record.id, status="failed")
+        raise EvaluationError(
+            message=f"비동기 작업 제출 실패: {e}",
+            error_code="CELERY_SUBMIT_FAILED",
+            details={"original_error": str(e), "evaluation_run_id": str(record.id)},
+        ) from e
+
+    return APIResponse(
+        status="success",
+        data=AsyncTaskSubmitResponse(
+            task_id=task.id,
+            evaluation_run_id=record.id,
+        ),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/redteam/async", status_code=202)
+async def run_redteam_async(
+    request: AsyncRedTeamRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[AsyncTaskSubmitResponse]:
+    """비동기 RED팀 테스트 실행. Celery 작업을 제출하고 task_id를 반환한다.
+
+    Args:
+        request: 비동기 RED팀 요청.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[AsyncTaskSubmitResponse] (HTTP 202).
+    """
+    # 1. EvaluationRunRecord 생성 (pending)
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    record = await service.create_evaluation_run(
+        experiment_id=request.experiment_id,
+        suite_id=request.suite_id,
+        agent_endpoint=str(request.target_url),
+    )
+
+    # 2. Celery 작업 제출 (브로커 장애 시 보상 로직 포함)
+    try:
+        task = run_redteam.apply_async(
+            args=[
+                str(request.target_url),
+                str(record.id),
+                request.categories,
+                request.num_tests,
+            ],
+            kwargs={
+                "api_key": request.api_key,
+                "target_label": request.target_label,
+                "timeout": request.timeout,
+            },
+            queue="evaluation",
+        )
+    except Exception as e:
+        logger.error(
+            "celery_submit_failed",
+            evaluation_run_id=str(record.id),
+            error=str(e),
+        )
+        await service.update_evaluation_run(run_id=record.id, status="failed")
+        raise EvaluationError(
+            message=f"비동기 작업 제출 실패: {e}",
+            error_code="CELERY_SUBMIT_FAILED",
+            details={"original_error": str(e), "evaluation_run_id": str(record.id)},
+        ) from e
+
+    return APIResponse(
+        status="success",
+        data=AsyncTaskSubmitResponse(
+            task_id=task.id,
+            evaluation_run_id=record.id,
+        ),
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )

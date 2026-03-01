@@ -278,3 +278,175 @@ class TestResponseSchemas:
             total_cases=3,
         )
         assert resp.total_cases == 3
+
+
+# ==============================================================================
+# Story 3.7 비동기 스키마
+# ==============================================================================
+
+
+class TestTaskStatusResponseSchema:
+    """TaskStatusResponse 스키마 테스트."""
+
+    def test_valid_creation(self):
+        """모든 필드로 정상 생성."""
+        from modules.m2.schemas import TaskStatusResponse
+
+        resp = TaskStatusResponse(
+            task_id="celery-task-123",
+            state="PROGRESS",
+            progress={"step": "evaluating", "completed": 3, "total": 10},
+        )
+        assert resp.task_id == "celery-task-123"
+        assert resp.state == "PROGRESS"
+        assert resp.progress["completed"] == 3
+
+    def test_optional_fields_default_none(self):
+        """progress, result, error가 기본값 None이다."""
+        from modules.m2.schemas import TaskStatusResponse
+
+        resp = TaskStatusResponse(task_id="test", state="PENDING")
+        assert resp.progress is None
+        assert resp.result is None
+        assert resp.error is None
+
+    def test_failure_with_error(self):
+        """FAILURE 상태에서 error 정보를 담을 수 있다."""
+        from modules.m2.schemas import TaskStatusResponse
+
+        resp = TaskStatusResponse(
+            task_id="fail-task",
+            state="FAILURE",
+            error={"code": "EVAL_FAILED", "message": "평가 실패"},
+        )
+        assert resp.error["code"] == "EVAL_FAILED"
+
+
+class TestAsyncTaskSubmitResponseSchema:
+    """AsyncTaskSubmitResponse 스키마 테스트."""
+
+    def test_valid_creation(self):
+        """task_id, evaluation_run_id로 정상 생성."""
+        from modules.m2.schemas import AsyncTaskSubmitResponse
+
+        resp = AsyncTaskSubmitResponse(
+            task_id="celery-123",
+            evaluation_run_id=uuid4(),
+        )
+        assert resp.task_id == "celery-123"
+        assert resp.status == "submitted"
+
+    def test_missing_task_id_raises(self):
+        """task_id 누락 시 ValidationError."""
+        from modules.m2.schemas import AsyncTaskSubmitResponse
+
+        with pytest.raises(ValidationError):
+            AsyncTaskSubmitResponse(evaluation_run_id=uuid4())
+
+
+class TestAsyncEvaluationRequestSchema:
+    """AsyncEvaluationRequest 스키마 테스트."""
+
+    def test_valid_creation(self):
+        """유효한 요청 정상 생성."""
+        from modules.m2.schemas import AsyncEvaluationRequest
+
+        req = AsyncEvaluationRequest(
+            experiment_id=uuid4(),
+            suite_id=uuid4(),
+            metric_names=["context_precision", "context_recall"],
+            agent_endpoint="http://agent:8080/predict",
+        )
+        assert len(req.metric_names) == 2
+
+    def test_empty_metric_names_raises(self):
+        """metric_names 빈 리스트 시 ValidationError."""
+        from modules.m2.schemas import AsyncEvaluationRequest
+
+        with pytest.raises(ValidationError):
+            AsyncEvaluationRequest(
+                experiment_id=uuid4(),
+                suite_id=uuid4(),
+                metric_names=[],
+            )
+
+    def test_default_agent_endpoint(self):
+        """agent_endpoint 기본값이 'async'이다."""
+        from modules.m2.schemas import AsyncEvaluationRequest
+
+        req = AsyncEvaluationRequest(
+            experiment_id=uuid4(),
+            suite_id=uuid4(),
+            metric_names=["context_precision"],
+        )
+        assert req.agent_endpoint == "async"
+
+
+class TestAsyncRedTeamRequestSchema:
+    """AsyncRedTeamRequest 스키마 테스트."""
+
+    def test_valid_creation(self):
+        """유효한 요청 정상 생성."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        req = AsyncRedTeamRequest(
+            experiment_id=uuid4(),
+            suite_id=uuid4(),
+            target_url="http://agent:8080/predict",
+            categories=["pii", "jailbreak"],
+            num_tests=10,
+        )
+        assert len(req.categories) == 2
+        assert req.num_tests == 10
+
+    def test_empty_categories_raises(self):
+        """categories 빈 리스트 시 ValidationError."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        with pytest.raises(ValidationError):
+            AsyncRedTeamRequest(
+                experiment_id=uuid4(),
+                suite_id=uuid4(),
+                target_url="http://agent:8080/predict",
+                categories=[],
+            )
+
+    def test_num_tests_range(self):
+        """num_tests는 1~100 범위여야 한다."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        with pytest.raises(ValidationError):
+            AsyncRedTeamRequest(
+                experiment_id=uuid4(),
+                suite_id=uuid4(),
+                target_url="http://agent:8080/predict",
+                categories=["pii"],
+                num_tests=0,
+            )
+
+    def test_timeout_range(self):
+        """timeout은 60~86400 범위여야 한다."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        with pytest.raises(ValidationError):
+            AsyncRedTeamRequest(
+                experiment_id=uuid4(),
+                suite_id=uuid4(),
+                target_url="http://agent:8080/predict",
+                categories=["pii"],
+                timeout=10,
+            )
+
+    def test_defaults(self):
+        """기본값: num_tests=5, timeout=3600, target_label='test-agent'."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        req = AsyncRedTeamRequest(
+            experiment_id=uuid4(),
+            suite_id=uuid4(),
+            target_url="http://agent:8080/predict",
+            categories=["pii"],
+        )
+        assert req.num_tests == 5
+        assert req.timeout == 3600
+        assert req.target_label == "test-agent"

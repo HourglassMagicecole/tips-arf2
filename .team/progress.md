@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 |
 | Epic | Epic 3 (M2 테스트 자동화 모듈) |
-| Story | Story 3.6 (M3로 결과 자동 전달 API) |
-| Step | Story 3.7 준비 |
+| Story | Epic 3 완료 단계 |
+| Step | Epic 3 완료 단계 (Step A-1 통합 테스트) |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 3.6 완료 (AC 4/4, TEA 93/100, 30/30 인수, 리더 Approved), Story 3.7 착수 |
-| 다음 액션 | SM에게 Story 3.7 상세 파일 생성 지시 |
+| 상태 | Story 3.7 Approved — Epic 3 마지막 P0 Story 완료 |
+| 다음 액션 | Epic 3 완료: Step A-1 (통합 테스트) → A-2 (외부 서비스) → B (Smoke) → C (추적성) → D (회고) |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -259,3 +259,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (C:2,H:1,M:2), 수용 2건(이슈3 문서+이슈4 코드)+거부 3건 → Step 4 수정 — 2026-03-02
 - [x] Step 4: v1 수정 (이슈3 문서 정정 + 이슈4 warning 로그) → 30/30 PASS → 리더 Approved — 2026-03-02
 - [x] **Story 3.6 완료 (done)** — AC 4/4, TEA 93/100, 2719 passed, 95.92% cov — 2026-03-02
+
+#### Story 3.7: M2 테스트 실행 비동기 처리
+- [x] Step 1: SM 스토리 파일 생성 (AC 5건, Task 7건) → 외부 리뷰 CR(H:4,M:6) → 6건 수용 → SM 수정 → 리더 Approved — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 (77개 테스트, 3파일, RED 확인) — 2026-03-02
+- [x] Step 2: Dev 구현 (Task 7/7, 인수 77/77, 2707 passed, 91.01% cov, Spot Check 통과) — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 (88/100 A-, Approve with Comments, AC 5/5 FULL) — 2026-03-02
+- [x] Step 3: 외부 코드 리뷰 — CR (C:1,H:2,M:1,L:1), 수용 4건+부분 수용 1건 → Step 4 수정 — 2026-03-02
+- [x] Step 4: 코드 리뷰 수정 — v1→v2→v3→v4→v5 (5라운드). 주요 수정: autoretry 내부/외부 수정, on_failure 콜백, PromptfooError 전용 분기, 인수 테스트 RuntimeWarning 수정. 2845 passed, 91% cov — 리더 Approved — 2026-03-02
+- [x] **Story 3.7 완료 (done)** — 2026-03-02

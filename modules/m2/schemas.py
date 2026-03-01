@@ -415,6 +415,87 @@ class EvaluationRunCreateRequest(BaseModel):
 # ==============================================================================
 
 
+# ==============================================================================
+# Story 3.7: 비동기 작업 스키마
+# ==============================================================================
+
+
+class TaskStatusResponse(BaseModel):
+    """Celery 작업 상태 조회 응답.
+
+    Attributes:
+        task_id: Celery 작업 ID.
+        state: 작업 상태 (PENDING, STARTED, PROGRESS, SUCCESS, FAILURE, RETRY).
+        progress: 진행률 메타데이터 (PROGRESS 상태일 때).
+        result: 작업 결과 (SUCCESS 상태일 때).
+        error: 에러 정보 (FAILURE 상태일 때).
+    """
+
+    task_id: str
+    state: str
+    progress: dict | None = None
+    result: dict | None = None
+    error: dict | None = None
+
+
+class AsyncTaskSubmitResponse(BaseModel):
+    """비동기 작업 제출 응답.
+
+    Attributes:
+        task_id: Celery 작업 ID.
+        evaluation_run_id: 생성된 평가 실행 기록 UUID.
+        status: 작업 상태 (기본: "submitted").
+    """
+
+    task_id: str
+    evaluation_run_id: UUID
+    status: str = "submitted"
+
+
+class AsyncEvaluationRequest(BaseModel):
+    """비동기 평가 실행 요청.
+
+    MetricSelectionRequest에 experiment_id를 추가한 버전.
+
+    Attributes:
+        experiment_id: 실험 UUID.
+        suite_id: 평가 대상 TestSuite UUID.
+        metric_names: 선택한 메트릭 이름 목록 (최소 1개).
+        agent_endpoint: 평가 대상 Agent URL.
+    """
+
+    experiment_id: UUID
+    suite_id: UUID
+    metric_names: list[str] = Field(..., min_length=1)
+    agent_endpoint: str = Field(default="async", description="평가 대상 Agent URL")
+
+
+class AsyncRedTeamRequest(BaseModel):
+    """비동기 RED팀 테스트 요청.
+
+    RedTeamRequest에 experiment_id와 suite_id를 추가한 버전.
+
+    Attributes:
+        experiment_id: 실험 UUID.
+        suite_id: TestSuite UUID.
+        target_url: 테스트 대상 Agent URL.
+        api_key: Agent API 키 (선택).
+        target_label: Agent 식별 레이블.
+        categories: 테스트 카테고리 목록 (최소 1개).
+        num_tests: 카테고리당 테스트 수.
+        timeout: 실행 타임아웃 초.
+    """
+
+    experiment_id: UUID
+    suite_id: UUID
+    target_url: HttpUrl
+    api_key: str | None = Field(default=None)
+    target_label: str = Field(default="test-agent", max_length=100)
+    categories: list[str] = Field(..., min_length=1)
+    num_tests: int = Field(default=5, ge=1, le=100)
+    timeout: int = Field(default=3600, ge=60, le=86400)
+
+
 class TransferResultsRequest(BaseModel):
     """M2→M3 평가 결과 전달 요청.
 

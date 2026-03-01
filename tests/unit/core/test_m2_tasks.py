@@ -1,0 +1,546 @@
+"""core/tasks/m2_tasks.py 단위 테스트.
+
+run_evaluation, run_redteam Celery 작업 및 _init_worker_deps 헬퍼 테스트.
+외부 의존성(DB, S3, RAGAS, Promptfoo, asyncio)은 Mock으로 대체한다.
+"""
+
+import inspect
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from core.exceptions import (
+    ARFBaseError,
+    EvaluationError,
+    PromptfooExecutionError,
+    PromptfooTimeoutError,
+    RedTeamError,
+)
+from core.tasks.celery_app import celery_app
+
+
+def _make_mock_asyncio_run(return_value):
+    """asyncio.run Mock 생성 — 코루틴을 close()하여 RuntimeWarning 방지.
+
+    asyncio.run 자체를 Mock하면 _async_run_* 코루틴이 await되지 않아
+    'coroutine was never awaited' RuntimeWarning이 발생한다.
+    이 헬퍼는 코루틴을 받으면 close() 후 반환값을 리턴한다.
+    """
+
+    def mock_run(coro, *args, **kwargs):
+        if hasattr(coro, "close"):
+            coro.close()
+        return return_value
+
+    return mock_run
+
+
+def _make_mock_asyncio_run_error(error):
+    """asyncio.run Mock 생성 (에러 발생) — 코루틴을 close()하여 RuntimeWarning 방지."""
+
+    def mock_run(coro, *args, **kwargs):
+        if hasattr(coro, "close"):
+            coro.close()
+        raise error
+
+    return mock_run
+
+
+# ==============================================================================
+# _init_worker_deps 헬퍼
+# ==============================================================================
+
+
+class TestInitWorkerDeps:
+    """_init_worker_deps 헬퍼 함수 단위 테스트."""
+
+    def test_exists_and_callable(self):
+        """_init_worker_deps가 callable이다."""
+        from core.tasks.m2_tasks import _init_worker_deps
+
+        assert callable(_init_worker_deps)
+
+    def test_no_parameters(self):
+        """_init_worker_deps에 파라미터가 없다 (os.getenv로 설정 가져옴)."""
+        from core.tasks.m2_tasks import _init_worker_deps
+
+        sig = inspect.signature(_init_worker_deps)
+        assert len(sig.parameters) == 0
+
+
+# ==============================================================================
+# run_evaluation 작업 속성
+# ==============================================================================
+
+
+class TestRunEvaluationAttributes:
+    """run_evaluation Celery 작업 속성 단위 테스트."""
+
+    def test_task_name(self):
+        """작업명이 'm2.evaluate'이다."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        assert run_evaluation.name == "m2.evaluate"
+
+    def test_max_retries(self):
+        """max_retries가 3이다."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        assert run_evaluation.max_retries == 3
+
+    def test_autoretry_for_connection_error(self):
+        """autoretry_for에 ConnectionError 포함."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        assert ConnectionError in run_evaluation.autoretry_for
+
+    def test_autoretry_for_timeout_error(self):
+        """autoretry_for에 TimeoutError 포함."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        assert TimeoutError in run_evaluation.autoretry_for
+
+    def test_retry_backoff_enabled(self):
+        """retry_backoff=True."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        assert run_evaluation.retry_backoff is True
+
+    def test_retry_backoff_max(self):
+        """retry_backoff_max=600."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        assert run_evaluation.retry_backoff_max == 600
+
+    def test_retry_jitter(self):
+        """retry_jitter=True."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        assert run_evaluation.retry_jitter is True
+
+    def test_registered_in_celery(self):
+        """celery_app.tasks에 등록되어 있다."""
+        from core.tasks.m2_tasks import run_evaluation  # noqa: F401
+
+        assert "m2.evaluate" in celery_app.tasks
+
+
+# ==============================================================================
+# run_evaluation 실행 흐름
+# ==============================================================================
+
+
+class TestRunEvaluationExecution:
+    """run_evaluation 실행 흐름 단위 테스트."""
+
+    SUITE_ID = "550e8400-e29b-41d4-a716-446655440001"
+    EVAL_RUN_ID = "550e8400-e29b-41d4-a716-446655440002"
+    METRIC_NAMES = ["context_precision"]
+    AGENT_ENDPOINT = "http://agent:8080/predict"
+
+    def _mock_deps(self):
+        """Mock 의존성 5-tuple 반환."""
+        from core.adapters.promptfoo_adapter import PromptfooAdapter
+        from core.adapters.ragas_adapter import RAGASAdapter
+        from core.adapters.storage_adapter import StorageAdapter
+        from core.middleware.cost_tracker import LLMCostTracker
+
+        return (
+            MagicMock(),  # session_factory
+            MagicMock(spec=StorageAdapter),
+            MagicMock(spec=RAGASAdapter),
+            MagicMock(spec=PromptfooAdapter),
+            MagicMock(spec=LLMCostTracker),
+        )
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_returns_result_on_success(self, mock_asyncio, mock_init_deps):
+        """정상 완료 시 결과 dict를 반환한다."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        expected = {"status": "completed", "evaluation_run_id": self.EVAL_RUN_ID}
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run(expected)
+
+        with patch.object(run_evaluation, "update_state"):
+            result = run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
+
+        assert result == expected
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_updates_progress_on_start(self, mock_asyncio, mock_init_deps):
+        """시작 시 PROGRESS 상태로 업데이트한다."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run({"status": "completed"})
+
+        with patch.object(run_evaluation, "update_state") as mock_update:
+            run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
+
+        mock_update.assert_called()
+        first_call = mock_update.call_args_list[0]
+        assert first_call.kwargs.get("state") == "PROGRESS"
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_propagates_evaluation_error(self, mock_asyncio, mock_init_deps):
+        """EvaluationError는 그대로 전파한다."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        error = EvaluationError(message="평가 실패", error_code="EVAL_FAILED", details={})
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+
+        with patch.object(run_evaluation, "update_state"), pytest.raises(EvaluationError):
+            run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_wraps_unexpected_error(self, mock_asyncio, mock_init_deps):
+        """예상치 못한 에러는 EvaluationError로 래핑한다."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(RuntimeError("unexpected"))
+
+        with patch.object(run_evaluation, "update_state"), pytest.raises(EvaluationError) as exc_info:
+            run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
+
+        assert "unexpected" in exc_info.value.message
+        assert isinstance(exc_info.value.__cause__, RuntimeError)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_connection_error_not_wrapped(self, mock_asyncio, mock_init_deps):
+        """ConnectionError는 EvaluationError로 래핑하지 않고 그대로 전파한다 (autoretry_for 활성화)."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(ConnectionError("connection lost"))
+
+        with patch.object(run_evaluation, "update_state"), pytest.raises(ConnectionError):
+            run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_timeout_error_not_wrapped(self, mock_asyncio, mock_init_deps):
+        """TimeoutError는 EvaluationError로 래핑하지 않고 그대로 전파한다 (autoretry_for 활성화)."""
+        from core.tasks.m2_tasks import run_evaluation
+
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(TimeoutError("timed out"))
+
+        with patch.object(run_evaluation, "update_state"), pytest.raises(TimeoutError):
+            run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
+
+
+# ==============================================================================
+# run_redteam 작업 속성
+# ==============================================================================
+
+
+class TestRunRedteamAttributes:
+    """run_redteam Celery 작업 속성 단위 테스트."""
+
+    def test_task_name(self):
+        """작업명이 'm2.redteam'이다."""
+        from core.tasks.m2_tasks import run_redteam
+
+        assert run_redteam.name == "m2.redteam"
+
+    def test_max_retries(self):
+        """max_retries가 3이다."""
+        from core.tasks.m2_tasks import run_redteam
+
+        assert run_redteam.max_retries == 3
+
+    def test_autoretry_for_connection_error(self):
+        """autoretry_for에 ConnectionError 포함."""
+        from core.tasks.m2_tasks import run_redteam
+
+        assert ConnectionError in run_redteam.autoretry_for
+
+    def test_autoretry_for_timeout_error(self):
+        """autoretry_for에 TimeoutError 포함."""
+        from core.tasks.m2_tasks import run_redteam
+
+        assert TimeoutError in run_redteam.autoretry_for
+
+    def test_retry_backoff_enabled(self):
+        """retry_backoff=True."""
+        from core.tasks.m2_tasks import run_redteam
+
+        assert run_redteam.retry_backoff is True
+
+    def test_retry_jitter(self):
+        """retry_jitter=True."""
+        from core.tasks.m2_tasks import run_redteam
+
+        assert run_redteam.retry_jitter is True
+
+    def test_registered_in_celery(self):
+        """celery_app.tasks에 등록되어 있다."""
+        from core.tasks.m2_tasks import run_redteam  # noqa: F401
+
+        assert "m2.redteam" in celery_app.tasks
+
+
+# ==============================================================================
+# run_redteam 실행 흐름
+# ==============================================================================
+
+
+class TestRunRedteamExecution:
+    """run_redteam 실행 흐름 단위 테스트."""
+
+    TARGET_URL = "http://agent:8080/predict"
+    EVAL_RUN_ID = "660e8400-e29b-41d4-a716-446655440003"
+    CATEGORIES = ["pii", "jailbreak"]
+    NUM_TESTS = 5
+
+    def _mock_deps(self):
+        """Mock 의존성 5-tuple 반환."""
+        from core.adapters.promptfoo_adapter import PromptfooAdapter
+        from core.adapters.ragas_adapter import RAGASAdapter
+        from core.adapters.storage_adapter import StorageAdapter
+        from core.middleware.cost_tracker import LLMCostTracker
+
+        return (
+            MagicMock(),
+            MagicMock(spec=StorageAdapter),
+            MagicMock(spec=RAGASAdapter),
+            MagicMock(spec=PromptfooAdapter),
+            MagicMock(spec=LLMCostTracker),
+        )
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_returns_result_on_success(self, mock_asyncio, mock_init_deps):
+        """정상 완료 시 결과 dict를 반환한다."""
+        from core.tasks.m2_tasks import run_redteam
+
+        expected = {"status": "completed"}
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run(expected)
+
+        with patch.object(run_redteam, "update_state"):
+            result = run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
+
+        assert result == expected
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_propagates_redteam_error(self, mock_asyncio, mock_init_deps):
+        """RedTeamError는 그대로 전파한다."""
+        from core.tasks.m2_tasks import run_redteam
+
+        error = RedTeamError(message="RED팀 실패", error_code="REDTEAM_FAILED", details={})
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+
+        with patch.object(run_redteam, "update_state"), pytest.raises(RedTeamError):
+            run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_wraps_unexpected_error(self, mock_asyncio, mock_init_deps):
+        """예상치 못한 에러는 ARFBaseError 하위로 래핑한다."""
+        from core.tasks.m2_tasks import run_redteam
+
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(RuntimeError("unexpected redteam"))
+
+        with patch.object(run_redteam, "update_state"), pytest.raises(ARFBaseError):
+            run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_connection_error_not_wrapped(self, mock_asyncio, mock_init_deps):
+        """ConnectionError는 RedTeamError로 래핑하지 않고 그대로 전파한다 (autoretry_for 활성화)."""
+        from core.tasks.m2_tasks import run_redteam
+
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(ConnectionError("connection lost"))
+
+        with patch.object(run_redteam, "update_state"), pytest.raises(ConnectionError):
+            run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_timeout_error_not_wrapped(self, mock_asyncio, mock_init_deps):
+        """TimeoutError는 RedTeamError로 래핑하지 않고 그대로 전파한다 (autoretry_for 활성화)."""
+        from core.tasks.m2_tasks import run_redteam
+
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(TimeoutError("timed out"))
+
+        with patch.object(run_redteam, "update_state"), pytest.raises(TimeoutError):
+            run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_promptfoo_execution_error_not_wrapped(self, mock_asyncio, mock_init_deps):
+        """PromptfooExecutionError는 RedTeamError로 래핑하지 않고 그대로 전파한다."""
+        from core.tasks.m2_tasks import run_redteam
+
+        error = PromptfooExecutionError(
+            message="Promptfoo CLI 실행 실패",
+            error_code="PROMPTFOO_EXEC_FAILED",
+            details={"exit_code": 1},
+        )
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+
+        with patch.object(run_redteam, "update_state"), pytest.raises(PromptfooExecutionError) as exc_info:
+            run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
+
+        # 원래 예외 타입 보존 확인 — RedTeamError로 래핑되지 않음
+        assert exc_info.value is error
+        assert exc_info.value.error_code == "PROMPTFOO_EXEC_FAILED"
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.asyncio")
+    def test_promptfoo_timeout_error_not_wrapped(self, mock_asyncio, mock_init_deps):
+        """PromptfooTimeoutError는 RedTeamError로 래핑하지 않고 그대로 전파한다."""
+        from core.tasks.m2_tasks import run_redteam
+
+        error = PromptfooTimeoutError(
+            message="Promptfoo CLI 타임아웃",
+            error_code="PROMPTFOO_TIMEOUT",
+            details={"timeout": 3600},
+        )
+        mock_init_deps.return_value = self._mock_deps()
+        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+
+        with patch.object(run_redteam, "update_state"), pytest.raises(PromptfooTimeoutError) as exc_info:
+            run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
+
+        # 원래 예외 타입 보존 확인 — RedTeamError로 래핑되지 않음
+        assert exc_info.value is error
+        assert exc_info.value.error_code == "PROMPTFOO_TIMEOUT"
+
+
+# ==============================================================================
+# _M2TaskBase on_failure 콜백
+# ==============================================================================
+
+
+class TestM2TaskBaseOnFailure:
+    """_M2TaskBase.on_failure 콜백 단위 테스트."""
+
+    EVAL_RUN_ID = "770e8400-e29b-41d4-a716-446655440004"
+
+    def _mock_deps(self):
+        """Mock 의존성 5-tuple 반환."""
+        from core.adapters.promptfoo_adapter import PromptfooAdapter
+        from core.adapters.ragas_adapter import RAGASAdapter
+        from core.adapters.storage_adapter import StorageAdapter
+        from core.middleware.cost_tracker import LLMCostTracker
+
+        return (
+            MagicMock(),  # session_factory
+            MagicMock(spec=StorageAdapter),
+            MagicMock(spec=RAGASAdapter),
+            MagicMock(spec=PromptfooAdapter),
+            MagicMock(spec=LLMCostTracker),
+        )
+
+    def test_on_failure_exists(self):
+        """_M2TaskBase 클래스에 on_failure 메서드가 정의되어 있다."""
+        from core.tasks.m2_tasks import _M2TaskBase
+
+        assert hasattr(_M2TaskBase, "on_failure")
+        assert callable(_M2TaskBase.on_failure)
+
+    def test_run_evaluation_uses_m2_task_base(self):
+        """run_evaluation 작업이 _M2TaskBase를 base로 사용한다."""
+        from core.tasks.m2_tasks import _M2TaskBase, run_evaluation
+
+        assert isinstance(run_evaluation, _M2TaskBase)
+
+    def test_run_redteam_uses_m2_task_base(self):
+        """run_redteam 작업이 _M2TaskBase를 base로 사용한다."""
+        from core.tasks.m2_tasks import _M2TaskBase, run_redteam
+
+        assert isinstance(run_redteam, _M2TaskBase)
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    def test_on_failure_calls_update_status(self, mock_init_deps):
+        """on_failure 콜백이 status='failed' 갱신을 시도한다."""
+        from core.tasks.m2_tasks import _M2TaskBase
+
+        mock_session = MagicMock()
+        mock_session_factory = MagicMock()
+        mock_session_factory.return_value.__aenter__ = MagicMock(return_value=mock_session)
+        mock_session_factory.return_value.__aexit__ = MagicMock(return_value=False)
+
+        deps = self._mock_deps()
+        mock_init_deps.return_value = deps
+
+        task_instance = _M2TaskBase()
+        # args[1]이 evaluation_run_id
+        args = ("some_suite_id", self.EVAL_RUN_ID, ["metric"], "http://agent")
+
+        # asyncio.run을 Mock하여 _update_failed 코루틴 실행을 시뮬레이션
+        with patch("core.tasks.m2_tasks._M2TaskBase.on_failure.__module__", create=True):
+            # on_failure 내부의 asyncio.run을 패치
+            call_log = []
+
+            def mock_asyncio_run(coro, *a, **kw):
+                if hasattr(coro, "close"):
+                    coro.close()
+                call_log.append("asyncio_run_called")
+
+            with patch("asyncio.run", side_effect=mock_asyncio_run):
+                task_instance.on_failure(
+                    exc=ConnectionError("max retries exceeded"),
+                    task_id="test-task-id",
+                    args=args,
+                    kwargs={},
+                    einfo=None,
+                )
+
+            # asyncio.run이 호출되었는지 확인 (status 갱신 시도)
+            assert len(call_log) == 1
+
+    def test_on_failure_skips_when_no_eval_run_id(self):
+        """evaluation_run_id가 없으면 on_failure가 조기 반환한다."""
+        from core.tasks.m2_tasks import _M2TaskBase
+
+        task_instance = _M2TaskBase()
+        # args가 비어있으면 evaluation_run_id 추출 불가
+        args = ()
+
+        with patch("core.tasks.m2_tasks._init_worker_deps") as mock_init:
+            task_instance.on_failure(
+                exc=ConnectionError("fail"),
+                task_id="test-task-id",
+                args=args,
+                kwargs={},
+                einfo=None,
+            )
+            # _init_worker_deps가 호출되지 않아야 함
+            mock_init.assert_not_called()
+
+    @patch("core.tasks.m2_tasks._init_worker_deps")
+    def test_on_failure_handles_update_exception_gracefully(self, mock_init_deps):
+        """on_failure에서 status 갱신 실패 시 예외를 삼키고 경고만 로깅한다."""
+        from core.tasks.m2_tasks import _M2TaskBase
+
+        # _init_worker_deps가 예외를 발생시키면 on_failure는 조용히 실패
+        mock_init_deps.side_effect = RuntimeError("deps init failed")
+
+        task_instance = _M2TaskBase()
+        args = ("suite_id", self.EVAL_RUN_ID)
+
+        # 예외가 전파되지 않아야 함
+        task_instance.on_failure(
+            exc=ConnectionError("max retries exceeded"),
+            task_id="test-task-id",
+            args=args,
+            kwargs={},
+            einfo=None,
+        )

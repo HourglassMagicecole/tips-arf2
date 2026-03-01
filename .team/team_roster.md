@@ -5,7 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| (비어 있음) | — | — | — |
+| — | — | — | — |
 
 ## 이력
 
@@ -154,3 +154,14 @@
 - TEA: Step 1.5 ATDD 생성 (30개 테스트, 820줄, AC 4건 전체 커버, DI 11개) → 해제
 - Dev: Step 2 구현 완료 (Task 6/6, 인수 30/30, 2719 passed, 95.92% cov, Spot Check 통과) → 해제
 - TEA: Step 2.5 테스트 품질 검토 (93/100 A, Approve with Comments, AC 4/4 FULL) → 해제
+
+### Phase 1 — Story 3.7 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 (AC 5건, Task 7건, 793줄) → 외부 리뷰 CR(H:4,M:6) → 6건 수용 → SM 수정 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 생성 (77개 테스트, 3파일, RED 확인) → 해제
+- Dev: Step 2 구현 (Task 7/7, 인수 77/77, 2707 passed, 91.01% cov, Spot Check 통과) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (88/100 A-, Approve with Comments) → 해제
+- Dev A: Step 4 이슈 1+3+4 수정 (m2_tasks.py autoretry + fallback + test RuntimeWarning) → 해제
+- Dev B: Step 4 이슈 2 수정 (m2.py apply_async 보상 로직) → 해제
+- Dev: Step 4 v3 이슈 1(H) 수정 (_async_run_* 내부 except (ConnectionError, TimeoutError) 추가) → 해제
+- Dev: Step 4 v4 이슈 2(H)+3(M) 수정 (status="failed" 제거 + 인수 테스트 RuntimeWarning 수정) → 해제
+- Dev: Step 4 v5 이슈 1(H)+2(H) 수정 (_M2TaskBase on_failure + PromptfooError 전용 분기) → 해제

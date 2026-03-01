@@ -1,0 +1,576 @@
+"""M2 비동기 Celery 작업 — 메트릭 평가 및 RED팀 테스트.
+
+비동기 메트릭 평가(run_evaluation)와 RED팀 테스트(run_redteam) Celery 작업을 정의한다.
+비즈니스 로직은 포함하지 않고, M2Evaluator/M2RedTeamRunner/M2Service를 호출하는 것만 수행한다.
+
+데이터 전달 규칙 (fatal_implications #4):
+    - 작업 인자로 UUID, 메트릭 이름, URL 등 설정값만 전달한다.
+    - TestSuite 데이터는 Worker가 DB+S3에서 직접 로딩한다.
+
+AI-T1: _init_worker_deps() 헬퍼 함수로 Worker DI 초기화를 표준화한다.
+AI-C3: 작업 실패 시 EvaluationRunRecord status="failed" 갱신 보상 로직을 표준화한다.
+"""
+
+import asyncio
+
+import structlog
+
+from core.exceptions import (
+    EvaluationError,
+    PromptfooExecutionError,
+    PromptfooTimeoutError,
+    RedTeamError,
+)
+from core.tasks.celery_app import celery_app
+
+logger = structlog.get_logger(__name__)
+
+
+def _init_worker_deps():
+    """Worker 프로세스에서 DI 의존성을 표준화하여 생성한다.
+
+    M2 Celery 작업에서 공통으로 필요한 의존성을 일괄 생성한다.
+    DB 초기화는 멱등(idempotent)하므로 여러 번 호출해도 안전하다.
+
+    Returns:
+        tuple: (session_factory, storage_adapter, ragas_adapter, promptfoo_adapter, cost_tracker)
+    """
+    import os
+
+    from core.adapters.promptfoo_adapter import PromptfooAdapter
+    from core.adapters.ragas_adapter import RAGASAdapter
+    from core.adapters.storage_adapter import StorageAdapter
+    from core.database import get_session_factory, init_db
+    from core.middleware.cost_tracker import LLMCostTracker
+
+    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
+    session_factory = get_session_factory()
+    storage_adapter = StorageAdapter(
+        endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
+        access_key=os.getenv("S3_ACCESS_KEY", "minioadmin"),
+        secret_key=os.getenv("S3_SECRET_KEY", "minioadmin"),
+        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
+    )
+    ragas_adapter = RAGASAdapter(storage_adapter=storage_adapter)
+    promptfoo_adapter = PromptfooAdapter()
+    cost_tracker = LLMCostTracker(session_factory=session_factory)
+    return session_factory, storage_adapter, ragas_adapter, promptfoo_adapter, cost_tracker
+
+
+class _M2TaskBase(celery_app.Task):
+    """M2 Celery 작업 공통 베이스 — 재시도 소진 시 status='failed' 보상."""
+
+    def on_failure(self, exc, task_id, args, kwargs, einfo):
+        """작업 최종 실패 시 EvaluationRunRecord status='failed' 갱신."""
+        # args[1]이 evaluation_run_id (run_evaluation, run_redteam 모두 두 번째 인자)
+        evaluation_run_id = args[1] if len(args) > 1 else kwargs.get("evaluation_run_id")
+        if not evaluation_run_id:
+            return
+        try:
+            import asyncio as _asyncio
+            from uuid import UUID
+
+            from modules.m2.service import M2Service
+
+            session_factory, storage_adapter, *_ = _init_worker_deps()
+
+            async def _update_failed():
+                async with session_factory() as session:
+                    service = M2Service(session=session, storage_adapter=storage_adapter)
+                    await service.update_evaluation_run(run_id=UUID(evaluation_run_id), status="failed")
+
+            _asyncio.run(_update_failed())
+        except Exception:
+            logger.warning("on_failure_status_update_failed", evaluation_run_id=evaluation_run_id)
+
+
+@celery_app.task(
+    bind=True,
+    name="m2.evaluate",
+    base=_M2TaskBase,
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def run_evaluation(
+    self,
+    suite_id: str,
+    evaluation_run_id: str,
+    metric_names: list[str],
+    agent_endpoint: str,
+) -> dict:
+    """RAGAS 기반 메트릭 평가 Celery 작업.
+
+    Worker 내부에서 M2Evaluator.run_evaluation()을 호출하고,
+    결과를 S3에 저장하며, EvaluationRunRecord를 갱신한다.
+
+    Args:
+        self: Celery task 인스턴스 (bind=True).
+        suite_id: 평가 대상 TestSuite UUID (str).
+        evaluation_run_id: 평가 실행 기록 UUID (str).
+        metric_names: 평가할 메트릭 이름 목록.
+        agent_endpoint: 평가 대상 Agent URL.
+
+    Returns:
+        dict: 평가 결과 요약.
+
+    Raises:
+        EvaluationError: 평가 실패 시.
+    """
+    self.update_state(
+        state="PROGRESS",
+        meta={"step": "initializing", "completed": 0, "total": 4},
+    )
+
+    try:
+        result = asyncio.run(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint))
+        return result
+    except (ConnectionError, TimeoutError):
+        # Celery autoretry_for가 처리하도록 그대로 re-raise
+        logger.warning(
+            "evaluation_retryable_error",
+            evaluation_run_id=evaluation_run_id,
+        )
+        raise
+    except EvaluationError:
+        logger.error(
+            "evaluation_task_failed",
+            evaluation_run_id=evaluation_run_id,
+        )
+        raise
+    except Exception as e:
+        logger.error(
+            "evaluation_task_unexpected_error",
+            evaluation_run_id=evaluation_run_id,
+            error=str(e),
+        )
+        raise EvaluationError(
+            message=f"평가 작업 실패: {e}",
+            error_code="ASYNC_TASK_FAILED",
+            details={"original_error": str(e)},
+        ) from e
+
+
+async def _async_run_evaluation(
+    task_self,
+    suite_id: str,
+    evaluation_run_id: str,
+    metric_names: list[str],
+    agent_endpoint: str,
+) -> dict:
+    """비동기 평가 실행 (asyncio.run()으로 호출됨).
+
+    Args:
+        task_self: Celery task 인스턴스 (진행률 업데이트용).
+        suite_id: TestSuite UUID (str).
+        evaluation_run_id: 평가 실행 기록 UUID (str).
+        metric_names: 평가할 메트릭 이름 목록.
+        agent_endpoint: 평가 대상 Agent URL.
+
+    Returns:
+        dict: 평가 결과 요약.
+    """
+    from uuid import UUID
+
+    from modules.m2.evaluator import M2Evaluator
+    from modules.m2.service import M2Service
+
+    # 1. Worker DI 초기화
+    try:
+        session_factory, storage_adapter, ragas_adapter, _promptfoo_adapter, cost_tracker = _init_worker_deps()
+    except Exception as init_err:
+        # _init_worker_deps 실패 시 best-effort status="failed" 갱신
+        logger.error("worker_init_failed", evaluation_run_id=evaluation_run_id, error=str(init_err))
+        try:
+            import os
+
+            from core.database import get_session_factory, init_db
+
+            init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
+            fallback_factory = get_session_factory()
+            async with fallback_factory() as fallback_session:
+                from core.adapters.storage_adapter import StorageAdapter
+
+                fallback_storage = StorageAdapter(
+                    endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
+                    access_key=os.getenv("S3_ACCESS_KEY", "minioadmin"),
+                    secret_key=os.getenv("S3_SECRET_KEY", "minioadmin"),
+                    default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
+                )
+                fallback_service = M2Service(session=fallback_session, storage_adapter=fallback_storage)
+                await fallback_service.update_evaluation_run(run_id=UUID(evaluation_run_id), status="failed")
+        except Exception:
+            logger.warning("failed_to_update_run_status_on_init_failure", evaluation_run_id=evaluation_run_id)
+        raise EvaluationError(
+            message=f"Worker 초기화 실패: {init_err}",
+            error_code="WORKER_INIT_FAILED",
+            details={"original_error": str(init_err)},
+        ) from init_err
+
+    async with session_factory() as session:
+        try:
+            # 2. 상태 갱신: running
+            service = M2Service(session=session, storage_adapter=storage_adapter)
+            await service.update_evaluation_run(
+                run_id=UUID(evaluation_run_id),
+                status="running",
+            )
+            task_self.update_state(
+                state="PROGRESS",
+                meta={"step": "running", "completed": 1, "total": 4},
+            )
+
+            # 3. 평가 실행
+            evaluator = M2Evaluator(
+                session=session,
+                storage_adapter=storage_adapter,
+                ragas_adapter=ragas_adapter,
+                cost_tracker=cost_tracker,
+            )
+            eval_response = await evaluator.run_evaluation(
+                suite_id=UUID(suite_id),
+                metric_names=metric_names,
+            )
+            task_self.update_state(
+                state="PROGRESS",
+                meta={"step": "evaluating", "completed": 2, "total": 4},
+            )
+
+            # 4. 결과 S3 저장
+            import json
+
+            artifact_path = f"evaluations/{evaluation_run_id}/results.json"
+            result_json = json.dumps(
+                eval_response.model_dump(mode="json"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+            storage_adapter.upload(
+                storage_adapter.default_bucket,
+                artifact_path,
+                result_json,
+            )
+            task_self.update_state(
+                state="PROGRESS",
+                meta={"step": "saving", "completed": 3, "total": 4},
+            )
+
+            # 5. 상태 갱신: completed
+            aggregate_dict = eval_response.metric_scores.model_dump(mode="json")
+            await service.update_evaluation_run(
+                run_id=UUID(evaluation_run_id),
+                status="completed",
+                aggregate_metrics=aggregate_dict,
+                total_cases=eval_response.total_cases,
+                artifact_path=artifact_path,
+            )
+
+            return {
+                "evaluation_run_id": evaluation_run_id,
+                "status": "completed",
+                "artifact_path": artifact_path,
+                "total_cases": eval_response.total_cases,
+            }
+
+        except EvaluationError:
+            # 도메인 에러: 상태 갱신 후 re-raise
+            try:
+                await service.update_evaluation_run(
+                    run_id=UUID(evaluation_run_id),
+                    status="failed",
+                )
+            except Exception:
+                logger.warning("failed_to_update_run_status", evaluation_run_id=evaluation_run_id)
+            raise
+        except (ConnectionError, TimeoutError):
+            # 재시도 가능 에러: 상태 갱신 없이 re-raise (Celery autoretry가 재시도)
+            logger.warning("evaluation_retryable_error_inner", evaluation_run_id=evaluation_run_id)
+            raise
+        except Exception as e:
+            # 예상치 못한 에러: 상태 갱신 후 EvaluationError 래핑
+            try:
+                await service.update_evaluation_run(
+                    run_id=UUID(evaluation_run_id),
+                    status="failed",
+                )
+            except Exception:
+                logger.warning("failed_to_update_run_status", evaluation_run_id=evaluation_run_id)
+            raise EvaluationError(
+                message=f"평가 작업 실패: {e}",
+                error_code="ASYNC_TASK_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+
+@celery_app.task(
+    bind=True,
+    name="m2.redteam",
+    base=_M2TaskBase,
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def run_redteam(
+    self,
+    target_url: str,
+    evaluation_run_id: str,
+    categories: list[str],
+    num_tests: int = 5,
+    api_key: str | None = None,
+    target_label: str = "test-agent",
+    timeout: int = 3600,
+) -> dict:
+    """Promptfoo 기반 RED팀 테스트 Celery 작업.
+
+    Worker 내부에서 M2RedTeamRunner.run_redteam()을 호출하고,
+    결과를 S3에 저장하며, EvaluationRunRecord를 갱신한다.
+
+    Args:
+        self: Celery task 인스턴스 (bind=True).
+        target_url: RED팀 대상 Agent URL.
+        evaluation_run_id: 평가 실행 기록 UUID (str).
+        categories: RED팀 테스트 카테고리 목록.
+        num_tests: 카테고리당 테스트 수.
+        api_key: Agent API 키 (선택).
+        target_label: Agent 식별 레이블.
+        timeout: 실행 타임아웃 초.
+
+    Returns:
+        dict: RED팀 테스트 결과 요약.
+
+    Raises:
+        RedTeamError: RED팀 테스트 실패 시.
+    """
+    self.update_state(
+        state="PROGRESS",
+        meta={"step": "initializing", "completed": 0, "total": 4},
+    )
+
+    try:
+        result = asyncio.run(
+            _async_run_redteam(
+                self,
+                target_url,
+                evaluation_run_id,
+                categories,
+                num_tests,
+                api_key,
+                target_label,
+                timeout,
+            )
+        )
+        return result
+    except (ConnectionError, TimeoutError):
+        # Celery autoretry_for가 처리하도록 그대로 re-raise
+        logger.warning(
+            "redteam_retryable_error",
+            evaluation_run_id=evaluation_run_id,
+        )
+        raise
+    except (RedTeamError, EvaluationError):
+        logger.error(
+            "redteam_task_failed",
+            evaluation_run_id=evaluation_run_id,
+        )
+        raise
+    except (PromptfooExecutionError, PromptfooTimeoutError):
+        # Promptfoo 전용 에러: 래핑 없이 원래 예외 유지 re-raise
+        logger.error(
+            "redteam_promptfoo_error",
+            evaluation_run_id=evaluation_run_id,
+        )
+        raise
+    except Exception as e:
+        logger.error(
+            "redteam_task_unexpected_error",
+            evaluation_run_id=evaluation_run_id,
+            error=str(e),
+        )
+        raise RedTeamError(
+            message=f"RED팀 작업 실패: {e}",
+            error_code="ASYNC_TASK_FAILED",
+            details={"original_error": str(e)},
+        ) from e
+
+
+async def _async_run_redteam(
+    task_self,
+    target_url: str,
+    evaluation_run_id: str,
+    categories: list[str],
+    num_tests: int,
+    api_key: str | None,
+    target_label: str,
+    timeout: int,
+) -> dict:
+    """비동기 RED팀 테스트 실행 (asyncio.run()으로 호출됨).
+
+    Args:
+        task_self: Celery task 인스턴스 (진행률 업데이트용).
+        target_url: 대상 Agent URL.
+        evaluation_run_id: 평가 실행 기록 UUID (str).
+        categories: RED팀 테스트 카테고리 목록.
+        num_tests: 카테고리당 테스트 수.
+        api_key: Agent API 키 (선택).
+        target_label: Agent 식별 레이블.
+        timeout: 실행 타임아웃 초.
+
+    Returns:
+        dict: RED팀 테스트 결과 요약.
+    """
+    from uuid import UUID
+
+    from modules.m2.redteam import M2RedTeamRunner
+    from modules.m2.schemas import RedTeamRequest
+    from modules.m2.service import M2Service
+
+    # 1. Worker DI 초기화
+    try:
+        session_factory, storage_adapter, _ragas_adapter, promptfoo_adapter, _cost_tracker = _init_worker_deps()
+    except Exception as init_err:
+        # _init_worker_deps 실패 시 best-effort status="failed" 갱신
+        logger.error("worker_init_failed", evaluation_run_id=evaluation_run_id, error=str(init_err))
+        try:
+            import os
+
+            from core.database import get_session_factory, init_db
+
+            init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
+            fallback_factory = get_session_factory()
+            async with fallback_factory() as fallback_session:
+                from core.adapters.storage_adapter import StorageAdapter
+
+                fallback_storage = StorageAdapter(
+                    endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
+                    access_key=os.getenv("S3_ACCESS_KEY", "minioadmin"),
+                    secret_key=os.getenv("S3_SECRET_KEY", "minioadmin"),
+                    default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
+                )
+                fallback_service = M2Service(session=fallback_session, storage_adapter=fallback_storage)
+                await fallback_service.update_evaluation_run(run_id=UUID(evaluation_run_id), status="failed")
+        except Exception:
+            logger.warning("failed_to_update_run_status_on_init_failure", evaluation_run_id=evaluation_run_id)
+        raise RedTeamError(
+            message=f"Worker 초기화 실패: {init_err}",
+            error_code="WORKER_INIT_FAILED",
+            details={"original_error": str(init_err)},
+        ) from init_err
+
+    task_self.update_state(
+        state="PROGRESS",
+        meta={"step": "deps_ready", "completed": 1, "total": 4},
+    )
+
+    async with session_factory() as session:
+        try:
+            # 2. 상태 갱신: running
+            service = M2Service(session=session, storage_adapter=storage_adapter)
+            await service.update_evaluation_run(
+                run_id=UUID(evaluation_run_id),
+                status="running",
+            )
+
+            # 3. RED팀 테스트 실행
+            runner = M2RedTeamRunner(
+                session=session,
+                storage_adapter=storage_adapter,
+                promptfoo_adapter=promptfoo_adapter,
+            )
+            request = RedTeamRequest(
+                target_url=target_url,
+                api_key=api_key,
+                target_label=target_label,
+                categories=categories,
+                num_tests=num_tests,
+                timeout=timeout,
+            )
+            redteam_response = await runner.run_redteam(request)
+            task_self.update_state(
+                state="PROGRESS",
+                meta={"step": "testing", "completed": 2, "total": 4},
+            )
+
+            # 4. 결과 S3 저장
+            import json
+
+            artifact_path = f"evaluations/{evaluation_run_id}/redteam_results.json"
+            result_json = json.dumps(
+                redteam_response.model_dump(mode="json"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+            storage_adapter.upload(
+                storage_adapter.default_bucket,
+                artifact_path,
+                result_json,
+            )
+            task_self.update_state(
+                state="PROGRESS",
+                meta={"step": "saving", "completed": 3, "total": 4},
+            )
+
+            # 5. 상태 갱신: completed
+            await service.update_evaluation_run(
+                run_id=UUID(evaluation_run_id),
+                status="completed",
+                security_findings_count=redteam_response.failed_tests,
+                artifact_path=artifact_path,
+            )
+
+            return {
+                "evaluation_run_id": evaluation_run_id,
+                "status": "completed",
+                "artifact_path": artifact_path,
+                "total_tests": redteam_response.total_tests,
+                "passed_tests": redteam_response.passed_tests,
+                "failed_tests": redteam_response.failed_tests,
+            }
+
+        except (RedTeamError, EvaluationError):
+            # 도메인 에러: 상태 갱신 후 re-raise
+            try:
+                await service.update_evaluation_run(
+                    run_id=UUID(evaluation_run_id),
+                    status="failed",
+                )
+            except Exception:
+                logger.warning("failed_to_update_run_status", evaluation_run_id=evaluation_run_id)
+            raise
+        except (PromptfooExecutionError, PromptfooTimeoutError):
+            # Promptfoo 전용 에러: 상태 갱신 후 원래 예외 유지 re-raise
+            try:
+                await service.update_evaluation_run(
+                    run_id=UUID(evaluation_run_id),
+                    status="failed",
+                )
+            except Exception:
+                logger.warning("failed_to_update_run_status", evaluation_run_id=evaluation_run_id)
+            raise
+        except (ConnectionError, TimeoutError):
+            # 재시도 가능 에러: 상태 갱신 없이 re-raise (Celery autoretry가 재시도)
+            logger.warning("redteam_retryable_error_inner", evaluation_run_id=evaluation_run_id)
+            raise
+        except Exception as e:
+            # 예상치 못한 에러: 상태 갱신 후 RedTeamError 래핑
+            try:
+                await service.update_evaluation_run(
+                    run_id=UUID(evaluation_run_id),
+                    status="failed",
+                )
+            except Exception:
+                logger.warning("failed_to_update_run_status", evaluation_run_id=evaluation_run_id)
+            raise RedTeamError(
+                message=f"RED팀 작업 실패: {e}",
+                error_code="ASYNC_TASK_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+
+# PromiseProxy → 실제 task 객체로 resolve.
+# Celery의 @app.task 데코레이터는 PromiseProxy를 반환하는데,
+# celery_app.tasks[name]과 `is` 비교가 필요한 경우를 위해
+# 모듈 레벨에서 실제 task 인스턴스로 재바인딩한다.
+run_evaluation = celery_app.tasks[run_evaluation.name]  # type: ignore[assignment]
+run_redteam = celery_app.tasks[run_redteam.name]  # type: ignore[assignment]
