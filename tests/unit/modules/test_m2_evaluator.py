@@ -138,11 +138,15 @@ class TestValidateMetricSelection:
             M2Evaluator.validate_metric_selection(["nonexistent"])
         assert "UNSUPPORTED_METRIC" in exc_info.value.error_code
 
-    def test_validate_custom_metric_not_implemented(self) -> None:
-        """source=custom 메트릭 -> EvaluationError(METRIC_NOT_IMPLEMENTED)."""
-        with pytest.raises(EvaluationError) as exc_info:
-            M2Evaluator.validate_metric_selection(["context_f1"])
-        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+    def test_validate_custom_metric_context_f1_accepted(self) -> None:
+        """source=custom 메트릭 context_f1 -> 이제 허용 (Story 3.3)."""
+        result = M2Evaluator.validate_metric_selection(["context_f1"])
+        assert "context_f1" in result
+
+    def test_validate_custom_metric_ndcg_accepted(self) -> None:
+        """source=custom 메트릭 ndcg -> 이제 허용 (Story 3.3)."""
+        result = M2Evaluator.validate_metric_selection(["ndcg"])
+        assert "ndcg" in result
 
     def test_validate_promptfoo_metric_not_implemented(self) -> None:
         """source=promptfoo 메트릭 -> EvaluationError(METRIC_NOT_IMPLEMENTED)."""
@@ -457,3 +461,241 @@ class TestRunEvaluation:
         # track_call 실패해도 결과는 정상 반환, llm_cost_usd만 None
         assert result.metric_scores.context_precision == pytest.approx(0.85)
         assert result.llm_cost_usd is None
+
+
+# ==============================================================================
+# Story 3.3: validate_metric_selection 커스텀 메트릭 테스트
+# ==============================================================================
+
+
+class TestValidateCustomMetrics:
+    """validate_metric_selection() 커스텀 메트릭 테스트 (Story 3.3)."""
+
+    def test_context_f1_allowed(self) -> None:
+        """context_f1 -> 성공."""
+        result = M2Evaluator.validate_metric_selection(["context_f1"])
+        assert "context_f1" in result
+
+    def test_ndcg_allowed(self) -> None:
+        """ndcg -> 성공."""
+        result = M2Evaluator.validate_metric_selection(["ndcg"])
+        assert "ndcg" in result
+
+    def test_mixed_ragas_and_custom(self) -> None:
+        """RAGAS + 커스텀 혼합 -> 성공."""
+        result = M2Evaluator.validate_metric_selection(
+            ["context_precision", "context_f1"]
+        )
+        assert set(result) == {"context_precision", "context_f1"}
+
+    def test_promptfoo_still_blocked(self) -> None:
+        """source=promptfoo -> EvaluationError(METRIC_NOT_IMPLEMENTED)."""
+        with pytest.raises(EvaluationError) as exc_info:
+            M2Evaluator.validate_metric_selection(["security_redteam"])
+        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+
+
+# ==============================================================================
+# Story 3.3: run_evaluation 커스텀 메트릭 테스트
+# ==============================================================================
+
+
+@pytest.fixture
+def sample_test_suite_with_retrieval_gt():
+    """NDCG 계산에 필요한 retrieval_gt가 포함된 TestSuite."""
+    cases = [
+        TestCase(
+            input=TestCaseInput(
+                query="RAG 품질?",
+                context=["doc1 관련 내용입니다", "무관한 문서"],
+            ),
+            expected_output=TestCaseExpectedOutput(
+                response="Precision 등", retrieval_gt=["doc1"]
+            ),
+            test_type=TestType.TESTING,
+        ),
+        TestCase(
+            input=TestCaseInput(
+                query="벡터 검색?",
+                context=["doc2 관련 벡터 검색", "doc3 관련 문서", "무관한 내용"],
+            ),
+            expected_output=TestCaseExpectedOutput(
+                response="임베딩 유사도", retrieval_gt=["doc2", "doc3"]
+            ),
+            test_type=TestType.TESTING,
+        ),
+    ]
+    return TestSuite(name="custom-metric-test-suite", test_cases=cases)
+
+
+class TestRunEvaluationCustomMetrics:
+    """run_evaluation() 커스텀 메트릭 테스트 (Story 3.3)."""
+
+    @pytest.mark.asyncio
+    async def test_custom_only_ndcg(
+        self, mock_deps, sample_test_suite_with_retrieval_gt, mock_suite_record, cost_record_mock
+    ) -> None:
+        """ndcg만 요청 -> RAGAS 미호출, cost_tracker 미호출, llm_cost_usd=None."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = (
+            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
+        )
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["ndcg"],
+        )
+
+        ragas.run_evaluation.assert_not_called()
+        # 이슈 1 수정 검증: 커스텀 메트릭만 요청 시 비용 추적 미실행
+        cost_tracker.track_call.assert_not_awaited()
+        assert result.llm_cost_usd is None
+        assert result.metric_scores.ndcg is not None
+        assert 0.0 <= result.metric_scores.ndcg <= 1.0
+        assert "ndcg" in result.evaluated_metrics
+
+    @pytest.mark.asyncio
+    async def test_ragas_metrics_trigger_cost_tracking(
+        self, mock_deps, sample_test_suite_with_retrieval_gt, mock_suite_record, cost_record_mock
+    ) -> None:
+        """RAGAS 메트릭 포함 시 -> cost_tracker.track_call 호출됨."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = (
+            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
+        )
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85),
+            MetricScores(context_precision=0.90),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision"],
+        )
+
+        # RAGAS 메트릭 포함 시 비용 추적이 실행되어야 함
+        cost_tracker.track_call.assert_awaited_once()
+        assert result.llm_cost_usd == cost_record_mock.estimated_cost_usd
+
+    @pytest.mark.asyncio
+    async def test_custom_only_context_f1(
+        self, mock_deps, sample_test_suite_with_retrieval_gt, mock_suite_record, cost_record_mock
+    ) -> None:
+        """context_f1만 요청 -> RAGAS에 precision/recall 자동 요청."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = (
+            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
+        )
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.8, context_recall=0.6),
+            MetricScores(context_precision=0.9, context_recall=0.7),
+        ]
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_f1"],
+        )
+
+        ragas.run_evaluation.assert_called_once()
+        assert result.metric_scores.context_f1 is not None
+        assert 0.0 <= result.metric_scores.context_f1 <= 1.0
+
+    @pytest.mark.asyncio
+    async def test_mixed_ragas_custom(
+        self, mock_deps, sample_test_suite_with_retrieval_gt, mock_suite_record, cost_record_mock
+    ) -> None:
+        """RAGAS + 커스텀 혼합 -> 4개 메트릭 모두 반환."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = (
+            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
+        )
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.80, context_recall=0.70),
+            MetricScores(context_precision=0.90, context_recall=0.85),
+        ]
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision", "context_recall", "context_f1", "ndcg"],
+        )
+
+        assert result.metric_scores.context_precision is not None
+        assert result.metric_scores.context_recall is not None
+        assert result.metric_scores.context_f1 is not None
+        assert result.metric_scores.ndcg is not None
+        assert len(result.evaluated_metrics) == 4
+
+    @pytest.mark.asyncio
+    async def test_context_f1_uses_ragas_scores(
+        self, mock_deps, mock_suite_record, cost_record_mock
+    ) -> None:
+        """RAGAS precision=0.8, recall=0.6 -> context_f1 ~= 0.6857."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+
+        single_suite = TestSuite(
+            name="single",
+            test_cases=[
+                TestCase(
+                    input=TestCaseInput(query="q", context=["doc1 관련"]),
+                    expected_output=TestCaseExpectedOutput(
+                        response="r", retrieval_gt=["doc1"]
+                    ),
+                    test_type=TestType.TESTING,
+                ),
+            ],
+        )
+        storage.download.return_value = single_suite.model_dump_json().encode()
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.8, context_recall=0.6),
+        ]
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation(
+            suite_id=mock_suite_record.id,
+            metric_names=["context_precision", "context_recall", "context_f1"],
+        )
+
+        expected_f1 = 2 * 0.8 * 0.6 / (0.8 + 0.6)
+        assert result.metric_scores.context_f1 == pytest.approx(expected_f1, abs=0.01)

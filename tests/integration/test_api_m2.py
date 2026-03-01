@@ -421,3 +421,129 @@ class TestRunEvaluationAPI:
         }
         response = test_client.post("/api/v1/m2/evaluate", json=payload)
         assert response.status_code == 422
+
+
+# ==============================================================================
+# POST /evaluate — 커스텀 메트릭 (Story 3.3)
+# ==============================================================================
+
+
+class TestRunEvaluationCustomMetricsAPI:
+    """POST /api/v1/m2/evaluate 커스텀 메트릭 통합 테스트."""
+
+    def test_evaluate_custom_metrics_only(
+        self, test_client, mock_db_session, mock_storage_adapter, mock_ragas_adapter, mock_cost_tracker
+    ):
+        """커스텀 메트릭만 -> 200, RAGAS 미호출."""
+        suite_record = MagicMock()
+        suite_record.id = uuid4()
+        suite_record.artifact_path = "test-suites/custom.json"
+        mock_db_session.get = AsyncMock(return_value=suite_record)
+
+        suite = TestSuite(
+            name="custom test",
+            test_cases=[
+                TestCase(
+                    input=TestCaseInput(
+                        query="질문", context=["doc1 관련 내용", "무관 문서"]
+                    ),
+                    expected_output=TestCaseExpectedOutput(
+                        response="응답", retrieval_gt=["doc1"]
+                    ),
+                    test_type=TestType.TESTING,
+                ),
+            ],
+        )
+        mock_storage_adapter.download.return_value = suite.model_dump_json().encode()
+
+        payload = {
+            "suite_id": str(suite_record.id),
+            "metric_names": ["ndcg"],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["status"] == "success"
+        assert body["data"]["metric_scores"]["ndcg"] is not None
+        # RAGAS가 호출되지 않아야 함
+        mock_ragas_adapter.run_evaluation.assert_not_called()
+
+    def test_evaluate_mixed_metrics(
+        self, test_client, mock_db_session, mock_storage_adapter, mock_ragas_adapter, mock_cost_tracker
+    ):
+        """RAGAS + 커스텀 혼합 -> 200, context_f1 계산."""
+        suite_record = MagicMock()
+        suite_record.id = uuid4()
+        suite_record.artifact_path = "test-suites/mixed.json"
+        mock_db_session.get = AsyncMock(return_value=suite_record)
+
+        suite = TestSuite(
+            name="mixed test",
+            test_cases=[
+                TestCase(
+                    input=TestCaseInput(
+                        query="질문", context=["doc1 관련 내용"]
+                    ),
+                    expected_output=TestCaseExpectedOutput(
+                        response="응답", retrieval_gt=["doc1"]
+                    ),
+                    test_type=TestType.TESTING,
+                ),
+            ],
+        )
+        mock_storage_adapter.download.return_value = suite.model_dump_json().encode()
+
+        mock_ragas_adapter.run_evaluation.return_value = [
+            MetricScores(context_precision=0.8, context_recall=0.7),
+        ]
+
+        payload = {
+            "suite_id": str(suite_record.id),
+            "metric_names": ["context_precision", "context_f1"],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["status"] == "success"
+        assert body["data"]["metric_scores"]["context_precision"] is not None
+        assert body["data"]["metric_scores"]["context_f1"] is not None
+
+    def test_evaluate_context_f1_accepted(
+        self, test_client, mock_db_session, mock_storage_adapter, mock_ragas_adapter, mock_cost_tracker
+    ):
+        """context_f1 -> 이전에 METRIC_NOT_IMPLEMENTED이었으나 이제 200."""
+        suite_record = MagicMock()
+        suite_record.id = uuid4()
+        suite_record.artifact_path = "test-suites/f1.json"
+        mock_db_session.get = AsyncMock(return_value=suite_record)
+
+        suite = TestSuite(
+            name="f1 test",
+            test_cases=[
+                TestCase(
+                    input=TestCaseInput(query="질문", context=["doc1 관련"]),
+                    expected_output=TestCaseExpectedOutput(
+                        response="응답", retrieval_gt=["doc1"]
+                    ),
+                    test_type=TestType.TESTING,
+                ),
+            ],
+        )
+        mock_storage_adapter.download.return_value = suite.model_dump_json().encode()
+
+        mock_ragas_adapter.run_evaluation.return_value = [
+            MetricScores(context_precision=0.8, context_recall=0.6),
+        ]
+
+        payload = {
+            "suite_id": str(suite_record.id),
+            "metric_names": ["context_f1"],
+        }
+        response = test_client.post("/api/v1/m2/evaluate", json=payload)
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["status"] == "success"
+        assert body["data"]["metric_scores"]["context_f1"] is not None

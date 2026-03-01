@@ -29,6 +29,7 @@ from core.middleware.cost_tracker import LLMCostTracker
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.evaluation_result import MetricScores
 from core.schemas.test_case import TestSuite
+from modules.m2.custom_metrics import CustomMetrics
 from modules.m2.schemas import (
     AVAILABLE_METRICS,
     AvailableMetric,
@@ -86,7 +87,7 @@ class M2Evaluator:
         """요청된 메트릭 이름을 검증한다.
 
         AVAILABLE_METRICS에 정의된 이름이어야 하고,
-        source가 "ragas"인 메트릭만 현재 실행 가능하다.
+        source가 "ragas"이거나 구현 완료된 커스텀 메트릭만 실행 가능하다.
 
         Args:
             metric_names: 검증할 메트릭 이름 목록.
@@ -108,7 +109,11 @@ class M2Evaluator:
                     details={"metric_name": name, "available": list(known_metrics.keys())},
                 )
             metric = known_metrics[name]
-            if metric.source not in ("ragas",):
+            if metric.source == "ragas":
+                pass  # RAGAS 메트릭은 기존 로직 유지
+            elif metric.source == "custom" and metric.name in CustomMetrics.IMPLEMENTED_CUSTOM_METRICS:
+                pass  # 구현 완료된 커스텀 메트릭만 허용
+            else:
                 raise EvaluationError(
                     message=f"아직 구현되지 않은 메트릭입니다: {name} (source={metric.source})",
                     error_code="METRIC_NOT_IMPLEMENTED",
@@ -124,12 +129,27 @@ class M2Evaluator:
                 unique.append(name)
         return unique
 
+    @staticmethod
+    def _get_metric_source(metric_name: str) -> str:
+        """메트릭 이름으로 source를 조회한다.
+
+        Args:
+            metric_name: 조회할 메트릭 이름.
+
+        Returns:
+            메트릭의 source ("ragas", "custom", "promptfoo", "unknown").
+        """
+        known = {m.name: m.source for m in AVAILABLE_METRICS}
+        return known.get(metric_name, "unknown")
+
     async def run_evaluation(
         self,
         suite_id: UUID,
         metric_names: list[str],
     ) -> EvaluationResponse:
-        """TestSuite에 대해 RAGAS 평가를 실행한다.
+        """TestSuite에 대해 평가를 실행한다.
+
+        RAGAS 메트릭과 커스텀 메트릭을 분리하여 각각 실행한 후 결과를 병합한다.
 
         Args:
             suite_id: 평가 대상 TestSuite UUID.
@@ -155,47 +175,70 @@ class M2Evaluator:
         # 2. TestSuite 로딩 (DB → S3 → 파싱)
         test_suite = await self._load_test_suite(suite_id)
 
-        # 3. 성능 측정 시작
+        # 3. 메트릭 분류 (RAGAS vs Custom)
+        ragas_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "ragas"]
+        custom_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "custom"]
+
+        # context_f1 의존성 해결: context_f1이 커스텀 메트릭에 포함되면
+        # RAGAS에 context_precision, context_recall을 자동으로 추가 요청한다
+        if "context_f1" in custom_metrics:
+            for dep in ["context_precision", "context_recall"]:
+                if dep not in ragas_metrics:
+                    ragas_metrics.append(dep)
+
+        # 4. 성능 측정 시작
         total_start = time.monotonic()
 
-        # 4. RAGAS 평가 (LLM 호출 포함)
-        llm_start = time.monotonic()
-        try:
-            per_case_scores = self._ragas_adapter.run_evaluation(
-                test_suite.test_cases, validated_metrics
-            )
-        except DataGenerationError as e:
-            raise EvaluationError(
-                message=f"RAGAS 평가 실패: {e.message}",
-                error_code="EVALUATION_FAILED",
-                details=e.details,
-            ) from e
-        llm_end = time.monotonic()
+        # 5. RAGAS 평가 (RAGAS 메트릭이 있을 때만)
+        if ragas_metrics:
+            llm_start = time.monotonic()
+            try:
+                per_case_scores = self._ragas_adapter.run_evaluation(
+                    test_suite.test_cases, ragas_metrics
+                )
+            except DataGenerationError as e:
+                raise EvaluationError(
+                    message=f"RAGAS 평가 실패: {e.message}",
+                    error_code="EVALUATION_FAILED",
+                    details=e.details,
+                ) from e
+            llm_end = time.monotonic()
+            llm_time_ms = (llm_end - llm_start) * 1000
+        else:
+            # 커스텀 메트릭만 요청된 경우: LLM 미호출 → llm_time_ms 0으로 고정
+            per_case_scores = [MetricScores() for _ in test_suite.test_cases]
+            llm_time_ms = 0.0
 
-        # 5. 성능 측정 종료
+        # 6. 커스텀 메트릭 계산 (커스텀 메트릭이 있을 때만)
+        if custom_metrics:
+            per_case_scores = CustomMetrics.compute_all(test_suite.test_cases, per_case_scores)
+
+        # 7. 성능 측정 종료
         total_end = time.monotonic()
-        llm_time_ms = (llm_end - llm_start) * 1000
-        system_time_ms = ((total_end - total_start) - (llm_end - llm_start)) * 1000
+        system_time_ms = (total_end - total_start - llm_time_ms / 1000) * 1000
 
-        # 6. LLM 비용 추적
-        try:
-            cost_record = await self._cost_tracker.track_call(
-                module="m2",
-                operation="ragas_evaluation",
-                provider="openai",
-                model="gpt-4o",
-                input_tokens=0,
-                output_tokens=0,
-            )
-            llm_cost_usd = cost_record.estimated_cost_usd
-        except Exception as e:
-            self._logger.warning("cost_tracking_failed", error=str(e))
+        # 8. LLM 비용 추적 (RAGAS 메트릭이 있을 때만 — 커스텀 메트릭 전용 경로는 LLM 미사용)
+        if ragas_metrics:
+            try:
+                cost_record = await self._cost_tracker.track_call(
+                    module="m2",
+                    operation="ragas_evaluation",
+                    provider="openai",
+                    model="gpt-4o",
+                    input_tokens=0,
+                    output_tokens=0,
+                )
+                llm_cost_usd = cost_record.estimated_cost_usd
+            except Exception as e:
+                self._logger.warning("cost_tracking_failed", error=str(e))
+                llm_cost_usd = None
+        else:
             llm_cost_usd = None
 
-        # 7. MetricScores aggregate (여러 TestCase 평균)
+        # 9. MetricScores aggregate (여러 TestCase 평균)
         aggregate_scores = self._aggregate_scores(per_case_scores, validated_metrics)
 
-        # 8. EvaluationResponse 반환
+        # 10. EvaluationResponse 반환
         return EvaluationResponse(
             evaluation_id=uuid4(),
             suite_id=suite_id,

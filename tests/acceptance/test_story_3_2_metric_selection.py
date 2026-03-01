@@ -310,14 +310,12 @@ class TestAC1ValidateMetricSelection:
             M2Evaluator.validate_metric_selection(["nonexistent_metric"])
         assert "UNSUPPORTED_METRIC" in exc_info.value.error_code
 
-    def test_custom_metric_not_implemented(self) -> None:
-        """[P0] source=custom 메트릭(context_f1) → EvaluationError(METRIC_NOT_IMPLEMENTED)."""
-        from core.exceptions import EvaluationError
+    def test_custom_metric_now_implemented(self) -> None:
+        """[P0] source=custom 메트릭(context_f1) → Story 3.3에서 구현 완료, 이제 허용."""
         from modules.m2.evaluator import M2Evaluator
 
-        with pytest.raises(EvaluationError) as exc_info:
-            M2Evaluator.validate_metric_selection(["context_f1"])
-        assert "METRIC_NOT_IMPLEMENTED" in exc_info.value.error_code
+        result = M2Evaluator.validate_metric_selection(["context_f1"])
+        assert "context_f1" in result
 
     def test_promptfoo_metric_not_implemented(self) -> None:
         """[P0] source=promptfoo 메트릭(security_redteam) → EvaluationError(METRIC_NOT_IMPLEMENTED)."""

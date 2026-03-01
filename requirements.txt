@@ -26,6 +26,9 @@ ragas==0.4.3
 # HTTP Client (Streamlit → FastAPI 통신용)
 httpx>=0.24.0
 
+# Math / ML Utilities
+scikit-learn>=1.7.2
+
 # Data Processing
 pandas>=2.0.0
 pyarrow>=14.0.0

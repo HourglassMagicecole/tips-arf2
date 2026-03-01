@@ -1418,3 +1418,80 @@
 - **Story 3.2 최종 결과**: AC 4/4 Complete, TEA Approve, 인수 60/60, 단위 30, 통합 7, cov 95.87%, 2217 passed
 - **프로세스 위반 기록**: Story 3.1~3.2가 단일 Agent에서 모든 역할(SM+TEA+Dev) 수행. 리더 게이트 검증 누락됨. 글로벌 CLAUDE.md에 원칙 8(Agent 1회 = 역할 1개 + Step 1개) + 금지사항 18 추가로 시정
 - **Story 3.2 완료 (done)** — 2026-03-01
+
+### Story 3.3 Step 1 — SM 스토리 파일 생성 (2026-03-01)
+- **SM Agent**: Story 3.3 (커스텀 메트릭 구현 — Context F1, NDCG) 상세 파일 생성
+- **산출물**: `_bmad-output/implementation-artifacts/3-3-custom-metrics-context-f1-ndcg.md` (690줄)
+- **AC**: 4건 (원본 3건 + AC-4 M2Evaluator 통합 추가)
+- **Task**: 9건 (CustomMetrics 클래스, M2Evaluator 통합, 벤치마크, sklearn 의존성, 테스트 5종, 품질 검사)
+- **핵심 설계 결정**:
+  - sklearn은 fatal_implications 대상 아님 → modules/m2/custom_metrics.py에서 직접 import 허용
+  - NDCG context↔retrieval_gt 직접 매칭 불가 → 부분 문자열 포함 매칭으로 근사 (스키마 한계 명시)
+  - Context F1이 요청되면 precision/recall도 암묵적으로 RAGAS에 요청 (의존성 자동 해결)
+  - Context F1, NDCG는 결정적 계산 → NFR-P04 Loss=0 자동 만족
+- **원칙 8 준수**: SM 역할 1개 + Step 1만 위임 (이전 위반 시정 확인)
+
+### Story 3.3 Step 1 — 외부 리뷰 결과 (2026-03-01)
+- **Codex 리뷰 결과**: Changes Requested (C:1, H:4, M:4, L:1)
+- **이슈 1 (Critical) 수용**: context_f1 의존성 해결 로직 모순 → Task 2.2에서 context_f1 요청 시 자동으로 precision/recall RAGAS 추가 로직 명확화
+- **이슈 2 (High) 수용**: NDCG 접근법 C/D 혼재 → 부분 문자열 포함 매칭(접근 C)으로 단일화
+- **이슈 3 (High) 수용**: AC-2 문구와 구현 현실 불일치 → AC-2에 "근사적 비교" 한계 명시
+- **이슈 4 (High) 설계 결정**: NFR-P04 벤치마크 = 수작업 기대값 fixture 비교. 결정적 계산이므로 "전문가 계산 = 수식 계산"
+- **이슈 5 (High) 수용**: 이슈 1과 함께 해결
+- **이슈 6 (Medium) 수용**: benchmark_accuracy 반환 타입 dict[str, float | None]
+- **이슈 7 (Medium) 설계 결정**: sklearn 직접 import 허용 — architecture.md 명시 + fatal_implications 대상 외
+- **이슈 8 (Medium) 수용**: validate_metric_selection을 이름 기반으로 변경 (구현된 커스텀 메트릭만 허용)
+- **이슈 9 (Medium) 거부**: 품질 검사는 모든 AC 공통 태스크. "전체 통과 + cov 80%+"가 충분한 기준
+- **이슈 10 (Low) 수용**: AsyncSession import 추가
+- **수정 대상**: 7건 (이슈 1,2,3,5,6,8,10)
+- **SM 수정 완료**: 7건 모두 수정 확인 (핵심: AC-2 근사 비교 명시, IMPLEMENTED_CUSTOM_METRICS 이름 기반 검증, context_f1 RAGAS 자동 요청)
+- **리더 판정**: Approved (수정 7건 + 설계 결정 2건 + 거부 1건)
+- **Step 1 완료** — 2026-03-01
+
+### Story 3.3 Step 1.5 — TEA ATDD 인수 테스트 생성 (2026-03-01)
+- **TEA Agent**: 4개 파일, 60개 테스트 (context_f1 23, ndcg 16, benchmark 8, evaluator_custom 13)
+- **RED 상태**: 59 FAIL (ModuleNotFoundError: custom_metrics.py 미구현) + 1 PASS (기존 동작)
+- **린트**: 통과 (0 errors)
+- **기존 테스트**: 2217 passed, 회귀 없음
+- **Mock 규칙**: AI-P2 준수 (create_autospec, 내부 모듈 Mock 금지)
+- **구현 체크리스트**: CustomMetrics 클래스 + evaluator.py 수정 + sklearn 의존성
+- **Step 1.5 완료** — 2026-03-01
+
+### Story 3.3 Step 2 — Dev 구현 (2026-03-01)
+- **Dev Agent 보고**: 9개 Task 모두 구현 완료
+- **테스트**: 2319 passed (인수 60/60, 단위 custom_metrics 33, 단위 evaluator 25, 통합 API 18), 0 failed
+- **커버리지**: 95.95% (custom_metrics.py 97%, evaluator.py 95%)
+- **설계 결정**: sklearn `ndcg_score`는 n_labels=1일 때 ValueError → 단일 문서 직접 판정 로직 추가
+- **변경 파일**: 신규 2 (custom_metrics.py, test_m2_custom_metrics.py), 수정 7 (evaluator.py, requirements.txt, pyproject.toml 등)
+- **Spot Check**: 통과 (어댑터 패턴, 의존성 방향, 에러 처리, F1 수식, NDCG 알고리즘 확인)
+- **Step 2 완료** — 2026-03-01
+
+### Story 3.3 Step 2.5 — TEA 테스트 품질 검토 (2026-03-01)
+- **TEA 판정**: Approve with Comments (93/100 A)
+- **AC 커버리지**: 4/4 Complete (AC-1 37건, AC-2 26건, AC-3 15건, AC-4 24건)
+- **차원별**: Determinism 24/25, Isolation 24/25, Maintainability 22/25, Performance 23/25
+- **P0/P1 위반**: 없음
+- **P2 권장 2건**: (1) test_m2_evaluator.py 파일 분할 고려 (667줄), (2) 통합 테스트 RAGAS 호출 인자 검증 보강
+- **Mock 규칙**: AI-P2 준수 (autospec=True, 내부 모듈 Mock 금지 준수)
+- **전체 테스트**: 2327 passed, 95.95% cov
+- **보고서**: `.team/reports/tea/story_3_3_review.md`
+- **Step 2.5 완료** — 2026-03-01
+
+### Story 3.3 Step 3 — 외부 코드 리뷰 (2026-03-01)
+- **Codex 결과**: Changes Requested (H:1, M:2, L:1)
+- **이슈 1 (H)**: ndcg 단독 실행 시 LLM 비용 추적 무조건 실행 → **수용** (RAGAS 미호출 시 건너뛰기)
+- **이슈 2 (M)**: benchmark_accuracy 잘못된 메트릭명 조용히 통과 → **수용** (유효성 검증 추가)
+- **이슈 3 (M)**: File List에 인수 테스트 4개 누락 → **수용** (문서 정합성 보정)
+- **이슈 4 (L)**: scikit-learn 버전 불일치 → **수용** (통일)
+- **Step 4 배치**: Dev A (이슈 1,2 코드), Dev B (이슈 3,4 문서/설정) 병렬
+
+### Story 3.3 Step 4 v1 수정 완료 + v2 재리뷰 (2026-03-01)
+- **v1 수정**: Dev A (이슈 1: 비용 추적 조건부, 이슈 2: 메트릭명 검증), Dev B (이슈 3: File List, 이슈 4: scikit-learn 버전)
+- **검증**: 2331 passed, 95.96% cov, 린트 통과
+- **v2 재리뷰 요청**: `.team/reviews/review_request_3_3_v2.md`
+- **v2 Codex 결과**: Changes Requested (M:1) — v1 이슈 4/4 확인 완료 + 신규 이슈 1건
+- **v2 이슈 1 (M)**: RAGAS 미호출 경로에서 `llm_time_ms`가 non-zero (타이밍 코드가 조건부 밖에 위치) → **수용**
+- **v2 수정**: Dev가 `evaluator.py` llm_start/llm_end 타이밍을 `if ragas_metrics:` 블록 안으로 이동, else에 `llm_time_ms = 0.0` 할당
+- **검증**: 2331 passed (Docker 2 제외), 95.97% cov, 린트 통과, 회귀 없음
+- **리더 판정**: v1 이슈 4/4 전부 확인 + v2 이슈 1건 경미한 수정 (타이밍 코드 3줄 이동) → **리더 Approved** (v3 재리뷰 불필요)
+- **Story 3.3 최종 결과**: AC 4/4 Complete, TEA 93/100 A, 인수 60/60, 전체 2331 passed, 95.97% cov
