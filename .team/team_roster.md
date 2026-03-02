@@ -5,7 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| — | — | — | — |
+| (없음) | - | - | - |
 
 ## 이력
 
@@ -165,3 +165,10 @@
 - Dev: Step 4 v3 이슈 1(H) 수정 (_async_run_* 내부 except (ConnectionError, TimeoutError) 추가) → 해제
 - Dev: Step 4 v4 이슈 2(H)+3(M) 수정 (status="failed" 제거 + 인수 테스트 RuntimeWarning 수정) → 해제
 - Dev: Step 4 v5 이슈 1(H)+2(H) 수정 (_M2TaskBase on_failure + PromptfooError 전용 분기) → 해제
+- TEA: Step A-1 내부 모듈 통합 테스트 (48개, 9클래스, test_m2_integration.py) → 해제
+
+### Phase 1 — Story 4.1 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 → 폴백 리뷰 Approved with Comments → 해제
+- TEA: Step 1.5 ATDD 생성 (51개 테스트, 4파일) + Step 2.5 테스트 품질 검토 (91/100 A-) → 해제
+- Dev (Amelia): Step 2 구현 (2993 passed, 90.87% cov, 인수 53/53) → 해제
+- Dev A/B/C: Step 4 이슈 7건 병렬 수정 → 해제

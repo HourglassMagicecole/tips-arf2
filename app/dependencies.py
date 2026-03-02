@@ -17,6 +17,8 @@ from core.config import Settings
 from core.database import get_async_session, get_session_factory
 from core.middleware.cost_tracker import LLMCostTracker
 from modules.m2.redteam import M2RedTeamRunner  # noqa: F401 — Story 3.5 라우터에서 사용 예정
+from modules.m3.analyzer import M3Analyzer
+from modules.m3.service import M3Service
 
 
 @lru_cache
@@ -98,6 +100,35 @@ def get_promptfoo_adapter() -> PromptfooAdapter:
     return PromptfooAdapter(
         promptfoo_path=settings.promptfoo_path,
         default_timeout=settings.promptfoo_timeout,
+    )
+
+
+@lru_cache
+def get_m3_analyzer() -> M3Analyzer:
+    """M3Analyzer 싱글턴 인스턴스를 반환한다.
+
+    기본 임계값(0.7)으로 M3Analyzer를 생성한다.
+    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    테스트 시 app.dependency_overrides로 교체 가능하다.
+    """
+    return M3Analyzer()
+
+
+@lru_cache
+def get_m3_service() -> M3Service:
+    """M3Service 싱글턴 인스턴스를 반환한다.
+
+    AutoRAGAdapter, StorageAdapter, M3Analyzer를 주입하여 M3Service를 생성한다.
+    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    테스트 시 app.dependency_overrides로 교체 가능하다.
+    """
+    autorag_adapter = get_autorag_adapter()
+    storage_adapter = get_storage_adapter()
+    analyzer = get_m3_analyzer()
+    return M3Service(
+        autorag_adapter=autorag_adapter,
+        storage_adapter=storage_adapter,
+        analyzer=analyzer,
     )
 
 

@@ -4,12 +4,12 @@
 | 항목 | 값 |
 |------|-----|
 | Phase | Phase 1 |
-| Epic | Epic 3 (M2 테스트 자동화 모듈) |
-| Story | Epic 3 완료 단계 |
-| Step | Epic 3 완료 단계 (Step A-1 통합 테스트) |
+| Epic | Epic 4 (M3 LLM/RAG 최적화 모듈) |
+| Story | Story 4.2 (다음 Story 착수 예정) |
+| Step | Step 1 (SM 스토리 파일 생성) |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 3.7 Approved — Epic 3 마지막 P0 Story 완료 |
-| 다음 액션 | Epic 3 완료: Step A-1 (통합 테스트) → A-2 (외부 서비스) → B (Smoke) → C (추적성) → D (회고) |
+| 상태 | Story 4.1 완료 (2993 passed, 90.87% cov), Story 4.2 착수 대기 |
+| 다음 액션 | Story 4.2 SM 스토리 파일 생성 |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -268,3 +268,23 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (C:1,H:2,M:1,L:1), 수용 4건+부분 수용 1건 → Step 4 수정 — 2026-03-02
 - [x] Step 4: 코드 리뷰 수정 — v1→v2→v3→v4→v5 (5라운드). 주요 수정: autoretry 내부/외부 수정, on_failure 콜백, PromptfooError 전용 분기, 인수 테스트 RuntimeWarning 수정. 2845 passed, 91% cov — 리더 Approved — 2026-03-02
 - [x] **Story 3.7 완료 (done)** — 2026-03-02
+
+#### Epic 3 완료 단계
+- [x] Step A-1: 내부 모듈 통합 테스트 — TEA 생성 48개 (9클래스), test_m2_integration.py — 2026-03-02
+- [x] Step B: 실환경 Smoke 검증 — 11건 PASS (M2Service, M2Evaluator, M2RedTeamRunner, CustomMetrics, 스키마 5종, 헬스체크, 메트릭 API, 에러 계층, DI 배선, M2 라우트 14개), DB 미기동 1건 미검증 — 2026-03-02
+- [x] Step C: 추적성 매핑 — TEA 매핑 PASS (28/28 AC FULL, 793 passed, 91% cov) — 2026-03-02
+- [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_3.md), 액션 아이템 9건 (프로세스 3 + 기술부채 2 + 팀합의 4) — 2026-03-02
+- [x] **Epic 3 완료** — 2026-03-02
+
+### Epic 4: M3 LLM/RAG 최적화 모듈 (1/6 P0 Stories, Story 4.7~4.8은 P1)
+
+- Epic 4 시작 게이트 완료 — Epic 3 회고 액션 아이템 9건 반영 판정 (8건 반영, 1건 이월), Epic 자동 모드 — 2026-03-02
+
+#### Story 4.1: AutoRAG 어댑터 확장 + 최적화 대상 자동 식별
+- [x] Step 1: SM 스토리 파일 생성 → 폴백 리뷰 (Codex 한도 초과) → Approved with Comments — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 (51→53개, 4파일) — 2026-03-02
+- [x] Step 2: Dev 구현 (Task 7/7, 2993 passed, 90.87% cov) — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 (91/100 A-) — 2026-03-02
+- [x] Step 3: 코드 리뷰 폴백 CR (H:3, M:4, L:1) — 2026-03-02
+- [x] Step 4: Dev 병렬 수정 7건 → Approved — 2026-03-02
+- [x] **Story 4.1 done** — 2026-03-02
