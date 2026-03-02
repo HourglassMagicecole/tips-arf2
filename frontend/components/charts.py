@@ -80,3 +80,170 @@ def create_metric_radar_chart(metric_scores: dict[str, float]) -> go.Figure:
         polar={"radialaxis": {"visible": True, "range": [0, 1]}},
     )
     return fig
+
+
+# ==============================================================================
+# M3 최적화 대시보드 차트
+# ==============================================================================
+
+
+def create_trial_comparison_chart(
+    trials_data: list[dict],
+) -> go.Figure:
+    """Trial별 메트릭 점수 비교 grouped bar chart를 생성한다.
+
+    Args:
+        trials_data: Trial 목록. 각 dict 구조:
+            {"trial_id": int, "metric_scores": {"metric_name": float, ...}}
+
+    Returns:
+        Plotly go.Figure (grouped bar chart).
+        빈 리스트 입력 시 빈 Figure 반환.
+    """
+    if not trials_data:
+        return go.Figure()
+
+    # 모든 Trial에서 메트릭 이름 수집 (순서 유지)
+    metric_names: list[str] = []
+    for trial in trials_data:
+        for name in trial.get("metric_scores", {}):
+            if name not in metric_names:
+                metric_names.append(name)
+
+    trial_ids = [f"Trial {t.get('trial_id', '?')}" for t in trials_data]
+
+    # 메트릭별 트레이스 생성 (grouped bar)
+    fig = go.Figure()
+    for metric_name in metric_names:
+        scores = [
+            t.get("metric_scores", {}).get(metric_name, 0.0) for t in trials_data
+        ]
+        fig.add_trace(
+            go.Bar(
+                name=metric_name,
+                x=trial_ids,
+                y=scores,
+                hovertemplate=(
+                    "<b>%{x}</b><br>"
+                    f"{metric_name}: " + "%{y:.3f}<extra></extra>"
+                ),
+            )
+        )
+
+    fig.update_layout(
+        title="Trial별 메트릭 점수 비교",
+        barmode="group",
+        xaxis={"title": "Trial"},
+        yaxis={"title": "점수", "range": [0, 1]},
+        hovermode="x unified",
+    )
+    return fig
+
+
+def create_parameter_impact_chart(
+    node_configs: list[dict],
+    metric_scores: dict[str, float],
+) -> go.Figure:
+    """노드별 모듈/파라미터가 성능에 미치는 영향도 차트를 생성한다.
+
+    노드별로 선택된 모듈 타입과 해당 Trial의 메트릭 점수를 시각화한다.
+    Horizontal bar chart로 표현한다.
+
+    Args:
+        node_configs: 노드별 설정 리스트. 각 dict 구조:
+            {"node_type": str, "module_type": str, "parameters": dict}
+        metric_scores: 해당 Trial의 메트릭 점수 dict.
+
+    Returns:
+        Plotly go.Figure.
+        빈 입력 시 빈 Figure 반환.
+    """
+    if not node_configs or not metric_scores:
+        return go.Figure()
+
+    # 대표 메트릭: 평균 점수
+    avg_score = sum(metric_scores.values()) / len(metric_scores) if metric_scores else 0.0
+
+    labels = []
+    scores = []
+    colors = []
+    hover_texts = []
+
+    for config in node_configs:
+        node_type = config.get("node_type", "unknown")
+        module_type = config.get("module_type", "unknown")
+        parameters = config.get("parameters", {})
+
+        label = f"{node_type}: {module_type}"
+        labels.append(label)
+        scores.append(avg_score)
+
+        # 색상: 점수에 따라 gradational
+        if avg_score >= 0.8:
+            colors.append("#2ecc71")
+        elif avg_score >= 0.5:
+            colors.append("#f39c12")
+        else:
+            colors.append("#e74c3c")
+
+        # 호버: 파라미터 상세값 표시
+        param_str = ", ".join(f"{k}={v}" for k, v in parameters.items()) if parameters else "없음"
+        hover_texts.append(f"노드: {node_type}<br>모듈: {module_type}<br>파라미터: {param_str}")
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                y=labels,
+                x=scores,
+                orientation="h",
+                marker_color=colors,
+                hovertext=hover_texts,
+                hoverinfo="text",
+            )
+        ]
+    )
+    fig.update_layout(
+        title="노드별 모듈 구성 및 성능",
+        xaxis={"title": "평균 메트릭 점수", "range": [0, 1]},
+        yaxis={"title": ""},
+    )
+    return fig
+
+
+def create_improvement_gauge(
+    improvement_rate: float | None,
+    target: float = 5.0,
+) -> go.Figure:
+    """성능 개선율 게이지 차트를 생성한다.
+
+    NFR-P06 목표(기본 5%) 대비 개선율을 게이지로 표시한다.
+
+    Args:
+        improvement_rate: 성능 개선율 (%). None이면 0.0으로 처리.
+        target: NFR-P06 목표 개선율 (%). 기본 5.0.
+
+    Returns:
+        Plotly go.Figure (indicator gauge).
+    """
+    rate = improvement_rate if improvement_rate is not None else 0.0
+    is_achieved = rate >= target
+    bar_color = "#2ecc71" if is_achieved else "#e74c3c"
+
+    fig = go.Figure(
+        go.Indicator(
+            mode="gauge+number+delta",
+            value=rate,
+            title={"text": "성능 개선율 (%)"},
+            delta={"reference": target, "relative": False},
+            gauge={
+                "axis": {"range": [0, max(rate * 1.5, target * 2, 10)]},
+                "bar": {"color": bar_color},
+                "threshold": {
+                    "line": {"color": "red", "width": 4},
+                    "thickness": 0.75,
+                    "value": target,
+                },
+            },
+        )
+    )
+    return fig

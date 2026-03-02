@@ -173,3 +173,74 @@ class M2ApiClient(_BaseApiClient):
     def list_experiments(self) -> dict:
         """GET /api/v1/experiments — 실험 목록 조회."""
         return self._request("GET", "/api/v1/experiments")
+
+
+class M3ApiClient(_BaseApiClient):
+    """M3 모듈 HTTP 클라이언트.
+
+    모든 M3 관련 API 호출이 이 클래스를 통해 이루어진다.
+    최적화 작업의 장시간 소요를 고려하여 read timeout을 300초로 설정한다.
+    Streamlit에서 DB/S3에 직접 접근하지 않는다 (fatal_implications #9).
+    """
+
+    def __init__(self) -> None:
+        self.base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+        self.client = httpx.Client(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(30.0, read=300.0),
+        )
+
+    def get_pipeline_registry(self) -> dict:
+        """GET /api/v1/m3/pipeline/registry — 파이프라인 레지스트리 조회."""
+        return self._request("GET", "/api/v1/m3/pipeline/registry")
+
+    def create_pipeline_config(self, request: dict) -> dict:
+        """POST /api/v1/m3/pipeline/config — 파이프라인 구성 생성."""
+        return self._request("POST", "/api/v1/m3/pipeline/config", json=request)
+
+    def start_optimization(self, request: dict) -> dict:
+        """POST /api/v1/m3/optimization/start — 최적화 비동기 시작."""
+        return self._request("POST", "/api/v1/m3/optimization/start", json=request)
+
+    def get_optimization_status(self, task_id: str) -> dict:
+        """GET /api/v1/m3/optimization/task/{task_id}/status — 작업 상태 조회."""
+        return self._request(
+            "GET", f"/api/v1/m3/optimization/task/{task_id}/status"
+        )
+
+    def get_optimization_run(self, optimization_run_id: str) -> dict:
+        """GET /api/v1/m3/optimization/{optimization_run_id} — 실행 기록 조회."""
+        return self._request(
+            "GET", f"/api/v1/m3/optimization/{optimization_run_id}"
+        )
+
+    def get_optimization_report(self, optimization_run_id: str) -> dict:
+        """GET /api/v1/m3/optimization/{optimization_run_id}/report — 리포트 조회."""
+        return self._request(
+            "GET", f"/api/v1/m3/optimization/{optimization_run_id}/report"
+        )
+
+    def download_optimization_yaml(self, optimization_run_id: str) -> bytes:
+        """GET /api/v1/m3/optimization/{id}/report/download — YAML 다운로드.
+
+        JSON이 아닌 YAML bytes를 반환하므로 _request가 아닌 직접 호출.
+        """
+        url = f"/api/v1/m3/optimization/{optimization_run_id}/report/download"
+        try:
+            response = self.client.get(url)
+        except httpx.RequestError as e:
+            raise ApiClientError(f"서버 연결 실패: {e}", status_code=0) from e
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            try:
+                body = e.response.json()
+                msg = body.get("error", {}).get("message", str(e))
+            except Exception:
+                msg = str(e)
+            raise ApiClientError(msg, e.response.status_code) from e
+        return response.content
+
+    def list_experiments(self) -> dict:
+        """GET /api/v1/experiments — 실험 목록 조회."""
+        return self._request("GET", "/api/v1/experiments")

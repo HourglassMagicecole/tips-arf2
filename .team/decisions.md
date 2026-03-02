@@ -2175,3 +2175,43 @@
 - **테스트**: 3464 passed, 89% cov, 회귀 0건
 - **판정**: Approved (수용 이슈 전건 해결)
 - **Story 4.4 완료**
+
+### Story 4.5 Step 1 완료 — 2026-03-02
+- **SM**: 스토리 파일 생성 (629줄, AC 4건, Task 6건) — `_bmad-output/implementation-artifacts/4-5-m3-dashboard.md`
+- **폴백 리뷰**: Approved with Comments (H:3, M:4, L:2)
+- **수용**: H-2 Trial 데이터 구조 불일치 (Dev가 구현 시 API 확장 또는 차트 재설계), M-4 Plotly 확정
+- **정보 참고**: H-1 super().__init__() 패턴 (기존과 동일), H-3 list_experiments() 중복 (Epic 5 기술부채), M-1 Polling 방식 (Dev 판단), M-2 metric_scores (Dev 판단), M-3 Task 수 중복
+- **거부**: L-1, L-2 (저영향)
+- **다음**: Step 1.5 (TEA ATDD 인수 테스트 생성)
+
+### Story 4.5 Step 1.5 완료 — 2026-03-02
+- **TEA**: ATDD 인수 테스트 생성 (78개 테스트, 4파일)
+- **파일**: test_story_4_5_m3_api_client.py (23), test_story_4_5_optimization_ui.py (16), test_story_4_5_charts.py (19), test_story_4_5_dashboard.py (20)
+- **AC 커버리지**: AC-1(16), AC-2(7), AC-3(5), AC-4(13), DI/API(23), 게이지(6), 스키마(5), 차트 함수(3)
+- **RED 확인**: ImportError (M3ApiClient, 차트 함수, 4_optimization.py 미존재)
+- **린트**: PASS, 기존 회귀: 없음 (3464 PASSED 유지)
+- **다음**: Step 2 (Dev 구현)
+
+### Story 4.5 Step 2 완료 — 2026-03-02 — 2026-03-02
+- **Dev**: Task 6/6 완료, 인수 78/78 PASS, 단위 34개 추가, 전체 3576 passed, 88.58% cov, ruff PASS
+- **신규 파일**: frontend/pages/4_optimization.py, tests/unit/frontend/test_api_client_m3.py, tests/unit/frontend/test_charts_m3.py
+- **수정 파일**: frontend/api_client.py (M3ApiClient 추가), frontend/components/charts.py (차트 함수 3개)
+- **Spot Check**: PASSED — fatal_implications #9 위반 없음, m3_ 접두사, _BaseApiClient 상속, 차트 함수 3개 확인
+- **H-2 해결**: Trial 비교 차트를 node_configs 기반으로 재설계 (OptimizationReportResponse에 Trial 목록 없음)
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 4.5 Step 2.5 완료 — 2026-03-02
+- **TEA**: 테스트 품질 검토 93/100 A, Approve
+- **차원별**: 결정론 95, 격리 92, 유지보수성 92, 성능 93
+- **AC 커버리지**: 4/4 (AC-1~AC-4 전체 커버)
+- **이슈**: P0 0, P1 0, P2 2건(합리적 예외), P3 3건(저영향)
+- **보고서**: `.team/reports/tea/4-5_review.md`
+- **다음**: Step 3 (외부 코드 리뷰 요청)
+
+### Story 4.5 Step 3 완료 — 2026-03-02
+- **코드 리뷰**: Approved with Comments (91/100)
+- **P0**: 0건, **P1**: 1건 (파라미터 영향도 차트 제목 개선 — 비블로킹)
+- **P2**: 3건 (폴링 블로킹 MVP 허용, autospec 합리적 예외, 에러 처리 중복)
+- **P3**: 3건 (폴링 타임아웃, config_s3_path 미사용, docstring 갱신)
+- **검증 포인트**: 9/9 PASS (fatal_implications #9, m3_ 접두사, _BaseApiClient 상속, 에러 처리 일관성, 차트 빈 데이터 방어, 폴링 패턴, 어댑터 패턴, AC 매핑 4/4 FULL)
+- **판정**: Approved — Step 4 불필요, Story 완료 정리 진행
