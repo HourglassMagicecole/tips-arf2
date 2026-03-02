@@ -5,11 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| SM | 완료 | Story 4.6 Step 1 스토리 파일 생성 | 해제 |
-| TEA | 완료 | Story 4.6 Step 1.5 ATDD 생성 (61개 테스트, 4파일) | 해제 |
-| Dev | 완료 | Story 4.6 Step 2 구현 (3663 passed, 88.66% cov, Task 6/6) | 해제 |
-| TEA | 완료 | Story 4.6 Step 2.5 테스트 품질 검토 (93/100 A) | 해제 |
-| 코드 리뷰 | 완료 | Story 4.6 Approved with Comments (94/100) | 해제 |
+| (Epic 4 완료 — 모든 팀원 해제) | — | — | — |
 
 ## 이력
 
@@ -200,3 +196,14 @@
 - TEA: Step 1.5 ATDD 생성 (78개 테스트, 4파일) + Step 2.5 테스트 품질 검토 (93/100 A) → 해제
 - Dev: Step 2 구현 (3576 passed, 88.58% cov, 인수 78/78, Task 6/6, 단위 34건) → 해제
 - 코드 리뷰: Approved with Comments (91/100, P1:1 비블로킹) → Story 완료
+
+### Phase 1 — Story 4.6 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 (292줄, AC 2건, Task 6건) → 폴백 리뷰 Approved with Comments (96/100) → 해제
+- TEA: Step 1.5 ATDD 생성 (61개 테스트, 4파일) + Step 2.5 테스트 품질 검토 (93/100 A) → 해제
+- Dev: Step 2 구현 (3663 passed, 88.66% cov, 인수 61/61, Task 6/6, 단위 30건 + DI 3건) → 해제
+- 코드 리뷰: Approved with Comments (94/100, P1:1 비블로킹) → Story 완료
+
+### Phase 1 — Epic 4 완료 절차 (2026-03-02)
+- TEA: Step A-1 통합 테스트 생성 (41개, 11클래스) → 해제
+- TEA: Step C 추적성 매핑 (14/14 AC FULL, PASS) → 해제
+- SM (retrospective): Step D 회고 보고서 작성 (337줄, 10건 액션 아이템) → 해제

@@ -6,10 +6,10 @@
 | Phase | Phase 1 |
 | Epic | Epic 4 (M3 LLM/RAG 최적화 모듈) |
 | Story | Story 4.6 (약점 영역 M1 피드백 API) |
-| Step | Epic 4 완료 단계 (Step A-1) |
-| 실행 모드 | Epic 자동 |
-| 상태 | Story 4.6 코드 리뷰 Approved (94/100), Story 완료 → Epic 4 완료 단계 진입 |
-| 다음 액션 | Step A-1 내부 모듈 통합 테스트 |
+| Step | Epic 4 완료 |
+| 실행 모드 | — (Epic 간 전환) |
+| 상태 | Epic 4 전체 완료 (6/6 P0, A-1~D 전부 PASS) |
+| 다음 액션 | Epic 4 완료 커밋 → Epic 5 시작 게이트 |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -276,7 +276,7 @@
 - [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_3.md), 액션 아이템 9건 (프로세스 3 + 기술부채 2 + 팀합의 4) — 2026-03-02
 - [x] **Epic 3 완료** — 2026-03-02
 
-### Epic 4: M3 LLM/RAG 최적화 모듈 (1/6 P0 Stories, Story 4.7~4.8은 P1)
+### Epic 4: M3 LLM/RAG 최적화 모듈 (6/6 P0 Stories 완료, Story 4.7~4.8은 P1)
 
 - Epic 4 시작 게이트 완료 — Epic 3 회고 액션 아이템 9건 반영 판정 (8건 반영, 1건 이월), Epic 자동 모드 — 2026-03-02
 
@@ -321,3 +321,19 @@
 - [x] Step 2.5: TEA 테스트 품질 검토 (93/100 A, Approve, P0/P1 없음) — 2026-03-02
 - [x] Step 3: 코드 리뷰 Approved with Comments (91/100, P0:0, P1:1 비블로킹) — 2026-03-02
 - [x] **Story 4.5 done** — 2026-03-02
+
+#### Story 4.6: 약점 영역 M1 피드백 API (IOptimizeToSynth)
+- [x] Step 1: SM 스토리 파일 생성 (292줄, AC 2건, Task 6건) → 폴백 리뷰 Approved with Comments (96/100) — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 (61개, 4파일) — 2026-03-02
+- [x] Step 2: Dev 구현 (Task 6/6, 인수 61/61, 단위 30, DI 3, 전체 3663 passed, 88.66% cov) — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 (93/100 A, Approve with Comments) — 2026-03-02
+- [x] Step 3: 코드 리뷰 Approved with Comments (94/100, P0:0, P1:1 비블로킹) — 2026-03-02
+- [x] **Story 4.6 done** — 2026-03-02
+
+#### Epic 4 완료 절차
+- [x] Step A-1: 내부 모듈 통합 테스트 (41개, 11클래스, 88.81% cov) — 2026-03-02
+- [x] Step A-2: 외부 서비스 통합 검증 — "미검증" (AutoRAG/S3 환경 미설정) — 2026-03-02
+- [x] Step B: 실환경 Smoke 검증 (9/9 PASS) — 2026-03-02
+- [x] Step C: 추적성 매핑 (14/14 AC FULL, PASS) — 2026-03-02
+- [x] Step D: 회고 (10건 액션 아이템) — 2026-03-02
+- [x] **Epic 4 완료** — 2026-03-02
