@@ -197,6 +197,45 @@ class OptConfigListItem(BaseModel):
     last_modified: datetime | None = None
 
 
+# ==============================================================================
+# 진행 상태 모니터링 스키마 (Story 4.8 — FR-M3-007)
+# ==============================================================================
+
+
+class TrialProgressEntry(BaseModel):
+    """Trial별 진행 상태 경량 스키마.
+
+    TrialResult(core/schemas/optimization_result.py)의 경량화 서브셋.
+    Celery 태스크 meta와 API 폴링 응답에서 사용한다.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    trial_id: int
+    metrics: dict[str, float]
+    status: str
+
+
+class OptimizationProgressResponse(BaseModel):
+    """최적화 진행 상태 API 응답 스키마.
+
+    GET /api/v1/m3/optimization/task/{task_id}/status 엔드포인트의
+    구조화된 응답 타입이다.
+    """
+
+    model_config = ConfigDict()
+
+    task_id: str
+    state: str
+    current_trial: int | None = None
+    total_trials: int | None = None
+    trial_metrics: list[TrialProgressEntry] | None = None
+    optimization_run_id: str | None = None
+    step: str | None = None
+    result: dict | None = None
+    error: dict | None = None
+
+
 class TransferFeedbackRequest(BaseModel):
     """M3→M1 피드백 전달 요청.
 

@@ -39,6 +39,7 @@ from modules.m3.schemas import (
     OptConfigListItem,
     OptConfigSaveResponse,
     OptimizationConfigYAML,
+    OptimizationProgressResponse,
     OptimizationReportResponse,
     OptimizationRunResponse,
     OptimizationStartRequest,
@@ -166,22 +167,31 @@ async def get_optimization_run(
 @router.get("/optimization/task/{task_id}/status")
 def get_optimization_status(
     task_id: str,
-) -> APIResponse[dict]:
+) -> APIResponse[OptimizationProgressResponse]:
     """Celery task_id로 작업 상태를 조회한다.
 
     Args:
         task_id: Celery task ID (POST /optimization/start 응답의 task_id).
 
     Returns:
-        APIResponse[dict] — task_id, state, progress, result, error 포함.
+        APIResponse[OptimizationProgressResponse] — 구조화된 진행 상태 응답.
     """
     result = celery_app.AsyncResult(task_id)
-    progress = None
     task_result = None
     error = None
+    current_trial = None
+    total_trials = None
+    trial_metrics = None
+    optimization_run_id = None
+    step = None
 
     if result.state == "PROGRESS":
-        progress = result.info
+        progress = result.info or {}
+        current_trial = progress.get("current_trial")
+        total_trials = progress.get("total_trials")
+        trial_metrics = progress.get("trial_metrics")
+        optimization_run_id = progress.get("optimization_run_id")
+        step = progress.get("step")
     elif result.state == "SUCCESS":
         task_result = result.result
     elif result.state == "FAILURE":
@@ -191,15 +201,21 @@ def get_optimization_status(
         else:
             error = {"code": "UNKNOWN_ERROR", "message": str(exc)}
 
+    response_data = OptimizationProgressResponse(
+        task_id=task_id,
+        state=result.state,
+        current_trial=current_trial,
+        total_trials=total_trials,
+        trial_metrics=trial_metrics,
+        optimization_run_id=optimization_run_id,
+        step=step,
+        result=task_result,
+        error=error,
+    )
+
     return APIResponse(
         status="success",
-        data={
-            "task_id": task_id,
-            "state": result.state,
-            "progress": progress,
-            "result": task_result,
-            "error": error,
-        },
+        data=response_data,
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )
 

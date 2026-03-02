@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 — P1 Sprint |
 | Epic | P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
-| Story | Story 4.7 (YAML 기반 파이프라인 설정 파일) |
-| Step | Story 완료 정리 |
+| Story | Story 4.8 (실시간 진행 모니터링) |
+| Step | Story 완료 → 다음 Story 5.2 |
 | 실행 모드 | Epic 자동 |
-| 상태 | Step 4 완료 — 5건 수정, Approved 확정, Story done |
-| 다음 액션 | Story 완료 정리 체크리스트 + git commit → Story 4.8 착수 |
+| 상태 | Story 4.8 완료 (Approved, 4435 passed, 86.95% cov) |
+| 다음 액션 | Story 5.2 착수 또는 git commit |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -413,3 +413,12 @@
 - [x] Step 3: 코드 리뷰 — Approved with Comments (H:2, M:3, L:2, I:1), 수용 5건/거부 3건 → Step 4 수정 — 2026-03-02
 - [x] Step 4: 코드 리뷰 수정 — 5건 수정 (H-1,H-2,M-1,M-3,L-2) + 인수 테스트 대응, 4347 passed, 86.24% cov, Approved 확정 — 2026-03-02
 - [x] **Story 4.7 완료** — 2026-03-02
+
+#### Story 4.8: 실시간 진행 모니터링 (FR-M3-007, P1)
+- [x] Step 1: SM 스토리 파일 생성 (AC 7건, Task 6건) → 리뷰 CR(H:2,M:4,L:2) → 7건 수정 → Approved — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 5파일 88개 테스트 (스키마 22, Celery 10, API 12, UI차트 11, DI 33), 61 RED + 27 PASS, 린트 통과 — 2026-03-02
+- [x] Step 2: Dev 구현 완료 — Task 6/6, 인수 88/88, 4435 passed, 86.96% cov, Spot Check PASS — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 — 90/100 A-, Approve with Comments, P0 없음, P1 2건 비블로킹 — 2026-03-02
+- [x] Step 3: 코드 리뷰 — 폴백 Approved with Comments (87/100, H:2 M:3), 수용 4건/거부 1건 → Step 4 수정 — 2026-03-02
+- [x] Step 4: 코드 리뷰 수정 — 4건 병렬 수정 (H-1 방어 로그, H-2 model_config, M-1 chart clear, M-2 fixture 정리), 4435 passed, 86.95% cov → Approved 확정 — 2026-03-02
+- [x] **Story 4.8 완료 (done)** — 2026-03-02

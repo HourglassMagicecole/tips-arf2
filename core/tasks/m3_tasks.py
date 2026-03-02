@@ -317,6 +317,38 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
             },
         )
 
+        # 4b. Trial별 진행 보고 (Story 4.8 — FR-M3-007)
+        # AutoRAGAdapter.run_optimization()은 전체 결과를 한 번에 반환하므로
+        # result.trials를 파싱하여 trial_metrics 구조를 생성하고 update_state에 포함
+        trial_metrics = [
+            {
+                "trial_id": trial.trial_id,
+                "metrics": trial.metrics,
+                "status": trial.status,
+            }
+            for trial in result.trials
+        ]
+        trials_count = len(result.trials)
+        if trials_count != result.total_trials:
+            logger.warning(
+                "trial_count_mismatch",
+                optimization_run_id=optimization_run_id,
+                trials_count=trials_count,
+                total_trials=result.total_trials,
+            )
+        task_self.update_state(
+            state="PROGRESS",
+            meta={
+                "step": "optimizing",
+                "completed": 3,
+                "total": 5,
+                "optimization_run_id": optimization_run_id,
+                "current_trial": trials_count,
+                "total_trials": result.total_trials,
+                "trial_metrics": trial_metrics,
+            },
+        )
+
         # 5. 결과 S3 저장
         artifact_path = f"optimizations/{optimization_run_id}/result.json"
         result_json = json.dumps(result.model_dump(mode="json"), ensure_ascii=False).encode("utf-8")

@@ -205,6 +205,65 @@ def create_parameter_impact_chart(
     return fig
 
 
+def create_trial_progress_chart(
+    trial_metrics: list[dict],
+) -> go.Figure:
+    """Trial별 메트릭 점수 라인 차트를 생성한다.
+
+    X축: Trial ID, Y축: 메트릭 점수 (0.0~1.0).
+    각 메트릭을 별도 trace(라인)로 표시한다.
+    실패한 Trial(status != 'completed')은 'x' 마커 심볼로 표시한다.
+
+    Args:
+        trial_metrics: Trial 목록. 각 dict 구조:
+            {"trial_id": int, "metrics": {"metric_name": float, ...}, "status": str}
+
+    Returns:
+        Plotly go.Figure (라인 차트).
+        빈 리스트 입력 시 빈 Figure 반환.
+    """
+    if not trial_metrics:
+        return go.Figure()
+
+    # 모든 Trial에서 메트릭 이름 수집 (순서 유지)
+    metric_names: list[str] = []
+    for trial in trial_metrics:
+        for name in trial.get("metrics", {}):
+            if name not in metric_names:
+                metric_names.append(name)
+
+    trial_ids = [t.get("trial_id", 0) for t in trial_metrics]
+    statuses = [t.get("status", "completed") for t in trial_metrics]
+
+    # 성공/실패 마커 심볼 매핑
+    marker_symbols = ["circle" if s == "completed" else "x" for s in statuses]
+
+    fig = go.Figure()
+    for metric_name in metric_names:
+        scores = [t.get("metrics", {}).get(metric_name, 0.0) for t in trial_metrics]
+        fig.add_trace(
+            go.Scatter(
+                x=trial_ids,
+                y=scores,
+                mode="lines+markers",
+                name=metric_name,
+                marker={"symbol": marker_symbols, "size": 8},
+                hovertemplate=(
+                    "<b>Trial %{x}</b><br>"
+                    f"{metric_name}: " + "%{y:.3f}<extra></extra>"
+                ),
+            )
+        )
+
+    fig.update_layout(
+        title="Trial별 메트릭 진행",
+        xaxis={"title": "Trial ID", "dtick": 1},
+        yaxis={"title": "메트릭 점수", "range": [0, 1]},
+        hovermode="x unified",
+    )
+    return fig
+
+
 def create_improvement_gauge(
     improvement_rate: float | None,
     target: float = 5.0,

@@ -239,3 +239,12 @@
 - TEA: Step 2.5 테스트 품질 검토 (93/100 A, PASS, P0 없음) → 해제
 - Dev: Step 4 코드 리뷰 수정 (5건 수정, 4347 passed, 86.24% cov) → 해제
 - **Story 4.7 완료** — Approved 확정
+
+### P1 Sprint — Story 4.8 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 (AC 7건, Task 6건) → 리뷰 CR 7건 수정 → Approved → 해제
+- TEA: Step 1.5 ATDD 인수 테스트 생성 (88개, 5파일, 61 RED + 27 PASS) → 해제
+- Dev: Step 2 구현 (Task 6/6, 인수 88/88, 4435 passed, 86.96% cov) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (90/100 A-, Approve with Comments) → 해제
+- Dev A: Step 4 이슈 H-1+H-2 수정 (m3_tasks.py, schemas.py) → 해제
+- Dev B: Step 4 이슈 M-1+M-2 수정 (4_optimization.py, test_celery.py) → 해제
+- **Story 4.8 완료** — Approved 확정

@@ -406,7 +406,8 @@ class TestGetOptimizationStatus:
         task_id = "celery-task-123"
         response = opt_client.get(f"/api/v1/m3/optimization/task/{task_id}/status")
         data = response.json()
-        assert data["data"]["progress"]["step"] == "optimizing"
+        # Story 4.8: 응답이 OptimizationProgressResponse로 구조화됨
+        assert data["data"]["step"] == "optimizing"
 
 
 class TestOptimizationRouterRegistration:

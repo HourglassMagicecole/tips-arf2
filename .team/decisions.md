@@ -2700,3 +2700,53 @@
 - **품질 검사**: 4347 passed, 4 failed (기존), 86.24% cov, 린트 PASS, 인수 111/111 PASS
 - **리더 판정**: 변경 범위 최소, 재리뷰 불필요, Approved 확정
 - **Story 4.7 최종 상태**: done
+
+### Story 4.8 Step 1 — SM 스토리 파일 + 리뷰 — 2026-03-02
+- **SM**: Story 4.8 파일 생성 (AC 7건, Task 6건, FR-M3-007)
+- **리뷰**: CR (H:2, M:4, L:2) — 수용 7건, 거부 1건(L-8 추적성 주석)
+  - H-1: AC-1 When절 "실시간" 표현 수정 (아키텍처 제약 반영)
+  - H-2: Celery meta 키 `completed` vs `current` 불일치 Dev Notes에 명시
+  - M-3: Task 2.2 update_state 삽입 위치 구체화
+  - M-4: TrialProgressEntry vs TrialResult 관계 설명
+  - M-5: Task 4 UI 테스트 범위 명시
+  - M-6: Task 2.1 테스트 파일 경로 수정 (`tests/unit/core/`)
+  - L-7: AC-6 "깜빡임 없이" → "화면 전체 리로드 없이"
+- **리더 판정**: 7건 수정 완료 → Approved
+
+### Story 4.8 Step 1.5 — TEA ATDD 인수 테스트 생성 — 2026-03-02
+- **TEA**: 5파일 88개 테스트 (스키마 22, Celery 10, API 12, UI차트 11, DI 33)
+- **AC 매핑**: 7/7 커버 (AC-5 UI는 API 구조로 간접 커버)
+- **RED 상태**: 61 failed / 27 passed (미구현 기능 정상 실패)
+- **린트**: 통과, 기존 회귀: 없음
+
+### Story 4.8 Step 2 — Dev 구현 완료 — 2026-03-02
+- **Dev**: Task 6/6 완료, 인수 88/88 PASS
+- **변경 파일 6건**: schemas.py, m3_tasks.py, m3.py, 4_optimization.py, charts.py, test_m3_routes.py
+- **품질 검사**: 4435 passed, 4 failed (기존), 86.96% cov, 린트 PASS
+- **Spot Check**: PASS
+- **설계 결정**: 최적화 완료 후 result.trials 파싱으로 trial_metrics 구성, 기존 5단계 progress 호환 유지
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 4.8 Step 2.5 — TEA 테스트 품질 검토 — 2026-03-02
+- **점수**: 90/100 (A-), Approve with Comments
+- **AC 매핑**: 7/7 커버 (6 FULL + 1 PARTIAL, AC-5 UI는 Story 명시에 따라 API 구조로 간접)
+- **P0**: 없음
+- **P1 2건** (비블로킹):
+  - P1-1: test_story_4_8_celery.py 608줄 (300줄 권장 초과, mock 블록 반복 → fixture 추출 권장)
+  - P1-2: test_story_4_8_api.py MagicMock에 spec 미적용 (Celery AsyncResult 구조상 복잡, 주석 권장)
+- **품질 검사**: 인수 88/88 PASS, 전체 4435 passed, 86.96% cov
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 4.8 Step 3 — 코드 리뷰 결과 (폴백) — 2026-03-02
+- **판정**: Approved with Comments (87/100, H:2, M:3)
+- **수용 4건**: H-1(current_trial 방어 로그), H-2(model_config 일관성), M-1(chart_placeholder 클리어), M-2(미사용 fixture 정리)
+- **거부 1건**: M-3(step=None 설계 의도 — PROGRESS에서만 의미)
+- **수정 파일 예상**: m3_tasks.py(H-1), schemas.py(H-2), 4_optimization.py(M-1), test_story_4_8_celery.py(M-2)
+
+### Story 4.8 Step 4 완료 → Approved 확정 — 2026-03-02
+- **수정 4건 병렬 완료**:
+  - Dev A: H-1(trial_count_mismatch 경고 로그) + H-2(model_config 일관성) — m3_tasks.py, schemas.py
+  - Dev B: M-1(chart_placeholder.empty()) + M-2(미사용 fixture 제거) — 4_optimization.py, test_story_4_8_celery.py
+- **품질 검사**: 4435 passed, 4 failed (기존), 86.95% cov, 린트 PASS
+- **리더 판정**: 수정 범위 최소 (각 1~5줄), 재리뷰 불필요, Approved 확정
+- **Story 4.8 최종 상태**: done

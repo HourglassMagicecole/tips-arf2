@@ -19,6 +19,7 @@ from frontend.components.charts import (
     create_improvement_gauge,
     create_parameter_impact_chart,
     create_trial_comparison_chart,
+    create_trial_progress_chart,
 )
 
 st.set_page_config(page_title="M3 최적화", layout="wide")
@@ -459,6 +460,7 @@ if st.button("최적화 시작", key="m3_start_optimization_btn", type="primary"
             # 3단계: 진행 상태 폴링
             status_placeholder = st.empty()
             progress_bar = st.progress(0)
+            chart_placeholder = st.empty()
 
             while True:
                 try:
@@ -468,12 +470,32 @@ if st.button("최적화 시작", key="m3_start_optimization_btn", type="primary"
                     st.session_state["m3_optimization_status"] = state
 
                     if state == "PROGRESS":
-                        progress = status_data.get("progress", {})
-                        current = progress.get("current", 0) if progress else 0
-                        total = progress.get("total", 1) if progress else 1
-                        pct = current / total if total > 0 else 0
-                        progress_bar.progress(min(pct, 1.0))
-                        status_placeholder.text(f"최적화 진행 중... ({current}/{total} trials)")
+                        # Trial별 진행 상태 (Story 4.8)
+                        current_trial = status_data.get("current_trial")
+                        total_trials_val = status_data.get("total_trials")
+                        step_val = status_data.get("step", "")
+                        trial_metrics_data = status_data.get("trial_metrics")
+
+                        if current_trial is not None and total_trials_val is not None and total_trials_val > 0:
+                            pct = current_trial / total_trials_val
+                            progress_bar.progress(min(pct, 1.0))
+                            status_placeholder.text(
+                                f"Trial {current_trial}/{total_trials_val} 완료"
+                                + (f" — {step_val}" if step_val else "")
+                            )
+                        elif step_val:
+                            status_placeholder.text(f"최적화 진행 중... ({step_val})")
+                        else:
+                            status_placeholder.text("최적화 진행 중...")
+
+                        # Trial 메트릭 실시간 차트 (AC-6)
+                        if trial_metrics_data:
+                            with chart_placeholder.container():
+                                fig = create_trial_progress_chart(trial_metrics_data)
+                                st.plotly_chart(fig, use_container_width=True)
+                        else:
+                            chart_placeholder.empty()
+
                     elif state == "SUCCESS":
                         progress_bar.progress(1.0)
                         result = status_data.get("result", {})
