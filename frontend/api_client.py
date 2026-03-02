@@ -341,6 +341,21 @@ class PipelineApiClient(_BaseApiClient):
         """GET /api/v1/pipeline/runs — 최근 실행 목록 조회."""
         return self._request("GET", "/api/v1/pipeline/runs", params={"limit": limit})
 
+    def retry_pipeline(
+        self,
+        pipeline_run_id: str,
+        config_override: dict | None = None,
+    ) -> dict:
+        """POST /api/v1/pipeline/{pipeline_run_id}/retry — 실패 파이프라인 재실행."""
+        payload = None
+        if config_override is not None:
+            payload = {"config_override": config_override}
+        return self._request(
+            "POST",
+            f"/api/v1/pipeline/{pipeline_run_id}/retry",
+            json=payload,
+        )
+
 
 class SettingsApiClient(_BaseApiClient):
     """Settings HTTP 클라이언트.

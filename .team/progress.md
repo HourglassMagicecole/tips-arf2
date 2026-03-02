@@ -5,12 +5,12 @@
 |------|-----|
 | Phase | Phase 1 — P1 Sprint |
 | Epic | P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
-| Story | Story 4.8 (실시간 진행 모니터링) |
-| Step | Story 완료 → 다음 Story 5.2 |
+| Story | Story 5.3 (파이프라인 실패 시 재실행) |
+| Step | P1 Sprint 완료 단계 |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 4.8 완료 (Approved, 4435 passed, 86.95% cov) |
-| 다음 액션 | Story 5.2 착수 또는 git commit |
-| 최종 갱신 | 2026-03-02 |
+| 상태 | Story 5.3 완료 — P1 Sprint 7/7 Stories done |
+| 다음 액션 | git commit + P1 Sprint 완료 보고 |
+| 최종 갱신 | 2026-03-03 |
 
 ---
 
@@ -422,3 +422,21 @@
 - [x] Step 3: 코드 리뷰 — 폴백 Approved with Comments (87/100, H:2 M:3), 수용 4건/거부 1건 → Step 4 수정 — 2026-03-02
 - [x] Step 4: 코드 리뷰 수정 — 4건 병렬 수정 (H-1 방어 로그, H-2 model_config, M-1 chart clear, M-2 fixture 정리), 4435 passed, 86.95% cov → Approved 확정 — 2026-03-02
 - [x] **Story 4.8 완료 (done)** — 2026-03-02
+
+#### Story 5.2: 약점 기반 추가 테스트케이스 자동 생성 (FR-M1-010, FR-M3-010 AC4, P1)
+- [x] Step 1: SM 스토리 파일 생성 (AC 5건, Task 8건) → 폴백 리뷰 Approved with Comments (M:2 비블로킹) — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 5파일 82개 테스트 (mapper 25, service 14, celery 14, api 14, di 15), RED 확인, 린트 통과 — 2026-03-03
+- [x] Step 2: Dev 구현 완료 — Task 8/8, 인수 82/82, 4580 passed, 86.97% cov, Spot Check PASS — 2026-03-03
+- [x] Step 2.5: TEA 테스트 품질 검토 — 92/100 Approve, AC 5/5 FULL, P0 없음, P1 2건 비블로킹 — 2026-03-03
+- [x] Step 3: 코드 리뷰 — 폴백 CR (62/100, H:1 M:2), 3건 수용 → Step 4 수정 — 2026-03-03
+- [x] Step 4: 코드 리뷰 수정 — Dev A(이슈1 generate→generate_test_cases + 이슈2 비용추적 삭제), Dev B(이슈3 async with 패턴), 4580 passed, 82/82 인수, 86.97% cov → Approved — 2026-03-03
+- [x] **Story 5.2 완료 (done)** — 2026-03-03
+
+#### Story 5.3: 파이프라인 실패 시 재실행 (FR-PIP-004, P1)
+- [x] Step 1: SM 스토리 파일 생성 (AC 7건, Task 12건, 543줄) → 폴백 리뷰 Approved with Comments (79/100, H:2 M:4) → 리더 Approved (수정사항 6건 기록) — 2026-03-03
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 5파일 71개 테스트 (스키마 20, 서비스 12, API 10, Celery 10, DI 19), 63 RED + 8 PASS, 린트 통과 — 2026-03-03
+- [x] Step 2: Dev 구현 — Task 12/12, 인수 71/71, 4758 passed, 88.24% cov, Spot Check 통과 (Mock 대상 수정 10건 포함) — 2026-03-03
+- [x] Step 2.5: TEA 테스트 품질 검토 — 90/100 A-, Approve with Comments, AC 7/7 FULL, P0 0건 — 2026-03-03
+- [x] Step 3: 코드 리뷰 v1 — 82/100, Approved with Comments, H:2 M:3 L:2, 수용 5건/미수용 2건 — 2026-03-03
+- [x] Step 4: 코드 리뷰 수정 — 5건 수정 (H-1 failed_stage, H-2 S3검증, M-1 DI, M-2 refresh, M-3 타입), 4765 passed, 87.91% cov → Approved — 2026-03-03
+- [x] **Story 5.3 완료 (done)** — 2026-03-03

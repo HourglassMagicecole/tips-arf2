@@ -107,6 +107,29 @@ if run_id:
         if status_data.get("error_message"):
             st.error(f"에러: {status_data['error_message']}")
 
+        # 재실행 버튼 (status="failed"이고 is_retryable=True일 때만 표시)
+        if status_data.get("is_retryable"):
+            failed_stage = status_data.get("failed_stage", "?")
+            retry_btn = st.button(
+                f"{failed_stage.upper()}부터 재실행",
+                type="primary",
+                key="pipeline_retry_btn",
+            )
+            if retry_btn:
+                try:
+                    retry_result = pipeline_client.retry_pipeline(run_id)
+                    retry_data = retry_result.get("data", {})
+                    new_run_id = retry_data.get("new_pipeline_run_id")
+                    st.session_state["pipeline_run_id"] = new_run_id
+                    st.session_state["pipeline_auto_refresh"] = True
+                    st.success(
+                        f"재실행 트리거 성공: {new_run_id} "
+                        f"({retry_data.get('retry_from_stage', '?')}부터)"
+                    )
+                    st.rerun()
+                except ApiClientError as e:
+                    st.error(f"재실행 실패: {e.message}")
+
         # 자동 새로고침
         if st.session_state.get("pipeline_auto_refresh") and status_data.get("status") == "running":
             time.sleep(5)

@@ -2750,3 +2750,142 @@
 - **품질 검사**: 4435 passed, 4 failed (기존), 86.95% cov, 린트 PASS
 - **리더 판정**: 수정 범위 최소 (각 1~5줄), 재리뷰 불필요, Approved 확정
 - **Story 4.8 최종 상태**: done
+
+### Story 5.2 Step 1 완료 — SM 스토리 파일 생성 + 폴백 리뷰 — 2026-03-02
+- **SM 작성**: AC 5건, Task 8건 (스키마 확장, 매퍼, 서비스 메서드, Celery task, API 확장, 통합+DI 테스트)
+- **핵심 설계**: M3→core/tasks→M1 경유 (직접 import 금지), Celery task에 S3 경로만 전달, 에러 격리 (자동 생성 실패가 피드백 저장 롤백 안 함)
+- **외부 리뷰**: Codex CLI 인증 만료 → 리더 폴백 리뷰 수행
+- **리더 판정**: Approved with Comments (M:2 비블로킹)
+  - M-1: WeakPoint area="security" 매핑 fallback 필요 (Dev 구현 시 처리)
+  - M-2: WeakPoint area 중복 합산 시 num_questions 합산/priority 기준 결정 필요 (Dev 판단)
+- **산출물**: `_bmad-output/stories/5.2.md` (Status: ready-for-dev)
+- **다음**: Step 1.5 (TEA ATDD 인수 테스트 생성)
+
+### Story 5.2 Step 1.5 완료 — TEA ATDD 인수 테스트 생성 — 2026-03-03
+- **테스트 파일 5건, 82개 테스트**:
+  1. `test_story_5_2_feedback_mapper.py` (25건) — AC-1, AC-2: FeedbackMapper 매핑 검증
+  2. `test_story_5_2_feedback_service.py` (14건) — AC-1, AC-2, AC-4, AC-5: M1Service.generate_from_feedback
+  3. `test_story_5_2_celery_task.py` (14건) — AC-3, AC-5: run_feedback_generation Celery task
+  4. `test_story_5_2_api.py` (14건) — AC-3, AC-4: Transfer Feedback API 확장
+  5. `test_story_5_2_di_wiring.py` (15건) — AC-5: DI 배선, 모듈 경계, 시그니처 검증
+- **RED 상태 확인**:
+  - 3파일 import ERROR (feedback_mapper, FeedbackGenerationRequest, run_feedback_generation — 모두 미구현)
+  - 2파일 수집 가능: 21 FAILED + 8 PASSED (기존 하위 호환성)
+  - 기존 회귀: 4428 passed, 기존 실패 2건 유지
+- **린트**: ruff check All checks passed
+- **AI-P2 준수**: autospec=True / create_autospec 사용
+- **다음**: Step 2 (Dev 구현)
+
+### Story 5.2 Step 2 완료 — Dev 구현 — 2026-03-03
+- **Dev 산출물**: Task 8/8 전부 완료
+  - 신규: `modules/m1/feedback_mapper.py` (FeedbackMapper — WeakPoint/SuggestedTestCase → GenerationRequest 변환)
+  - 수정: `modules/m1/schemas.py` (FeedbackGenerationRequest, FeedbackGenerationResponse 추가)
+  - 수정: `modules/m1/service.py` (generate_from_feedback() 메서드 추가)
+  - 수정: `modules/m3/schemas.py` (TransferFeedbackRequest 확장 + TransferFeedbackResponse에 generation_task_id 추가)
+  - 수정: `modules/m3/service.py` (transfer_feedback async 전환 + Celery task 자동 트리거)
+  - 수정: `core/tasks/m1_tasks.py` (run_feedback_generation Celery task 추가)
+  - 수정: `app/api/v1/transfer.py` (await 추가)
+  - 수정: `app/dependencies.py` (get_m3_service @lru_cache 제거)
+- **테스트**: 4580 passed, 4 failed (기존), 86.97% cov
+- **인수 테스트**: 82/82 PASS
+- **린트**: ruff check All checks passed
+- **기존 회귀**: 없음 (transfer_feedback async 전환으로 깨진 기존 테스트 7건 수정 완료)
+- **아키텍처 준수**: 어댑터 패턴, 단방향 의존성, M3→M1 직접 import 없음, Celery S3 경로 전달, DataGenerationError 계층, LLMCostTracker
+- **설계 결정**: M3Service.transfer_feedback()을 sync→async로 변경하여 Celery send_task()와 await 호환. best-effort 자동 생성 (트리거 실패 시 피드백 저장은 정상 유지)
+- **Spot Check**: PASS (린트, 인수 82/82, 전체 4580, cov 86.97%)
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 5.2 Step 2.5 완료 — TEA 테스트 품질 검토 — 2026-03-03
+- **점수**: 92/100 (Approve)
+- **AC 커버리지**: 5/5 FULL (AC-1~5 전부 완전 커버)
+- **P0**: 없음
+- **P1 2건** (비블로킹):
+  - P1-1: test_story_5_2_feedback_mapper.py 676줄 (300줄 권장 초과, 클래스 구조 명확하여 수용)
+  - P1-2: LLM 비용 기록 검증에 `or` 조건이 느슨 (단위 테스트에서 보완)
+- **P2 1건**: WeakPoint priority 판단 방식이 AC 명세와 다름 (score gap 자동 판단 — 더 유연한 설계로 수용)
+- **우수 패턴**: 중복 제거/합산 테스트 충실, 에러 격리 시나리오 양면 검증, AST 기반 모듈 경계 검증, autospec 전수 적용 (AI-P2)
+- **보고서**: `.team/reports/tea/5.2_review.md`
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 5.2 Step 3 — 코드 리뷰 결과 (폴백) — 2026-03-03
+- **판정**: Changes Requested (62/100, H:1, M:2)
+- **이슈 1 (H) 수용**: `AutoRAGAdapter.generate()` 메서드 미존재 — 런타임 AttributeError 확실. Mock에 동적 속성 추가로 테스트만 통과. `generate_test_cases()` 재사용으로 수정 필요
+- **이슈 2 (M) 수용**: LLM 비용 추적이 S3 저장 전에 수행 — 저장 성공 후로 이동
+- **이슈 3 (M) 수용**: Celery task 세션 관리가 `hasattr` 분기 사용 — `async with` 패턴으로 통일
+- **아키텍처 검증**: 어댑터 패턴, 모듈 격리, Celery S3 전달, 에러 계층, Pydantic v2, 에러 격리, @lru_cache 제거 — 전부 PASS
+- **수정 계획**: Dev A(이슈 1 서비스+매퍼, 이슈 2 비용추적) / Dev B(이슈 3 Celery task) 병렬
+- **다음**: Step 4 (코드 리뷰 수정)
+
+### Story 5.2 Step 4 완료 — 코드 리뷰 수정 (v1→Approved) — 2026-03-03
+- **수정 방식**: Dev A(이슈 1+2) / Dev B(이슈 3) 병렬 배치
+- **이슈 1 (H) 수정**: `self._autorag_adapter.generate(gen_req)` → `self.generate_test_cases(gen_req)` 재사용. GenerationResponse.test_cases 추출. 관련 테스트 3파일 Mock 패턴 변경 (adapter.generate → service.generate_test_cases)
+- **이슈 2 (M) 수정**: 이슈 1 수정으로 자연 해결. generate_test_cases() 내부에서 비용 추적하므로 generate_from_feedback()의 별도 track_call() 블록 삭제
+- **이슈 3 (M) 수정**: _async_feedback_generate()의 manual __aenter__/__aexit__ + hasattr 분기를 `async with session_factory() as session:` 패턴으로 교체. _async_batch_generate()와 통일
+- **품질 검사**: 4580 passed, 4 failed (기존), 인수 82/82 PASS, ruff clean
+- **판정**: 수정 완료 → Story 완료 (재리뷰 불필요 — 이슈가 명확하고 수정이 정확)
+
+### Story 5.2 완료 — 2026-03-03
+- **요약**: 약점 기반 추가 테스트케이스 자동 생성 (피드백 루프)
+- **핵심 구현**: FeedbackMapper (WeakPoint/SuggestedTestCase → GenerationRequest), M1Service.generate_from_feedback(), M3Service.transfer_feedback() async 전환 + Celery 자동 트리거
+- **테스트 결과**: 4580 passed, 82/82 인수, 86.97% cov
+- **코드 리뷰**: v1 CR (62/100, H:1 M:2) → 3건 수정 → Approved
+- **다음**: Story 5.3 착수
+
+### Story 5.3 Step 1 완료 — SM 스토리 파일 생성 — 2026-03-03
+- **산출물**: `_bmad-output/stories/5.3.md` (543줄, AC 7건, Task 12건)
+- **리뷰 판정**: Approved with Comments (79/100, H:2 M:4 L:1 I:1)
+- **리더 판정**: Approved — H/M 이슈를 결정사항으로 기록, Dev 구현 시 반영
+- **핵심 수정 지시 (Dev/TEA에게 전달)**:
+  1. **H-1 반영**: `config` JSONB에 결과 저장 대신 `result_metadata` JSONB 컬럼 별도 추가. config=입력설정, result_metadata=산출물 분리
+  2. **H-2 반영**: Task 6.1 테스트에 chain 자동 전달 검증 추가
+  3. **M-1 반영**: PipelineService 생성자에 storage_adapter 추가 + 기존 3개 API endpoint DI 수정
+  4. **M-2 반영**: Task 4.1 에러 케이스에 PIPELINE_CONFIG_NOT_FOUND 추가
+  5. **M-3 반영**: retry_pipeline()에서 experiment_id 원본 복사 명시
+  6. **M-4 반영**: config_override는 retry_from_stage 이후 단계만 적용 (이전 단계 override 무시)
+- **다음**: Step 1.5 (TEA ATDD 인수 테스트 생성)
+
+### Story 5.3 Step 1.5 완료 — TEA ATDD 인수 테스트 생성 — 2026-03-03
+- **산출물**: 5파일 71개 테스트 (63 RED + 8 PASS), 린트 통과, 기존 테스트 무회귀
+- **파일 목록**:
+  - test_story_5_3_retry_schemas.py (20개) — AC-1, AC-2, AC-4: PipelineRetryRequest/Response 스키마, result_metadata 분리
+  - test_story_5_3_retry_service.py (12개) — AC-2, AC-3, AC-5: retry_pipeline(), _extract_stage_artifacts(), 실패 단계 식별
+  - test_story_5_3_retry_api.py (10개) — AC-2, AC-6: POST /{id}/retry endpoint, 프론트엔드 API 클라이언트
+  - test_story_5_3_retry_celery.py (10개) — AC-5, H-2: build_retry_chain(), chain 자동 전달 검증
+  - test_story_5_3_di_wiring.py (19개) — AC-7, M-1: storage_adapter DI, M-2 에러 코드, 배선 검증
+- **리뷰 수정사항 6건 반영 확인**: H-1 result_metadata, H-2 chain 검증, M-1~M-4 전부 테스트에 반영됨
+- **다음**: Step 2 (Dev 구현)
+
+### Story 5.3 Step 2 완료 — Dev 구현 (파이프라인 재실행) — 2026-03-03
+- **Task 12/12 완료**: 스키마 확장, ORM 컬럼 추가(retry_from_run_id, retry_from_stage, result_metadata), retry_pipeline() 서비스, build_retry_chain() Celery 헬퍼, POST /{id}/retry API, 프론트엔드 Retry 버튼, 단위+통합 테스트
+- **품질 검사**: 4758 passed, 88.24% cov (기준 80% 충족)
+- **인수 테스트**: 71/71 PASS (스키마 20, 서비스 15, API 10, Celery 10, DI 19)
+- **Spot Check**: 초기 10건 실패 발견 — TEA 인수 테스트의 Mock 대상 불일치 (`modules.pipeline.service.chain` → `core.tasks.pipeline_tasks.build_retry_chain`) 수정 후 전건 통과
+- **리뷰 수정사항 6건 반영**: H-1 result_metadata 분리, H-2 chain 자동 전달 검증, M-1~M-4 구현 확인
+- **기존 실패 (무관)**: Docker 서비스 3건 (Story 1.1), Story 3.5 aggregate_metrics 1건 — 기존 이월
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 5.3 Step 2.5 완료 — TEA 테스트 품질 검토 — 2026-03-03
+- **점수**: 90/100 (A-)
+- **판정**: Approve with Comments — P0 없음, P1 2건 비블로킹, P2 3건 코드 스타일
+- **AC 커버리지**: 7/7 FULL (AC-1~AC-7 전부)
+- **강점**: 에러 경로 포괄적 검증, config_override 경계 조건, AST 기반 모듈 경계 정적 분석
+- **보고서**: .team/reports/tea/5.3_review.md
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 5.3 Step 3 완료 — 코드 리뷰 v1 — 2026-03-03
+- **점수**: 82/100, Approved with Comments
+- **H-1 수용**: failed_stage 엣지 케이스 — current_stage가 m1/m2/m3 아닌 failed run에서 None 반환하도록 수정
+- **H-2 수용**: S3 산출물 존재 검증 — _extract_stage_artifacts에서 storage_adapter.exists() 호출 추가 (Story Task 3.1 요구)
+- **M-1 수용**: API 엔드포인트 storage_adapter DI 주입 (H-2 전제조건)
+- **M-2 수용**: retry_pipeline에서 session.refresh 추가 (기존 패턴 일관성)
+- **M-3 수용**: storage_adapter 타입 힌트 object → StorageAdapter | None
+- **L-1 미수용**: 단일 책임 원칙 논의 수준, 현재 동작 문제 없음
+- **L-2 미수용**: UX 개선 포인트, AC 위반 아님, 후순위
+- **다음**: Step 4 (이슈 수정)
+
+### Story 5.3 Step 4 완료 — 코드 리뷰 수정 — 2026-03-03
+- **수정 5건**: H-1 failed_stage 조건, H-2 S3 검증(_verify_artifact_paths), M-1 storage_adapter DI, M-2 session.refresh, M-3 타입 힌트
+- **품질 검사**: 4765 passed, 87.91% cov (기준 80%), 인수 71/71, 린트 통과
+- **기존 실패 4건 이월**: Docker 3건 + Story 3.5 1건 (무관)
+- **Spot Check**: 통과
+- **판정**: 수정 충분, Story 완료 정리 진행

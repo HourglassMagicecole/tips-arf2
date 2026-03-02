@@ -126,6 +126,9 @@ def _make_mock_pipeline_record(
     started_at=None,
     completed_at=None,
     error_message: str | None = None,
+    retry_from_run_id: UUID | None = None,
+    retry_from_stage: str | None = None,
+    result_metadata: dict | None = None,
 ) -> MagicMock:
     """PipelineRunRecord mock factory."""
     record = MagicMock(spec=PipelineRunRecord)
@@ -139,6 +142,9 @@ def _make_mock_pipeline_record(
     record.started_at = started_at
     record.completed_at = completed_at
     record.error_message = error_message
+    record.retry_from_run_id = retry_from_run_id
+    record.retry_from_stage = retry_from_stage
+    record.result_metadata = result_metadata
     return record
 
 

@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 
 import structlog
+from celery import chain
 
 from core.exceptions import PipelineError
 from core.tasks.celery_app import celery_app
@@ -243,6 +244,14 @@ async def _async_pipeline_run_m1(task_self, pipeline_run_id, m1_config):
             m1_progress=100,
         )
 
+        # H-1: result_metadata에 m1_result 저장 (retry 시 산출물 재사용용)
+        await _update_pipeline_result_metadata(
+            session_factory,
+            pipeline_run_id,
+            "m1_result",
+            result,
+        )
+
         logger.info(
             "pipeline_m1_completed",
             pipeline_run_id=pipeline_run_id,
@@ -413,6 +422,14 @@ async def _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_confi
             pipeline_run_id,
             stage="m2",
             m2_progress=100,
+        )
+
+        # H-1: result_metadata에 m2_result 저장 (retry 시 산출물 재사용용)
+        await _update_pipeline_result_metadata(
+            session_factory,
+            pipeline_run_id,
+            "m2_result",
+            result,
         )
 
         logger.info(
@@ -701,3 +718,106 @@ def pipeline_on_error(self, pipeline_run_id: str) -> None:
             "failed_to_update_pipeline_on_chain_error",
             pipeline_run_id=pipeline_run_id,
         )
+
+
+# ==============================================================================
+# build_retry_chain: 재실행용 부분 chain 구성 (Story 5.3)
+# ==============================================================================
+
+
+def build_retry_chain(
+    pipeline_run_id: str,
+    retry_stage: str,
+    stage_configs: dict,
+    previous_artifacts: dict,
+) -> chain:
+    """재시작 단계부터의 Celery chain을 구성한다.
+
+    Args:
+        pipeline_run_id: 새 파이프라인 실행 ID (str).
+        retry_stage: 재시작 단계 (m1/m2/m3).
+        stage_configs: 단계별 설정 dict (m1_config, m2_config, m3_config 포함).
+        previous_artifacts: 이전 단계 산출물 dict.
+
+    Returns:
+        chain: Celery Canvas chain 객체.
+
+    Raises:
+        PipelineError: 유효하지 않은 retry_stage.
+    """
+    m1_config = stage_configs.get("m1_config", {})
+    m2_config = stage_configs.get("m2_config", {})
+    m3_config = stage_configs.get("m3_config", {})
+
+    if retry_stage == "m1":
+        return chain(
+            pipeline_run_m1.s(pipeline_run_id, m1_config),
+            pipeline_run_m2.s(pipeline_run_id, m2_config),
+            pipeline_run_m3.s(pipeline_run_id, m3_config),
+            pipeline_finalize.s(pipeline_run_id),
+        )
+    elif retry_stage == "m2":
+        return chain(
+            pipeline_run_m2.s(previous_artifacts, pipeline_run_id, m2_config),
+            pipeline_run_m3.s(pipeline_run_id, m3_config),
+            pipeline_finalize.s(pipeline_run_id),
+        )
+    elif retry_stage == "m3":
+        return chain(
+            pipeline_run_m3.s(previous_artifacts, pipeline_run_id, m3_config),
+            pipeline_finalize.s(pipeline_run_id),
+        )
+    else:
+        raise PipelineError(
+            message=f"유효하지 않은 재시작 단계: {retry_stage}",
+            error_code="PIPELINE_INVALID_RETRY_STAGE",
+            details={"retry_stage": retry_stage},
+        )
+
+
+# ==============================================================================
+# _update_pipeline_result_metadata: 단계 결과 저장 헬퍼 (Story 5.3 — H-1)
+# ==============================================================================
+
+
+async def _update_pipeline_result_metadata(
+    session_factory,
+    pipeline_run_id: str,
+    key: str,
+    value: dict,
+) -> None:
+    """PipelineRunRecord.result_metadata에 단계 결과를 추가한다.
+
+    기존 result_metadata를 읽고 key-value를 병합한 뒤 저장한다.
+    config JSONB는 변경하지 않는다 (H-1).
+
+    Args:
+        session_factory: DB 세션 팩토리.
+        pipeline_run_id: 파이프라인 실행 ID (str).
+        key: 결과 키 (예: "m1_result", "m2_result").
+        value: 결과 dict.
+    """
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.pipeline_run import PipelineRunRecord
+
+    async with session_factory() as session:
+        stmt = select(PipelineRunRecord).where(
+            PipelineRunRecord.id == UUID(pipeline_run_id)
+        )
+        result = await session.execute(stmt)
+        record = result.scalar_one_or_none()
+        if record is None:
+            logger.warning(
+                "pipeline_run_not_found_for_result_metadata",
+                pipeline_run_id=pipeline_run_id,
+            )
+            return
+
+        metadata = dict(record.result_metadata or {})
+        metadata[key] = value
+        record.result_metadata = metadata
+
+        await session.commit()

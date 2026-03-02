@@ -187,6 +187,32 @@ class StorageAdapter:
         except (ClientError, BotoCoreError, Exception) as e:
             self._handle_error("DELETE", e, bucket, key)
 
+    def exists(self, bucket: str, key: str) -> bool:
+        """S3 객체의 존재 여부를 확인한다.
+
+        Args:
+            bucket: 대상 버킷 이름
+            key: S3 객체 키 (경로)
+
+        Returns:
+            True이면 객체 존재, False이면 미존재.
+
+        Raises:
+            StorageError: S3 통신 실패 시 (권한 문제 등).
+        """
+        try:
+            self._client.head_object(Bucket=bucket, Key=key)
+            return True
+        except ClientError as e:
+            error_code = e.response["Error"]["Code"]
+            if error_code in ("404", "NoSuchKey"):
+                return False
+            self._handle_error("EXISTS", e, bucket, key)
+            return False  # unreachable
+        except (BotoCoreError, Exception) as e:
+            self._handle_error("EXISTS", e, bucket, key)
+            return False  # unreachable
+
     def ensure_bucket(self, bucket_name: str) -> None:
         """버킷이 존재하는지 확인하고 없으면 생성한다 (멱등).
 

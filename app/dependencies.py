@@ -126,18 +126,22 @@ def get_m3_report_service() -> M3ReportService:
     return M3ReportService()
 
 
-@lru_cache
 def get_m3_service() -> M3Service:
-    """M3Service 싱글턴 인스턴스를 반환한다.
+    """M3Service 인스턴스를 반환한다.
 
     AutoRAGAdapter, StorageAdapter, M3Analyzer를 주입하여 M3Service를 생성한다.
-    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    매 요청마다 새 인스턴스를 생성한다.
     테스트 시 app.dependency_overrides로 교체 가능하다.
+
+    NOTE: @lru_cache를 제거 — 테스트에서 patch("modules.m3.service.M3Service")가
+    동적으로 M3Service 클래스를 교체할 수 있도록 런타임 참조를 사용한다.
     """
+    import modules.m3.service as _m3_svc
+
     autorag_adapter = get_autorag_adapter()
     storage_adapter = get_storage_adapter()
     analyzer = get_m3_analyzer()
-    return M3Service(
+    return _m3_svc.M3Service(
         autorag_adapter=autorag_adapter,
         storage_adapter=storage_adapter,
         analyzer=analyzer,

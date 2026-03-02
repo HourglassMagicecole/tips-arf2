@@ -113,3 +113,38 @@ class PipelineStatusResponse(BaseModel):
     completed_at: datetime | None = Field(default=None, description="완료 시각")
     estimated_completion_at: datetime | None = Field(default=None, description="예상 완료 시각")
     error_message: str | None = Field(default=None, description="에러 메시지")
+    # Story 5.3: 재실행 관련 필드
+    is_retryable: bool = Field(default=False, description="재실행 가능 여부")
+    failed_stage: str | None = Field(default=None, description="실패한 단계명")
+    retry_from_run_id: UUID | None = Field(default=None, description="원본 파이프라인 실행 ID")
+    retry_from_stage: str | None = Field(default=None, description="재시작 단계")
+
+
+# ==============================================================================
+# API 요청/응답 스키마 (Story 5.3: 재실행)
+# ==============================================================================
+
+
+class PipelineRetryRequest(BaseModel):
+    """파이프라인 재실행 API 요청.
+
+    POST /api/v1/pipeline/{pipeline_run_id}/retry에서 사용한다.
+    config_override를 통해 특정 단계의 설정을 변경할 수 있다.
+    """
+
+    config_override: dict[str, Any] | None = Field(
+        default=None,
+        description="단계별 설정 override (예: {\"m2_config\": {...}})",
+    )
+
+
+class PipelineRetryResponse(BaseModel):
+    """파이프라인 재실행 API 응답.
+
+    POST /api/v1/pipeline/{pipeline_run_id}/retry의 응답 데이터이다.
+    """
+
+    new_pipeline_run_id: UUID = Field(..., description="새 파이프라인 실행 ID")
+    retry_from_stage: str = Field(..., description="재시작 단계")
+    status: str = Field(default="pending", description="새 파이프라인 상태")
+    original_run_id: UUID = Field(..., description="원본 파이프라인 실행 ID")

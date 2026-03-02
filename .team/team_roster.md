@@ -5,7 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| (없음) | — | — | — |
+| (없음) | - | - | - |
 
 ## 이력
 
@@ -248,3 +248,20 @@
 - Dev A: Step 4 이슈 H-1+H-2 수정 (m3_tasks.py, schemas.py) → 해제
 - Dev B: Step 4 이슈 M-1+M-2 수정 (4_optimization.py, test_celery.py) → 해제
 - **Story 4.8 완료** — Approved 확정
+
+### P1 Sprint — Story 5.2 (2026-03-02~03)
+- SM: Step 1 스토리 파일 생성 (AC 5건, Task 8건) → 폴백 리뷰 Approved with Comments (M:2) → 해제
+- TEA: Step 1.5 ATDD 인수 테스트 생성 (82개, 5파일, RED 확인) → 해제
+- Dev: Step 2 구현 (Task 8/8, 인수 82/82, 4580 passed, 86.97% cov) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (92/100 A, Approve, AC 5/5 FULL) → 해제
+- Dev A: Step 4 이슈 1+2 수정 (service.py generate→generate_test_cases + 비용추적 삭제) → 해제
+- Dev B: Step 4 이슈 3 수정 (m1_tasks.py async with 패턴) → 해제
+- **Story 5.2 완료** — 4580 passed, 82/82 인수, 86.97% cov, CR v1→수정→Approved
+
+### P1 Sprint — Story 5.3 (2026-03-03)
+- SM: Step 1 스토리 파일 생성 (AC 7건, Task 12건) → 리뷰 Approved with Comments → 해제
+- TEA: Step 1.5 ATDD 인수 테스트 생성 (71개, 5파일, 63 RED + 8 PASS) → 해제
+- Dev: Step 2 구현 (Task 12/12, 4758 passed, 88.24% cov, Mock 수정 10건) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (90/100 A-, Approve with Comments) → 해제
+- Dev: Step 4 이슈 5건 수정 (H-1,H-2,M-1,M-2,M-3, 4765 passed, 87.91% cov) → 해제
+- **Story 5.3 완료** — 4765 passed, 71/71 인수, 87.91% cov, CR v1→수정→Approved

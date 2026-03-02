@@ -19,9 +19,12 @@ from celery import chain
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import PipelineError
 from core.models.pipeline_run import PipelineRunRecord
 from core.schemas.pipeline import (
+    PipelineRetryRequest,
+    PipelineRetryResponse,
     PipelineStatusResponse,
     PipelineTriggerRequest,
     PipelineTriggerResponse,
@@ -36,8 +39,13 @@ class PipelineService:
     PipelineRunRecord의 생성/조회/갱신과 Celery Canvas chain dispatch를 담당한다.
     """
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        storage_adapter: StorageAdapter | None = None,
+    ) -> None:
         self.session = session
+        self.storage_adapter = storage_adapter
 
     async def create_pipeline_run(self, request: PipelineTriggerRequest) -> PipelineRunRecord:
         """PipelineRunRecord를 DB에 생성한다.
@@ -225,12 +233,240 @@ class PipelineService:
 
         await self.session.commit()
 
+    async def retry_pipeline(
+        self,
+        pipeline_run_id: UUID,
+        request: PipelineRetryRequest | None = None,
+    ) -> PipelineRetryResponse:
+        """실패한 파이프라인을 재실행한다.
+
+        원본 run의 실패 단계를 결정하고, 이전 단계 산출물을 추출한 뒤,
+        새 PipelineRunRecord를 생성하고 부분 Celery chain을 dispatch한다.
+
+        Args:
+            pipeline_run_id: 원본 파이프라인 실행 UUID.
+            request: 재실행 요청 (config_override 포함 가능).
+
+        Returns:
+            PipelineRetryResponse: 새 실행 ID와 재시작 정보.
+
+        Raises:
+            PipelineError: 원본 미존재, 재실행 불가, config 없음, dispatch 실패 시.
+        """
+        # 1. 원본 run 조회
+        stmt = select(PipelineRunRecord).where(PipelineRunRecord.id == pipeline_run_id)
+        result = await self.session.execute(stmt)
+        record = result.scalar_one_or_none()
+
+        if record is None:
+            raise PipelineError(
+                message=f"파이프라인 실행을 찾을 수 없습니다: {pipeline_run_id}",
+                error_code="PIPELINE_NOT_FOUND",
+                details={"pipeline_run_id": str(pipeline_run_id)},
+            )
+
+        # 2. 재시작 단계 결정
+        retry_stage = self._determine_retry_stage(record)
+
+        # 3. config 확인
+        if record.config is None:
+            raise PipelineError(
+                message=f"원본 파이프라인의 설정을 찾을 수 없습니다: {pipeline_run_id}",
+                error_code="PIPELINE_CONFIG_NOT_FOUND",
+                details={"pipeline_run_id": str(pipeline_run_id)},
+            )
+
+        # 4. 이전 단계 산출물 추출
+        previous_artifacts = self._extract_stage_artifacts(record, retry_stage)
+
+        # 5. config 구성 (config_override 병합 — M-4: retry_from_stage 이후만)
+        stage_configs = dict(record.config)
+        if request and request.config_override:
+            stages_order = ["m1", "m2", "m3"]
+            retry_idx = stages_order.index(retry_stage)
+            for i, stage_name in enumerate(stages_order):
+                config_key = f"{stage_name}_config"
+                if i >= retry_idx and config_key in request.config_override:
+                    # shallow merge
+                    merged = dict(stage_configs.get(config_key, {}))
+                    merged.update(request.config_override[config_key])
+                    stage_configs[config_key] = merged
+
+        # 6. 새 PipelineRunRecord 생성
+        new_run_id = uuid4()
+        m1_progress = 100 if retry_stage in ("m2", "m3") else 0
+        m2_progress = 100 if retry_stage == "m3" else 0
+
+        new_record = PipelineRunRecord(
+            id=new_run_id,
+            experiment_id=record.experiment_id,
+            status="pending",
+            m1_progress=m1_progress,
+            m2_progress=m2_progress,
+            m3_progress=0,
+            config=stage_configs,
+            retry_from_run_id=record.id,
+            retry_from_stage=retry_stage,
+        )
+        self.session.add(new_record)
+        await self.session.commit()
+        await self.session.refresh(new_record)
+
+        # 7. Celery chain 구성 + dispatch
+        try:
+            from core.tasks.pipeline_tasks import (
+                build_retry_chain,
+                pipeline_on_error,
+            )
+
+            error_callback = pipeline_on_error.si(str(new_run_id))
+            workflow = build_retry_chain(
+                pipeline_run_id=str(new_run_id),
+                retry_stage=retry_stage,
+                stage_configs=stage_configs,
+                previous_artifacts=previous_artifacts,
+            )
+            workflow.apply_async(link_error=error_callback)
+
+            logger.info(
+                "pipeline_retry_triggered",
+                pipeline_run_id=str(new_run_id),
+                original_run_id=str(record.id),
+                retry_from_stage=retry_stage,
+            )
+
+        except Exception as e:
+            new_record.status = "failed"
+            new_record.error_message = f"retry chain dispatch 실패: {e}"
+            await self.session.commit()
+            raise PipelineError(
+                message=f"파이프라인 재실행 트리거 실패: {e}",
+                error_code="PIPELINE_RETRY_TRIGGER_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+        return PipelineRetryResponse(
+            new_pipeline_run_id=new_run_id,
+            retry_from_stage=retry_stage,
+            status="pending",
+            original_run_id=record.id,
+        )
+
+    def _determine_retry_stage(self, record: PipelineRunRecord) -> str:
+        """원본 run에서 재시작할 단계를 결정한다.
+
+        Args:
+            record: 원본 PipelineRunRecord.
+
+        Returns:
+            str: 재시작 단계 (m1/m2/m3).
+
+        Raises:
+            PipelineError: 재실행 불가 시 PIPELINE_NOT_RETRYABLE.
+        """
+        if record.status != "failed":
+            raise PipelineError(
+                message="실패 상태가 아닌 파이프라인은 재실행할 수 없습니다.",
+                error_code="PIPELINE_NOT_RETRYABLE",
+                details={"status": record.status},
+            )
+
+        if record.current_stage not in ("m1", "m2", "m3"):
+            raise PipelineError(
+                message="재시작 지점을 결정할 수 없는 파이프라인입니다.",
+                error_code="PIPELINE_NOT_RETRYABLE",
+                details={"current_stage": record.current_stage},
+            )
+
+        return record.current_stage
+
+    def _extract_stage_artifacts(
+        self, record: PipelineRunRecord, retry_stage: str
+    ) -> dict:
+        """원본 run에서 이전 단계의 산출물 정보를 추출한다.
+
+        Args:
+            record: 원본 PipelineRunRecord.
+            retry_stage: 재시작 단계.
+
+        Returns:
+            dict: 이전 단계 산출물 (비어있으면 m1 재시작).
+
+        Raises:
+            PipelineError: 필요한 산출물이 없을 때.
+        """
+        if retry_stage == "m1":
+            return {}
+
+        metadata = record.result_metadata or {}
+
+        if retry_stage == "m2":
+            m1_result = metadata.get("m1_result")
+            if not m1_result:
+                raise PipelineError(
+                    message="M1 결과를 찾을 수 없어 M2부터 재실행할 수 없습니다.",
+                    error_code="PIPELINE_ARTIFACTS_NOT_FOUND",
+                    details={"retry_stage": retry_stage, "missing": "m1_result"},
+                )
+            self._verify_artifact_paths(m1_result)
+            return m1_result
+
+        if retry_stage == "m3":
+            m2_result = metadata.get("m2_result")
+            if not m2_result:
+                raise PipelineError(
+                    message="M2 결과를 찾을 수 없어 M3부터 재실행할 수 없습니다.",
+                    error_code="PIPELINE_ARTIFACTS_NOT_FOUND",
+                    details={"retry_stage": retry_stage, "missing": "m2_result"},
+                )
+            self._verify_artifact_paths(m2_result)
+            return m2_result
+
+        return {}
+
+    def _verify_artifact_paths(self, stage_result: dict) -> None:
+        """산출물의 S3 경로가 실제 존재하는지 검증한다.
+
+        storage_adapter가 None이면 검증을 건너뛴다 (graceful degradation).
+
+        Args:
+            stage_result: 단계 산출물 딕셔너리 (artifact_path 키 포함 가능).
+
+        Raises:
+            PipelineError: S3 경로가 존재하지 않을 때.
+        """
+        if self.storage_adapter is None:
+            return
+
+        artifact_path = stage_result.get("artifact_path")
+        if not artifact_path:
+            return
+
+        bucket = self.storage_adapter.default_bucket
+        if not self.storage_adapter.exists(bucket, artifact_path):
+            raise PipelineError(
+                message=f"산출물 S3 경로가 존재하지 않습니다: {artifact_path}",
+                error_code="PIPELINE_ARTIFACTS_NOT_FOUND",
+                details={"artifact_path": artifact_path, "bucket": bucket},
+            )
+
     def _record_to_status_response(self, record: PipelineRunRecord) -> PipelineStatusResponse:
         """PipelineRunRecord를 PipelineStatusResponse로 변환한다."""
         # 각 단계별 status 추론
         m1_status = self._infer_stage_status(record, "m1")
         m2_status = self._infer_stage_status(record, "m2")
         m3_status = self._infer_stage_status(record, "m3")
+
+        # Story 5.3: retry 관련 필드 추론
+        is_retryable = (
+            record.status == "failed"
+            and record.current_stage in ("m1", "m2", "m3")
+        )
+        failed_stage = (
+            record.current_stage
+            if record.status == "failed" and record.current_stage in ("m1", "m2", "m3")
+            else None
+        )
 
         return PipelineStatusResponse(
             pipeline_run_id=record.id,
@@ -247,6 +483,10 @@ class PipelineService:
             completed_at=record.completed_at,
             estimated_completion_at=None,  # 추후 구현 가능
             error_message=record.error_message,
+            is_retryable=is_retryable,
+            failed_stage=failed_stage,
+            retry_from_run_id=record.retry_from_run_id,
+            retry_from_stage=record.retry_from_stage,
         )
 
     def _infer_stage_status(self, record: PipelineRunRecord, stage: str) -> str:

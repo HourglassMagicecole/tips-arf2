@@ -13,8 +13,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db_session
+from app.dependencies import get_db_session, get_storage_adapter
 from core.schemas.pipeline import (
+    PipelineRetryRequest,
+    PipelineRetryResponse,
     PipelineStatusResponse,
     PipelineTriggerRequest,
     PipelineTriggerResponse,
@@ -90,5 +92,30 @@ async def list_pipeline_runs(
     return APIResponse(
         status="success",
         data=runs,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/{pipeline_run_id}/retry")
+async def retry_pipeline(
+    pipeline_run_id: UUID,
+    request: PipelineRetryRequest | None = None,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PipelineRetryResponse]:
+    """실패한 파이프라인을 재실행한다.
+
+    Args:
+        pipeline_run_id: 원본 파이프라인 실행 UUID.
+        request: 재실행 요청 (config_override 포함 가능). Body가 없으면 None.
+        session: DB 세션 (DI 주입).
+
+    Returns:
+        APIResponse[PipelineRetryResponse]: 새 실행 ID와 재시작 정보.
+    """
+    service = PipelineService(session=session, storage_adapter=get_storage_adapter())
+    result = await service.retry_pipeline(pipeline_run_id, request=request)
+    return APIResponse(
+        status="success",
+        data=result,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
