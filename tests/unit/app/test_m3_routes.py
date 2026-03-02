@@ -1,14 +1,17 @@
 """M3 API 엔드포인트 단위 테스트.
 
 Task 6: GET /pipeline/registry, POST /pipeline/config 검증.
+Task 5 (Story 4.3): POST /optimization/start, GET /optimization/{id}, GET /optimization/{id}/status 검증.
 
-Mock: M3Service (create_autospec)
+Mock: M3Service (create_autospec), Celery run_optimization (외부 서비스 -- autospec=True, AI-P2)
 Internal: FastAPI TestClient, APIResponse -- 실제 객체
 """
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, create_autospec, patch
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -158,3 +161,305 @@ class TestM3RouterRegistration:
         route_paths = [r.path for r in v1_router.routes]
         m3_routes = [p for p in route_paths if "/m3/" in p]
         assert len(m3_routes) > 0
+
+
+# ==============================================================================
+# Task 5 (Story 4.3): 최적화 API 엔드포인트 검증
+# ==============================================================================
+
+
+class TestStartOptimization:
+    """Task 5: POST /api/v1/m3/optimization/start 검증."""
+
+    @pytest.fixture
+    def mock_run_optimization(self) -> MagicMock:
+        """Mock run_optimization Celery task."""
+        mock_task = MagicMock()
+        mock_task.delay.return_value = MagicMock(id="celery-task-123")
+        return mock_task
+
+    @pytest.fixture
+    def opt_client(
+        self, mock_m3_service: MagicMock, mock_run_optimization: MagicMock
+    ) -> TestClient:
+        """TestClient with mocked M3Service and run_optimization."""
+        with (
+            patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service),
+            patch("app.api.v1.m3.run_optimization", mock_run_optimization),
+        ):
+            yield TestClient(app)
+
+    @pytest.fixture
+    def valid_payload(self) -> dict:
+        """유효한 OptimizationStartRequest 페이로드."""
+        return {
+            "config": {
+                "nodes": [
+                    {
+                        "node_type": "retrieval",
+                        "modules": [{"module_type": "bm25", "parameters": {"top_k": 10}}],
+                    },
+                ],
+                "metrics": ["retrieval_f1"],
+                "project_dir": "/tmp/test",
+                "qa_data_path": "s3://qa",
+                "corpus_data_path": "s3://corpus",
+            },
+            "evaluation_run_id": str(uuid4()),
+            "experiment_id": str(uuid4()),
+        }
+
+    def test_returns_202(
+        self,
+        opt_client: TestClient,
+        mock_run_optimization: MagicMock,
+        valid_payload: dict,
+    ) -> None:
+        """유효한 요청 시 202 Accepted를 반환한다."""
+        response = opt_client.post("/api/v1/m3/optimization/start", json=valid_payload)
+        assert response.status_code == 202
+
+    def test_returns_task_id(
+        self,
+        opt_client: TestClient,
+        mock_run_optimization: MagicMock,
+        valid_payload: dict,
+    ) -> None:
+        """응답에 task_id가 포함된다."""
+        response = opt_client.post("/api/v1/m3/optimization/start", json=valid_payload)
+        data = response.json()
+        assert data["status"] == "success"
+        assert data["data"]["task_id"] == "celery-task-123"
+        assert data["data"]["optimization_status"] == "queued"
+
+    def test_calls_celery_delay(
+        self,
+        opt_client: TestClient,
+        mock_run_optimization: MagicMock,
+        valid_payload: dict,
+    ) -> None:
+        """Celery run_optimization.delay()가 호출된다."""
+        opt_client.post("/api/v1/m3/optimization/start", json=valid_payload)
+        mock_run_optimization.delay.assert_called_once()
+        call_kwargs = mock_run_optimization.delay.call_args[1]
+        assert "config_json" in call_kwargs
+        assert call_kwargs["evaluation_run_id"] == valid_payload["evaluation_run_id"]
+        assert call_kwargs["experiment_id"] == valid_payload["experiment_id"]
+
+    def test_returns_api_response_format(
+        self,
+        opt_client: TestClient,
+        mock_run_optimization: MagicMock,
+        valid_payload: dict,
+    ) -> None:
+        """APIResponse 형식을 준수한다."""
+        response = opt_client.post("/api/v1/m3/optimization/start", json=valid_payload)
+        data = response.json()
+        assert data["status"] == "success"
+        assert "data" in data
+        assert data["metadata"] is not None
+        assert "requested_at" in data["metadata"]
+
+    def test_invalid_payload_returns_422(
+        self,
+        opt_client: TestClient,
+        mock_run_optimization: MagicMock,
+    ) -> None:
+        """필수 필드 누락 시 422를 반환한다."""
+        payload = {"evaluation_run_id": "abc"}
+        response = opt_client.post("/api/v1/m3/optimization/start", json=payload)
+        assert response.status_code == 422
+
+
+class TestGetOptimizationRun:
+    """Task 5: GET /api/v1/m3/optimization/{optimization_run_id} 검증."""
+
+    def test_returns_200_with_valid_id(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """존재하는 optimization_run_id로 200을 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        run_id = str(uuid4())
+        mock_record = MagicMock()
+        mock_record.id = run_id
+        mock_record.experiment_id = str(uuid4())
+        mock_record.evaluation_run_id = str(uuid4())
+        mock_record.status = "completed"
+        mock_record.total_trials = 5
+        mock_record.best_trial_id = 2
+        mock_record.improvement_rate = 15.0
+        mock_record.best_config = {"retrieval": {"module_type": "bm25"}}
+        mock_record.weak_points = [{"area": "retrieval"}]
+        mock_record.artifact_path = "s3://results/opt.json"
+        mock_record.started_at = datetime.now(UTC)
+        mock_record.completed_at = datetime.now(UTC)
+        mock_record.created_at = datetime.now(UTC)
+
+        mock_session = AsyncMock()
+        mock_session.get = AsyncMock(return_value=mock_record)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/optimization/{run_id}")
+                assert response.status_code == 200
+                data = response.json()
+                assert data["status"] == "success"
+                assert data["data"]["id"] == run_id
+                assert data["data"]["status"] == "completed"
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+
+    def test_returns_404_for_nonexistent_id(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """존재하지 않는 id로 404를 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        run_id = str(uuid4())
+        mock_session = AsyncMock()
+        mock_session.get = AsyncMock(return_value=None)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/optimization/{run_id}")
+                assert response.status_code == 404
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+
+
+class TestGetOptimizationStatus:
+    """Task 5: GET /api/v1/m3/optimization/task/{task_id}/status 검증."""
+
+    @pytest.fixture
+    def mock_celery_app(self) -> MagicMock:
+        """Mock celery_app.AsyncResult."""
+        return MagicMock()
+
+    @pytest.fixture
+    def opt_client(self, mock_m3_service: MagicMock, mock_celery_app: MagicMock) -> TestClient:
+        """TestClient with mocked dependencies."""
+        with (
+            patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service),
+            patch("app.api.v1.m3.celery_app", mock_celery_app),
+        ):
+            yield TestClient(app)
+
+    def test_returns_200(
+        self,
+        opt_client: TestClient,
+        mock_celery_app: MagicMock,
+    ) -> None:
+        """Celery 작업 상태 조회 시 200을 반환한다."""
+        mock_result = MagicMock()
+        mock_result.state = "PROGRESS"
+        mock_result.info = {"step": "running", "completed": 2, "total": 5}
+        mock_celery_app.AsyncResult.return_value = mock_result
+
+        task_id = "celery-task-123"
+        response = opt_client.get(f"/api/v1/m3/optimization/task/{task_id}/status")
+        assert response.status_code == 200
+
+    def test_returns_state_in_response(
+        self,
+        opt_client: TestClient,
+        mock_celery_app: MagicMock,
+    ) -> None:
+        """응답에 state가 포함된다."""
+        mock_result = MagicMock()
+        mock_result.state = "SUCCESS"
+        mock_result.result = {"optimization_run_id": "abc", "status": "completed"}
+        mock_result.info = None
+        mock_celery_app.AsyncResult.return_value = mock_result
+
+        task_id = "celery-task-123"
+        response = opt_client.get(f"/api/v1/m3/optimization/task/{task_id}/status")
+        data = response.json()
+        assert data["status"] == "success"
+        assert data["data"]["state"] == "SUCCESS"
+
+    def test_returns_progress_info(
+        self,
+        opt_client: TestClient,
+        mock_celery_app: MagicMock,
+    ) -> None:
+        """PROGRESS 상태일 때 progress 정보가 포함된다."""
+        mock_result = MagicMock()
+        mock_result.state = "PROGRESS"
+        mock_result.info = {"step": "optimizing", "completed": 3, "total": 5}
+        mock_celery_app.AsyncResult.return_value = mock_result
+
+        task_id = "celery-task-123"
+        response = opt_client.get(f"/api/v1/m3/optimization/task/{task_id}/status")
+        data = response.json()
+        assert data["data"]["progress"]["step"] == "optimizing"
+
+
+class TestOptimizationRouterRegistration:
+    """Task 5: 최적화 라우트 등록 검증."""
+
+    def test_m3_router_has_optimization_start(self) -> None:
+        from app.api.v1.m3 import router
+
+        routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
+        opt_start = [
+            (path, methods)
+            for path, methods in routes
+            if path == "/optimization/start" and "POST" in methods
+        ]
+        assert len(opt_start) > 0
+
+    def test_m3_router_has_optimization_get(self) -> None:
+        from app.api.v1.m3 import router
+
+        routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
+        opt_get = [
+            (path, methods)
+            for path, methods in routes
+            if "optimization" in path
+            and "{optimization_run_id}" in path
+            and "GET" in methods
+            and "status" not in path
+        ]
+        assert len(opt_get) > 0
+
+    def test_m3_router_has_optimization_status(self) -> None:
+        from app.api.v1.m3 import router
+
+        routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
+        opt_status = [
+            (path, methods)
+            for path, methods in routes
+            if path == "/optimization/task/{task_id}/status" and "GET" in methods
+        ]
+        assert len(opt_status) > 0
+
+    def test_optimization_start_status_code_202(self) -> None:
+        from app.api.v1.m3 import router
+
+        for route in router.routes:
+            if (
+                hasattr(route, "path")
+                and route.path == "/optimization/start"
+                and hasattr(route, "methods")
+                and "POST" in route.methods
+            ):
+                assert route.status_code == 202
+                return
+        pytest.fail("POST /optimization/start 라우트를 찾을 수 없음")

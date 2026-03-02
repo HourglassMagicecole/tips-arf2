@@ -1,6 +1,6 @@
 """M3 모듈 전용 요청/응답 Pydantic v2 스키마.
 
-파이프라인 구성 요청, 레지스트리 응답 등 M3 API의 입출력 모델을 정의한다.
+파이프라인 구성 요청, 레지스트리 응답, 최적화 시작/결과 등 M3 API의 입출력 모델을 정의한다.
 
 사용 규칙:
     - Pydantic v2 모델: model_config 사용, class Config 금지
@@ -9,9 +9,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from modules.m3.pipeline_registry import ModuleInfo
 
@@ -47,3 +48,38 @@ class PipelineRegistryResponse(BaseModel):
 
     nodes: dict[str, list[ModuleInfo]]
     metrics: dict[str, list[str]]
+
+
+class OptimizationStartRequest(BaseModel):
+    """최적화 시작 요청."""
+
+    config: PipelineConfigRequest
+    evaluation_run_id: str
+    experiment_id: str
+
+
+class OptimizationStartResponse(BaseModel):
+    """최적화 시작 응답."""
+
+    task_id: str
+    optimization_status: str = "queued"
+
+
+class OptimizationRunResponse(BaseModel):
+    """최적화 실행 기록 응답."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    experiment_id: str
+    evaluation_run_id: str
+    status: str
+    total_trials: int
+    best_trial_id: int | None = None
+    improvement_rate: float | None = None
+    best_config: dict | None = None
+    weak_points: list[dict] | None = None
+    artifact_path: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    created_at: datetime
