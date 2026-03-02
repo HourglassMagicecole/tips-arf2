@@ -60,6 +60,8 @@ from modules.m2.schemas import (
     EvaluationRunResponse,
     MetricCategory,
     MetricSelectionRequest,
+    PrioritizeRequest,
+    PrioritizeResponse,
     RedTeamRequest,
     RedTeamResponse,
     TaskStatusResponse,
@@ -633,6 +635,39 @@ async def run_redteam_async(
             task_id=task.id,
             evaluation_run_id=record.id,
         ),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# ==============================================================================
+# 취약점 우선순위 계산 (Story 3.9)
+# ==============================================================================
+
+
+@router.post("/redteam/prioritize")
+async def prioritize_findings_endpoint(
+    request: PrioritizeRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[PrioritizeResponse]:
+    """취약점 우선순위를 계산한다.
+
+    SecurityFinding 리스트를 전달받아 우선순위를 계산하고
+    정렬된 PrioritizedFinding 리스트와 요약 정보를 반환한다.
+
+    Args:
+        request: 우선순위 계산 요청 (findings: list[SecurityFinding]).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[PrioritizeResponse].
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    result = service.get_prioritized_findings(request.findings)
+    return APIResponse(
+        status="success",
+        data=result,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
 

@@ -2580,3 +2580,71 @@
 - **재리뷰 불필요**: 수정이 경미 (에러 코드 1건 + 주석 2건)
 - **Story 3.8 최종 결과**: AC 6/6, TEA 92/100 A, 인수 81/81, 전체 4106 passed, 86% cov, 코드 리뷰 Approved with Comments
 - **Story 3.8 완료 (done)**
+
+### Story 3.9 Step 1 — SM 스토리 파일 생성 + 리뷰 — 2026-03-02
+- **SM 산출물**: `_bmad-output/stories/3.9.md` (272줄, AC 7건, Task 8건)
+- **내용**: 취약점 우선순위 자동 계산 — SecurityFinding → PrioritizedFinding, priority_score 공식, effective_severity 임계값
+- **핵심 공식**: `priority_score = base_severity_score * (1 + failure_rate)`, 범위 1.0~8.0
+- **임계값**: ≥6.0→Critical, ≥4.0→High, ≥2.0→Medium, <2.0→Low
+- **폴백 리뷰 (Codex 인증 만료)**: Approved with Comments (M:2)
+  - M-1: PrioritizedFinding 상속 방법 미명시 → **기록만** (구현 시 결정)
+  - M-2: AC-4 시그니처 불일치 (redteam_id vs findings list) → **수용** — AC-4 텍스트를 `findings: list[SecurityFinding]`으로 수정
+- **다음**: Step 1.5 (TEA ATDD 인수 테스트 생성)
+
+### Story 3.9 Step 1.5 — TEA ATDD 인수 테스트 생성 — 2026-03-02
+- **TEA 산출물**: 인수 테스트 4파일, 57개 테스트
+  - `test_story_3_9_priority_logic.py` (AC-1, AC-2, AC-7) — 16건
+  - `test_story_3_9_schema.py` (AC-3) — 17건
+  - `test_story_3_9_service_api.py` (AC-4, AC-5) — 8건
+  - `test_story_3_9_di_wiring.py` (DI 배선) — 16건
+- **RED 상태**: 55 FAILED + 2 PASSED (메타 검증)
+- **린트**: ruff check 통과
+- **회귀**: 없음 (전체 4108 passed, 기존 4 failed 유지)
+- **AI-P2 적용**: autospec=True / spec=ClassName 사용
+- **Mock 범위**: 순수 계산 로직은 Mock 없음. M2Service DI는 외부 어댑터만 Mock
+- **다음**: Step 2 (Dev 구현)
+
+### Story 3.9 Step 2 — Dev 구현 완료 — 2026-03-02
+- **Dev 산출물**: Task 8/8 완료
+  - Task 1: PrioritizedFinding, VulnerabilityPrioritySummary, PrioritizeRequest, PrioritizeResponse 스키마 (schemas.py)
+  - Task 2: prioritize_findings() 핵심 로직 + SEVERITY_SCORES 상수 (redteam.py)
+  - Task 3: M2Service.get_prioritized_findings() 동기 메서드 (service.py)
+  - Task 4: POST /api/v1/m2/redteam/prioritize 엔드포인트 (m2.py)
+  - Task 5: M2ApiClient.prioritize_findings() (api_client.py)
+  - Task 6: Streamlit UI 우선순위 요약 카드 + 정렬 테이블 (3_test_evaluation.py)
+  - Task 7: 단위 테스트 28건 (test_m2_priority.py)
+  - Task 8: 통합 테스트 4건 (test_api_m2_priority.py)
+- **인수 테스트**: 57/57 PASS
+- **전체 테스트**: 4195 passed, 4 failed (기존 무관), 커버리지 85.92%
+- **린트**: All checks passed
+- **리더 Spot Check**: PASS — 아키텍처 준수 (외부 import 없음), 인수 전수 통과, 회귀 없음
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 3.9 Step 2.5 — TEA 테스트 품질 검토 — 2026-03-02
+- **TEA 판정**: Approve (94/100, A)
+- **테스트 수**: 인수 57 + 단위 28 + 통합 4 = 89건, 전부 PASS
+- **AC 커버리지**: 6/7 FULL, 1/7 PARTIAL (AC-6 UI 자동화 한계)
+- **차원별**: Determinism 97, Isolation 95, Maintainability 92, Performance 98
+- **P0/P1 위반**: P0 없음, P1 1건 (service error 경로 패치 방식 — 순수 계산이라 실질 위험 낮음)
+- **프로젝트 규칙**: Mock 규칙/AI-P2/Pydantic v2/ADR-003/ARFBaseError 모두 PASS
+- **보고서**: `.team/reports/tea/3.9_review.md`
+- **Step 2.7**: 건너뜀 — 이 Story는 외부 서비스 어댑터 미구현 (내부 계산 로직만)
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 3.9 Step 3 — 코드 리뷰 결과 — 2026-03-02
+- **판정**: Approved with Comments (M:3, L:2, C/H:0)
+- **M-1**: lazy import → 파일 상단 이동 → **수용**
+- **M-2**: 에러 테스트 patch 대상을 redteam.prioritize_findings로 변경 → **수용**
+- **M-3**: 순수 계산 엔드포인트에 불필요한 DB/S3 DI → **기록만** (M2Service 구조적 제약)
+- **L-1**: top_categories list[dict] 타입 → **기록만** (향후 리팩토링)
+- **L-2**: Streamlit 네트워크 예외 방어 → **기록만** (비블로킹)
+- **즉시 수정**: M-1, M-2 (2건) → Step 4 Dev 위임
+- **리뷰 패키지**: `.team/reviews/review_request_3_9_v1.md`
+
+### Story 3.9 Step 4 — 코드 리뷰 수정 — 2026-03-02
+- **M-1 수정**: `modules/m2/service.py` — lazy import (`from modules.m2.redteam import prioritize_findings`)를 파일 상단 import로 이동
+- **M-2 수정**: `tests/unit/modules/test_m2_priority.py` — patch 대상을 `modules.m2.service.prioritize_findings`로 변경, side_effect를 `ValueError("boom")`으로 변경하여 실제 에러 변환 경로 테스트
+  - 참고: `from X import Y` 방식 import이므로 patch 대상은 import된 위치(`modules.m2.service.prioritize_findings`)가 올바름
+- **검증**: ruff PASS, 인수 57/57 PASS, 전체 4195 passed, 85.97% cov
+- **판정**: Approved (재리뷰 불필요 — M급 수용 2건, 원래 Approved with Comments)
+- **Story 3.9 완료** → 다음: Story 4.7

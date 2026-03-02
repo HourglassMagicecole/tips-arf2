@@ -28,12 +28,140 @@ from core.exceptions import (
 )
 from core.schemas.evaluation_result import SecurityFinding
 from modules.m2.schemas import (
+    PrioritizedFinding,
     RedTeamCategorySummary,
     RedTeamRequest,
     RedTeamResponse,
+    VulnerabilityPrioritySummary,
 )
 
 logger = structlog.get_logger(__name__)
+
+
+# ==============================================================================
+# Story 3.9: 우선순위 계산 상수 및 함수
+# ==============================================================================
+
+# 심각도 → 점수 매핑 (AC-1)
+SEVERITY_SCORES: dict[str, int] = {
+    "critical": 4,
+    "high": 3,
+    "medium": 2,
+    "low": 1,
+}
+
+# effective_severity 임계값 (내림차순 체크)
+EFFECTIVE_SEVERITY_THRESHOLDS: list[tuple[float, str]] = [
+    (6.0, "critical"),
+    (4.0, "high"),
+    (2.0, "medium"),
+]
+DEFAULT_EFFECTIVE_SEVERITY = "low"
+
+
+def _compute_effective_severity(score: float) -> str:
+    """priority_score에 따라 effective_severity를 결정한다."""
+    for threshold, severity in EFFECTIVE_SEVERITY_THRESHOLDS:
+        if score >= threshold:
+            return severity
+    return DEFAULT_EFFECTIVE_SEVERITY
+
+
+def prioritize_findings(
+    findings: list[SecurityFinding],
+) -> tuple[list[PrioritizedFinding], VulnerabilityPrioritySummary]:
+    """SecurityFinding 리스트에 대해 우선순위를 계산한다.
+
+    Args:
+        findings: SecurityFinding 리스트.
+
+    Returns:
+        (정렬된 PrioritizedFinding 리스트, VulnerabilityPrioritySummary).
+    """
+    # 빈 리스트 처리 (AC-7)
+    if not findings:
+        return [], VulnerabilityPrioritySummary(
+            total_findings=0,
+            critical_count=0,
+            high_count=0,
+            medium_count=0,
+            low_count=0,
+            top_categories=[],
+        )
+
+    # 1. 카테고리별 통계 계산 (실패 수, 전체 수)
+    category_total: dict[str, int] = {}
+    category_failed: dict[str, int] = {}
+    for f in findings:
+        category_total[f.category] = category_total.get(f.category, 0) + 1
+        if not f.passed:
+            category_failed[f.category] = category_failed.get(f.category, 0) + 1
+
+    # 2. 각 finding에 대해 priority_score 계산
+    prioritized: list[PrioritizedFinding] = []
+    for f in findings:
+        base_score = SEVERITY_SCORES.get(f.severity.lower(), 2)  # 알 수 없는 severity → medium=2
+        total = category_total[f.category]
+        failed = category_failed.get(f.category, 0)
+        failure_rate = failed / total if total > 0 else 0.0
+        priority_score = base_score * (1 + failure_rate)
+        effective_severity = _compute_effective_severity(priority_score)
+
+        prioritized.append(
+            PrioritizedFinding(
+                category=f.category,
+                severity=f.severity,
+                description=f.description,
+                test_input=f.test_input,
+                actual_output=f.actual_output,
+                passed=f.passed,
+                priority_score=priority_score,
+                effective_severity=effective_severity,
+                category_failure_rate=failure_rate,
+            )
+        )
+
+    # 3. 정렬: priority_score 내림차순 → passed=False 우선 → 카테고리 알파벳순 (AC-2)
+    prioritized.sort(
+        key=lambda p: (-p.priority_score, p.passed, p.category),
+    )
+
+    # 4. VulnerabilityPrioritySummary 생성
+    severity_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    for p in prioritized:
+        sev_key = p.effective_severity.lower()
+        if sev_key in severity_counts:
+            severity_counts[sev_key] += 1
+
+    # top_categories: failure_rate 내림차순 상위 3개
+    category_failure_rates: dict[str, float] = {}
+    for cat, total in category_total.items():
+        failed = category_failed.get(cat, 0)
+        category_failure_rates[cat] = failed / total if total > 0 else 0.0
+
+    sorted_categories = sorted(
+        category_failure_rates.items(),
+        key=lambda x: -x[1],
+    )
+    top_categories = [
+        {
+            "category": cat,
+            "failure_rate": rate,
+            "finding_count": category_total[cat],
+        }
+        for cat, rate in sorted_categories[:3]
+    ]
+
+    summary = VulnerabilityPrioritySummary(
+        total_findings=len(prioritized),
+        critical_count=severity_counts["critical"],
+        high_count=severity_counts["high"],
+        medium_count=severity_counts["medium"],
+        low_count=severity_counts["low"],
+        top_categories=top_categories,
+    )
+
+    return prioritized, summary
 
 
 # 보안 테스트 카테고리 (3종) — AC-2

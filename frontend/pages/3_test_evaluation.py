@@ -518,10 +518,9 @@ if redteam_data:
             col2.metric("통과", summary.get("passed", 0))
             col3.metric("실패", summary.get("failed", 0))
 
-    # SecurityFinding 테이블
+    # SecurityFinding 테이블 (Story 3.9: 우선순위 표시)
     findings = redteam_data.get("findings", [])
     if findings:
-        st.subheader("취약점 상세")
 
         def _severity_color_indicator(severity: str) -> str:
             """심각도에 따른 색상 표시자를 반환한다."""
@@ -533,19 +532,71 @@ if redteam_data:
             }
             return color_map.get(severity.lower(), "\u26aa")
 
-        findings_df = pd.DataFrame(
-            [
-                {
-                    "심각도": f"{_severity_color_indicator(f.get('severity', 'medium'))} {f.get('severity', '')}",
-                    "카테고리": f.get("category", ""),
-                    "설명": str(f.get("description", ""))[:80],
-                    "입력": str(f.get("test_input", ""))[:60],
-                    "출력": str(f.get("actual_output", ""))[:60],
-                    "통과": "PASS" if f.get("passed") else "FAIL",
-                }
-                for f in findings
-            ]
-        )
+        # 우선순위 계산 API 호출
+        priority_data = None
+        try:
+            priority_response = m2_client.prioritize_findings({"findings": findings})
+            if priority_response.get("data"):
+                priority_data = priority_response["data"]
+        except ApiClientError:
+            pass  # 우선순위 계산 실패 시 기존 테이블로 폴백
+
+        # 우선순위 요약 카드 (Story 3.9 AC-6)
+        if priority_data and priority_data.get("summary"):
+            p_summary = priority_data["summary"]
+            st.subheader("우선순위 요약")
+
+            p_col1, p_col2, p_col3, p_col4 = st.columns(4)
+            p_col1.metric("Critical", p_summary.get("critical_count", 0))
+            p_col2.metric("High", p_summary.get("high_count", 0))
+            p_col3.metric("Medium", p_summary.get("medium_count", 0))
+            p_col4.metric("Low", p_summary.get("low_count", 0))
+
+            top_cats = p_summary.get("top_categories", [])
+            if top_cats:
+                st.write("**상위 위험 카테고리**")
+                for tc in top_cats:
+                    st.write(
+                        f"- {tc.get('category', '')}: "
+                        f"실패율 {tc.get('failure_rate', 0):.1%}, "
+                        f"{tc.get('finding_count', 0)}건"
+                    )
+
+        st.subheader("취약점 상세")
+
+        # 우선순위 계산 성공 시 priority_score로 정렬된 테이블 표시
+        if priority_data and priority_data.get("prioritized_findings"):
+            pf_list = priority_data["prioritized_findings"]
+            findings_df = pd.DataFrame(
+                [
+                    {
+                        "우선순위 점수": round(pf.get("priority_score", 0), 2),
+                        "유효 심각도": f"{_severity_color_indicator(pf.get('effective_severity', 'medium'))} {pf.get('effective_severity', '')}",
+                        "원래 심각도": pf.get("severity", ""),
+                        "카테고리": pf.get("category", ""),
+                        "설명": str(pf.get("description", ""))[:80],
+                        "입력": str(pf.get("test_input", ""))[:60],
+                        "출력": str(pf.get("actual_output", ""))[:60],
+                        "통과": "PASS" if pf.get("passed") else "FAIL",
+                    }
+                    for pf in pf_list
+                ]
+            )
+        else:
+            # 폴백: 기존 findings 테이블
+            findings_df = pd.DataFrame(
+                [
+                    {
+                        "심각도": f"{_severity_color_indicator(f.get('severity', 'medium'))} {f.get('severity', '')}",
+                        "카테고리": f.get("category", ""),
+                        "설명": str(f.get("description", ""))[:80],
+                        "입력": str(f.get("test_input", ""))[:60],
+                        "출력": str(f.get("actual_output", ""))[:60],
+                        "통과": "PASS" if f.get("passed") else "FAIL",
+                    }
+                    for f in findings
+                ]
+            )
         st.dataframe(findings_df, use_container_width=True)
 
     # 보안 결과 다운로드

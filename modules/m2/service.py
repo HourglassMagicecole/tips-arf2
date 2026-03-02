@@ -27,11 +27,14 @@ from core.exceptions import EvaluationError, StorageError
 from core.models.evaluation_run import EvaluationRunRecord
 from core.models.experiment import Experiment
 from core.models.test_suite import TestSuiteRecord
+from core.schemas.evaluation_result import SecurityFinding
 from core.schemas.test_case import TestSuite
+from modules.m2.redteam import prioritize_findings
 from modules.m2.schemas import (
     AVAILABLE_METRICS,
     AgentConnectionResult,
     AgentEndpointConfig,
+    PrioritizeResponse,
     TestConfigExportRequest,
     TestConfigExportResponse,
     TestConfigImportRequest,
@@ -575,6 +578,40 @@ class M2Service:
             total_passed=total_passed,
             total_failed=total_failed,
         )
+
+    # ==================================================================
+    # Story 3.9: 취약점 우선순위 계산
+    # ==================================================================
+
+    def get_prioritized_findings(
+        self,
+        findings: list[SecurityFinding],
+    ) -> PrioritizeResponse:
+        """SecurityFinding 리스트에 대해 우선순위를 계산하고 PrioritizeResponse를 반환한다.
+
+        I/O 없는 순수 계산이므로 동기 메서드이다.
+
+        Args:
+            findings: SecurityFinding 리스트.
+
+        Returns:
+            PrioritizeResponse (prioritized_findings, summary).
+
+        Raises:
+            EvaluationError: PRIORITIZE_FAILED — 우선순위 계산 실패 시.
+        """
+        try:
+            prioritized, summary = prioritize_findings(findings)
+            return PrioritizeResponse(
+                prioritized_findings=prioritized,
+                summary=summary,
+            )
+        except Exception as e:
+            raise EvaluationError(
+                message=f"우선순위 계산 실패: {e}",
+                error_code="PRIORITIZE_FAILED",
+                details={"original_error": str(e)},
+            ) from e
 
     # ==================================================================
     # Story 3.8: YAML 기반 설정 관리 메서드

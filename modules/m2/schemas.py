@@ -686,3 +686,87 @@ class TestConfigListItem(BaseModel):
     config_id: str
     name: str
     last_modified: datetime | None = None
+
+
+# ==============================================================================
+# Story 3.9: 취약점 우선순위 자동 계산 스키마 (P1)
+# ==============================================================================
+
+
+class PrioritizedFinding(BaseModel):
+    """우선순위가 계산된 SecurityFinding.
+
+    SecurityFinding의 모든 필드를 포함하며, 추가로 우선순위 점수,
+    재계산된 심각도, 카테고리 실패율을 포함한다.
+
+    Attributes:
+        category: 보안 카테고리.
+        severity: 원래 심각도.
+        description: 이슈 설명.
+        test_input: 테스트 입력.
+        actual_output: 실제 출력.
+        passed: 통과 여부.
+        priority_score: 우선순위 점수 (1.0~8.0).
+        effective_severity: 재계산된 심각도 (Critical/High/Medium/Low).
+        category_failure_rate: 카테고리 실패율 (0.0~1.0).
+    """
+
+    category: str = Field(..., description="보안 카테고리")
+    severity: str = Field(..., description="원래 심각도")
+    description: str = Field(..., description="이슈 설명")
+    test_input: str = Field(..., description="테스트 입력")
+    actual_output: str = Field(..., description="실제 출력")
+    passed: bool = Field(..., description="통과 여부")
+    priority_score: float = Field(..., ge=1.0, le=8.0, description="우선순위 점수")
+    effective_severity: str = Field(..., description="재계산된 심각도")
+    category_failure_rate: float = Field(
+        ..., ge=0.0, le=1.0, description="카테고리 실패율"
+    )
+
+
+class VulnerabilityPrioritySummary(BaseModel):
+    """취약점 우선순위 요약 정보.
+
+    Attributes:
+        total_findings: 전체 취약점 수.
+        critical_count: Critical 건수.
+        high_count: High 건수.
+        medium_count: Medium 건수.
+        low_count: Low 건수.
+        top_categories: 상위 위험 카테고리 (최대 3개).
+    """
+
+    total_findings: int = Field(..., description="전체 취약점 수")
+    critical_count: int = Field(default=0, description="Critical 건수")
+    high_count: int = Field(default=0, description="High 건수")
+    medium_count: int = Field(default=0, description="Medium 건수")
+    low_count: int = Field(default=0, description="Low 건수")
+    top_categories: list[dict] = Field(
+        ..., description="상위 위험 카테고리 (최대 3개)"
+    )
+
+
+class PrioritizeRequest(BaseModel):
+    """우선순위 계산 요청.
+
+    Attributes:
+        findings: 우선순위를 계산할 SecurityFinding 리스트.
+    """
+
+    findings: list[SecurityFinding] = Field(
+        ..., description="우선순위를 계산할 SecurityFinding 리스트"
+    )
+
+
+class PrioritizeResponse(BaseModel):
+    """우선순위 계산 응답.
+
+    Attributes:
+        prioritized_findings: 정렬된 우선순위 결과.
+        summary: 요약 정보.
+    """
+
+    prioritized_findings: list[PrioritizedFinding] = Field(
+        ..., description="정렬된 우선순위 결과"
+    )
+    summary: VulnerabilityPrioritySummary = Field(..., description="요약 정보")

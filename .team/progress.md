@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 — P1 Sprint |
 | Epic | P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
-| Story | Story 3.8 (YAML 기반 테스트 설정 파일 지원) |
-| Step | Story 3.9 대기 |
+| Story | Story 3.9 (취약점 우선순위 자동 계산) |
+| Step | Story 완료 → 다음 Story 4.7 착수 |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 3.8 완료 (done) → Story 3.9 착수 대기 |
-| 다음 액션 | Story 3.9 Step 1 (SM 스토리 파일 생성) |
+| 상태 | Story 3.9 완료 (4195 passed, 85.97% cov, CR Approved) |
+| 다음 액션 | Story 4.7 Step 1 (SM 스토리 파일 생성) |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -395,3 +395,12 @@
 - [x] Step 3: 코드 리뷰 — 폴백 Approved with Comments (82/100, M:3 L:3), M-1 수용 → Step 4 수정 — 2026-03-02
 - [x] Step 4: 코드 리뷰 수정 — M-1 에러코드+M-2/M-3 주석 (4106 passed, 86% cov) → 리더 Approved — 2026-03-02
 - [x] **Story 3.8 완료 (done)** — 2026-03-02
+
+#### Story 3.9: 취약점 우선순위 자동 계산 (FR-M2-011, P1)
+- [x] Step 1: SM 스토리 파일 생성 → 폴백 리뷰 Approved with Comments (M:2, AC-4 시그니처 수정) — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 57개 테스트 (4파일, 55 RED + 2 PASS 메타), 린트 통과 — 2026-03-02
+- [x] Step 2: Dev 구현 완료 — Task 8/8, 인수 57/57, 전체 4195 passed, 85.92% cov, Spot Check PASS — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 — 94/100 A, Approve, 89건 전체 PASS, P0 없음 — 2026-03-02
+- [x] Step 3: 코드 리뷰 — 폴백 Approved with Comments (M:3 L:2), M-1/M-2 수용 → Step 4 수정 — 2026-03-02
+- [x] Step 4: 코드 리뷰 수정 — M-1 lazy import 이동 (service.py) + M-2 에러 테스트 patch 대상 수정 (test_m2_priority.py), 4195 passed, 85.97% cov → 리더 Approved — 2026-03-02
+- [x] **Story 3.9 완료 (done)** — 2026-03-02

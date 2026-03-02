@@ -208,6 +208,12 @@ class M2ApiClient(_BaseApiClient):
         """GET /api/v1/m2/configs/{config_id} — 저장된 설정 로딩."""
         return self._request("GET", f"/api/v1/m2/configs/{config_id}")
 
+    # Story 3.9: 취약점 우선순위 계산
+
+    def prioritize_findings(self, request: dict) -> dict:
+        """POST /api/v1/m2/redteam/prioritize — 취약점 우선순위 계산."""
+        return self._request("POST", "/api/v1/m2/redteam/prioritize", json=request)
+
 
 class M3ApiClient(_BaseApiClient):
     """M3 모듈 HTTP 클라이언트.

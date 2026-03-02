@@ -222,3 +222,12 @@
 - Dev: Step 2 구현 (Task 8/8, 81/81 인수 PASS, 4106 passed, 85.70% cov) → 해제
 - TEA: Step 2.5 테스트 품질 검토 (92/100 A, Approve with Comments) → 해제
 - Dev: Step 4 코드 리뷰 수정 3건 (M-1 에러코드 + M-2/M-3 주석, 4106 passed, 86% cov) → 해제
+
+### P1 Sprint — Story 3.9 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 (AC 7건, Task 8건) → 폴백 리뷰 Approved with Comments (M:2) → 해제
+- TEA: Step 1.5 ATDD 생성 (57개 테스트, 4파일, 55 RED + 2 PASS 메타) → 해제
+- Dev: Step 2 구현 (Task 8/8, 인수 57/57, 4195 passed, 85.92% cov) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (94/100 A, Approve, 89건 PASS) → 해제
+- 코드 리뷰: 폴백 Approved with Comments (M:3, L:2) → M-1/M-2 수용
+- Dev A: Step 4 이슈 M-1 수정 (service.py lazy import 이동) → 해제
+- Dev B: Step 4 이슈 M-2 수정 (test patch 대상 변경) → 해제
