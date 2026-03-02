@@ -8,6 +8,9 @@
 
 from __future__ import annotations
 
+import json
+from uuid import uuid4
+
 import structlog
 
 from core.adapters.autorag_adapter import AutoRAGAdapter, ModuleConfig, OptimizationYAMLConfig
@@ -18,7 +21,12 @@ from core.schemas.optimization_result import OptimizationResult, SuggestedTestCa
 from modules.m3.analyzer import M3Analyzer
 from modules.m3.pipeline_config import PipelineConfigBuilder
 from modules.m3.pipeline_registry import MetricRegistry, ModuleInfo, PipelineNodeRegistry
-from modules.m3.schemas import PipelineConfigRequest, PipelineRegistryResponse
+from modules.m3.schemas import (
+    PipelineConfigRequest,
+    PipelineRegistryResponse,
+    TransferFeedbackRequest,
+    TransferFeedbackResponse,
+)
 
 
 class M3Service:
@@ -232,5 +240,64 @@ class M3Service:
             raise OptimizationError(
                 message=f"파이프라인 구성 생성 실패: {e}",
                 error_code="PIPELINE_CONFIG_CREATE_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+    def transfer_feedback(
+        self,
+        request: TransferFeedbackRequest,
+    ) -> TransferFeedbackResponse:
+        """피드백 데이터를 S3에 저장하고 결과를 반환한다.
+
+        M3→M1 피드백 전달 (IOptimizeToSynth).
+        약점(WeakPoint)과 제안 테스트케이스(SuggestedTestCase)를
+        S3에 JSON으로 저장한다.
+
+        Args:
+            request: TransferFeedbackRequest (optimization_run_id, weak_points, suggested_testcases)
+
+        Returns:
+            TransferFeedbackResponse (feedback_id, artifact_path, total_weak_points, total_suggestions)
+
+        Raises:
+            OptimizationError: S3 저장 실패 시 (error_code: M3_TRANSFER_FEEDBACK_FAILED)
+        """
+        try:
+            feedback_id = uuid4()
+            s3_key = f"feedback/{request.optimization_run_id}.json"
+            bucket = self._storage_adapter.default_bucket
+
+            # Pydantic model_dump을 사용하여 직렬화 가능한 dict 생성
+            feedback_data = {
+                "optimization_run_id": str(request.optimization_run_id),
+                "weak_points": [wp.model_dump(mode="json") for wp in request.weak_points],
+                "suggested_testcases": [stc.model_dump(mode="json") for stc in request.suggested_testcases],
+            }
+
+            # JSON 문자열로 변환하여 S3에 업로드
+            json_str = json.dumps(feedback_data, ensure_ascii=False)
+            self._storage_adapter.upload(bucket, s3_key, json_str)
+
+            self._logger.info(
+                "transfer_feedback_success",
+                feedback_id=str(feedback_id),
+                optimization_run_id=str(request.optimization_run_id),
+                total_weak_points=len(request.weak_points),
+                total_suggestions=len(request.suggested_testcases),
+            )
+
+            return TransferFeedbackResponse(
+                feedback_id=feedback_id,
+                artifact_path=s3_key,
+                total_weak_points=len(request.weak_points),
+                total_suggestions=len(request.suggested_testcases),
+            )
+
+        except OptimizationError:
+            raise
+        except Exception as e:
+            raise OptimizationError(
+                message=f"피드백 전달 실패: {e}",
+                error_code="M3_TRANSFER_FEEDBACK_FAILED",
                 details={"original_error": str(e)},
             ) from e

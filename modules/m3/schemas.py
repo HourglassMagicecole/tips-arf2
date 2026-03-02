@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
 from modules.m3.pipeline_registry import ModuleInfo
 
 
@@ -115,3 +117,43 @@ class OptimizationReportResponse(BaseModel):
     artifact_path: str | None = None
     started_at: str | None = None
     completed_at: str | None = None
+
+
+# ==============================================================================
+# Transfer Feedback 스키마 (Story 4.6 — IOptimizeToSynth: M3→M1)
+# ==============================================================================
+
+
+class TransferFeedbackRequest(BaseModel):
+    """M3→M1 피드백 전달 요청.
+
+    최적화 결과의 약점(WeakPoint)과 제안 테스트케이스(SuggestedTestCase)를
+    M1에 전달하기 위한 요청 스키마이다.
+
+    Args:
+        optimization_run_id: 최적화 실행 ID (UUID)
+        weak_points: 약점 목록 (빈 리스트 허용)
+        suggested_testcases: 제안 테스트케이스 목록 (빈 리스트 허용)
+    """
+
+    optimization_run_id: UUID
+    weak_points: list[WeakPoint] = Field(default_factory=list)
+    suggested_testcases: list[SuggestedTestCase] = Field(default_factory=list)
+
+
+class TransferFeedbackResponse(BaseModel):
+    """M3→M1 피드백 전달 응답.
+
+    피드백 데이터의 S3 저장 결과를 반환한다.
+
+    Args:
+        feedback_id: 피드백 고유 ID (UUID)
+        artifact_path: S3 저장 경로
+        total_weak_points: 약점 개수
+        total_suggestions: 제안 테스트케이스 개수
+    """
+
+    feedback_id: UUID
+    artifact_path: str
+    total_weak_points: int = Field(..., ge=0)
+    total_suggestions: int = Field(..., ge=0)

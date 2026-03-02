@@ -2,7 +2,7 @@
 
 Story 2.6: POST /testcases — ISynthToTest (M1→M2) 전달.
 Story 3.6: POST /results — ITestToOptimize (M2→M3) 전달.
-Story 4.6: POST /feedback — IOptimizeToSynth (M3→M1) 전달 (예정).
+Story 4.6: POST /feedback — IOptimizeToSynth (M3→M1) 전달.
 """
 
 from datetime import datetime, timezone
@@ -14,6 +14,7 @@ from app.dependencies import (
     get_autorag_adapter,
     get_cost_tracker,
     get_db_session,
+    get_m3_service,
     get_storage_adapter,
 )
 from core.adapters.autorag_adapter import AutoRAGAdapter
@@ -24,6 +25,8 @@ from modules.m1.schemas import TransferTestCasesRequest, TransferTestCasesRespon
 from modules.m1.service import M1Service
 from modules.m2.schemas import TransferResultsRequest, TransferResultsResponse
 from modules.m2.service import M2Service
+from modules.m3.schemas import TransferFeedbackRequest, TransferFeedbackResponse
+from modules.m3.service import M3Service
 
 router = APIRouter()
 
@@ -89,6 +92,31 @@ async def transfer_results(
         storage_adapter=storage_adapter,
     )
     result = await service.transfer_to_m3(request)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/feedback")
+async def transfer_feedback(
+    request: TransferFeedbackRequest,
+    m3_service: M3Service = Depends(get_m3_service),  # noqa: B008
+) -> APIResponse[TransferFeedbackResponse]:
+    """M3→M1 피드백 전달 API (IOptimizeToSynth).
+
+    최적화 결과의 약점(WeakPoint)과 제안 테스트케이스(SuggestedTestCase)를
+    S3에 JSON으로 저장하고 결과를 반환한다.
+
+    Args:
+        request: 전달 요청 (optimization_run_id, weak_points, suggested_testcases).
+        m3_service: M3Service (DI — storage_adapter 포함).
+
+    Returns:
+        APIResponse[TransferFeedbackResponse].
+    """
+    result = m3_service.transfer_feedback(request)
     return APIResponse(
         status="success",
         data=result,
