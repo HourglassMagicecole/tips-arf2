@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import structlog
 
-from core.adapters.autorag_adapter import AutoRAGAdapter
+from core.adapters.autorag_adapter import AutoRAGAdapter, ModuleConfig
 from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import OptimizationError
 from core.schemas.evaluation_result import EvaluationResult
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
 from modules.m3.analyzer import M3Analyzer
+from modules.m3.pipeline_config import PipelineConfigBuilder
+from modules.m3.pipeline_registry import MetricRegistry, ModuleInfo, PipelineNodeRegistry
+from modules.m3.schemas import PipelineConfigRequest, PipelineRegistryResponse
 
 
 class M3Service:
@@ -66,5 +69,99 @@ class M3Service:
             raise OptimizationError(
                 message=f"최적화 대상 분석 실패: {e}",
                 error_code="M3_ANALYZE_TARGETS_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+    def get_pipeline_registry(self) -> PipelineRegistryResponse:
+        """8개 노드별 모듈 목록과 3개 카테고리 지표 목록을 반환한다.
+
+        Returns:
+            PipelineRegistryResponse (노드별 ModuleInfo + 카테고리별 지표)
+        """
+        nodes: dict[str, list[ModuleInfo]] = {}
+        for node_type in PipelineNodeRegistry.get_all_node_types():
+            module_infos = []
+            for module_type in PipelineNodeRegistry.get_available_modules(node_type):
+                module_infos.append(
+                    PipelineNodeRegistry.get_module_info(node_type, module_type)
+                )
+            nodes[node_type] = module_infos
+
+        metrics: dict[str, list[str]] = {}
+        for category in MetricRegistry.get_all_categories():
+            metrics[category] = MetricRegistry.get_metrics_by_category(category)
+
+        return PipelineRegistryResponse(nodes=nodes, metrics=metrics)
+
+    def create_pipeline_config(
+        self,
+        config_request: PipelineConfigRequest,
+    ) -> str:
+        """파이프라인 구성을 생성하고 YAML을 S3에 업로드한다.
+
+        PipelineConfigBuilder로 OptimizationYAMLConfig를 빌드한 후,
+        AutoRAGAdapter.create_optimization_yaml()을 호출하여 S3에 업로드한다.
+
+        Args:
+            config_request: 파이프라인 구성 요청
+
+        Returns:
+            업로드된 S3 경로
+
+        Raises:
+            OptimizationError: 구성 생성 또는 업로드 실패 시
+        """
+        try:
+            builder = PipelineConfigBuilder()
+
+            # 노드 + 모듈 추가
+            for node_selection in config_request.nodes:
+                builder.add_node(node_selection.node_type)
+                for module_sel in node_selection.modules:
+                    builder.add_module(
+                        node_selection.node_type,
+                        ModuleConfig(
+                            module_type=module_sel.module_type,
+                            parameters=module_sel.parameters,
+                        ),
+                    )
+
+            # 지표 설정
+            builder.set_metrics(config_request.metrics)
+
+            # 프로젝트 설정
+            builder.set_project_config(
+                project_dir=config_request.project_dir,
+                qa_data_path=config_request.qa_data_path,
+                corpus_data_path=config_request.corpus_data_path,
+            )
+
+            # 전략 옵션 설정
+            if config_request.speed_threshold is not None or config_request.top_k is not None:
+                builder.set_strategy_options(
+                    speed_threshold=config_request.speed_threshold,
+                    top_k=config_request.top_k,
+                )
+
+            # 빌드
+            config = builder.build()
+
+            # AutoRAGAdapter를 통해 YAML 생성 + S3 업로드
+            s3_path = self._autorag_adapter.create_optimization_yaml(config)
+
+            self._logger.info(
+                "create_pipeline_config_success",
+                s3_path=s3_path,
+                node_count=len(config_request.nodes),
+                metric_count=len(config_request.metrics),
+            )
+            return s3_path
+
+        except OptimizationError:
+            raise
+        except Exception as e:
+            raise OptimizationError(
+                message=f"파이프라인 구성 생성 실패: {e}",
+                error_code="PIPELINE_CONFIG_CREATE_FAILED",
                 details={"original_error": str(e)},
             ) from e

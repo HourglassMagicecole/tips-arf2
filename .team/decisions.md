@@ -2010,3 +2010,63 @@
   - 이슈 8: DI 테스트 try/except pass 제거, cache_clear + create_autospec 적용
 - **검증**: ruff 통과, 2993 passed, 90.87% cov, 회귀 없음
 - **판정**: Approved (수정 내용이 이슈에 정확 대응, 재리뷰 불필요)
+
+### Story 4.2 Step 1 — SM 스토리 파일 생성 — 2026-03-02
+- **파일**: `_bmad-output/implementation-artifacts/4-2-pipeline-config-metric-selection.md`
+- **AC 2건**: AC-1(8개 노드 파이프라인 구성), AC-2(평가 지표 선택)
+- **Task 7건**: 레지스트리 2종(노드/지표) + 빌더 + 서비스 확장 + 스키마 + API + DI
+- **기존 코드 재사용**: Story 4.1의 OptimizationYAMLConfig, ModuleConfig, create_optimization_yaml() 활용 명시
+- **AutoRAG 참조표**: 8개 노드/40종 모듈 + 3카테고리/14종 지표 상세 포함
+- **폴백 리뷰**: Approved with Comments (C:0, H:2, M:5, L:4)
+- **리더 판정**: H-1(router.py 등록 명시), H-2(sync/async 패턴 결정), M-2(node_line 구조 명확화), M-4(build 검증 구체화) 4건 반영 → Approved
+
+### Story 4.2 Step 1.5 — TEA ATDD 인수 테스트 생성 — 2026-03-02
+- **테스트 파일 4개**: pipeline_registry(25), metric_registry(16), pipeline_config(29), service_api(24) = 총 94개
+- **AC 커버리지**: AC-1(8개 노드 모듈 목록, 선택, 하이퍼파라미터, 에러), AC-2(3카테고리 지표, 선택, strategy 반영, 에러) 모든 Then/And 절 FULL
+- **RED 확인**: ModuleNotFoundError (pipeline_registry, pipeline_config, schemas 미존재)
+- **린트**: ruff 통과
+
+### Story 4.2 Step 2 — Dev 구현 완료 — 2026-03-02
+- **Task 7/7**: 모두 완료 (PipelineNodeRegistry, MetricRegistry, PipelineConfigBuilder, M3Service 확장, 스키마, API 엔드포인트, DI+exports)
+- **신규 파일 7개**: pipeline_registry.py, pipeline_config.py, schemas.py(m3), m3.py(API), 테스트 4개
+- **수정 파일 4개**: service.py, __init__.py, m3.py, router.py
+- **테스트**: 인수 94/94 PASS, 단위 91개 추가, 전체 3177 passed, 91% cov
+- **회귀**: 없음 (3 failed = Docker 인프라, 22 errors = DB 연결 — 기존)
+- **Spot Check**: PASSED
+
+### Story 4.2 Step 2.5 — TEA 테스트 품질 검토 완료 — 2026-03-02
+- **점수**: 93/100 (A, Approve with Comments)
+- **대상**: 8파일, 185개 테스트 (인수 94 + 단위 91)
+- **P0/P1 이슈**: 없음
+- **P2**: 인수 테스트 2파일 길이 초과 (502줄, 464줄 — 300줄 권장)
+- **P3**: error_code 부분 누락, API 에러 본문 미검증, 인수/단위 중복
+- **AI-P2 이행**: create_autospec 전면 적용 확인
+- **AC 커버리지**: AC-1 4시나리오 + AC-2 3시나리오 모두 FULL
+- **보고서**: .team/reports/tea/4-2_review.md
+
+### Story 4.2 Step 3 — 코드 리뷰 결과 — 2026-03-02
+- **판정**: Approved with Comments (C:0, H:0, M:3, L:4)
+- **M-1 수용**: build() 시 qa_data_path/corpus_data_path 빈 값 검증 추가
+- **M-2 참고**: 이중 조회는 40모듈 규모에서 성능 무관
+- **M-3 수용**: set_project_config()에 strip() 검증 추가
+- **L-1 참고**: datetime.now(UTC)는 올바른 개선
+- **L-2 수용**: error_code INVALID_NODE_TYPE → NODE_NOT_CONFIGURED 구분
+- **L-3 수용**: dict[str, list] → dict[str, list[ModuleInfo]]
+- **L-4 참고**: private prefix로 충분
+- **다음**: Step 4 (M-1, M-3, L-2, L-3 4건 수정)
+
+### Story 4.2 Step 4 — 코드 리뷰 수정 완료 — 2026-03-02
+- **병렬 수정**: Dev A(pipeline_config.py M-1,M-3,L-2), Dev B(service.py L-3)
+- **수정 내역**:
+  - M-1: build() 시 qa_data_path/corpus_data_path 빈 값 검증 추가 (NO_QA_DATA_PATH, NO_CORPUS_DATA_PATH)
+  - M-3: set_project_config()에 strip() 적용 (project_dir, qa_data_path, corpus_data_path)
+  - L-2: add_module() error_code INVALID_NODE_TYPE → NODE_NOT_CONFIGURED
+  - L-3: dict[str, list] → dict[str, list[ModuleInfo]] 타입 힌트 완성
+- **신규 테스트 3개**: build 검증 2개 + strip 검증 1개
+- **검증**: ruff 통과, 3180 passed (+3 신규), 91% cov, 회귀 없음
+- **판정**: Approved (수정 완료, 재리뷰 불필요)
+
+### Story 4.2 완료 — 2026-03-02
+- **전체**: AC-1(8개 노드 파이프라인 구성) + AC-2(평가 지표 선택) 모두 완료
+- **테스트**: 인수 94 + 단위 94(+3) = 188개, 전체 3180 passed, 91% cov
+- **리뷰**: 코드 리뷰 v1 Approved with Comments → 4건 수정 완료

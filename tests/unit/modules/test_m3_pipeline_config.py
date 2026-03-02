@@ -1,0 +1,278 @@
+"""PipelineConfigBuilder 단위 테스트.
+
+Task 3: 빌더 패턴 검증, 노드/모듈/지표/프로젝트 설정 → build().
+
+Mock: 없음 (순수 빌더, 외부 의존 없음)
+Internal: PipelineConfigBuilder, PipelineNodeRegistry, MetricRegistry, OptimizationYAMLConfig -- 실제 객체
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from core.adapters.autorag_adapter import ModuleConfig, OptimizationYAMLConfig
+from core.exceptions import OptimizationError
+from modules.m3.pipeline_config import PipelineConfigBuilder
+
+
+@pytest.fixture
+def builder() -> PipelineConfigBuilder:
+    """기본 빌더 인스턴스."""
+    return PipelineConfigBuilder()
+
+
+@pytest.fixture
+def configured_builder() -> PipelineConfigBuilder:
+    """노드/모듈/지표/프로젝트 설정이 완료된 빌더."""
+    b = PipelineConfigBuilder()
+    b.add_node("retrieval")
+    b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={"top_k": [3, 5, 10]}))
+    b.add_module("retrieval", ModuleConfig(module_type="vectordb", parameters={"top_k": 5}))
+    b.set_metrics(["retrieval_f1", "meteor"])
+    b.set_project_config(
+        project_dir="/tmp/test-project",
+        qa_data_path="s3://bucket/qa.parquet",
+        corpus_data_path="s3://bucket/corpus.parquet",
+    )
+    return b
+
+
+class TestPipelineConfigBuilderBasicFlow:
+    """Task 3: 기본 빌드 흐름 검증."""
+
+    def test_build_returns_optimization_yaml_config(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        assert isinstance(config, OptimizationYAMLConfig)
+
+    def test_build_contains_node(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        node_types = [nl.nodes[0].node_type for nl in config.node_lines]
+        assert "retrieval" in node_types
+
+    def test_build_contains_modules(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        retrieval_line = next(nl for nl in config.node_lines if nl.nodes[0].node_type == "retrieval")
+        module_types = [m.module_type for m in retrieval_line.nodes[0].modules]
+        assert "bm25" in module_types
+        assert "vectordb" in module_types
+
+    def test_build_contains_metrics(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        for nl in config.node_lines:
+            for node in nl.nodes:
+                assert "retrieval_f1" in node.strategy.metrics
+                assert "meteor" in node.strategy.metrics
+
+    def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        assert config.project_dir == "/tmp/test-project"
+
+    def test_build_contains_qa_data_path(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        assert config.qa_data_path == "s3://bucket/qa.parquet"
+
+    def test_build_contains_corpus_data_path(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        assert config.corpus_data_path == "s3://bucket/corpus.parquet"
+
+
+class TestPipelineConfigBuilderAddNode:
+    """Task 3: add_node 동작 검증."""
+
+    def test_add_node_returns_self(self, builder: PipelineConfigBuilder) -> None:
+        result = builder.add_node("query_expansion")
+        assert result is builder
+
+    def test_add_node_invalid_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.add_node("nonexistent")
+        assert exc_info.value.error_code == "INVALID_NODE_TYPE"
+
+    def test_add_multiple_nodes(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("query_expansion")
+        builder.add_node("retrieval")
+        builder.add_node("generator")
+
+
+class TestPipelineConfigBuilderAddModule:
+    """Task 3: add_module 동작 검증."""
+
+    def test_add_module_returns_self(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        result = builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        assert result is builder
+
+    def test_add_module_invalid_module_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.add_module("retrieval", ModuleConfig(module_type="nonexistent", parameters={}))
+        assert exc_info.value.error_code == "INVALID_MODULE_TYPE"
+
+    def test_add_module_to_nonexistent_node_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        assert exc_info.value.error_code == "NODE_NOT_CONFIGURED"
+
+
+class TestPipelineConfigBuilderSetMetrics:
+    """Task 3: set_metrics 동작 검증."""
+
+    def test_set_metrics_returns_self(self, builder: PipelineConfigBuilder) -> None:
+        result = builder.set_metrics(["retrieval_f1"])
+        assert result is builder
+
+    def test_set_metrics_empty_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.set_metrics([])
+        assert exc_info.value.error_code == "NO_METRICS_SELECTED"
+
+    def test_set_metrics_invalid_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.set_metrics(["nonexistent"])
+        assert exc_info.value.error_code == "INVALID_METRIC"
+
+
+class TestPipelineConfigBuilderSetProjectConfig:
+    """Task 3: set_project_config 검증."""
+
+    def test_set_project_config_returns_self(self, builder: PipelineConfigBuilder) -> None:
+        result = builder.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        assert result is builder
+
+    def test_project_config_reflected_in_build(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        builder.set_metrics(["retrieval_f1"])
+        builder.set_project_config("/my/proj", "s3://qa.parquet", "s3://corpus.parquet")
+        config = builder.build()
+        assert config.project_dir == "/my/proj"
+        assert config.qa_data_path == "s3://qa.parquet"
+        assert config.corpus_data_path == "s3://corpus.parquet"
+
+    def test_set_project_config_strips_whitespace(self, builder: PipelineConfigBuilder) -> None:
+        builder.set_project_config("  /my/proj  ", "  s3://qa  ", "  s3://corpus  ")
+        assert builder._project_dir == "/my/proj"
+        assert builder._qa_data_path == "s3://qa"
+        assert builder._corpus_data_path == "s3://corpus"
+
+
+class TestPipelineConfigBuilderBuildErrors:
+    """Task 3: build 전제 조건 검증."""
+
+    def test_build_without_nodes_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        builder.set_metrics(["retrieval_f1"])
+        builder.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.build()
+        assert exc_info.value.error_code == "NO_NODES_CONFIGURED"
+
+    def test_build_without_metrics_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        builder.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.build()
+        assert exc_info.value.error_code == "NO_METRICS_SELECTED"
+
+    def test_build_without_project_dir_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        builder.set_metrics(["retrieval_f1"])
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.build()
+        assert exc_info.value.error_code == "NO_PROJECT_CONFIG"
+
+    def test_build_without_qa_data_path_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        builder.set_metrics(["retrieval_f1"])
+        builder._project_dir = "/tmp/p"
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.build()
+        assert exc_info.value.error_code == "NO_QA_DATA_PATH"
+
+    def test_build_without_corpus_data_path_raises_error(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        builder.set_metrics(["retrieval_f1"])
+        builder._project_dir = "/tmp/p"
+        builder._qa_data_path = "s3://qa"
+        with pytest.raises(OptimizationError) as exc_info:
+            builder.build()
+        assert exc_info.value.error_code == "NO_CORPUS_DATA_PATH"
+
+
+class TestPipelineConfigBuilderHyperparameters:
+    """Task 3: 하이퍼파라미터 리스트 보존."""
+
+    def test_parameter_list_preserved(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        retrieval_line = next(nl for nl in config.node_lines if nl.nodes[0].node_type == "retrieval")
+        bm25 = next(m for m in retrieval_line.nodes[0].modules if m.module_type == "bm25")
+        assert bm25.parameters["top_k"] == [3, 5, 10]
+
+
+class TestPipelineConfigBuilderNodeLineStructure:
+    """Task 3: node_lines 구조 검증."""
+
+    def test_node_line_name_format(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        for nl in config.node_lines:
+            assert nl.node_line_name.endswith("_line")
+
+    def test_node_type_matches_line(self, configured_builder: PipelineConfigBuilder) -> None:
+        config = configured_builder.build()
+        for nl in config.node_lines:
+            expected_type = nl.node_line_name.replace("_line", "")
+            assert nl.nodes[0].node_type == expected_type
+
+
+class TestPipelineConfigBuilderStrategyOptions:
+    """Task 3: strategy 옵션 검증."""
+
+    def test_speed_threshold_reflected(self) -> None:
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.set_metrics(["retrieval_f1"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        b.set_strategy_options(speed_threshold=10.0)
+        config = b.build()
+        for nl in config.node_lines:
+            for node in nl.nodes:
+                assert node.strategy.speed_threshold == 10.0
+
+    def test_top_k_reflected(self) -> None:
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.set_metrics(["retrieval_f1"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        b.set_strategy_options(top_k=20)
+        config = b.build()
+        for nl in config.node_lines:
+            for node in nl.nodes:
+                assert node.top_k == 20
+
+    def test_set_strategy_options_returns_self(self, builder: PipelineConfigBuilder) -> None:
+        result = builder.set_strategy_options(speed_threshold=5.0, top_k=10)
+        assert result is builder
+
+
+class TestPipelineConfigBuilderMultiNode:
+    """Task 3: 멀티 노드 구성 검증."""
+
+    def test_multi_node_build(self) -> None:
+        b = PipelineConfigBuilder()
+        b.add_node("query_expansion")
+        b.add_module("query_expansion", ModuleConfig(module_type="hyde", parameters={}))
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={"top_k": 5}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={"model": "gpt-4"}))
+        b.set_metrics(["retrieval_f1", "bleu"])
+        b.set_project_config("/tmp/multi", "s3://qa", "s3://corpus")
+        config = b.build()
+        assert len(config.node_lines) == 3
+        node_types = {nl.nodes[0].node_type for nl in config.node_lines}
+        assert node_types == {"query_expansion", "retrieval", "generator"}
