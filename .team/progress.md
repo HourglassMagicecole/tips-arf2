@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 — P1 Sprint |
 | Epic | P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
-| Story | Story 2.8 (커스텀 템플릿 CRUD) |
-| Step | Story 완료 정리 |
+| Story | Story 3.8 (YAML 기반 테스트 설정 파일 지원) |
+| Step | Story 3.9 대기 |
 | 실행 모드 | Epic 자동 |
-| 상태 | Story 2.8 Step 4 수정 완료 → Approved |
-| 다음 액션 | Story 완료 체크리스트 + git commit → Story 3.8 진행 |
+| 상태 | Story 3.8 완료 (done) → Story 3.9 착수 대기 |
+| 다음 액션 | Story 3.9 Step 1 (SM 스토리 파일 생성) |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -386,3 +386,12 @@
 - [x] Step 3: 외부 코드 리뷰 — CR (C:1, H:1) → Step 4 수정 — 2026-03-02
 - [x] Step 4: 코드 리뷰 수정 — 이슈 2건 병렬 수정 (Dev A: _json NameError, Dev B: updated_at), 3981 passed, 85.31% cov → 리더 Approved — 2026-03-02
 - [x] **Story 2.8 완료 (done)** — 2026-03-02
+
+#### Story 3.8: YAML 기반 테스트 설정 파일 지원
+- [x] Step 1: SM 스토리 파일 생성 (AC 6건, Task 8건) → 외부 리뷰 CR(C:2,H:4,M:3) → 9건 수정 → 리더 Approved — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 4파일 81개 테스트 (70 RED, 11 PASS), 린트 통과 — 2026-03-02
+- [x] Step 2: Dev 구현 완료 — Task 8/8, 인수 81/81, 전체 4106 passed, 85.70% cov, Spot Check PASS — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 — 92/100 A, Approve with Comments, P0 없음, P1 1건 비블로킹 — 2026-03-02
+- [x] Step 3: 코드 리뷰 — 폴백 Approved with Comments (82/100, M:3 L:3), M-1 수용 → Step 4 수정 — 2026-03-02
+- [x] Step 4: 코드 리뷰 수정 — M-1 에러코드+M-2/M-3 주석 (4106 passed, 86% cov) → 리더 Approved — 2026-03-02
+- [x] **Story 3.8 완료 (done)** — 2026-03-02

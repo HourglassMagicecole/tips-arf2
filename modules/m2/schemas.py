@@ -536,3 +536,153 @@ class TransferResultsResponse(BaseModel):
     total_results: int
     total_passed: int
     total_failed: int
+
+
+# ==============================================================================
+# Story 3.8: YAML 기반 테스트 설정 파일 스키마 (P1)
+# ==============================================================================
+
+
+class ExecutionOptions(BaseModel):
+    """테스트 실행 옵션.
+
+    Attributes:
+        timeout_seconds: 실행 타임아웃 초 (60~86400, 기본 3600).
+        async_mode: 비동기 실행 여부 (기본 True).
+        retry_count: 재시도 횟수 (0~10, 기본 3).
+    """
+
+    timeout_seconds: int = Field(default=3600, ge=60, le=86400)
+    async_mode: bool = Field(default=True)
+    retry_count: int = Field(default=3, ge=0, le=10)
+
+
+class RedTeamConfigYAML(BaseModel):
+    """YAML 설정용 RED팀 구성.
+
+    Attributes:
+        categories: 테스트 카테고리 목록 (최소 1개).
+        num_tests: 카테고리당 테스트 수 (1~100, 기본 5).
+        timeout: RED팀 타임아웃 초 (60~86400, 기본 3600).
+    """
+
+    categories: list[str] = Field(..., min_length=1)
+    num_tests: int = Field(default=5, ge=1, le=100)
+    timeout: int = Field(default=3600, ge=60, le=86400)
+
+
+class TestConfigYAML(BaseModel):
+    """YAML 기반 테스트 설정 파일 스키마.
+
+    M2 테스트 설정을 YAML 파일로 내보내기/불러오기할 때 사용한다.
+
+    Attributes:
+        agent_endpoint: Agent 엔드포인트 설정.
+        metric_names: 선택한 메트릭 이름 목록 (최소 1개, AVAILABLE_METRICS 검증).
+        execution_options: 실행 옵션 (기본값 제공).
+        redteam_config: RED팀 설정 (선택).
+        name: 설정 이름 (1~255자).
+        description: 설정 설명 (선택).
+        version: 설정 파일 버전 (기본 "1.0").
+    """
+
+    agent_endpoint: AgentEndpointConfig
+    metric_names: list[str] = Field(..., min_length=1)
+    execution_options: ExecutionOptions = Field(default_factory=ExecutionOptions)
+    redteam_config: RedTeamConfigYAML | None = None
+    name: str = Field(..., min_length=1, max_length=255)
+    description: str | None = None
+    version: str = Field(default="1.0")
+
+    @field_validator("metric_names")
+    @classmethod
+    def validate_metric_names(cls, v: list[str]) -> list[str]:
+        """metric_names가 AVAILABLE_METRICS에 존재하는지 검증한다."""
+        valid_names = {m.name for m in AVAILABLE_METRICS}
+        invalid = [name for name in v if name not in valid_names]
+        if invalid:
+            raise ValueError(
+                f"유효하지 않은 메트릭 이름: {invalid}. "
+                f"사용 가능: {sorted(valid_names)}"
+            )
+        return v
+
+
+class TestConfigExportRequest(BaseModel):
+    """YAML 설정 내보내기 요청.
+
+    Attributes:
+        metric_names: 선택한 메트릭 이름 목록.
+        agent_endpoint: Agent 엔드포인트 설정.
+        execution_options: 실행 옵션 (선택).
+        redteam_config: RED팀 설정 (선택).
+        name: 설정 이름.
+    """
+
+    metric_names: list[str] = Field(..., min_length=1)
+    agent_endpoint: AgentEndpointConfig
+    execution_options: ExecutionOptions | None = None
+    redteam_config: RedTeamConfigYAML | None = None
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class TestConfigExportResponse(BaseModel):
+    """YAML 설정 내보내기 응답.
+
+    Attributes:
+        yaml_content: YAML 문자열.
+        name: 설정 이름.
+    """
+
+    yaml_content: str
+    name: str
+
+
+class TestConfigImportRequest(BaseModel):
+    """YAML 설정 불러오기 요청.
+
+    Attributes:
+        yaml_content: YAML 문자열.
+    """
+
+    yaml_content: str
+
+
+class TestConfigImportResponse(BaseModel):
+    """YAML 설정 불러오기 응답.
+
+    Attributes:
+        config: 파싱된 TestConfigYAML.
+        validation_warnings: 검증 경고 메시지 목록.
+    """
+
+    config: TestConfigYAML
+    validation_warnings: list[str] = Field(default_factory=list)
+
+
+class TestConfigSaveResponse(BaseModel):
+    """YAML 설정 S3 저장 응답.
+
+    Attributes:
+        config_id: 생성된 설정 UUID.
+        s3_path: S3 저장 경로.
+        name: 설정 이름.
+    """
+
+    config_id: UUID
+    s3_path: str
+    name: str
+
+
+class TestConfigListItem(BaseModel):
+    """저장된 설정 파일 목록 항목.
+
+    Attributes:
+        config_id: 설정 식별자 (S3 키에서 추출).
+        name: 설정 이름.
+        last_modified: 마지막 수정 시각 (S3 메타데이터).
+    """
+
+    config_id: str
+    name: str
+    last_modified: datetime | None = None

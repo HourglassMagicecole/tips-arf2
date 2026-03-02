@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import structlog
+import yaml
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,8 +29,16 @@ from core.models.experiment import Experiment
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.test_case import TestSuite
 from modules.m2.schemas import (
+    AVAILABLE_METRICS,
     AgentConnectionResult,
     AgentEndpointConfig,
+    TestConfigExportRequest,
+    TestConfigExportResponse,
+    TestConfigImportRequest,
+    TestConfigImportResponse,
+    TestConfigListItem,
+    TestConfigSaveResponse,
+    TestConfigYAML,
     TestSuiteSummary,
     TestSuiteUploadRequest,
     TestSuiteUploadResponse,
@@ -566,6 +575,299 @@ class M2Service:
             total_passed=total_passed,
             total_failed=total_failed,
         )
+
+    # ==================================================================
+    # Story 3.8: YAML 기반 설정 관리 메서드
+    # ==================================================================
+
+    def export_config(
+        self, request: TestConfigExportRequest
+    ) -> TestConfigExportResponse:
+        """테스트 설정을 YAML 문자열로 내보낸다 (동기 — I/O 없음).
+
+        API 키를 마스킹 처리하여 YAML에 포함한다.
+
+        Args:
+            request: 내보내기 요청 (metric_names, agent_endpoint, name 등).
+
+        Returns:
+            TestConfigExportResponse (yaml_content, name).
+
+        Raises:
+            EvaluationError: CONFIG_EXPORT_FAILED.
+        """
+        try:
+            # AgentEndpointConfig에서 api_key 마스킹
+            masked_key = request.agent_endpoint.mask_api_key()
+
+            # YAML 직렬화용 dict 조립
+            config_dict: dict = {
+                "agent_endpoint": {
+                    "url": str(request.agent_endpoint.url),
+                    "api_key": masked_key,
+                    "name": request.agent_endpoint.name,
+                    "timeout_seconds": request.agent_endpoint.timeout_seconds,
+                },
+                "metric_names": request.metric_names,
+                "execution_options": (
+                    request.execution_options.model_dump()
+                    if request.execution_options
+                    else {"timeout_seconds": 3600, "async_mode": True, "retry_count": 3}
+                ),
+                "name": request.name,
+                "version": "1.0",
+            }
+            if request.redteam_config:
+                config_dict["redteam_config"] = request.redteam_config.model_dump()
+
+            yaml_content = yaml.dump(
+                config_dict,
+                default_flow_style=False,
+                allow_unicode=True,
+            )
+
+            self._logger.info("config_exported", name=request.name)
+
+            return TestConfigExportResponse(
+                yaml_content=yaml_content,
+                name=request.name,
+            )
+        except Exception as e:
+            raise EvaluationError(
+                message=f"설정 내보내기 실패: {e}",
+                error_code="CONFIG_EXPORT_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+    async def import_config(
+        self, request: TestConfigImportRequest
+    ) -> TestConfigImportResponse:
+        """YAML 문자열을 파싱하여 테스트 설정을 불러온다.
+
+        마스킹된 api_key 감지 시 None으로 설정하고 경고를 추가한다.
+
+        Args:
+            request: 불러오기 요청 (yaml_content).
+
+        Returns:
+            TestConfigImportResponse (config, validation_warnings).
+
+        Raises:
+            EvaluationError: YAML_PARSE_FAILED, YAML_VALIDATION_FAILED,
+                             INVALID_METRIC_NAMES.
+        """
+        # 1. YAML 파싱
+        try:
+            parsed = yaml.safe_load(request.yaml_content)
+        except yaml.YAMLError as e:
+            raise EvaluationError(
+                message=f"YAML 파싱 실패: {e}",
+                error_code="YAML_PARSE_FAILED",
+                details={"parse_error": str(e)},
+            ) from e
+
+        if not isinstance(parsed, dict):
+            raise EvaluationError(
+                message="YAML 내용이 딕셔너리 형식이 아닙니다",
+                error_code="YAML_PARSE_FAILED",
+                details={"parsed_type": type(parsed).__name__},
+            )
+
+        # 2. 마스킹된 api_key 감지
+        validation_warnings: list[str] = []
+        api_key_masked = False
+        agent_ep = parsed.get("agent_endpoint", {})
+        if isinstance(agent_ep, dict):
+            raw_key = agent_ep.get("api_key", "")
+            if raw_key and isinstance(raw_key, str) and "****" in raw_key:
+                api_key_masked = True
+                # 임시로 유효한 api_key를 넣어 Pydantic 검증 통과
+                agent_ep["api_key"] = "placeholder_key"
+                validation_warnings.append(
+                    "API 키가 마스킹되어 있어 재입력이 필요합니다"
+                )
+
+        # 3. metric_names 사전 검증 (Pydantic validator 전에 분리 에러코드 제공)
+        raw_metric_names = parsed.get("metric_names", [])
+        if isinstance(raw_metric_names, list) and raw_metric_names:
+            valid_metric_names = {m.name for m in AVAILABLE_METRICS}
+            invalid_metrics = [
+                name for name in raw_metric_names if name not in valid_metric_names
+            ]
+            if invalid_metrics:
+                raise EvaluationError(
+                    message=f"유효하지 않은 메트릭 이름: {invalid_metrics}",
+                    error_code="INVALID_METRIC_NAMES",
+                    details={"invalid_metrics": invalid_metrics},
+                )
+
+        # 4. Pydantic 유효성 검증
+        try:
+            config = TestConfigYAML.model_validate(parsed)
+        except Exception as e:
+            raise EvaluationError(
+                message=f"스키마 유효성 검증 실패: {e}",
+                error_code="YAML_VALIDATION_FAILED",
+                details={"validation_errors": str(e)},
+            ) from e
+
+        # 5. 마스킹된 api_key였으면 None으로 교체
+        if api_key_masked:
+            # model_construct로 api_key를 None으로 재생성 (AgentEndpointConfig.api_key는 str 타입이지만, 마스킹된 키 import 시 None이 필요. 이후 이 config을 사용하는 코드에서 api_key가 None일 수 있음에 주의)
+            ep = config.agent_endpoint
+            new_ep = AgentEndpointConfig.model_construct(
+                url=ep.url,
+                api_key=None,
+                name=ep.name,
+                timeout_seconds=ep.timeout_seconds,
+            )
+            config = config.model_copy(update={"agent_endpoint": new_ep})
+
+        self._logger.info("config_imported", name=config.name)
+
+        return TestConfigImportResponse(
+            config=config,
+            validation_warnings=validation_warnings,
+        )
+
+    async def save_config(self, config: TestConfigYAML) -> TestConfigSaveResponse:
+        """테스트 설정을 S3에 YAML 파일로 저장한다.
+
+        API 키는 마스킹 처리하여 저장한다 (보안).
+
+        Args:
+            config: 저장할 TestConfigYAML.
+
+        Returns:
+            TestConfigSaveResponse (config_id, s3_path, name).
+
+        Raises:
+            EvaluationError: CONFIG_SAVE_FAILED.
+        """
+        config_id = uuid4()
+        s3_path = f"configs/m2/{config_id}.yaml"
+
+        # API 키 마스킹 후 직렬화
+        config_dict = config.model_dump(mode="json")
+        if config.agent_endpoint.api_key:
+            config_dict["agent_endpoint"]["api_key"] = (
+                config.agent_endpoint.mask_api_key()
+            )
+        config_dict["agent_endpoint"]["url"] = str(config.agent_endpoint.url)
+
+        yaml_content = yaml.dump(
+            config_dict,
+            default_flow_style=False,
+            allow_unicode=True,
+        )
+
+        try:
+            self._storage_adapter.upload(
+                self._storage_adapter.default_bucket,
+                s3_path,
+                yaml_content.encode("utf-8"),
+            )
+        except StorageError as e:
+            raise EvaluationError(
+                message=f"설정 저장 실패: {e}",
+                error_code="CONFIG_SAVE_FAILED",
+                details={"config_id": str(config_id), "original_error": str(e)},
+            ) from e
+
+        self._logger.info(
+            "config_saved",
+            config_id=str(config_id),
+            s3_path=s3_path,
+            name=config.name,
+        )
+
+        return TestConfigSaveResponse(
+            config_id=config_id,
+            s3_path=s3_path,
+            name=config.name,
+        )
+
+    async def list_configs(self) -> list[TestConfigListItem]:
+        """S3에 저장된 M2 설정 파일 목록을 반환한다.
+
+        각 파일을 다운로드하여 YAML 헤더의 name 필드를 파싱한다.
+
+        Returns:
+            TestConfigListItem 리스트.
+        """
+        keys = self._storage_adapter.list_objects(
+            self._storage_adapter.default_bucket,
+            prefix="configs/m2/",
+        )
+
+        items: list[TestConfigListItem] = []
+        for key in keys:
+            # config_id는 파일명에서 추출 (configs/m2/{config_id}.yaml)
+            filename = key.rsplit("/", 1)[-1]
+            config_id = filename.replace(".yaml", "")
+
+            # 파일 다운로드하여 name 파싱
+            name = config_id  # 기본값
+            try:
+                data = self._storage_adapter.download(
+                    self._storage_adapter.default_bucket, key
+                )
+                parsed = yaml.safe_load(data.decode("utf-8"))
+                if isinstance(parsed, dict) and "name" in parsed:
+                    name = parsed["name"]
+            except Exception:
+                self._logger.warning(
+                    "config_name_parse_failed", key=key, config_id=config_id
+                )
+
+            items.append(
+                TestConfigListItem(
+                    config_id=config_id,
+                    name=name,
+                    # TODO: StorageAdapter.list_objects()가 LastModified를 반환하도록 확장 시 반영
+                    last_modified=None,
+                )
+            )
+
+        return items
+
+    async def load_config(self, config_id: str) -> TestConfigYAML:
+        """S3에서 설정 파일을 다운로드하여 파싱한다.
+
+        Args:
+            config_id: 설정 식별자.
+
+        Returns:
+            파싱된 TestConfigYAML.
+
+        Raises:
+            EvaluationError: CONFIG_NOT_FOUND.
+        """
+        s3_path = f"configs/m2/{config_id}.yaml"
+
+        try:
+            data = self._storage_adapter.download(
+                self._storage_adapter.default_bucket, s3_path
+            )
+        except StorageError as e:
+            raise EvaluationError(
+                message=f"설정 파일을 찾을 수 없습니다: {config_id}",
+                error_code="CONFIG_NOT_FOUND",
+                details={"config_id": config_id, "original_error": str(e)},
+            ) from e
+
+        try:
+            parsed = yaml.safe_load(data.decode("utf-8"))
+            config = TestConfigYAML.model_validate(parsed)
+        except Exception as e:
+            raise EvaluationError(
+                message=f"설정 파일 파싱 실패: {e}",
+                error_code="YAML_PARSE_FAILED",
+                details={"config_id": config_id, "parse_error": str(e)},
+            ) from e
+
+        self._logger.info("config_loaded", config_id=config_id, name=config.name)
+        return config
 
     @staticmethod
     async def test_agent_connection(

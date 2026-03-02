@@ -63,6 +63,9 @@ from modules.m2.schemas import (
     RedTeamRequest,
     RedTeamResponse,
     TaskStatusResponse,
+    TestConfigExportRequest,
+    TestConfigImportRequest,
+    TestConfigYAML,
     TestSuiteListItem,
     TestSuiteLoadResponse,
     TestSuiteSummary,
@@ -630,5 +633,140 @@ async def run_redteam_async(
             task_id=task.id,
             evaluation_run_id=record.id,
         ),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# ==============================================================================
+# YAML 기반 테스트 설정 관리 (Story 3.8)
+# ==============================================================================
+
+
+@router.post("/configs/export")
+async def export_config(
+    request: TestConfigExportRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse:
+    """테스트 설정을 YAML 문자열로 내보낸다.
+
+    Args:
+        request: 내보내기 요청 (metric_names, agent_endpoint, name 등).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse (data: TestConfigExportResponse).
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    result = service.export_config(request)
+    return APIResponse(
+        status="success",
+        data={
+            "yaml_content": result.yaml_content,
+            "name": result.name,
+        },
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/configs/import")
+async def import_config(
+    request: TestConfigImportRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse:
+    """YAML 문자열을 파싱하여 테스트 설정을 불러온다.
+
+    Args:
+        request: 불러오기 요청 (yaml_content).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse (data: TestConfigImportResponse).
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    result = await service.import_config(request)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/configs/save", status_code=201)
+async def save_config(
+    config: TestConfigYAML,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse:
+    """테스트 설정을 S3에 YAML 파일로 저장한다.
+
+    Args:
+        config: 저장할 설정 (TestConfigYAML).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse (data: TestConfigSaveResponse, HTTP 201).
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    result = await service.save_config(config)
+    return APIResponse(
+        status="success",
+        data={
+            "config_id": str(result.config_id),
+            "s3_path": result.s3_path,
+            "name": result.name,
+        },
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/configs")
+async def list_configs(
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse:
+    """저장된 M2 설정 파일 목록을 조회한다.
+
+    Args:
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse (data: list[TestConfigListItem]).
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    items = await service.list_configs()
+    return APIResponse(
+        status="success",
+        data=items,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/configs/{config_id}")
+async def get_config(
+    config_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse:
+    """저장된 설정을 S3에서 다운로드하여 반환한다.
+
+    Args:
+        config_id: 설정 식별자.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse (data: TestConfigYAML). 미존재 시 HTTP 404.
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    config = await service.load_config(config_id)
+    return APIResponse(
+        status="success",
+        data=config,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )

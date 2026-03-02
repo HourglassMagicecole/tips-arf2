@@ -14,6 +14,9 @@ from core.exceptions import (
     StorageError,
 )
 
+# CONFIG_NOT_FOUND 등 404로 매핑해야 하는 error_code 집합
+_NOT_FOUND_ERROR_CODES = {"CONFIG_NOT_FOUND"}
+
 
 def _get_status_code(exc: ARFBaseError) -> int:
     """예외 클래스에 따라 HTTP 상태 코드를 결정한다.
@@ -25,6 +28,7 @@ def _get_status_code(exc: ARFBaseError) -> int:
         CostLimitExceededError  → 429
         StorageError            → 502
         ExternalServiceError    → 502 (하위 타입 포함)
+        error_code in _NOT_FOUND_ERROR_CODES → 404
         기타 ARFBaseError       → 400
     """
     if isinstance(exc, CostLimitExceededError):
@@ -33,6 +37,8 @@ def _get_status_code(exc: ARFBaseError) -> int:
         return 502
     if isinstance(exc, ExternalServiceError):
         return 502
+    if exc.error_code in _NOT_FOUND_ERROR_CODES:
+        return 404
     return 400
 
 

@@ -213,6 +213,155 @@ with col_sec:
 st.session_state["m2_selected_metrics"] = selected_metrics
 
 # ==============================================================================
+# 설정 관리 (Story 3.8)
+# ==============================================================================
+
+if "m2_config_name" not in st.session_state:
+    st.session_state["m2_config_name"] = ""
+
+with st.expander("설정 관리", expanded=False):
+    # --- 설정 내보내기 ---
+    st.subheader("설정 내보내기")
+    config_name = st.text_input(
+        "설정 이름",
+        value=st.session_state.get("m2_config_name", ""),
+        placeholder="M2 테스트 설정",
+        key="m2_config_name_input",
+    )
+
+    col_export, col_save = st.columns(2)
+    with col_export:
+        if st.button("YAML 내보내기", key="m2_config_export_btn"):
+            current_url = st.session_state.get("m2_agent_url", "")
+            current_key = st.session_state.get("m2_agent_api_key", "")
+            current_metrics = st.session_state.get("m2_selected_metrics", [])
+
+            if not current_url or not current_key or not current_metrics or not config_name:
+                st.warning("Agent URL, API Key, 메트릭, 설정 이름을 모두 입력해주세요.")
+            else:
+                try:
+                    export_result = m2_client.export_config({
+                        "metric_names": current_metrics,
+                        "agent_endpoint": {
+                            "url": current_url,
+                            "api_key": current_key,
+                        },
+                        "name": config_name,
+                    })
+                    if export_result.get("data"):
+                        yaml_content = export_result["data"].get("yaml_content", "")
+                        from datetime import datetime as _dt
+
+                        ts = _dt.now().strftime("%Y%m%d_%H%M%S")
+                        st.download_button(
+                            label="YAML 다운로드",
+                            data=yaml_content.encode("utf-8"),
+                            file_name=f"m2_test_config_{ts}.yaml",
+                            mime="text/yaml",
+                            key="m2_config_download_btn",
+                        )
+                except ApiClientError as e:
+                    st.error(f"내보내기 실패: {e.message}")
+
+    with col_save:
+        if st.button("S3에 저장", key="m2_config_save_btn"):
+            current_url = st.session_state.get("m2_agent_url", "")
+            current_key = st.session_state.get("m2_agent_api_key", "")
+            current_metrics = st.session_state.get("m2_selected_metrics", [])
+
+            if not current_url or not current_key or not current_metrics or not config_name:
+                st.warning("Agent URL, API Key, 메트릭, 설정 이름을 모두 입력해주세요.")
+            else:
+                try:
+                    save_result = m2_client.save_config({
+                        "agent_endpoint": {
+                            "url": current_url,
+                            "api_key": current_key,
+                        },
+                        "metric_names": current_metrics,
+                        "name": config_name,
+                    })
+                    if save_result.get("data"):
+                        st.success("설정이 S3에 저장되었습니다.")
+                except ApiClientError as e:
+                    st.error(f"저장 실패: {e.message}")
+
+    st.divider()
+
+    # --- 설정 불러오기 (파일 업로드) ---
+    st.subheader("설정 불러오기")
+    uploaded_file = st.file_uploader(
+        "YAML 설정 파일 업로드",
+        type=["yaml", "yml"],
+        key="m2_config_file_uploader",
+    )
+    if uploaded_file is not None:
+        yaml_text = uploaded_file.read().decode("utf-8")
+        try:
+            import_result = m2_client.import_config({"yaml_content": yaml_text})
+            if import_result.get("data"):
+                config_data = import_result["data"].get("config", {})
+                ep = config_data.get("agent_endpoint", {})
+                st.session_state["m2_agent_url"] = ep.get("url", "")
+                st.session_state["m2_agent_api_key"] = ep.get("api_key") or ""
+                st.session_state["m2_selected_metrics"] = config_data.get("metric_names", [])
+
+                if ep.get("api_key") is None:
+                    st.warning("API 키를 다시 입력해주세요")
+
+                warnings = import_result["data"].get("validation_warnings", [])
+                if warnings:
+                    for w in warnings:
+                        st.warning(w)
+
+                st.success("설정을 불러왔습니다")
+                st.rerun()
+        except ApiClientError as e:
+            st.error(f"불러오기 실패: {e.message}")
+
+    st.divider()
+
+    # --- 저장된 설정 불러오기 ---
+    st.subheader("저장된 설정")
+    saved_configs = []
+    try:
+        list_result = m2_client.list_configs()
+        if list_result.get("data"):
+            saved_configs = list_result["data"]
+    except ApiClientError:
+        pass
+
+    if saved_configs:
+        config_options = [f"{c.get('name', '')} ({c.get('config_id', '')})" for c in saved_configs]
+        config_ids = [c.get("config_id", "") for c in saved_configs]
+        selected_config_idx = st.selectbox(
+            "저장된 설정 선택",
+            options=range(len(config_options)),
+            format_func=lambda i: config_options[i],
+            key="m2_config_select",
+        )
+
+        if st.button("불러오기", key="m2_config_load_btn"):
+            try:
+                load_result = m2_client.load_config(config_ids[selected_config_idx])
+                if load_result.get("data"):
+                    loaded_config = load_result["data"]
+                    ep = loaded_config.get("agent_endpoint", {})
+                    st.session_state["m2_agent_url"] = ep.get("url", "")
+                    st.session_state["m2_agent_api_key"] = ep.get("api_key") or ""
+                    st.session_state["m2_selected_metrics"] = loaded_config.get("metric_names", [])
+
+                    if ep.get("api_key") is None:
+                        st.warning("API 키를 다시 입력해주세요")
+
+                    st.success("설정을 불러왔습니다")
+                    st.rerun()
+            except ApiClientError as e:
+                st.error(f"불러오기 실패: {e.message}")
+    else:
+        st.info("저장된 설정이 없습니다.")
+
+# ==============================================================================
 # 테스트 실행 버튼
 # ==============================================================================
 st.divider()

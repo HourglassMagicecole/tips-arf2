@@ -5,7 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| (비어있음 — Story 3.8 준비 중) | — | — | — |
+| (없음) | — | — | — |
 
 ## 이력
 
@@ -215,3 +215,10 @@
 - TEA: Step 2.5 테스트 품질 검토 (88/100 A-, Approve with Comments) → 해제
 - Dev A: Step 4 이슈 1 수정 (_json NameError, frontend) → 해제
 - Dev B: Step 4 이슈 2 수정 (updated_at 명시 갱신, templates) → 해제
+
+### P1 Sprint — Story 3.8 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 (AC 6건, Task 8건) → CR 9건 수정 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 인수 테스트 생성 (81개, 4파일, 70 RED) → 해제
+- Dev: Step 2 구현 (Task 8/8, 81/81 인수 PASS, 4106 passed, 85.70% cov) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (92/100 A, Approve with Comments) → 해제
+- Dev: Step 4 코드 리뷰 수정 3건 (M-1 에러코드 + M-2/M-3 주석, 4106 passed, 86% cov) → 해제
