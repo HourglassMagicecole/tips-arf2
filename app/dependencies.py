@@ -18,6 +18,7 @@ from core.database import get_async_session, get_session_factory
 from core.middleware.cost_tracker import LLMCostTracker
 from modules.m2.redteam import M2RedTeamRunner  # noqa: F401 — Story 3.5 라우터에서 사용 예정
 from modules.m3.analyzer import M3Analyzer
+from modules.m3.report_service import M3ReportService
 from modules.m3.service import M3Service
 
 
@@ -112,6 +113,17 @@ def get_m3_analyzer() -> M3Analyzer:
     테스트 시 app.dependency_overrides로 교체 가능하다.
     """
     return M3Analyzer()
+
+
+@lru_cache
+def get_m3_report_service() -> M3ReportService:
+    """M3ReportService 싱글턴 인스턴스를 반환한다.
+
+    M3ReportService는 무의존 생성이므로 인자 없이 생성한다.
+    @lru_cache로 앱 수명 동안 하나의 인스턴스를 유지한다.
+    테스트 시 app.dependency_overrides로 교체 가능하다.
+    """
+    return M3ReportService()
 
 
 @lru_cache

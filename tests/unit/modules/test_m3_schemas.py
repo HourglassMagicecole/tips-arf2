@@ -2,6 +2,7 @@
 
 Task 5: PipelineConfigRequest, PipelineRegistryResponse, NodeSelection, ModuleSelection 검증.
 Task 7 (Story 4.3): OptimizationStartRequest, OptimizationStartResponse, OptimizationRunResponse 검증.
+Story 4.4: NodeConfigDetail, OptimizationReportResponse 검증.
 
 Mock: 없음 (순수 Pydantic 모델)
 Internal: 스키마 -- 실제 객체 사용
@@ -298,3 +299,157 @@ class TestOptimizationRunResponse:
 
     def test_from_attributes_config(self) -> None:
         assert OptimizationRunResponse.model_config.get("from_attributes") is True
+
+
+# ==============================================================================
+# Story 4.4: NodeConfigDetail 스키마 검증
+# ==============================================================================
+
+
+class TestNodeConfigDetail:
+    """Story 4.4: NodeConfigDetail 스키마 검증."""
+
+    def test_valid_creation(self) -> None:
+        """유효한 데이터로 NodeConfigDetail을 생성할 수 있다."""
+        from modules.m3.schemas import NodeConfigDetail
+
+        detail = NodeConfigDetail(
+            node_type="retrieval",
+            module_type="bm25",
+            parameters={"top_k": 10},
+        )
+        assert detail.node_type == "retrieval"
+        assert detail.module_type == "bm25"
+        assert detail.parameters == {"top_k": 10}
+
+    def test_parameters_default_empty_dict(self) -> None:
+        """parameters 필드의 기본값은 빈 dict이다."""
+        from modules.m3.schemas import NodeConfigDetail
+
+        detail = NodeConfigDetail(
+            node_type="query_expansion",
+            module_type="query_decompose",
+        )
+        assert detail.parameters == {}
+
+    def test_missing_node_type_raises(self) -> None:
+        """node_type 누락 시 ValidationError가 발생한다."""
+        from modules.m3.schemas import NodeConfigDetail
+
+        with pytest.raises(PydanticValidationError):
+            NodeConfigDetail(module_type="bm25")
+
+    def test_missing_module_type_raises(self) -> None:
+        """module_type 누락 시 ValidationError가 발생한다."""
+        from modules.m3.schemas import NodeConfigDetail
+
+        with pytest.raises(PydanticValidationError):
+            NodeConfigDetail(node_type="retrieval")
+
+
+# ==============================================================================
+# Story 4.4: OptimizationReportResponse 스키마 검증
+# ==============================================================================
+
+
+class TestOptimizationReportResponse:
+    """Story 4.4: OptimizationReportResponse 스키마 검증."""
+
+    def test_valid_full_creation(self) -> None:
+        """모든 필드를 지정하여 생성할 수 있다."""
+        from modules.m3.schemas import NodeConfigDetail, OptimizationReportResponse
+
+        report = OptimizationReportResponse(
+            optimization_run_id="run-abc",
+            status="completed",
+            total_trials=10,
+            best_trial_id=3,
+            improvement_rate=12.5,
+            meets_improvement_target=True,
+            improvement_target_pct=5.0,
+            node_configs=[
+                NodeConfigDetail(
+                    node_type="retrieval",
+                    module_type="bm25",
+                    parameters={"top_k": 10},
+                ),
+            ],
+            weak_points=[{"area": "retrieval"}],
+            artifact_path="s3://path",
+            started_at="2026-03-01T10:00:00",
+            completed_at="2026-03-01T11:00:00",
+        )
+        assert report.optimization_run_id == "run-abc"
+        assert report.total_trials == 10
+        assert report.meets_improvement_target is True
+
+    def test_improvement_target_pct_default_5(self) -> None:
+        """improvement_target_pct 기본값이 5.0이다."""
+        from modules.m3.schemas import OptimizationReportResponse
+
+        report = OptimizationReportResponse(
+            optimization_run_id="run-123",
+            total_trials=5,
+            meets_improvement_target=False,
+        )
+        assert report.improvement_target_pct == 5.0
+
+    def test_status_default_completed(self) -> None:
+        """status 기본값이 'completed'이다."""
+        from modules.m3.schemas import OptimizationReportResponse
+
+        report = OptimizationReportResponse(
+            optimization_run_id="run-123",
+            total_trials=5,
+            meets_improvement_target=True,
+        )
+        assert report.status == "completed"
+
+    def test_node_configs_default_empty_list(self) -> None:
+        """node_configs 기본값이 빈 리스트이다."""
+        from modules.m3.schemas import OptimizationReportResponse
+
+        report = OptimizationReportResponse(
+            optimization_run_id="run-123",
+            total_trials=5,
+            meets_improvement_target=False,
+        )
+        assert report.node_configs == []
+
+    def test_optional_fields_default_none(self) -> None:
+        """선택적 필드는 기본값이 None이다."""
+        from modules.m3.schemas import OptimizationReportResponse
+
+        report = OptimizationReportResponse(
+            optimization_run_id="run-123",
+            total_trials=5,
+            meets_improvement_target=False,
+        )
+        assert report.best_trial_id is None
+        assert report.improvement_rate is None
+        assert report.weak_points is None
+        assert report.artifact_path is None
+        assert report.started_at is None
+        assert report.completed_at is None
+
+    def test_required_fields(self) -> None:
+        """필수 필드 누락 시 ValidationError가 발생한다."""
+        from modules.m3.schemas import OptimizationReportResponse
+
+        with pytest.raises(PydanticValidationError):
+            OptimizationReportResponse(
+                total_trials=5,
+                meets_improvement_target=False,
+            )
+
+        with pytest.raises(PydanticValidationError):
+            OptimizationReportResponse(
+                optimization_run_id="run-123",
+                meets_improvement_target=False,
+            )
+
+        with pytest.raises(PydanticValidationError):
+            OptimizationReportResponse(
+                optimization_run_id="run-123",
+                total_trials=5,
+            )

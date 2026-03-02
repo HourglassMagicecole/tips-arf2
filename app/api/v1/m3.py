@@ -8,6 +8,8 @@
     POST /optimization/start                       — 최적화 비동기 시작 (Story 4.3 AC-1, AC-3)
     GET  /optimization/{optimization_run_id}        — 최적화 실행 기록 조회 (Story 4.3 AC-2)
     GET  /optimization/task/{task_id}/status       — Celery task_id로 작업 상태 조회 (Story 4.3 AC-3)
+    GET  /optimization/{id}/report                 — 최적 파라미터 조합 리포트 조회 (Story 4.4)
+    GET  /optimization/{id}/report/download        — 최적 설정 YAML 다운로드 (Story 4.4)
 
 동기/비동기 패턴:
     M3Service 메서드가 동기(def)이므로 엔드포인트도 def로 선언하여
@@ -21,14 +23,16 @@ from datetime import UTC, datetime
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db_session, get_m3_service
+from app.dependencies import get_db_session, get_m3_report_service, get_m3_service
 from core.exceptions import OptimizationError
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
 from core.tasks.m3_tasks import run_optimization
 from modules.m3.schemas import (
+    OptimizationReportResponse,
     OptimizationRunResponse,
     OptimizationStartRequest,
     OptimizationStartResponse,
@@ -190,4 +194,131 @@ def get_optimization_status(
             "error": error,
         },
         metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+# ==============================================================================
+# 최적화 리포트 엔드포인트 (Story 4.4)
+# ==============================================================================
+
+
+@router.get("/optimization/{optimization_run_id}/report")
+async def get_optimization_report(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[OptimizationReportResponse]:
+    """최적 파라미터 조합 리포트를 조회한다.
+
+    완료된 최적화 실행의 결과를 구조화된 리포트 형식으로 반환한다.
+    노드별 최적 모듈/파라미터, 성능 개선율, NFR-P06 달성 여부를 포함한다.
+
+    Args:
+        optimization_run_id: 최적화 실행 UUID
+        session: DB 세션 (DI)
+
+    Returns:
+        APIResponse[OptimizationReportResponse]
+
+    Raises:
+        HTTPException(404): 해당 ID의 기록이 없을 때
+        HTTPException(400): 최적화가 완료되지 않았을 때
+    """
+    from uuid import UUID
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    try:
+        record_id = UUID(optimization_run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    record = await session.get(OptimizationRunRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="최적화 실행 기록을 찾을 수 없습니다")
+
+    report_service = get_m3_report_service()
+
+    # ORM datetime을 str로 변환 (이미 str인 경우 방어적 처리)
+    started_at_raw = record.started_at
+    if started_at_raw is not None and hasattr(started_at_raw, "isoformat"):
+        started_at_str = started_at_raw.isoformat()
+    else:
+        started_at_str = str(started_at_raw) if started_at_raw else None
+
+    completed_at_raw = record.completed_at
+    if completed_at_raw is not None and hasattr(completed_at_raw, "isoformat"):
+        completed_at_str = completed_at_raw.isoformat()
+    else:
+        completed_at_str = str(completed_at_raw) if completed_at_raw else None
+
+    report = report_service.generate_report(
+        optimization_run_id=str(record.id),
+        status=record.status,
+        total_trials=record.total_trials,
+        best_trial_id=record.best_trial_id,
+        improvement_rate=record.improvement_rate,
+        best_config=record.best_config,
+        weak_points=record.weak_points,
+        artifact_path=record.artifact_path,
+        started_at=started_at_str,
+        completed_at=completed_at_str,
+    )
+
+    return APIResponse(
+        status="success",
+        data=report,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.get("/optimization/{optimization_run_id}/report/download")
+async def download_optimization_yaml(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """최적 설정 YAML 파일을 다운로드한다.
+
+    완료된 최적화 실행의 best_config를 YAML 형식으로 직렬화하여
+    파일 다운로드 응답을 반환한다.
+
+    Args:
+        optimization_run_id: 최적화 실행 UUID
+        session: DB 세션 (DI)
+
+    Returns:
+        Response (application/x-yaml, Content-Disposition: attachment)
+
+    Raises:
+        HTTPException(404): 해당 ID의 기록이 없을 때
+        HTTPException(400): 최적화 미완료 또는 best_config 없을 때
+    """
+    from uuid import UUID
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    try:
+        record_id = UUID(optimization_run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    record = await session.get(OptimizationRunRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="최적화 실행 기록을 찾을 수 없습니다")
+
+    if record.status != "completed":
+        raise OptimizationError(
+            message=f"최적화가 완료되지 않았습니다 (현재 상태: {record.status})",
+            error_code="OPTIMIZATION_NOT_COMPLETED",
+            details={"status": record.status, "optimization_run_id": optimization_run_id},
+        )
+
+    report_service = get_m3_report_service()
+    yaml_bytes = report_service.generate_yaml_bytes(record.best_config)
+
+    return Response(
+        content=yaml_bytes,
+        media_type="application/x-yaml",
+        headers={
+            "Content-Disposition": f'attachment; filename="best_config_{optimization_run_id}.yaml"'
+        },
     )

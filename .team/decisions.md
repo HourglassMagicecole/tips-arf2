@@ -2131,3 +2131,47 @@
 - **전체**: AC-1(Grid Search) + AC-2(optimization_runs DB) + AC-3(Celery 비동기) 모두 완료
 - **테스트**: 인수 88 + 단위 약 100 = 약 188개, 전체 3349 passed, 88% cov
 - **리뷰**: 코드 리뷰 v1 CR (H:3,M:5,L:3) → 4건 수정 → Approved
+
+### Story 4.4 Step 1 완료 — 2026-03-02
+- **SM**: 스토리 파일 생성 완료 (496줄, AC 4개, Task 4개)
+- **폴백 리뷰**: Approved with Comments
+  - I-1: best_config JSONB 구조 — 스토리 파일은 node_lines 리스트 가정이나 실제 _parse_single_trial은 flat dict 구조. 방어적 파싱 명시되어 있어 치명적이지 않음. Dev가 autorag_adapter.py 참조하여 보완 가능
+  - S-1: started_at/completed_at datetime→str 변환 명시 필요 — Dev 참고
+- **다음**: Step 1.5
+
+### Story 4.4 Step 1.5 완료 — 2026-03-02
+- **TEA**: ATDD 인수 테스트 생성 — 4파일, 71개 테스트
+- **파일**: test_story_4_4_schemas.py, test_story_4_4_report_service.py, test_story_4_4_report_api.py, test_story_4_4_yaml_download.py
+- **AC 커버**: AC-1~AC-4 모두 커버
+- **RED 상태**: ImportError/ModuleNotFoundError/AssertionError (구현 전이므로 정상)
+- **ruff check**: PASS
+- **다음**: Step 2
+
+### Story 4.4 Step 2 완료 — 2026-03-02
+- **Dev**: Task 4/4 완료 (스키마+ReportService+DI+API)
+- **테스트**: 인수 71/71, 전체 3459 passed, 88.40% cov
+- **회귀**: 0건 (3 failed + 22 errors = 기존 Docker/DB)
+- **인수 테스트 수정**: 없음
+- **핵심 설계**: best_config 방어적 파싱 (node_lines + flat dict 양쪽 처리), datetime→str isoformat 변환
+- **Spot Check**: PASSED
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 4.4 Step 2.5 완료 — 2026-03-02
+- **TEA 판정**: 91/100 (A-), Approve with Comments
+- **P0/P1**: 없음
+- **P2 (2건)**: _parse_node_lines 방어적 파싱 분기 미커버, API datetime 변환 경로 검증
+- **P3 (3건)**: 경계값, fixture 중복, dependency_overrides cleanup
+- **보고서**: `.team/reports/tea/4-4_review.md`
+- **다음**: Step 3 (외부 코드 리뷰 요청)
+
+### Story 4.4 Step 3 코드 리뷰 결과 — 2026-03-02
+- **판정**: Approved with Comments (H:2, M:3, L:2)
+- **수용 이슈 (4건)**: H-1/H-2 에러 응답 패턴 통일 (download도 OptimizationError 사용), M-1 방어적 파싱 분기 4건 테스트, M-2 datetime 변환 경로 테스트
+- **거부 이슈 (3건)**: M-3 cleanup 패턴 (인수 테스트 독립성), L-1 4.9% 경계값 (단위 테스트에서 커버), L-2 mock 반복 (가독성)
+- **다음**: Step 4 병렬 수정 (Dev A: H-1/H-2, Dev B: M-1, Dev C: M-2)
+
+### Story 4.4 Step 4 수정 완료 → Approved — 2026-03-02
+- **수정 내용**: H-1/H-2 download 에러 응답 OptimizationError 통일, M-1 방어적 파싱 분기 4건 테스트, M-2 datetime 변환 경로 테스트
+- **테스트**: 3464 passed, 89% cov, 회귀 0건
+- **판정**: Approved (수용 이슈 전건 해결)
+- **Story 4.4 완료**

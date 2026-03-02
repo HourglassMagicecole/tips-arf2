@@ -5,7 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| (없음) | — | — | — |
+| (없음) | - | - | - |
 
 ## 이력
 
@@ -184,3 +184,9 @@
 - TEA: Step 1.5 ATDD 생성 (88개 테스트, 4파일) + Step 2.5 테스트 품질 검토 (88/100 A-) → 해제
 - Dev: Step 2 구현 (3349 passed, 88% cov, 인수 88/88) → 해제
 - Dev A/B: Step 4 이슈 4건 병렬 수정 (H-2 asyncio.run 통합, H-3 API 경로, M-1 중복 추출, M-2 failed completed_at) → 해제
+
+### Phase 1 — Story 4.4 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 → 폴백 리뷰 Approved with Comments (I-1 best_config 구조 확인) → 해제
+- TEA: Step 1.5 ATDD 생성 (71개 테스트, 4파일) + Step 2.5 테스트 품질 검토 (91/100 A-) → 해제
+- Dev: Step 2 구현 (3459 passed, 88.40% cov, 인수 71/71, Task 4/4) → 해제
+- Dev A/B/C: Step 4 수정 3건 (H-1/H-2 에러 통일, M-1 방어적 파싱 테스트 4건, M-2 datetime 변환 테스트) → 해제

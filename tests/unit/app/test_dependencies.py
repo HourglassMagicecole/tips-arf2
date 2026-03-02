@@ -1,7 +1,7 @@
 """app/dependencies.py DI 함수 단위 테스트.
 
 get_settings(), get_db_session(), get_storage_adapter(), get_autorag_adapter(),
-get_ragas_adapter(), get_cost_tracker()이 올바르게 동작하는지 검증한다.
+get_ragas_adapter(), get_cost_tracker(), get_m3_report_service()이 올바르게 동작하는지 검증한다.
 - Settings 인스턴스 반환
 - @lru_cache로 싱글턴 보장
 - cache_clear 메서드 존재
@@ -10,6 +10,7 @@ get_ragas_adapter(), get_cost_tracker()이 올바르게 동작하는지 검증�
 - AutoRAGAdapter 인스턴스 반환
 - RAGASAdapter 인스턴스 반환
 - LLMCostTracker 인스턴스 반환
+- M3ReportService 인스턴스 반환
 - FastAPI dependency_overrides로 교체 가능
 """
 
@@ -301,3 +302,38 @@ class TestGetCostTracker:
         app.dependency_overrides[get_cost_tracker] = lambda: mock_tracker
         assert get_cost_tracker in app.dependency_overrides
         del app.dependency_overrides[get_cost_tracker]
+
+
+# ==============================================================================
+# Story 4.4: get_m3_report_service 검증
+# ==============================================================================
+
+
+class TestGetM3ReportService:
+    """get_m3_report_service() 함수 검증."""
+
+    def test_returns_m3_report_service_instance(self) -> None:
+        """get_m3_report_service()는 M3ReportService 인스턴스를 반환한다."""
+        from app.dependencies import get_m3_report_service
+        from modules.m3.report_service import M3ReportService
+
+        get_m3_report_service.cache_clear()
+        instance = get_m3_report_service()
+        assert isinstance(instance, M3ReportService)
+        get_m3_report_service.cache_clear()
+
+    def test_lru_cache_returns_same_instance(self) -> None:
+        """@lru_cache로 동일 인스턴스를 반환한다."""
+        from app.dependencies import get_m3_report_service
+
+        get_m3_report_service.cache_clear()
+        first = get_m3_report_service()
+        second = get_m3_report_service()
+        assert first is second
+        get_m3_report_service.cache_clear()
+
+    def test_has_cache_clear_method(self) -> None:
+        """get_m3_report_service()에 cache_clear 메서드가 존재한다 (@lru_cache 확인)."""
+        from app.dependencies import get_m3_report_service
+
+        assert hasattr(get_m3_report_service, "cache_clear")

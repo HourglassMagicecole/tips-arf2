@@ -83,3 +83,35 @@ class OptimizationRunResponse(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime
+
+
+class NodeConfigDetail(BaseModel):
+    """리포트용 노드별 최적 설정 상세.
+
+    best_config에서 추출된 각 노드의 모듈 타입과 하이퍼파라미터를 구조화한다.
+    """
+
+    node_type: str
+    module_type: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class OptimizationReportResponse(BaseModel):
+    """최적 파라미터 조합 리포트 응답.
+
+    최적화 완료 후 노드별 최적 모듈/파라미터, 성능 개선율,
+    NFR-P06 달성 여부를 포함하는 리포트 스키마.
+    """
+
+    optimization_run_id: str
+    status: str = "completed"
+    total_trials: int
+    best_trial_id: int | None = None
+    improvement_rate: float | None = None
+    meets_improvement_target: bool
+    improvement_target_pct: float = 5.0  # NFR-P06
+    node_configs: list[NodeConfigDetail] = Field(default_factory=list)
+    weak_points: list[dict] | None = None
+    artifact_path: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
