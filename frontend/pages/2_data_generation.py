@@ -4,6 +4,7 @@ Story 2.7: 테스트케이스 생성, 품질 검증, M2 전달 UI.
 fatal_implications #9: DB/S3 직접 접근 금지. 모든 통신은 api_client 경유.
 """
 
+import json
 import time
 
 import pandas as pd
@@ -103,6 +104,189 @@ else:
     if st.session_state.get("uploaded_file_key") is not None:
         st.session_state["seed_data_path"] = None
         st.session_state["uploaded_file_key"] = None
+
+# ==============================================================================
+# 커스텀 템플릿 관리 (Story 2.8: AC-6)
+# ==============================================================================
+
+# session_state 초기화 (커스텀 템플릿 관리용)
+if "editing_template_id" not in st.session_state:
+    st.session_state["editing_template_id"] = None
+if "confirm_delete_id" not in st.session_state:
+    st.session_state["confirm_delete_id"] = None
+
+with st.expander("커스텀 템플릿 관리"):
+    # --- 새 템플릿 생성 폼 ---
+    st.subheader("새 템플릿 생성")
+    with st.form("create_template_form"):
+        new_tmpl_name = st.text_input("템플릿 이름", key="new_tmpl_name")
+        new_tmpl_agent_type = st.text_input("Agent 유형", key="new_tmpl_agent_type")
+        new_tmpl_category = st.selectbox(
+            "카테고리",
+            options=["testing", "training", "security"],
+            key="new_tmpl_category",
+        )
+        new_tmpl_prompt_template = st.text_area(
+            "프롬프트 템플릿 (prompt_template)",
+            key="new_tmpl_prompt_template",
+        )
+        new_tmpl_parameters = st.text_area(
+            "파라미터 (JSON 형식, 선택사항)",
+            key="new_tmpl_parameters",
+            help='예: {"default_qa_count": 50}',
+        )
+        create_submitted = st.form_submit_button("생성")
+
+    if create_submitted:
+        if not new_tmpl_name:
+            st.warning("템플릿 이름을 입력해주세요")
+        elif not new_tmpl_agent_type:
+            st.warning("Agent 유형을 입력해주세요")
+        elif not new_tmpl_prompt_template:
+            st.warning("프롬프트 템플릿을 입력해주세요")
+        else:
+            params = None
+            if new_tmpl_parameters:
+                try:
+                    params = json.loads(new_tmpl_parameters)
+                except json.JSONDecodeError:
+                    st.error("파라미터는 유효한 JSON 형식이어야 합니다")
+                    params = "INVALID"
+
+            if params != "INVALID":
+                try:
+                    create_req = {
+                        "name": new_tmpl_name,
+                        "agent_type": new_tmpl_agent_type,
+                        "category": new_tmpl_category,
+                        "prompt_template": new_tmpl_prompt_template,
+                    }
+                    if params is not None:
+                        create_req["parameters"] = params
+                    result = client.create_template(create_req)
+                    st.success(f"템플릿 '{new_tmpl_name}' 생성 완료!")
+                    st.rerun()
+                except ApiClientError as e:
+                    st.error(f"템플릿 생성 실패: {e.message}")
+
+    st.divider()
+
+    # --- 기존 템플릿 목록 표시 ---
+    st.subheader("기존 템플릿 목록")
+    all_templates_for_mgmt = []
+    try:
+        all_tmpl_response = client.list_templates()
+        if all_tmpl_response.get("data"):
+            all_templates_for_mgmt = all_tmpl_response["data"].get("templates", [])
+    except ApiClientError as e:
+        st.error(f"템플릿 목록 로드 실패: {e.message}")
+
+    for tmpl in all_templates_for_mgmt:
+        tmpl_id = tmpl.get("id", "")
+        tmpl_name = tmpl.get("name", "Unknown")
+        tmpl_is_default = tmpl.get("is_default", False)
+        tmpl_agent_type = tmpl.get("agent_type", "")
+        tmpl_category = tmpl.get("category", "")
+
+        with st.container():
+            col_info, col_actions = st.columns([3, 1])
+            with col_info:
+                badge = "[기본]" if tmpl_is_default else "[커스텀]"
+                st.markdown(f"**{badge} {tmpl_name}** — {tmpl_agent_type} / {tmpl_category}")
+            with col_actions:
+                if not tmpl_is_default:
+                    btn_col1, btn_col2 = st.columns(2)
+                    with btn_col1:
+                        if st.button("수정", key=f"edit_{tmpl_id}"):
+                            st.session_state["editing_template_id"] = tmpl_id
+                    with btn_col2:
+                        if st.button("삭제", key=f"del_{tmpl_id}"):
+                            st.session_state["confirm_delete_id"] = tmpl_id
+                else:
+                    st.caption("(기본 — 수정/삭제 불가)")
+
+            # 수정 폼 (인라인)
+            if st.session_state.get("editing_template_id") == tmpl_id:
+                with st.form(f"edit_form_{tmpl_id}"):
+                    edit_name = st.text_input("이름", value=tmpl_name, key=f"edit_name_{tmpl_id}")
+                    edit_agent_type = st.text_input(
+                        "Agent 유형", value=tmpl_agent_type, key=f"edit_agent_{tmpl_id}"
+                    )
+                    edit_category = st.selectbox(
+                        "카테고리",
+                        options=["testing", "training", "security"],
+                        index=["testing", "training", "security"].index(tmpl_category)
+                        if tmpl_category in ["testing", "training", "security"]
+                        else 0,
+                        key=f"edit_cat_{tmpl_id}",
+                    )
+                    edit_prompt = st.text_area(
+                        "프롬프트 템플릿",
+                        value=tmpl.get("prompt_template", ""),
+                        key=f"edit_prompt_{tmpl_id}",
+                    )
+                    edit_params = st.text_area(
+                        "파라미터 (JSON)",
+                        value=json.dumps(tmpl.get("parameters") or {}, ensure_ascii=False, indent=2)
+                        if tmpl.get("parameters")
+                        else "",
+                        key=f"edit_params_{tmpl_id}",
+                    )
+                    edit_col1, edit_col2 = st.columns(2)
+                    with edit_col1:
+                        save_btn = st.form_submit_button("저장")
+                    with edit_col2:
+                        cancel_btn = st.form_submit_button("취소")
+
+                if cancel_btn:
+                    st.session_state["editing_template_id"] = None
+                    st.rerun()
+                if save_btn:
+                    update_req = {}
+                    if edit_name != tmpl_name:
+                        update_req["name"] = edit_name
+                    if edit_agent_type != tmpl_agent_type:
+                        update_req["agent_type"] = edit_agent_type
+                    if edit_category != tmpl_category:
+                        update_req["category"] = edit_category
+                    if edit_prompt != tmpl.get("prompt_template", ""):
+                        update_req["prompt_template"] = edit_prompt
+                    if edit_params:
+                        try:
+                            update_req["parameters"] = json.loads(edit_params)
+                        except json.JSONDecodeError:
+                            st.error("파라미터는 유효한 JSON 형식이어야 합니다")
+                            update_req = None
+
+                    if update_req is not None:
+                        if not update_req:
+                            st.info("변경된 내용이 없습니다")
+                        else:
+                            try:
+                                client.update_template(tmpl_id, update_req)
+                                st.success("템플릿 수정 완료!")
+                                st.session_state["editing_template_id"] = None
+                                st.rerun()
+                            except ApiClientError as e:
+                                st.error(f"템플릿 수정 실패: {e.message}")
+
+            # 삭제 확인
+            if st.session_state.get("confirm_delete_id") == tmpl_id:
+                st.warning(f"정말로 '{tmpl_name}' 템플릿을 삭제하시겠습니까?")
+                confirm_col1, confirm_col2 = st.columns(2)
+                with confirm_col1:
+                    if st.button("확인 삭제", key=f"confirm_del_{tmpl_id}"):
+                        try:
+                            client.delete_template(tmpl_id)
+                            st.success(f"'{tmpl_name}' 삭제 완료!")
+                            st.session_state["confirm_delete_id"] = None
+                            st.rerun()
+                        except ApiClientError as e:
+                            st.error(f"삭제 실패: {e.message}")
+                with confirm_col2:
+                    if st.button("취소", key=f"cancel_del_{tmpl_id}"):
+                        st.session_state["confirm_delete_id"] = None
+                        st.rerun()
 
 # ==============================================================================
 # 템플릿 목록 로드

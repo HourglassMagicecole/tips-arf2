@@ -2448,3 +2448,62 @@
 - **잔여 P1 Stories**: 7개 (2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3)
 - **주요 기술 부채**: Celery task 로직 분리 (High), 외부 실환경 검증 (Critical)
 - **다음 단계**: P1 Stories 구현 또는 리팩토링 Sprint (사용자 결정 대기)
+
+---
+
+## P1 Sprint — 2026-03-02
+
+### P1 Sprint 시작 게이트 — 2026-03-02
+- **실행 모드**: Epic 자동 (사용자 선택)
+- **범위**: 7개 P1 Stories (2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3)
+- **실행 순서**: 2.8 → 3.8 → 3.9 → 4.7 → 4.8 → 5.2 → 5.3
+- **Epic 5 회고 액션 반영**:
+  - AI-R1 (Celery task 로직 분리): P1 범위 외 — 별도 리팩토링 Sprint
+  - AI-R2 (외부 실환경 검증): P1 범위 외 — 배포 전 별도 진행
+  - AI-R3 (conftest.py 보호): 코드 리뷰 체크리스트에 반영
+  - AI-P1 (Service 실제 호출 확인): Dev 체크리스트에 적용
+  - AI-P2 (errback 시그니처 표준): 해당 Story에서 적용
+  - AI-P3 (TEA 88점 한계): Celery Story에만 적용
+
+### Story 2.8 Step 1 완료 — 2026-03-02
+- **Story**: Story 2.8 — 커스텀 템플릿 CRUD
+- **SM 산출물**: `_bmad-output/stories/2.8.md` (AC 6건, Task 8건, 252줄)
+- **리뷰**: CR (H:1 async def 누락, M:2 에러경로+필터분리) → 3건 수정 → 리더 Approved
+
+### Story 2.8 Step 1.5 완료 — 2026-03-02
+- **TEA 산출물**: 4개 인수 테스트 파일, 64건 (AC-1:10, AC-2:8, AC-3:8, AC-4:4, AC-5:4, AC-6:23, DI:4, 기타:3)
+- **RED 상태**: 51 FAILED, 12 PASSED (구조 검증), 1 SKIPPED — 정상
+- **린트**: ruff check 통과
+- **기존 회귀**: 없음
+- **다음**: Step 2 (Dev 구현)
+
+### Story 2.8 Step 2 완료 — 2026-03-02
+- **Dev 구현**: Task 8/8 전부 완료
+- **인수 테스트**: 63/64 PASS, 1 SKIPPED (is_default 템플릿 DB 미존재 — 비블로킹)
+- **전체 테스트**: 3981 passed, 85.31% cov (기준 80% 충족)
+- **린트**: ruff check 통과, 회귀 없음
+- **주요 구현물**: TemplateCreateRequest/UpdateRequest/DeleteResponse 스키마, TemplateService CRUD async 메서드, POST/PUT/DELETE /templates 엔드포인트, M1ApiClient CRUD, Streamlit 커스텀 템플릿 관리 UI
+- **Spot Check**: PASS (인수 테스트 63/64 확인 + async def 존재 확인)
+- **다음**: Step 2.5 (TEA 테스트 품질 검토)
+
+### Story 2.8 Step 2.5 완료 — 2026-03-02
+- **TEA 점수**: 88/100 (A-, Approve with Comments)
+- **AC 커버리지**: 6/6 FULL
+- **P1 이슈 1건**: AsyncSession Mock에 autospec=True 미사용 (AI-P2 미준수) — 비블로킹, 다음 Story에서 적용 권고
+- **P2 2건**: 테스트 파일 길이 300줄 초과 (누적 파일), UI 테스트 문자열 검증 한계
+- **P3 2건**: httpx Mock spec 미사용, 메서드 시그니처 검증 반복
+- **우수 패턴**: 계층별 분리 테스트, 에러 코드 assertion, 삭제 후 재조회, __cause__ 보존
+- **보고서**: `.team/reports/tea/2.8_review.md`
+- **다음**: Step 3 (외부 코드 리뷰)
+
+### Story 2.8 Step 3 코드 리뷰 결과 — 2026-03-02
+- **판정**: Changes Requested (C:1, H:1)
+- **이슈 1 (C)**: `_json` NameError — `import json as _json`이 조건부 블록 내에서만 실행, 수정 폼에서 NameError 발생 → **수용**
+- **이슈 2 (H)**: `updated_at` 명시적 갱신 누락 — ORM onupdate 의존이 DB간 불일치 가능 → **수용**
+- **수정 계획**: 병렬 배치 (이슈 1: frontend, 이슈 2: modules — 파일 독립)
+
+### Story 2.8 Step 4 수정 완료 — 2026-03-02
+- **이슈 1 수정**: `import json`을 파일 상단으로 이동, `_json.*` → `json.*` 교체, 조건부 import 제거 → ruff PASS, UI 테스트 21/21 PASS
+- **이슈 2 수정**: `update_template`에 `template.updated_at = datetime.now(timezone.utc)` 추가 → ruff PASS, 단위+인수 53/53 PASS
+- **전체 검증**: 3981 passed, 85.31% cov, 린트 통과, 신규 회귀 없음
+- **리더 판정**: Approved — 2건 모두 수정 완료, 재리뷰 불필요

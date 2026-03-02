@@ -3,13 +3,13 @@
 
 | 항목 | 값 |
 |------|-----|
-| Phase | Phase 1 |
-| Epic | Epic 5 (통합 파이프라인 및 메인 대시보드) |
-| Story | Epic 완료 단계 |
-| Step | Step D (회고) 완료 |
+| Phase | Phase 1 — P1 Sprint |
+| Epic | P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
+| Story | Story 2.8 (커스텀 템플릿 CRUD) |
+| Step | Story 완료 정리 |
 | 실행 모드 | Epic 자동 |
-| 상태 | Epic 5 완료 — P0 마일스톤 전체 완료 |
-| 다음 액션 | P1 Stories 또는 리팩토링 Sprint |
+| 상태 | Story 2.8 Step 4 수정 완료 → Approved |
+| 다음 액션 | Story 완료 체크리스트 + git commit → Story 3.8 진행 |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -371,3 +371,18 @@
 | AC 추적성 | 5/5 Epic 전체 FULL (100%) |
 | P1 잔여 Stories | 7개 (2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
 | 주요 기술 부채 | Celery task 로직 분리 (High), 외부 실환경 검증 (Critical) |
+
+---
+
+## P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3)
+
+- P1 Sprint 시작 — Epic 5 회고 액션 아이템 반영, Epic 자동 모드 — 2026-03-02
+
+#### Story 2.8: 커스텀 템플릿 CRUD
+- [x] Step 1: SM 스토리 파일 생성 (AC 6건, Task 8건) → 리뷰 CR(H:1,M:2) → 3건 수정 → 리더 Approved — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 (64건, 4파일, 51 RED) — 2026-03-02
+- [x] Step 2: Dev 구현 (Task 8/8, 인수 63/64, 3981 passed, 85.31% cov, Spot Check PASS) — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 — 88/100 A-, Approve with Comments, P1 1건 (autospec), P0 없음 — 2026-03-02
+- [x] Step 3: 외부 코드 리뷰 — CR (C:1, H:1) → Step 4 수정 — 2026-03-02
+- [x] Step 4: 코드 리뷰 수정 — 이슈 2건 병렬 수정 (Dev A: _json NameError, Dev B: updated_at), 3981 passed, 85.31% cov → 리더 Approved — 2026-03-02
+- [x] **Story 2.8 완료 (done)** — 2026-03-02

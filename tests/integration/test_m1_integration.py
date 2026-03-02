@@ -1272,3 +1272,214 @@ class TestDIWiringIntegration:
 
         assert validate_route is not None
         assert hasattr(validate_route, "endpoint")
+
+    def test_templates_crud_endpoints_exist(self, m1_integration_app: FastAPI) -> None:
+        """CRUD 엔드포인트(POST/PUT/DELETE /templates)가 등록되어 있다."""
+        route_paths_methods: dict[str, set[str]] = {}
+        for route in m1_integration_app.routes:
+            if hasattr(route, "path") and hasattr(route, "methods"):
+                route_paths_methods.setdefault(route.path, set()).update(route.methods)
+
+        # POST /api/v1/m1/templates
+        assert "POST" in route_paths_methods.get("/api/v1/m1/templates", set())
+        # PUT /api/v1/m1/templates/{template_id}
+        assert "PUT" in route_paths_methods.get("/api/v1/m1/templates/{template_id}", set())
+        # DELETE /api/v1/m1/templates/{template_id}
+        assert "DELETE" in route_paths_methods.get("/api/v1/m1/templates/{template_id}", set())
+
+
+# ===========================================================================
+# 8. Template CRUD API 통합 테스트 (Story 2.8)
+# ===========================================================================
+
+
+@pytest.mark.integration
+class TestTemplateCRUDApiIntegration:
+    """Template CRUD API 통합 테스트 — TestClient → DB → 응답 전체 흐름."""
+
+    @pytest.fixture()
+    def crud_client(self, m1_integration_app: FastAPI):
+        """CRUD 통합 테스트용 TestClient. SQLite in-memory DB + JSONB→JSON 변환."""
+        import asyncio
+        from collections.abc import AsyncGenerator
+
+        from sqlalchemy import JSON, event
+        from sqlalchemy.dialects.postgresql import JSONB
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+
+        loop = asyncio.new_event_loop()
+        try:
+
+            async def _create_tables():
+                async with engine.begin() as conn:
+
+                    @event.listens_for(Base.metadata, "before_create")
+                    def _replace_jsonb_with_json(target, connection, **kw):
+                        for table in target.tables.values():
+                            for col in table.columns:
+                                if isinstance(col.type, JSONB):
+                                    col.type = JSON()
+
+                    await conn.run_sync(Base.metadata.create_all)
+
+            loop.run_until_complete(_create_tables())
+        finally:
+            loop.close()
+
+        factory = async_sessionmaker(
+            bind=engine, class_=AsyncSession, expire_on_commit=False
+        )
+
+        async def _override_db_session() -> AsyncGenerator[AsyncSession, None]:
+            async with factory() as session:
+                yield session
+
+        m1_integration_app.dependency_overrides[get_db_session] = _override_db_session
+        return TestClient(m1_integration_app, raise_server_exceptions=False)
+
+    def test_create_template_api(self, crud_client: TestClient) -> None:
+        """POST /api/v1/m1/templates → 커스텀 템플릿 생성."""
+        response = crud_client.post(
+            "/api/v1/m1/templates",
+            json={
+                "name": "통합 테스트 템플릿",
+                "agent_type": "통합테스트",
+                "category": "testing",
+                "prompt_template": "테스트 프롬프트 내용",
+                "parameters": {"key": "value"},
+            },
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "success"
+        assert body["data"]["name"] == "통합 테스트 템플릿"
+        assert body["data"]["is_default"] is False
+        assert body["data"]["id"] is not None
+
+    def test_create_and_get_template_api(self, crud_client: TestClient) -> None:
+        """POST 후 GET으로 생성된 템플릿을 조회할 수 있다."""
+        # 생성
+        create_resp = crud_client.post(
+            "/api/v1/m1/templates",
+            json={
+                "name": "조회 테스트",
+                "agent_type": "테스트",
+                "category": "training",
+                "prompt_template": "내용",
+            },
+        )
+        assert create_resp.status_code == 200
+        template_id = create_resp.json()["data"]["id"]
+
+        # 조회
+        get_resp = crud_client.get(f"/api/v1/m1/templates/{template_id}")
+        assert get_resp.status_code == 200
+        assert get_resp.json()["data"]["name"] == "조회 테스트"
+
+    def test_create_and_update_template_api(self, crud_client: TestClient) -> None:
+        """POST 후 PUT으로 수정할 수 있다."""
+        # 생성
+        create_resp = crud_client.post(
+            "/api/v1/m1/templates",
+            json={
+                "name": "수정 전",
+                "agent_type": "테스트",
+                "category": "testing",
+                "prompt_template": "원본 내용",
+            },
+        )
+        template_id = create_resp.json()["data"]["id"]
+
+        # 수정
+        update_resp = crud_client.put(
+            f"/api/v1/m1/templates/{template_id}",
+            json={"name": "수정 후"},
+        )
+        assert update_resp.status_code == 200
+        assert update_resp.json()["data"]["name"] == "수정 후"
+        # 다른 필드 유지
+        assert update_resp.json()["data"]["category"] == "testing"
+
+    def test_create_and_delete_template_api(self, crud_client: TestClient) -> None:
+        """POST 후 DELETE로 삭제할 수 있다."""
+        # 생성
+        create_resp = crud_client.post(
+            "/api/v1/m1/templates",
+            json={
+                "name": "삭제 대상",
+                "agent_type": "테스트",
+                "category": "security",
+                "prompt_template": "내용",
+            },
+        )
+        template_id = create_resp.json()["data"]["id"]
+
+        # 삭제
+        delete_resp = crud_client.delete(f"/api/v1/m1/templates/{template_id}")
+        assert delete_resp.status_code == 200
+        assert delete_resp.json()["data"]["deleted_id"] == template_id
+
+        # 삭제 후 조회 시 에러
+        get_resp = crud_client.get(f"/api/v1/m1/templates/{template_id}")
+        assert get_resp.status_code == 400
+
+    def test_invalid_category_returns_422(self, crud_client: TestClient) -> None:
+        """유효하지 않은 category로 생성 시 422 반환."""
+        response = crud_client.post(
+            "/api/v1/m1/templates",
+            json={
+                "name": "테스트",
+                "agent_type": "테스트",
+                "category": "invalid",
+                "prompt_template": "내용",
+            },
+        )
+        assert response.status_code == 422
+
+    def test_update_nonexistent_template_returns_400(self, crud_client: TestClient) -> None:
+        """존재하지 않는 ID 수정 시 400 반환."""
+        fake_id = str(uuid4())
+        response = crud_client.put(
+            f"/api/v1/m1/templates/{fake_id}",
+            json={"name": "없는 템플릿"},
+        )
+        assert response.status_code == 400
+
+    def test_list_templates_with_is_default_filter(self, crud_client: TestClient) -> None:
+        """is_default 필터로 템플릿 목록을 조회할 수 있다."""
+        # 커스텀 템플릿 생성
+        crud_client.post(
+            "/api/v1/m1/templates",
+            json={
+                "name": "필터 테스트",
+                "agent_type": "테스트",
+                "category": "testing",
+                "prompt_template": "내용",
+            },
+        )
+
+        # is_default=false 필터
+        response = crud_client.get("/api/v1/m1/templates", params={"is_default": "false"})
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["total"] >= 1
+        for t in data["templates"]:
+            assert t["is_default"] is False
+
+    def test_api_response_format(self, crud_client: TestClient) -> None:
+        """CRUD 응답이 APIResponse 형식을 따른다."""
+        response = crud_client.post(
+            "/api/v1/m1/templates",
+            json={
+                "name": "형식 테스트",
+                "agent_type": "테스트",
+                "category": "testing",
+                "prompt_template": "내용",
+            },
+        )
+        body = response.json()
+        assert "status" in body
+        assert "data" in body
+        assert "metadata" in body
+        assert body["metadata"]["requested_at"] is not None

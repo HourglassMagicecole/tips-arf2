@@ -5,7 +5,7 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| — | — | (Epic 완료 절차 대기) | — |
+| (비어있음 — Story 3.8 준비 중) | — | — | — |
 
 ## 이력
 
@@ -207,3 +207,11 @@
 - TEA: Step A-1 통합 테스트 생성 (41개, 11클래스) → 해제
 - TEA: Step C 추적성 매핑 (14/14 AC FULL, PASS) → 해제
 - SM (retrospective): Step D 회고 보고서 작성 (337줄, 10건 액션 아이템) → 해제
+
+### P1 Sprint — Story 2.8 (2026-03-02)
+- SM: Step 1 스토리 파일 생성 (AC 6건, Task 8건) → CR 3건 수정 → 리더 Approved → 해제
+- TEA: Step 1.5 ATDD 인수 테스트 생성 (64건, 4파일) → 해제
+- Dev: Step 2 구현 (Task 8/8, 63/64 인수 PASS, 3981 passed, 85.31% cov) → 해제
+- TEA: Step 2.5 테스트 품질 검토 (88/100 A-, Approve with Comments) → 해제
+- Dev A: Step 4 이슈 1 수정 (_json NameError, frontend) → 해제
+- Dev B: Step 4 이슈 2 수정 (updated_at 명시 갱신, templates) → 해제

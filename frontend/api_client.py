@@ -87,6 +87,18 @@ class M1ApiClient(_BaseApiClient):
         """GET /api/v1/m1/templates/{template_id} — 템플릿 상세 조회."""
         return self._request("GET", f"/api/v1/m1/templates/{template_id}")
 
+    def create_template(self, request: dict) -> dict:
+        """POST /api/v1/m1/templates — 커스텀 템플릿 생성."""
+        return self._request("POST", "/api/v1/m1/templates", json=request)
+
+    def update_template(self, template_id: str, request: dict) -> dict:
+        """PUT /api/v1/m1/templates/{template_id} — 커스텀 템플릿 수정."""
+        return self._request("PUT", f"/api/v1/m1/templates/{template_id}", json=request)
+
+    def delete_template(self, template_id: str) -> dict:
+        """DELETE /api/v1/m1/templates/{template_id} — 커스텀 템플릿 삭제."""
+        return self._request("DELETE", f"/api/v1/m1/templates/{template_id}")
+
     def generate_test_cases(self, request: dict) -> dict:
         """POST /api/v1/m1/generate — 테스트케이스 생성."""
         return self._request("POST", "/api/v1/m1/generate", json=request)

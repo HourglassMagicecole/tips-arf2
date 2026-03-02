@@ -35,8 +35,11 @@ from modules.m1.schemas import (
     BatchResultResponse,
     GenerationRequest,
     GenerationResponse,
+    TemplateCreateRequest,
+    TemplateDeleteResponse,
     TemplateListResponse,
     TemplateResponse,
+    TemplateUpdateRequest,
     ValidateRequest,
     ValidationResult,
 )
@@ -53,19 +56,21 @@ _ALLOWED_EXTENSIONS = {".txt", ".pdf", ".md", ".json"}
 @router.get("/templates")
 async def list_templates(
     agent_type: str | None = None,
+    is_default: bool | None = None,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[TemplateListResponse]:
     """템플릿 목록을 조회한다.
 
     Args:
         agent_type: Agent 유형 필터 (선택). 예: "역량진단", "상담", "학습멘토".
+        is_default: 기본/커스텀 필터 (선택). True=기본만, False=커스텀만, 생략=전체.
         session: DB 세션 (DI 주입).
 
     Returns:
         APIResponse[TemplateListResponse]: 템플릿 목록.
     """
     service = TemplateService(session)
-    templates = await service.list_templates(agent_type=agent_type)
+    templates = await service.list_templates(agent_type=agent_type, is_default=is_default)
     return APIResponse(
         status="success",
         data=TemplateListResponse(templates=templates, total=len(templates)),
@@ -95,6 +100,83 @@ async def get_template(
     return APIResponse(
         status="success",
         data=template,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/templates")
+async def create_template(
+    request: TemplateCreateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[TemplateResponse]:
+    """커스텀 템플릿을 생성한다.
+
+    Args:
+        request: 생성 요청 (name, agent_type, category, prompt_template, parameters).
+        session: DB 세션 (DI 주입).
+
+    Returns:
+        APIResponse[TemplateResponse]: 생성된 템플릿.
+    """
+    service = TemplateService(session)
+    template = await service.create_template(request)
+    return APIResponse(
+        status="success",
+        data=template,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.put("/templates/{template_id}")
+async def update_template(
+    template_id: UUID,
+    request: TemplateUpdateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[TemplateResponse]:
+    """커스텀 템플릿을 수정한다.
+
+    Args:
+        template_id: 수정할 템플릿 UUID.
+        request: 수정 요청 (최소 1개 필드 필요).
+        session: DB 세션 (DI 주입).
+
+    Returns:
+        APIResponse[TemplateResponse]: 수정된 템플릿.
+
+    Raises:
+        DataGenerationError: 미존재/기본 템플릿 수정 → 400 에러.
+    """
+    service = TemplateService(session)
+    template = await service.update_template(template_id, request)
+    return APIResponse(
+        status="success",
+        data=template,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.delete("/templates/{template_id}")
+async def delete_template(
+    template_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[TemplateDeleteResponse]:
+    """커스텀 템플릿을 삭제한다.
+
+    Args:
+        template_id: 삭제할 템플릿 UUID.
+        session: DB 세션 (DI 주입).
+
+    Returns:
+        APIResponse[TemplateDeleteResponse]: 삭제 결과.
+
+    Raises:
+        DataGenerationError: 미존재/기본 템플릿 삭제 → 400 에러.
+    """
+    service = TemplateService(session)
+    result = await service.delete_template(template_id)
+    return APIResponse(
+        status="success",
+        data=result,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
 

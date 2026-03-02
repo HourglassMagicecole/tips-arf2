@@ -17,7 +17,7 @@ from sqlalchemy.exc import OperationalError
 from core.exceptions import ARFBaseError, DataGenerationError
 from core.models.template import Template
 from core.schemas.test_case import TestType
-from modules.m1.schemas import TemplateResponse
+from modules.m1.schemas import TemplateCreateRequest, TemplateDeleteResponse, TemplateResponse, TemplateUpdateRequest
 from modules.m1.templates import CATEGORY_TESTTYPE_MAP, TemplateService
 
 
@@ -311,3 +311,282 @@ class TestDBExceptionConversion:
             await service.list_templates()
 
         assert exc_info.value.__cause__ is original_error
+
+
+# =============================================================================
+# CRUD 서비스 단위 테스트 (Story 2.8)
+# =============================================================================
+
+
+@pytest.fixture
+def sample_custom_template():
+    """커스텀 Template ORM 인스턴스 (is_default=False)."""
+    now = datetime.now(timezone.utc)
+    template = Template(
+        id=uuid4(),
+        name="나의 커스텀 템플릿",
+        agent_type="커스텀Agent",
+        category="testing",
+        prompt_template="커스텀 프롬프트 내용입니다.",
+        parameters={"custom_param": "value"},
+        is_default=False,
+    )
+    template.created_at = now
+    template.updated_at = now
+    return template
+
+
+@pytest.fixture
+def sample_default_template():
+    """기본 Template ORM 인스턴스 (is_default=True)."""
+    now = datetime.now(timezone.utc)
+    template = Template(
+        id=uuid4(),
+        name="기본 역량진단 템플릿",
+        agent_type="역량진단",
+        category="testing",
+        prompt_template="기본 프롬프트 내용입니다.",
+        parameters={"default_qa_count": 50},
+        is_default=True,
+    )
+    template.created_at = now
+    template.updated_at = now
+    return template
+
+
+class TestCreateTemplate:
+    """create_template 메서드 검증."""
+
+    @pytest.mark.asyncio
+    async def test_creates_with_is_default_false(self, mock_session) -> None:
+        """create_template은 항상 is_default=False로 생성한다."""
+        mock_session.commit = AsyncMock()
+        mock_session.refresh = AsyncMock()
+
+        request = TemplateCreateRequest(
+            name="새 커스텀 템플릿",
+            agent_type="커스텀Agent",
+            category="testing",
+            prompt_template="프롬프트 내용",
+            parameters={"p": "v"},
+        )
+
+        service = TemplateService(mock_session)
+        result = await service.create_template(request)
+
+        assert isinstance(result, TemplateResponse)
+        assert result.is_default is False
+        assert result.name == "새 커스텀 템플릿"
+
+    @pytest.mark.asyncio
+    async def test_creates_with_id_and_timestamps(self, mock_session) -> None:
+        """생성된 템플릿에 id, created_at, updated_at이 설정된다."""
+        mock_session.commit = AsyncMock()
+        mock_session.refresh = AsyncMock()
+
+        request = TemplateCreateRequest(
+            name="테스트",
+            agent_type="테스트",
+            category="training",
+            prompt_template="내용",
+        )
+
+        service = TemplateService(mock_session)
+        result = await service.create_template(request)
+
+        assert result.id is not None
+        assert result.created_at is not None
+        assert result.updated_at is not None
+
+    @pytest.mark.asyncio
+    async def test_db_error_raises_data_generation_error(self, mock_session) -> None:
+        """DB commit 실패 시 DataGenerationError가 발생한다."""
+        mock_session.commit = AsyncMock(
+            side_effect=OperationalError("connection refused", {}, None)
+        )
+
+        request = TemplateCreateRequest(
+            name="테스트",
+            agent_type="테스트",
+            category="testing",
+            prompt_template="내용",
+        )
+
+        service = TemplateService(mock_session)
+
+        with pytest.raises(DataGenerationError) as exc_info:
+            await service.create_template(request)
+
+        assert exc_info.value.error_code == "TEMPLATE_CREATE_FAILED"
+
+    @pytest.mark.asyncio
+    async def test_parameters_none_is_allowed(self, mock_session) -> None:
+        """parameters=None으로도 생성 가능하다."""
+        mock_session.commit = AsyncMock()
+        mock_session.refresh = AsyncMock()
+
+        request = TemplateCreateRequest(
+            name="테스트",
+            agent_type="테스트",
+            category="security",
+            prompt_template="내용",
+            parameters=None,
+        )
+
+        service = TemplateService(mock_session)
+        result = await service.create_template(request)
+
+        assert result.parameters is None
+
+
+class TestUpdateTemplate:
+    """update_template 메서드 검증."""
+
+    @pytest.mark.asyncio
+    async def test_updates_partial_fields(self, mock_session, sample_custom_template) -> None:
+        """None이 아닌 필드만 업데이트한다."""
+        mock_session.get = AsyncMock(return_value=sample_custom_template)
+        mock_session.commit = AsyncMock()
+        mock_session.refresh = AsyncMock()
+
+        request = TemplateUpdateRequest(name="수정된 이름")
+
+        service = TemplateService(mock_session)
+        result = await service.update_template(sample_custom_template.id, request)
+
+        assert result.name == "수정된 이름"
+        # 다른 필드는 원래 값 유지
+        assert result.agent_type == sample_custom_template.agent_type
+
+    @pytest.mark.asyncio
+    async def test_default_template_immutable(self, mock_session, sample_default_template) -> None:
+        """기본 템플릿(is_default=True)은 수정할 수 없다."""
+        mock_session.get = AsyncMock(return_value=sample_default_template)
+
+        request = TemplateUpdateRequest(name="수정 시도")
+
+        service = TemplateService(mock_session)
+
+        with pytest.raises(DataGenerationError) as exc_info:
+            await service.update_template(sample_default_template.id, request)
+
+        assert exc_info.value.error_code == "DEFAULT_TEMPLATE_IMMUTABLE"
+
+    @pytest.mark.asyncio
+    async def test_not_found_raises_error(self, mock_session) -> None:
+        """존재하지 않는 template_id는 DataGenerationError가 발생한다."""
+        mock_session.get = AsyncMock(return_value=None)
+
+        request = TemplateUpdateRequest(name="수정")
+        nonexistent_id = uuid4()
+
+        service = TemplateService(mock_session)
+
+        with pytest.raises(DataGenerationError) as exc_info:
+            await service.update_template(nonexistent_id, request)
+
+        assert exc_info.value.error_code == "TEMPLATE_NOT_FOUND"
+
+    @pytest.mark.asyncio
+    async def test_db_error_on_commit(self, mock_session, sample_custom_template) -> None:
+        """commit 실패 시 DataGenerationError가 발생한다."""
+        mock_session.get = AsyncMock(return_value=sample_custom_template)
+        mock_session.commit = AsyncMock(
+            side_effect=OperationalError("connection refused", {}, None)
+        )
+
+        request = TemplateUpdateRequest(name="수정")
+
+        service = TemplateService(mock_session)
+
+        with pytest.raises(DataGenerationError) as exc_info:
+            await service.update_template(sample_custom_template.id, request)
+
+        assert exc_info.value.error_code == "TEMPLATE_UPDATE_FAILED"
+
+
+class TestDeleteTemplate:
+    """delete_template 메서드 검증."""
+
+    @pytest.mark.asyncio
+    async def test_deletes_custom_template(self, mock_session, sample_custom_template) -> None:
+        """커스텀 템플릿을 삭제할 수 있다."""
+        mock_session.get = AsyncMock(return_value=sample_custom_template)
+        mock_session.delete = AsyncMock()
+        mock_session.commit = AsyncMock()
+
+        service = TemplateService(mock_session)
+        result = await service.delete_template(sample_custom_template.id)
+
+        assert isinstance(result, TemplateDeleteResponse)
+        assert result.deleted_id == sample_custom_template.id
+        mock_session.delete.assert_called_once_with(sample_custom_template)
+
+    @pytest.mark.asyncio
+    async def test_default_template_immutable(self, mock_session, sample_default_template) -> None:
+        """기본 템플릿(is_default=True)은 삭제할 수 없다."""
+        mock_session.get = AsyncMock(return_value=sample_default_template)
+
+        service = TemplateService(mock_session)
+
+        with pytest.raises(DataGenerationError) as exc_info:
+            await service.delete_template(sample_default_template.id)
+
+        assert exc_info.value.error_code == "DEFAULT_TEMPLATE_IMMUTABLE"
+
+    @pytest.mark.asyncio
+    async def test_not_found_raises_error(self, mock_session) -> None:
+        """존재하지 않는 template_id는 DataGenerationError가 발생한다."""
+        mock_session.get = AsyncMock(return_value=None)
+
+        service = TemplateService(mock_session)
+
+        with pytest.raises(DataGenerationError) as exc_info:
+            await service.delete_template(uuid4())
+
+        assert exc_info.value.error_code == "TEMPLATE_NOT_FOUND"
+
+    @pytest.mark.asyncio
+    async def test_db_error_on_commit(self, mock_session, sample_custom_template) -> None:
+        """commit 실패 시 DataGenerationError가 발생한다."""
+        mock_session.get = AsyncMock(return_value=sample_custom_template)
+        mock_session.delete = AsyncMock()
+        mock_session.commit = AsyncMock(
+            side_effect=OperationalError("connection refused", {}, None)
+        )
+
+        service = TemplateService(mock_session)
+
+        with pytest.raises(DataGenerationError) as exc_info:
+            await service.delete_template(sample_custom_template.id)
+
+        assert exc_info.value.error_code == "TEMPLATE_DELETE_FAILED"
+
+
+class TestListTemplatesWithIsDefaultFilter:
+    """list_templates is_default 필터 검증."""
+
+    @pytest.mark.asyncio
+    async def test_filter_is_default_true(self, mock_session, sample_templates) -> None:
+        """is_default=True: 기본 템플릿만 반환."""
+        defaults = [t for t in sample_templates if t.is_default]
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = defaults
+        mock_session.execute.return_value = mock_result
+
+        service = TemplateService(mock_session)
+        result = await service.list_templates(is_default=True)
+
+        assert len(result) == len(defaults)
+
+    @pytest.mark.asyncio
+    async def test_filter_is_default_false(self, mock_session) -> None:
+        """is_default=False: 커스텀 템플릿만 반환."""
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_session.execute.return_value = mock_result
+
+        service = TemplateService(mock_session)
+        result = await service.list_templates(is_default=False)
+
+        assert result == []

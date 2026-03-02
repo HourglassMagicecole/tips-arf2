@@ -16,6 +16,91 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from core.schemas.test_case import TestCase, TestType
 
+# =============================================================================
+# 커스텀 템플릿 CRUD 관련 상수
+# =============================================================================
+
+VALID_CATEGORIES = ("testing", "training", "security")
+
+
+# =============================================================================
+# 커스텀 템플릿 CRUD 스키마 (Story 2.8)
+# =============================================================================
+
+
+class TemplateCreateRequest(BaseModel):
+    """커스텀 템플릿 생성 요청 스키마.
+
+    Args:
+        name: 템플릿 이름 (필수, 1~255자).
+        agent_type: Agent 유형 (필수, 1~100자).
+        category: 카테고리 (필수, testing/training/security 중 하나).
+        prompt_template: 프롬프트 템플릿 내용 (필수, 1자 이상).
+        parameters: 기본 파라미터 (선택, JSON dict).
+    """
+
+    name: str = Field(..., min_length=1, max_length=255)
+    agent_type: str = Field(..., min_length=1, max_length=100)
+    category: str
+    prompt_template: str = Field(..., min_length=1)
+    parameters: dict | None = None
+
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, v: str) -> str:
+        """category가 유효한 값인지 검증한다."""
+        if v not in VALID_CATEGORIES:
+            raise ValueError(f"category는 {VALID_CATEGORIES} 중 하나여야 합니다: {v}")
+        return v
+
+
+class TemplateUpdateRequest(BaseModel):
+    """커스텀 템플릿 수정 요청 스키마.
+
+    최소 1개 필드가 설정되어야 한다.
+
+    Args:
+        name: 템플릿 이름 (선택).
+        agent_type: Agent 유형 (선택).
+        category: 카테고리 (선택, 설정 시 유효 값 검증).
+        prompt_template: 프롬프트 템플릿 내용 (선택).
+        parameters: 기본 파라미터 (선택).
+    """
+
+    name: str | None = None
+    agent_type: str | None = None
+    category: str | None = None
+    prompt_template: str | None = None
+    parameters: dict | None = None
+
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, v: str | None) -> str | None:
+        """category가 설정된 경우 유효한 값인지 검증한다."""
+        if v is not None and v not in VALID_CATEGORIES:
+            raise ValueError(f"category는 {VALID_CATEGORIES} 중 하나여야 합니다: {v}")
+        return v
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "TemplateUpdateRequest":
+        """최소 1개 필드가 설정되어야 한다."""
+        fields = [self.name, self.agent_type, self.category, self.prompt_template, self.parameters]
+        if all(f is None for f in fields):
+            raise ValueError("최소 1개 필드를 설정해야 합니다")
+        return self
+
+
+class TemplateDeleteResponse(BaseModel):
+    """커스텀 템플릿 삭제 응답 스키마.
+
+    Args:
+        message: 삭제 성공 메시지.
+        deleted_id: 삭제된 템플릿 ID.
+    """
+
+    message: str
+    deleted_id: UUID
+
 
 class TemplateResponse(BaseModel):
     """템플릿 조회 응답 스키마.

@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from core.models.template import Template
 from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, TestType
 from modules.m1.schemas import (
+    VALID_CATEGORIES,
     BatchGenerationRequest,
     BatchGenerationResponse,
     BatchItemRequest,
@@ -23,8 +24,11 @@ from modules.m1.schemas import (
     BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
+    TemplateCreateRequest,
+    TemplateDeleteResponse,
     TemplateListResponse,
     TemplateResponse,
+    TemplateUpdateRequest,
     TransferTestCasesResponse,
     ValidateRequest,
     ValidationResult,
@@ -939,3 +943,165 @@ class TestTransferTestCasesResponse:
             total_excluded=0,
         )
         assert resp.total_received == 0
+
+
+# =============================================================================
+# CRUD 스키마 테스트 (Story 2.8)
+# =============================================================================
+
+
+class TestTemplateCreateRequest:
+    """TemplateCreateRequest Pydantic 모델 검증."""
+
+    def test_create_valid_request(self) -> None:
+        """유효한 입력으로 TemplateCreateRequest를 생성할 수 있다."""
+        req = TemplateCreateRequest(
+            name="커스텀 템플릿",
+            agent_type="역량진단",
+            category="testing",
+            prompt_template="프롬프트 내용입니다.",
+            parameters={"param1": "value1"},
+        )
+        assert req.name == "커스텀 템플릿"
+        assert req.agent_type == "역량진단"
+        assert req.category == "testing"
+        assert req.prompt_template == "프롬프트 내용입니다."
+        assert req.parameters == {"param1": "value1"}
+
+    def test_parameters_none_allowed(self) -> None:
+        """parameters가 None일 수 있다."""
+        req = TemplateCreateRequest(
+            name="템플릿",
+            agent_type="상담",
+            category="training",
+            prompt_template="내용",
+        )
+        assert req.parameters is None
+
+    def test_valid_categories(self) -> None:
+        """VALID_CATEGORIES에 있는 모든 카테고리가 허용된다."""
+        for cat in VALID_CATEGORIES:
+            req = TemplateCreateRequest(
+                name="테스트",
+                agent_type="테스트",
+                category=cat,
+                prompt_template="내용",
+            )
+            assert req.category == cat
+
+    def test_invalid_category_raises_error(self) -> None:
+        """유효하지 않은 category는 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError) as exc_info:
+            TemplateCreateRequest(
+                name="테스트",
+                agent_type="테스트",
+                category="invalid_category",
+                prompt_template="내용",
+            )
+        assert "category" in str(exc_info.value)
+
+    def test_empty_name_raises_error(self) -> None:
+        """빈 name은 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TemplateCreateRequest(
+                name="",
+                agent_type="테스트",
+                category="testing",
+                prompt_template="내용",
+            )
+
+    def test_name_max_length(self) -> None:
+        """name 최대 255자를 초과하면 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TemplateCreateRequest(
+                name="x" * 256,
+                agent_type="테스트",
+                category="testing",
+                prompt_template="내용",
+            )
+
+    def test_empty_prompt_template_raises_error(self) -> None:
+        """빈 prompt_template은 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TemplateCreateRequest(
+                name="테스트",
+                agent_type="테스트",
+                category="testing",
+                prompt_template="",
+            )
+
+    def test_missing_required_field_raises_error(self) -> None:
+        """필수 필드 누락 시 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TemplateCreateRequest(
+                name="테스트",
+                # agent_type 누락
+                category="testing",
+                prompt_template="내용",
+            )
+
+
+class TestTemplateUpdateRequest:
+    """TemplateUpdateRequest Pydantic 모델 검증."""
+
+    def test_update_single_field(self) -> None:
+        """단일 필드만으로 업데이트 요청을 생성할 수 있다."""
+        req = TemplateUpdateRequest(name="새 이름")
+        assert req.name == "새 이름"
+        assert req.agent_type is None
+        assert req.category is None
+        assert req.prompt_template is None
+        assert req.parameters is None
+
+    def test_update_multiple_fields(self) -> None:
+        """여러 필드를 동시에 업데이트할 수 있다."""
+        req = TemplateUpdateRequest(
+            name="새 이름",
+            category="security",
+            prompt_template="새 프롬프트",
+        )
+        assert req.name == "새 이름"
+        assert req.category == "security"
+        assert req.prompt_template == "새 프롬프트"
+
+    def test_all_none_raises_error(self) -> None:
+        """모든 필드가 None이면 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError) as exc_info:
+            TemplateUpdateRequest()
+        assert "최소 1개 필드" in str(exc_info.value)
+
+    def test_invalid_category_raises_error(self) -> None:
+        """유효하지 않은 category는 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TemplateUpdateRequest(category="invalid")
+
+    def test_valid_category_accepted(self) -> None:
+        """유효한 category는 허용된다."""
+        for cat in VALID_CATEGORIES:
+            req = TemplateUpdateRequest(category=cat)
+            assert req.category == cat
+
+    def test_parameters_update(self) -> None:
+        """parameters를 업데이트할 수 있다."""
+        req = TemplateUpdateRequest(parameters={"new_key": "new_value"})
+        assert req.parameters == {"new_key": "new_value"}
+
+
+class TestTemplateDeleteResponse:
+    """TemplateDeleteResponse Pydantic 모델 검증."""
+
+    def test_create_valid_response(self) -> None:
+        """유효한 삭제 응답을 생성할 수 있다."""
+        tid = uuid4()
+        resp = TemplateDeleteResponse(
+            message=f"템플릿이 삭제되었습니다: {tid}",
+            deleted_id=tid,
+        )
+        assert resp.deleted_id == tid
+        assert str(tid) in resp.message
+
+    def test_missing_required_field_raises_error(self) -> None:
+        """필수 필드 누락 시 ValidationError가 발생한다."""
+        with pytest.raises(ValidationError):
+            TemplateDeleteResponse(message="삭제됨")
+            # deleted_id 누락
