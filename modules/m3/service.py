@@ -68,9 +68,7 @@ class M3Service:
             OptimizationError: 분석 실패 시
         """
         try:
-            return self._analyzer.identify_optimization_targets(
-                results, threshold=threshold
-            )
+            return self._analyzer.identify_optimization_targets(results, threshold=threshold)
         except OptimizationError:
             raise
         except Exception as e:
@@ -90,9 +88,7 @@ class M3Service:
         for node_type in PipelineNodeRegistry.get_all_node_types():
             module_infos = []
             for module_type in PipelineNodeRegistry.get_available_modules(node_type):
-                module_infos.append(
-                    PipelineNodeRegistry.get_module_info(node_type, module_type)
-                )
+                module_infos.append(PipelineNodeRegistry.get_module_info(node_type, module_type))
             nodes[node_type] = module_infos
 
         metrics: dict[str, list[str]] = {}

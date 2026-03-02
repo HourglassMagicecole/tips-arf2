@@ -42,9 +42,7 @@ class TestAC4ResultDashboard:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "get_optimization_report" in content, (
-            "페이지에 get_optimization_report 호출이 없습니다"
-        )
+        assert "get_optimization_report" in content, "페이지에 get_optimization_report 호출이 없습니다"
 
     def test_page_has_plotly_chart_rendering(self) -> None:
         """[P0] 페이지에 Plotly 차트 렌더링 코드가 있다.
@@ -77,9 +75,7 @@ class TestAC4ResultDashboard:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "create_improvement_gauge" in content, (
-            "페이지에 create_improvement_gauge 호출이 없습니다"
-        )
+        assert "create_improvement_gauge" in content, "페이지에 create_improvement_gauge 호출이 없습니다"
 
     def test_page_has_trial_comparison_chart(self) -> None:
         """[P0] 페이지에 Trial 비교 차트 호출이 있다 (AC-2)."""
@@ -87,9 +83,7 @@ class TestAC4ResultDashboard:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "create_trial_comparison_chart" in content, (
-            "페이지에 create_trial_comparison_chart 호출이 없습니다"
-        )
+        assert "create_trial_comparison_chart" in content, "페이지에 create_trial_comparison_chart 호출이 없습니다"
 
     def test_page_has_parameter_impact_chart(self) -> None:
         """[P0] 페이지에 파라미터 영향도 차트 호출이 있다 (AC-3)."""
@@ -97,9 +91,7 @@ class TestAC4ResultDashboard:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "create_parameter_impact_chart" in content, (
-            "페이지에 create_parameter_impact_chart 호출이 없습니다"
-        )
+        assert "create_parameter_impact_chart" in content, "페이지에 create_parameter_impact_chart 호출이 없습니다"
 
 
 # ==============================================================================
@@ -125,9 +117,7 @@ class TestAC4YamlDownload:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "download_optimization_yaml" in content, (
-            "페이지에 download_optimization_yaml 호출이 없습니다"
-        )
+        assert "download_optimization_yaml" in content, "페이지에 download_optimization_yaml 호출이 없습니다"
 
     def test_page_has_yaml_mime_type(self) -> None:
         """[P0] YAML 다운로드에 application/x-yaml MIME 타입이 사용된다."""
@@ -167,9 +157,7 @@ class TestAC4InteractiveCharts:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "use_container_width" in content, (
-            "st.plotly_chart에 use_container_width 설정이 없습니다"
-        )
+        assert "use_container_width" in content, "st.plotly_chart에 use_container_width 설정이 없습니다"
 
     def test_trial_comparison_chart_has_hover(self) -> None:
         """[P0] Trial 비교 차트에 hover 정보가 설정된다.
@@ -246,27 +234,23 @@ class TestAC4ReportResponseIntegration:
             "node_configs",
         ]
         for field_name in required_for_ui:
-            assert field_name in fields, (
-                f"OptimizationReportResponse에 '{field_name}' 필드가 없습니다"
-            )
+            assert field_name in fields, f"OptimizationReportResponse에 '{field_name}' 필드가 없습니다"
 
     def test_report_response_has_weak_points_for_display(self) -> None:
         """[P0] OptimizationReportResponse에 weak_points 필드가 존재한다."""
         from modules.m3.schemas import OptimizationReportResponse
 
         fields = OptimizationReportResponse.model_fields
-        assert "weak_points" in fields, (
-            "OptimizationReportResponse에 'weak_points' 필드가 없습니다"
-        )
+        assert "weak_points" in fields, "OptimizationReportResponse에 'weak_points' 필드가 없습니다"
 
     def test_report_response_has_improvement_target_pct(self) -> None:
         """[P0] OptimizationReportResponse에 improvement_target_pct 필드가 존재한다 (NFR-P06)."""
         from modules.m3.schemas import OptimizationReportResponse
 
         fields = OptimizationReportResponse.model_fields
-        assert "improvement_target_pct" in fields, (
-            "OptimizationReportResponse에 'improvement_target_pct' 필드가 없습니다"
-        )
+        assert (
+            "improvement_target_pct" in fields
+        ), "OptimizationReportResponse에 'improvement_target_pct' 필드가 없습니다"
 
     def test_node_config_detail_has_fields_for_table(self) -> None:
         """[P0] NodeConfigDetail에 테이블 표시에 필요한 필드가 존재한다.
@@ -278,9 +262,7 @@ class TestAC4ReportResponseIntegration:
         fields = NodeConfigDetail.model_fields
         required = ["node_type", "module_type", "parameters"]
         for field_name in required:
-            assert field_name in fields, (
-                f"NodeConfigDetail에 '{field_name}' 필드가 없습니다"
-            )
+            assert field_name in fields, f"NodeConfigDetail에 '{field_name}' 필드가 없습니다"
 
     def test_report_response_serializable_for_ui(self) -> None:
         """[P0] OptimizationReportResponse가 model_dump()로 dict 변환이 가능하다.
@@ -332,6 +314,4 @@ class TestAC234ChartImportsInPage:
             "create_improvement_gauge",
         ]
         for func_name in chart_functions:
-            assert func_name in content, (
-                f"페이지에서 {func_name}을 import하지 않습니다"
-            )
+            assert func_name in content, f"페이지에서 {func_name}을 import하지 않습니다"

@@ -313,9 +313,7 @@ class TestOptimizationAPIEndpoints:
 
         routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
         optimization_start = [
-            (path, methods)
-            for path, methods in routes
-            if path == "/optimization/start" and "POST" in methods
+            (path, methods) for path, methods in routes if path == "/optimization/start" and "POST" in methods
         ]
         assert len(optimization_start) > 0, "POST /optimization/start 엔드포인트가 없음"
 
@@ -327,10 +325,7 @@ class TestOptimizationAPIEndpoints:
         optimization_get = [
             (path, methods)
             for path, methods in routes
-            if "optimization" in path
-            and "{optimization_run_id}" in path
-            and "GET" in methods
-            and "status" not in path
+            if "optimization" in path and "{optimization_run_id}" in path and "GET" in methods and "status" not in path
         ]
         assert len(optimization_get) > 0, "GET /optimization/{id} 엔드포인트가 없음"
 
@@ -358,9 +353,7 @@ class TestOptimizationAPIEndpoints:
                 and "POST" in route.methods
             ):
                 # FastAPI route에서 status_code 확인
-                assert route.status_code == 202, (
-                    f"status_code가 202가 아님: {route.status_code}"
-                )
+                assert route.status_code == 202, f"status_code가 202가 아님: {route.status_code}"
                 return
         pytest.fail("POST /optimization/start 라우트를 찾을 수 없음")
 

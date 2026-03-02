@@ -115,18 +115,13 @@ def create_trial_comparison_chart(
     # 메트릭별 트레이스 생성 (grouped bar)
     fig = go.Figure()
     for metric_name in metric_names:
-        scores = [
-            t.get("metric_scores", {}).get(metric_name, 0.0) for t in trials_data
-        ]
+        scores = [t.get("metric_scores", {}).get(metric_name, 0.0) for t in trials_data]
         fig.add_trace(
             go.Bar(
                 name=metric_name,
                 x=trial_ids,
                 y=scores,
-                hovertemplate=(
-                    "<b>%{x}</b><br>"
-                    f"{metric_name}: " + "%{y:.3f}<extra></extra>"
-                ),
+                hovertemplate=("<b>%{x}</b><br>" f"{metric_name}: " + "%{y:.3f}<extra></extra>"),
             )
         )
 

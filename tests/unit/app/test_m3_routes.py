@@ -179,9 +179,7 @@ class TestStartOptimization:
         return mock_task
 
     @pytest.fixture
-    def opt_client(
-        self, mock_m3_service: MagicMock, mock_run_optimization: MagicMock
-    ) -> TestClient:
+    def opt_client(self, mock_m3_service: MagicMock, mock_run_optimization: MagicMock) -> TestClient:
         """TestClient with mocked M3Service and run_optimization."""
         with (
             patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service),
@@ -418,11 +416,7 @@ class TestOptimizationRouterRegistration:
         from app.api.v1.m3 import router
 
         routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
-        opt_start = [
-            (path, methods)
-            for path, methods in routes
-            if path == "/optimization/start" and "POST" in methods
-        ]
+        opt_start = [(path, methods) for path, methods in routes if path == "/optimization/start" and "POST" in methods]
         assert len(opt_start) > 0
 
     def test_m3_router_has_optimization_get(self) -> None:
@@ -432,10 +426,7 @@ class TestOptimizationRouterRegistration:
         opt_get = [
             (path, methods)
             for path, methods in routes
-            if "optimization" in path
-            and "{optimization_run_id}" in path
-            and "GET" in methods
-            and "status" not in path
+            if "optimization" in path and "{optimization_run_id}" in path and "GET" in methods and "status" not in path
         ]
         assert len(opt_get) > 0
 

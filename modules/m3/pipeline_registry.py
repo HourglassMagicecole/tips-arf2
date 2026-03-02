@@ -254,7 +254,11 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="vllm_api",
                 description="vLLM API 서버 연결",
-                default_parameters={"model": "meta-llama/Llama-2-7b-hf", "api_base": "http://localhost:8000", "max_tokens": 512},
+                default_parameters={
+                    "model": "meta-llama/Llama-2-7b-hf",
+                    "api_base": "http://localhost:8000",
+                    "max_tokens": 512,
+                },
             ),
         ],
     }

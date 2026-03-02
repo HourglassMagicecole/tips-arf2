@@ -119,9 +119,7 @@ class TestMetricRegistryAllMetrics:
         all_metrics = set(MetricRegistry.get_all_metrics())
         for category in MetricRegistry.get_all_categories():
             category_metrics = set(MetricRegistry.get_metrics_by_category(category))
-            assert category_metrics.issubset(all_metrics), (
-                f"{category} 카테고리의 지표가 전체 목록에 없음"
-            )
+            assert category_metrics.issubset(all_metrics), f"{category} 카테고리의 지표가 전체 목록에 없음"
 
 
 # ==============================================================================

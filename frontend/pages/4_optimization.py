@@ -97,7 +97,9 @@ except ApiClientError as e:
 node_selections: dict = {}
 for node_type, modules in nodes_registry.items():
     with st.expander(f"노드: {node_type}", expanded=False):
-        module_names = [m.get("module_type", "") if isinstance(m, dict) else getattr(m, "module_type", "") for m in modules]
+        module_names = [
+            m.get("module_type", "") if isinstance(m, dict) else getattr(m, "module_type", "") for m in modules
+        ]
         if not module_names:
             st.info("사용 가능한 모듈이 없습니다.")
             continue
@@ -272,9 +274,7 @@ if st.button("최적화 시작", key="m3_start_optimization_btn", type="primary"
                         total = progress.get("total", 1) if progress else 1
                         pct = current / total if total > 0 else 0
                         progress_bar.progress(min(pct, 1.0))
-                        status_placeholder.text(
-                            f"최적화 진행 중... ({current}/{total} trials)"
-                        )
+                        status_placeholder.text(f"최적화 진행 중... ({current}/{total} trials)")
                     elif state == "SUCCESS":
                         progress_bar.progress(1.0)
                         result = status_data.get("result", {})
@@ -366,9 +366,7 @@ if run_id:
             if improvement_rate is not None:
                 metric_scores_for_chart["improvement_rate"] = improvement_rate / 100.0
 
-            impact_fig = create_parameter_impact_chart(
-                node_configs, metric_scores_for_chart
-            )
+            impact_fig = create_parameter_impact_chart(node_configs, metric_scores_for_chart)
             st.plotly_chart(impact_fig, use_container_width=True)
 
         # 노드별 최적 설정 테이블

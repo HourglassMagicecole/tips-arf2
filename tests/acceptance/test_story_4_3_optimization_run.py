@@ -165,13 +165,9 @@ class TestM3ServiceRunOptimizationFlow:
         """run_optimization()은 OptimizationResult를 반환한다."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -196,13 +192,9 @@ class TestM3ServiceRunOptimizationFlow:
         """run_optimization()은 AutoRAGAdapter.create_optimization_yaml()을 호출한다."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -227,13 +219,9 @@ class TestM3ServiceRunOptimizationFlow:
         """run_optimization()은 AutoRAGAdapter.run_optimization()을 호출한다."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -258,13 +246,9 @@ class TestM3ServiceRunOptimizationFlow:
         """run_optimization()은 AutoRAGAdapter.extract_best_config()을 호출한다."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -289,13 +273,9 @@ class TestM3ServiceRunOptimizationFlow:
         """반환된 OptimizationResult에 trials가 포함된다."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -322,13 +302,9 @@ class TestM3ServiceRunOptimizationFlow:
         """반환된 OptimizationResult에 best_config가 포함된다."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -364,13 +340,9 @@ class TestGridSearchGreedyStrategy:
         """PipelineConfigRequest의 metrics가 YAML 설정에 반영된다 (strategy.metrics)."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -406,13 +378,9 @@ class TestGridSearchGreedyStrategy:
         """
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.return_value = sample_optimization_result
-        mock_autorag_adapter.extract_best_config.return_value = (
-            "optimization/best_configs/best.yaml"
-        )
+        mock_autorag_adapter.extract_best_config.return_value = "optimization/best_configs/best.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -450,9 +418,7 @@ class TestRunOptimizationErrorHandling:
         """AutoRAGAdapter.run_optimization() 실패 시 OptimizationError가 발생한다."""
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
         mock_autorag_adapter.run_optimization.side_effect = OptimizationError(
             message="CLI 실행 실패",
             error_code="AUTORAG_OPTIMIZATION_RUN_FAILED",

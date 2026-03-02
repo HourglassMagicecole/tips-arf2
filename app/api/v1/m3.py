@@ -318,7 +318,5 @@ async def download_optimization_yaml(
     return Response(
         content=yaml_bytes,
         media_type="application/x-yaml",
-        headers={
-            "Content-Disposition": f'attachment; filename="best_config_{optimization_run_id}.yaml"'
-        },
+        headers={"Content-Disposition": f'attachment; filename="best_config_{optimization_run_id}.yaml"'},
     )

@@ -95,15 +95,11 @@ class TestNFRP06Constant:
 class TestGenerateReportNormalFlow:
     """generate_report() 정상 플로우 검증."""
 
-    def test_returns_optimization_report_response(
-        self, service: M3ReportService, completed_kwargs: dict
-    ) -> None:
+    def test_returns_optimization_report_response(self, service: M3ReportService, completed_kwargs: dict) -> None:
         result = service.generate_report(**completed_kwargs)
         assert isinstance(result, OptimizationReportResponse)
 
-    def test_fields_match_input(
-        self, service: M3ReportService, completed_kwargs: dict
-    ) -> None:
+    def test_fields_match_input(self, service: M3ReportService, completed_kwargs: dict) -> None:
         result = service.generate_report(**completed_kwargs)
         assert result.optimization_run_id == "run-abc-123"
         assert result.status == "completed"
@@ -114,17 +110,13 @@ class TestGenerateReportNormalFlow:
         assert result.started_at == "2026-03-01T10:00:00"
         assert result.completed_at == "2026-03-01T11:00:00"
 
-    def test_weak_points_included(
-        self, service: M3ReportService, completed_kwargs: dict
-    ) -> None:
+    def test_weak_points_included(self, service: M3ReportService, completed_kwargs: dict) -> None:
         result = service.generate_report(**completed_kwargs)
         assert result.weak_points is not None
         assert len(result.weak_points) == 1
         assert result.weak_points[0]["area"] == "retrieval"
 
-    def test_improvement_target_pct(
-        self, service: M3ReportService, completed_kwargs: dict
-    ) -> None:
+    def test_improvement_target_pct(self, service: M3ReportService, completed_kwargs: dict) -> None:
         result = service.generate_report(**completed_kwargs)
         assert result.improvement_target_pct == 5.0
 
@@ -197,9 +189,7 @@ class TestGenerateReportErrorCases:
     """미완료 상태 에러 검증."""
 
     @pytest.mark.parametrize("bad_status", ["running", "pending", "failed"])
-    def test_non_completed_raises_optimization_error(
-        self, service: M3ReportService, bad_status: str
-    ) -> None:
+    def test_non_completed_raises_optimization_error(self, service: M3ReportService, bad_status: str) -> None:
         with pytest.raises(OptimizationError) as exc_info:
             service.generate_report(
                 optimization_run_id="run-err",
@@ -219,9 +209,7 @@ class TestGenerateReportErrorCases:
 class TestParseNodeConfigsNodeLines:
     """node_lines 구조의 best_config 파싱 검증."""
 
-    def test_correct_count(
-        self, service: M3ReportService, sample_best_config_node_lines: dict
-    ) -> None:
+    def test_correct_count(self, service: M3ReportService, sample_best_config_node_lines: dict) -> None:
         result = service.generate_report(
             optimization_run_id="r",
             status="completed",
@@ -236,9 +224,7 @@ class TestParseNodeConfigsNodeLines:
         )
         assert len(result.node_configs) == 2
 
-    def test_node_types_correct(
-        self, service: M3ReportService, sample_best_config_node_lines: dict
-    ) -> None:
+    def test_node_types_correct(self, service: M3ReportService, sample_best_config_node_lines: dict) -> None:
         result = service.generate_report(
             optimization_run_id="r",
             status="completed",
@@ -255,9 +241,7 @@ class TestParseNodeConfigsNodeLines:
         assert "query_expansion" in node_types
         assert "retrieval" in node_types
 
-    def test_module_types_correct(
-        self, service: M3ReportService, sample_best_config_node_lines: dict
-    ) -> None:
+    def test_module_types_correct(self, service: M3ReportService, sample_best_config_node_lines: dict) -> None:
         result = service.generate_report(
             optimization_run_id="r",
             status="completed",
@@ -274,9 +258,7 @@ class TestParseNodeConfigsNodeLines:
         assert "query_decompose" in module_types
         assert "bm25" in module_types
 
-    def test_parameters_extracted(
-        self, service: M3ReportService, sample_best_config_node_lines: dict
-    ) -> None:
+    def test_parameters_extracted(self, service: M3ReportService, sample_best_config_node_lines: dict) -> None:
         result = service.generate_report(
             optimization_run_id="r",
             status="completed",
@@ -293,9 +275,7 @@ class TestParseNodeConfigsNodeLines:
         assert qe_node.parameters["llm"] == "openai"
         assert qe_node.parameters["temperature"] == 0.2
 
-    def test_node_config_detail_types(
-        self, service: M3ReportService, sample_best_config_node_lines: dict
-    ) -> None:
+    def test_node_config_detail_types(self, service: M3ReportService, sample_best_config_node_lines: dict) -> None:
         result = service.generate_report(
             optimization_run_id="r",
             status="completed",
@@ -315,9 +295,7 @@ class TestParseNodeConfigsNodeLines:
 class TestParseNodeConfigsFlatDict:
     """flat dict 구조의 best_config 파싱 검증."""
 
-    def test_correct_count(
-        self, service: M3ReportService, sample_best_config_flat: dict
-    ) -> None:
+    def test_correct_count(self, service: M3ReportService, sample_best_config_flat: dict) -> None:
         result = service.generate_report(
             optimization_run_id="r",
             status="completed",
@@ -332,9 +310,7 @@ class TestParseNodeConfigsFlatDict:
         )
         assert len(result.node_configs) == 2
 
-    def test_node_types_correct(
-        self, service: M3ReportService, sample_best_config_flat: dict
-    ) -> None:
+    def test_node_types_correct(self, service: M3ReportService, sample_best_config_flat: dict) -> None:
         result = service.generate_report(
             optimization_run_id="r",
             status="completed",
@@ -434,9 +410,7 @@ class TestParseNodeLinesDefensiveBranches:
             total_trials=1,
             best_trial_id=1,
             improvement_rate=1.0,
-            best_config={
-                "node_lines": [{"modules": [{"module_type": "bm25"}]}]
-            },
+            best_config={"node_lines": [{"modules": [{"module_type": "bm25"}]}]},
             weak_points=None,
             artifact_path=None,
             started_at=None,
@@ -452,9 +426,7 @@ class TestParseNodeLinesDefensiveBranches:
             total_trials=1,
             best_trial_id=1,
             improvement_rate=1.0,
-            best_config={
-                "node_lines": [{"node_type": "ret", "modules": "not-a-list"}]
-            },
+            best_config={"node_lines": [{"node_type": "ret", "modules": "not-a-list"}]},
             weak_points=None,
             artifact_path=None,
             started_at=None,
@@ -470,9 +442,7 @@ class TestParseNodeLinesDefensiveBranches:
             total_trials=1,
             best_trial_id=1,
             improvement_rate=1.0,
-            best_config={
-                "node_lines": [{"node_type": "ret", "modules": [42]}]
-            },
+            best_config={"node_lines": [{"node_type": "ret", "modules": [42]}]},
             weak_points=None,
             artifact_path=None,
             started_at=None,
@@ -484,15 +454,11 @@ class TestParseNodeLinesDefensiveBranches:
 class TestGenerateYamlBytes:
     """generate_yaml_bytes() 메서드 검증."""
 
-    def test_returns_bytes(
-        self, service: M3ReportService, sample_best_config_node_lines: dict
-    ) -> None:
+    def test_returns_bytes(self, service: M3ReportService, sample_best_config_node_lines: dict) -> None:
         result = service.generate_yaml_bytes(sample_best_config_node_lines)
         assert isinstance(result, bytes)
 
-    def test_yaml_content_valid(
-        self, service: M3ReportService, sample_best_config_node_lines: dict
-    ) -> None:
+    def test_yaml_content_valid(self, service: M3ReportService, sample_best_config_node_lines: dict) -> None:
         yaml_bytes = service.generate_yaml_bytes(sample_best_config_node_lines)
         parsed = yaml.safe_load(yaml_bytes)
         assert isinstance(parsed, dict)

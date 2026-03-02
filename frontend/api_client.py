@@ -204,21 +204,15 @@ class M3ApiClient(_BaseApiClient):
 
     def get_optimization_status(self, task_id: str) -> dict:
         """GET /api/v1/m3/optimization/task/{task_id}/status — 작업 상태 조회."""
-        return self._request(
-            "GET", f"/api/v1/m3/optimization/task/{task_id}/status"
-        )
+        return self._request("GET", f"/api/v1/m3/optimization/task/{task_id}/status")
 
     def get_optimization_run(self, optimization_run_id: str) -> dict:
         """GET /api/v1/m3/optimization/{optimization_run_id} — 실행 기록 조회."""
-        return self._request(
-            "GET", f"/api/v1/m3/optimization/{optimization_run_id}"
-        )
+        return self._request("GET", f"/api/v1/m3/optimization/{optimization_run_id}")
 
     def get_optimization_report(self, optimization_run_id: str) -> dict:
         """GET /api/v1/m3/optimization/{optimization_run_id}/report — 리포트 조회."""
-        return self._request(
-            "GET", f"/api/v1/m3/optimization/{optimization_run_id}/report"
-        )
+        return self._request("GET", f"/api/v1/m3/optimization/{optimization_run_id}/report")
 
     def download_optimization_yaml(self, optimization_run_id: str) -> bytes:
         """GET /api/v1/m3/optimization/{id}/report/download — YAML 다운로드.
@@ -244,3 +238,66 @@ class M3ApiClient(_BaseApiClient):
     def list_experiments(self) -> dict:
         """GET /api/v1/experiments — 실험 목록 조회."""
         return self._request("GET", "/api/v1/experiments")
+
+
+class PipelineApiClient(_BaseApiClient):
+    """Pipeline 모듈 HTTP 클라이언트.
+
+    메인 대시보드에서 파이프라인 트리거/상태 조회에 사용한다.
+    Streamlit에서 DB/S3에 직접 접근하지 않는다 (fatal_implications #9).
+    """
+
+    def __init__(self) -> None:
+        self.base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+        self.client = httpx.Client(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(30.0, read=120.0),
+        )
+
+    def trigger_pipeline(
+        self,
+        experiment_id: str,
+        m1_config: dict | None = None,
+        m2_config: dict | None = None,
+        m3_config: dict | None = None,
+    ) -> dict:
+        """POST /api/v1/pipeline/trigger — 파이프라인 실행 트리거."""
+        payload: dict = {"experiment_id": experiment_id}
+        if m1_config is not None:
+            payload["m1_config"] = m1_config
+        if m2_config is not None:
+            payload["m2_config"] = m2_config
+        if m3_config is not None:
+            payload["m3_config"] = m3_config
+        return self._request("POST", "/api/v1/pipeline/trigger", json=payload)
+
+    def get_pipeline_status(self, pipeline_run_id: str) -> dict:
+        """GET /api/v1/pipeline/status/{pipeline_run_id} — 상태 조회."""
+        return self._request("GET", f"/api/v1/pipeline/status/{pipeline_run_id}")
+
+    def list_pipeline_runs(self, limit: int = 20) -> dict:
+        """GET /api/v1/pipeline/runs — 최근 실행 목록 조회."""
+        return self._request("GET", "/api/v1/pipeline/runs", params={"limit": limit})
+
+
+class SettingsApiClient(_BaseApiClient):
+    """Settings HTTP 클라이언트.
+
+    설정 페이지에서 설정 조회/갱신에 사용한다.
+    Streamlit에서 DB/S3에 직접 접근하지 않는다 (fatal_implications #9).
+    """
+
+    def __init__(self) -> None:
+        self.base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
+        self.client = httpx.Client(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(30.0, read=30.0),
+        )
+
+    def get_settings(self) -> dict:
+        """GET /api/v1/settings — 현재 설정 조회 (마스킹 처리)."""
+        return self._request("GET", "/api/v1/settings")
+
+    def update_settings(self, settings: dict) -> dict:
+        """PUT /api/v1/settings — 런타임 설정 갱신."""
+        return self._request("PUT", "/api/v1/settings", json=settings)

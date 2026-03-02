@@ -82,11 +82,21 @@ class TestPipelineNodeRegistryModules:
         """passage_reranker에 핵심 모듈들이 포함된다."""
         modules = set(PipelineNodeRegistry.get_available_modules("passage_reranker"))
         key_modules = {
-            "upr", "tart", "monot5", "ko_reranker", "cohere_reranker",
-            "rankgpt", "jina_reranker", "colbert_reranker",
-            "sentence_transformer_reranker", "flag_embedding_reranker",
-            "flag_embedding_llm_reranker", "flashrank_reranker",
-            "time_reranker", "openvino_reranker", "voyageai_reranker",
+            "upr",
+            "tart",
+            "monot5",
+            "ko_reranker",
+            "cohere_reranker",
+            "rankgpt",
+            "jina_reranker",
+            "colbert_reranker",
+            "sentence_transformer_reranker",
+            "flag_embedding_reranker",
+            "flag_embedding_llm_reranker",
+            "flashrank_reranker",
+            "time_reranker",
+            "openvino_reranker",
+            "voyageai_reranker",
             "mixedbread_reranker",
         }
         assert modules == key_modules

@@ -204,9 +204,7 @@ class TestM3AnalyzerCustomThreshold:
         weak_default, _ = analyzer.identify_optimization_targets([eval_result_mixed])
 
         # threshold=0.5로 낮추면 약점이 줄어야 함
-        weak_lenient, _ = analyzer.identify_optimization_targets(
-            [eval_result_mixed], threshold=0.5
-        )
+        weak_lenient, _ = analyzer.identify_optimization_targets([eval_result_mixed], threshold=0.5)
 
         assert len(weak_lenient) <= len(weak_default)
 
@@ -465,9 +463,11 @@ class TestDIFactories:
 
         # Settings, StorageAdapter 등을 Mock하여 팩토리 호출
         # 실제 환경 없이 팩토리의 반환 타입만 검증
-        with patch("app.dependencies.get_settings"), \
-             patch("app.dependencies.get_storage_adapter"), \
-             patch("app.dependencies.get_autorag_adapter"):
+        with (
+            patch("app.dependencies.get_settings"),
+            patch("app.dependencies.get_storage_adapter"),
+            patch("app.dependencies.get_autorag_adapter"),
+        ):
             try:
                 result = get_m3_service()
                 assert isinstance(result, M3Service)

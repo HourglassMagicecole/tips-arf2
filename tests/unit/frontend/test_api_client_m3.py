@@ -42,9 +42,7 @@ def _make_error_response(status_code: int, error_msg: str) -> MagicMock:
     resp = MagicMock()
     resp.status_code = status_code
     resp.json.return_value = {"error": {"message": error_msg, "code": "ERR"}}
-    resp.raise_for_status.side_effect = httpx.HTTPStatusError(
-        error_msg, request=MagicMock(), response=resp
-    )
+    resp.raise_for_status.side_effect = httpx.HTTPStatusError(error_msg, request=MagicMock(), response=resp)
     return resp
 
 

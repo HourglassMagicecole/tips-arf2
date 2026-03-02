@@ -121,9 +121,7 @@ class TestM3ReportServiceExists:
 class TestGenerateReportNormalFlow:
     """AC-1, AC-2, AC-3: generate_report() 정상 플로우 검증."""
 
-    def test_returns_optimization_report_response(
-        self, completed_report_kwargs: dict
-    ) -> None:
+    def test_returns_optimization_report_response(self, completed_report_kwargs: dict) -> None:
         """generate_report()은 OptimizationReportResponse를 반환한다."""
         from modules.m3.report_service import M3ReportService
         from modules.m3.schemas import OptimizationReportResponse
@@ -132,9 +130,7 @@ class TestGenerateReportNormalFlow:
         result = service.generate_report(**completed_report_kwargs)
         assert isinstance(result, OptimizationReportResponse)
 
-    def test_optimization_run_id_in_report(
-        self, completed_report_kwargs: dict
-    ) -> None:
+    def test_optimization_run_id_in_report(self, completed_report_kwargs: dict) -> None:
         """리포트에 optimization_run_id가 정확히 포함된다."""
         from modules.m3.report_service import M3ReportService
 
@@ -226,9 +222,7 @@ class TestNodeConfigsParsing:
         result = service.generate_report(**completed_report_kwargs)
         assert len(result.node_configs) > 0
 
-    def test_node_configs_has_correct_count(
-        self, completed_report_kwargs: dict
-    ) -> None:
+    def test_node_configs_has_correct_count(self, completed_report_kwargs: dict) -> None:
         """best_config의 node_lines 수와 node_configs 수가 일치한다."""
         from modules.m3.report_service import M3ReportService
 
@@ -247,9 +241,7 @@ class TestNodeConfigsParsing:
         for nc in result.node_configs:
             assert isinstance(nc, NodeConfigDetail)
 
-    def test_node_config_node_type_correct(
-        self, completed_report_kwargs: dict
-    ) -> None:
+    def test_node_config_node_type_correct(self, completed_report_kwargs: dict) -> None:
         """NodeConfigDetail의 node_type이 best_config에서 올바르게 추출된다."""
         from modules.m3.report_service import M3ReportService
 
@@ -259,9 +251,7 @@ class TestNodeConfigsParsing:
         assert "query_expansion" in node_types
         assert "retrieval" in node_types
 
-    def test_node_config_module_type_correct(
-        self, completed_report_kwargs: dict
-    ) -> None:
+    def test_node_config_module_type_correct(self, completed_report_kwargs: dict) -> None:
         """NodeConfigDetail의 module_type이 첫 번째 module에서 추출된다."""
         from modules.m3.report_service import M3ReportService
 
@@ -271,18 +261,14 @@ class TestNodeConfigsParsing:
         assert "query_decompose" in module_types
         assert "bm25" in module_types
 
-    def test_node_config_parameters_extracted(
-        self, completed_report_kwargs: dict
-    ) -> None:
+    def test_node_config_parameters_extracted(self, completed_report_kwargs: dict) -> None:
         """NodeConfigDetail의 parameters가 module_type 외 키에서 추출된다."""
         from modules.m3.report_service import M3ReportService
 
         service = M3ReportService()
         result = service.generate_report(**completed_report_kwargs)
         # query_expansion 노드의 parameters에 llm, temperature 포함
-        qe_node = next(
-            nc for nc in result.node_configs if nc.node_type == "query_expansion"
-        )
+        qe_node = next(nc for nc in result.node_configs if nc.node_type == "query_expansion")
         assert "llm" in qe_node.parameters
         assert qe_node.parameters["temperature"] == 0.2
 

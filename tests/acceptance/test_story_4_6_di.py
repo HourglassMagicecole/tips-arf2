@@ -174,18 +174,14 @@ class TestDIFullChainWiring:
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "transfer.py"
         content = source_file.read_text()
         assert (
-            "m3_service" in content.lower()
-            or "get_m3_service" in content
-            or "M3Service" in content
+            "m3_service" in content.lower() or "get_m3_service" in content or "M3Service" in content
         ), "transfer.py must reference M3Service or get_m3_service for /feedback"
 
     def test_endpoint_calls_transfer_feedback(self):
         """transfer.py에 transfer_feedback 호출이 포함되어 있다."""
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "transfer.py"
         content = source_file.read_text()
-        assert "transfer_feedback" in content, (
-            "transfer.py must call transfer_feedback"
-        )
+        assert "transfer_feedback" in content, "transfer.py must call transfer_feedback"
 
     def test_full_chain_with_mock_service(self, client):
         """Given Mock M3Service
@@ -247,6 +243,4 @@ class TestDIFullChainWiring:
         """transfer.py에서 TransferFeedbackRequest를 import한다."""
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "transfer.py"
         content = source_file.read_text()
-        assert "TransferFeedbackRequest" in content, (
-            "transfer.py must import TransferFeedbackRequest"
-        )
+        assert "TransferFeedbackRequest" in content, "transfer.py must import TransferFeedbackRequest"

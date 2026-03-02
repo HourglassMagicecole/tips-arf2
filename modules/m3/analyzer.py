@@ -73,16 +73,12 @@ class M3Analyzer:
 
         return weak_points, suggestions
 
-    def _compute_average_metrics(
-        self, results: list[EvaluationResult]
-    ) -> dict[str, float]:
+    def _compute_average_metrics(self, results: list[EvaluationResult]) -> dict[str, float]:
         """EvaluationResult 리스트에서 메트릭 평균을 계산한다."""
         metric_sums: dict[str, float] = {}
         metric_counts: dict[str, int] = {}
 
-        all_metric_names = (
-            self.RETRIEVAL_METRICS | self.GENERATION_METRICS
-        )
+        all_metric_names = self.RETRIEVAL_METRICS | self.GENERATION_METRICS
 
         for result in results:
             metrics = result.metrics
@@ -126,8 +122,7 @@ class M3Analyzer:
                     current_score=score,
                     target_score=threshold,
                     description=(
-                        f"{area} 영역의 {metric_name} 평균 점수({score:.2f})가 "
-                        f"임계값({threshold:.2f}) 미만입니다"
+                        f"{area} 영역의 {metric_name} 평균 점수({score:.2f})가 " f"임계값({threshold:.2f}) 미만입니다"
                     ),
                 )
             )

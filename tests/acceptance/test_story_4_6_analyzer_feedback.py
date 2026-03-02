@@ -147,9 +147,7 @@ class TestAC1WeakPointExtraction:
         assert "context_precision" in metric_names
         assert "context_recall" in metric_names
 
-    def test_weak_point_has_required_fields(
-        self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]
-    ):
+    def test_weak_point_has_required_fields(self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]):
         """Given 약점이 존재할 때
         When WeakPoint를 확인하면
         Then area, metric_name, current_score, target_score, description 필드가 있다.
@@ -165,9 +163,7 @@ class TestAC1WeakPointExtraction:
         assert hasattr(wp, "target_score")
         assert hasattr(wp, "description")
 
-    def test_weak_point_area_classification(
-        self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]
-    ):
+    def test_weak_point_area_classification(self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]):
         """Given retrieval 메트릭이 약점일 때
         When WeakPoint의 area를 확인하면
         Then area가 "retrieval"이다.
@@ -177,9 +173,7 @@ class TestAC1WeakPointExtraction:
         assert len(retrieval_wps) > 0
         assert retrieval_wps[0].area == "retrieval"
 
-    def test_weak_point_score_values(
-        self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]
-    ):
+    def test_weak_point_score_values(self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]):
         """Given context_precision=0.45 약점
         When WeakPoint를 확인하면
         Then current_score=0.45, target_score=0.7 (임계값).
@@ -189,9 +183,7 @@ class TestAC1WeakPointExtraction:
         assert precision_wp.current_score == pytest.approx(0.45, abs=0.01)
         assert precision_wp.target_score == pytest.approx(0.7, abs=0.01)
 
-    def test_weak_point_description_not_empty(
-        self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]
-    ):
+    def test_weak_point_description_not_empty(self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]):
         """Given 약점이 존재할 때
         When WeakPoint의 description을 확인하면
         Then 빈 문자열이 아니다.
@@ -250,9 +242,7 @@ class TestAC1SuggestedTestCaseGeneration:
         retrieval_suggestions = [s for s in suggestions if s.focus_area == "retrieval"]
         assert len(retrieval_suggestions) > 0
 
-    def test_suggested_testcase_test_type_format(
-        self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]
-    ):
+    def test_suggested_testcase_test_type_format(self, analyzer: M3Analyzer, low_score_results: list[EvaluationResult]):
         """Given SuggestedTestCase 생성 시
         When test_type을 확인하면
         Then '{area}_optimization' 형식이다.
@@ -343,15 +333,11 @@ class TestAC1PriorityAssignment:
         """
         _, suggestions = analyzer.identify_optimization_targets(medium_score_results)
         # context_precision=0.40 → 0.3 <= 0.40 < 0.5 → medium
-        precision_suggestions = [
-            s for s in suggestions if "context_precision" in s.description
-        ]
+        precision_suggestions = [s for s in suggestions if "context_precision" in s.description]
         if precision_suggestions:
             assert precision_suggestions[0].priority == "medium"
 
-    def test_low_score_above_05_gets_low_priority(
-        self, analyzer: M3Analyzer
-    ):
+    def test_low_score_above_05_gets_low_priority(self, analyzer: M3Analyzer):
         """Given 0.5 <= score < 0.7인 메트릭
         When SuggestedTestCase를 확인하면
         Then priority가 "low"이다.
@@ -371,15 +357,11 @@ class TestAC1PriorityAssignment:
             ),
         ]
         _, suggestions = analyzer.identify_optimization_targets(results)
-        precision_suggestions = [
-            s for s in suggestions if "context_precision" in s.description
-        ]
+        precision_suggestions = [s for s in suggestions if "context_precision" in s.description]
         if precision_suggestions:
             assert precision_suggestions[0].priority == "low"
 
-    def test_priority_values_are_valid(
-        self, analyzer: M3Analyzer, very_low_score_results: list[EvaluationResult]
-    ):
+    def test_priority_values_are_valid(self, analyzer: M3Analyzer, very_low_score_results: list[EvaluationResult]):
         """Given SuggestedTestCase가 생성될 때
         When priority를 확인하면
         Then "high", "medium", "low" 중 하나이다.

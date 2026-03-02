@@ -410,6 +410,6 @@ class TestM3ApiClientForbiddenImports:
             "import boto3",
         ]
         for pattern in forbidden_patterns:
-            assert pattern not in content, (
-                f"frontend/api_client.py must NOT contain '{pattern}' (fatal_implications #9)"
-            )
+            assert (
+                pattern not in content
+            ), f"frontend/api_client.py must NOT contain '{pattern}' (fatal_implications #9)"

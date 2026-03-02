@@ -40,9 +40,7 @@ class PipelineConfigBuilder:
         self._speed_threshold: float | None = None
         self._top_k: int | None = None
 
-    def add_node(
-        self, node_type: str, modules: list[ModuleConfig] | None = None
-    ) -> PipelineConfigBuilder:
+    def add_node(self, node_type: str, modules: list[ModuleConfig] | None = None) -> PipelineConfigBuilder:
         """노드를 추가한다.
 
         Args:
@@ -64,9 +62,7 @@ class PipelineConfigBuilder:
             self._node_configs[node_type].extend(modules)
         return self
 
-    def add_module(
-        self, node_type: str, module_config: ModuleConfig
-    ) -> PipelineConfigBuilder:
+    def add_module(self, node_type: str, module_config: ModuleConfig) -> PipelineConfigBuilder:
         """기존 노드에 모듈을 추가한다.
 
         Args:

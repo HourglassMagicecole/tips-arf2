@@ -306,9 +306,7 @@ class TestParseOptimizationResultWeakPoints:
         """WeakPoint.current_score가 기본 임계값(0.7) 미만이다."""
         result = adapter.parse_optimization_result(str(trial_result_dir))
         for wp in result.weak_points:
-            assert wp.current_score < 0.7, (
-                f"WeakPoint {wp.metric_name}: current_score={wp.current_score} >= 0.7"
-            )
+            assert wp.current_score < 0.7, f"WeakPoint {wp.metric_name}: current_score={wp.current_score} >= 0.7"
 
     def test_weak_point_target_score_field(
         self,
@@ -318,9 +316,9 @@ class TestParseOptimizationResultWeakPoints:
         """WeakPoint.target_score가 current_score보다 높다."""
         result = adapter.parse_optimization_result(str(trial_result_dir))
         for wp in result.weak_points:
-            assert wp.target_score >= wp.current_score, (
-                f"WeakPoint {wp.metric_name}: target={wp.target_score} < current={wp.current_score}"
-            )
+            assert (
+                wp.target_score >= wp.current_score
+            ), f"WeakPoint {wp.metric_name}: target={wp.target_score} < current={wp.current_score}"
 
 
 # ==============================================================================
@@ -353,9 +351,7 @@ class TestParseOptimizationResultErrors:
         trial_dir = tmp_path / "0"
         trial_dir.mkdir()
         # trial.json만 존재
-        (trial_dir / "trial.json").write_text(
-            json.dumps({"trial_id": 0, "status": "completed", "metrics": {}})
-        )
+        (trial_dir / "trial.json").write_text(json.dumps({"trial_id": 0, "status": "completed", "metrics": {}}))
 
         with pytest.raises(OptimizationError):
             adapter.parse_optimization_result(str(tmp_path))

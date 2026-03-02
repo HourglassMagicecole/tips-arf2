@@ -250,10 +250,7 @@ class AutoRAGAdapter:
                 "node_lines": [
                     {
                         "node_line_name": nl.node_line_name,
-                        "nodes": [
-                            self._node_config_to_dict(node)
-                            for node in nl.nodes
-                        ],
+                        "nodes": [self._node_config_to_dict(node) for node in nl.nodes],
                     }
                     for nl in config.node_lines
                 ],
@@ -347,9 +344,7 @@ class AutoRAGAdapter:
 
             # improvement_rate 계산 (최악 대비 최적)
             if len(trials) > 1:
-                worst_avg = min(
-                    sum(t.metrics.values()) / max(len(t.metrics), 1) for t in trials
-                )
+                worst_avg = min(sum(t.metrics.values()) / max(len(t.metrics), 1) for t in trials)
                 best_avg = sum(best_trial.metrics.values()) / max(len(best_trial.metrics), 1)
                 improvement_rate = ((best_avg - worst_avg) / max(worst_avg, 1e-9)) * 100
             else:
@@ -479,17 +474,13 @@ class AutoRAGAdapter:
                 "node_lines": [
                     {
                         "node_line_name": nl.node_line_name,
-                        "nodes": [
-                            self._node_config_to_dict(node) for node in nl.nodes
-                        ],
+                        "nodes": [self._node_config_to_dict(node) for node in nl.nodes],
                     }
                     for nl in config.node_lines
                 ],
             }
 
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".yaml", delete=False
-            ) as tmp:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as tmp:
                 yaml.dump(yaml_dict, tmp, default_flow_style=False)
                 yaml_path = tmp.name
 
@@ -521,9 +512,7 @@ class AutoRAGAdapter:
                     if isinstance(result.stderr, bytes)
                     else str(result.stderr)
                 )
-                raise RuntimeError(
-                    f"autorag evaluate 실패 (code={result.returncode}): {stderr_text[:500]}"
-                )
+                raise RuntimeError(f"autorag evaluate 실패 (code={result.returncode}): {stderr_text[:500]}")
 
             # 결과 파싱
             return self.parse_optimization_result(config.project_dir)
@@ -584,8 +573,7 @@ class AutoRAGAdapter:
                     else str(result.stderr)
                 )
                 raise RuntimeError(
-                    f"autorag extract_best_config 실패 (code={result.returncode}): "
-                    f"{stderr_text[:500]}"
+                    f"autorag extract_best_config 실패 (code={result.returncode}): " f"{stderr_text[:500]}"
                 )
 
             # 추출된 YAML을 S3에 업로드

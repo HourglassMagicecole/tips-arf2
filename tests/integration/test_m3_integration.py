@@ -313,9 +313,7 @@ class TestServicePipelineConfigIntegration:
                 ),
                 NodeSelection(
                     node_type="generator",
-                    modules=[
-                        ModuleSelection(module_type="openai_llm", parameters={"model": "gpt-4"})
-                    ],
+                    modules=[ModuleSelection(module_type="openai_llm", parameters={"model": "gpt-4"})],
                 ),
             ],
             metrics=["retrieval_f1", "bleu"],

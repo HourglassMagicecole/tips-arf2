@@ -62,9 +62,7 @@ class TestAC1PageFileExists:
             "import boto3",
         ]
         for pattern in forbidden_patterns:
-            assert pattern not in content, (
-                f"4_optimization.py must NOT contain '{pattern}' (fatal_implications #9)"
-            )
+            assert pattern not in content, f"4_optimization.py must NOT contain '{pattern}' (fatal_implications #9)"
 
 
 # ==============================================================================
@@ -105,9 +103,7 @@ class TestAC1SessionState:
         m3_content = m3_page.read_text()
         m3_state_writes = re.findall(r'st\.session_state\["(m1_[^"]+)"\]\s*=', m3_content)
         m3_state_writes += re.findall(r"st\.session_state\['(m1_[^']+)'\]\s*=", m3_content)
-        assert len(m3_state_writes) == 0, (
-            f"M3 페이지가 M1 session_state 키에 쓰기를 합니다: {m3_state_writes}"
-        )
+        assert len(m3_state_writes) == 0, f"M3 페이지가 M1 session_state 키에 쓰기를 합니다: {m3_state_writes}"
 
     def test_no_key_collision_with_m2_page(self) -> None:
         """[P0] M3 페이지 session_state 키가 M2 페이지와 충돌하지 않는다."""
@@ -118,9 +114,7 @@ class TestAC1SessionState:
         m3_content = m3_page.read_text()
         m3_state_writes = re.findall(r'st\.session_state\["(m2_[^"]+)"\]\s*=', m3_content)
         m3_state_writes += re.findall(r"st\.session_state\['(m2_[^']+)'\]\s*=", m3_content)
-        assert len(m3_state_writes) == 0, (
-            f"M3 페이지가 M2 session_state 키에 쓰기를 합니다: {m3_state_writes}"
-        )
+        assert len(m3_state_writes) == 0, f"M3 페이지가 M2 session_state 키에 쓰기를 합니다: {m3_state_writes}"
 
     def test_session_state_required_keys_defined(self) -> None:
         """[P0] 필수 session_state 키가 정의된다.
@@ -181,9 +175,7 @@ class TestAC1PipelineConfigForm:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "get_pipeline_registry" in content, (
-            "페이지에 get_pipeline_registry 호출이 없습니다"
-        )
+        assert "get_pipeline_registry" in content, "페이지에 get_pipeline_registry 호출이 없습니다"
 
     def test_page_has_node_selection_form(self) -> None:
         """[P0] 페이지에 노드별 모듈 선택 폼 관련 코드가 있다.
@@ -245,8 +237,7 @@ class TestAC1OptimizationStartAndProgress:
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
         has_progress = any(
-            kw in content
-            for kw in ["st.progress", "st.spinner", "get_optimization_status", "m3_optimization_status"]
+            kw in content for kw in ["st.progress", "st.spinner", "get_optimization_status", "m3_optimization_status"]
         )
         assert has_progress, "페이지에 진행 상태 표시 코드가 없습니다"
 
@@ -286,6 +277,4 @@ class TestAC1FrontendNoForbiddenImports:
         for py_file in py_files:
             content = Path(py_file).read_text()
             for pattern in forbidden_patterns:
-                assert pattern not in content, (
-                    f"{py_file} must NOT contain '{pattern}' (fatal_implications #9)"
-                )
+                assert pattern not in content, f"{py_file} must NOT contain '{pattern}' (fatal_implications #9)"

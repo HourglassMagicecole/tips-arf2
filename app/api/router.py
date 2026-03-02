@@ -9,6 +9,8 @@ from app.api.v1.experiments import router as experiments_router
 from app.api.v1.m1 import router as m1_router
 from app.api.v1.m2 import router as m2_router
 from app.api.v1.m3 import router as m3_router
+from app.api.v1.pipeline import router as pipeline_router
+from app.api.v1.settings import router as settings_router
 from app.api.v1.transfer import router as transfer_router
 
 v1_router = APIRouter()
@@ -35,9 +37,8 @@ v1_router.include_router(m2_router, prefix="/m2", tags=["m2"])
 # M3 모듈 라우터 (Story 4.2)
 v1_router.include_router(m3_router, prefix="/m3", tags=["m3"])
 
-# 후속 Story에서 각 모듈 라우터를 여기에 include한다:
-# from app.api.v1.pipeline import router as pipeline_router
-# from app.api.v1.settings import router as settings_router
-#
-# v1_router.include_router(pipeline_router, prefix="/pipeline", tags=["pipeline"])
-# v1_router.include_router(settings_router, prefix="/settings", tags=["settings"])
+# Pipeline 모듈 라우터 (Story 5.1)
+v1_router.include_router(pipeline_router, prefix="/pipeline", tags=["pipeline"])
+
+# Settings 라우터 (Story 5.1)
+v1_router.include_router(settings_router, prefix="/settings", tags=["settings"])

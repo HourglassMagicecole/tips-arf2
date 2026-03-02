@@ -81,9 +81,7 @@ def all_good_result() -> EvaluationResult:
 class TestIdentifyOptimizationTargets:
     """Task 4: identify_optimization_targets 단위 테스트."""
 
-    def test_returns_tuple(
-        self, analyzer: M3Analyzer, low_retrieval_result: EvaluationResult
-    ) -> None:
+    def test_returns_tuple(self, analyzer: M3Analyzer, low_retrieval_result: EvaluationResult) -> None:
         """(list[WeakPoint], list[SuggestedTestCase]) 튜플을 반환한다."""
         result = analyzer.identify_optimization_targets([low_retrieval_result])
         assert isinstance(result, tuple)
@@ -113,50 +111,36 @@ class TestIdentifyOptimizationTargets:
         assert weak_points == []
         assert suggestions == []
 
-    def test_all_good_returns_empty(
-        self, analyzer: M3Analyzer, all_good_result: EvaluationResult
-    ) -> None:
+    def test_all_good_returns_empty(self, analyzer: M3Analyzer, all_good_result: EvaluationResult) -> None:
         """모든 메트릭 양호 -> 빈 결과."""
         weak_points, suggestions = analyzer.identify_optimization_targets([all_good_result])
         assert weak_points == []
         assert suggestions == []
 
-    def test_custom_threshold_at_call(
-        self, analyzer: M3Analyzer, low_retrieval_result: EvaluationResult
-    ) -> None:
+    def test_custom_threshold_at_call(self, analyzer: M3Analyzer, low_retrieval_result: EvaluationResult) -> None:
         """호출 시 threshold 오버라이드."""
         # threshold=0.3이면 context_recall=0.3 경계값이므로 약점이 줄어야
-        weak_low, _ = analyzer.identify_optimization_targets(
-            [low_retrieval_result], threshold=0.3
-        )
-        weak_high, _ = analyzer.identify_optimization_targets(
-            [low_retrieval_result], threshold=0.9
-        )
+        weak_low, _ = analyzer.identify_optimization_targets([low_retrieval_result], threshold=0.3)
+        weak_high, _ = analyzer.identify_optimization_targets([low_retrieval_result], threshold=0.9)
         assert len(weak_high) >= len(weak_low)
 
 
 class TestSuggestedTestCasePriority:
     """Task 4: SuggestedTestCase priority 할당 검증."""
 
-    def test_high_priority_for_very_low(
-        self, analyzer: M3Analyzer, low_generation_result: EvaluationResult
-    ) -> None:
+    def test_high_priority_for_very_low(self, analyzer: M3Analyzer, low_generation_result: EvaluationResult) -> None:
         """0.3 미만 -> high priority."""
         _, suggestions = analyzer.identify_optimization_targets([low_generation_result])
         priorities = {s.priority for s in suggestions}
         assert "high" in priorities
 
-    def test_medium_priority(
-        self, analyzer: M3Analyzer, low_generation_result: EvaluationResult
-    ) -> None:
+    def test_medium_priority(self, analyzer: M3Analyzer, low_generation_result: EvaluationResult) -> None:
         """0.3~0.5 -> medium priority."""
         _, suggestions = analyzer.identify_optimization_targets([low_generation_result])
         priorities = {s.priority for s in suggestions}
         assert "medium" in priorities
 
-    def test_suggested_fields_present(
-        self, analyzer: M3Analyzer, low_retrieval_result: EvaluationResult
-    ) -> None:
+    def test_suggested_fields_present(self, analyzer: M3Analyzer, low_retrieval_result: EvaluationResult) -> None:
         """SuggestedTestCase가 필수 필드를 갖는다."""
         _, suggestions = analyzer.identify_optimization_targets([low_retrieval_result])
         assert len(suggestions) > 0

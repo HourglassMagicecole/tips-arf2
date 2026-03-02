@@ -148,9 +148,7 @@ class TestM3ServiceCreatePipelineConfig:
         from modules.m3.schemas import ModuleSelection, NodeSelection, PipelineConfigRequest
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,
@@ -185,9 +183,7 @@ class TestM3ServiceCreatePipelineConfig:
         from modules.m3.schemas import ModuleSelection, NodeSelection, PipelineConfigRequest
         from modules.m3.service import M3Service
 
-        mock_autorag_adapter.create_optimization_yaml.return_value = (
-            "optimization/test/config.yaml"
-        )
+        mock_autorag_adapter.create_optimization_yaml.return_value = "optimization/test/config.yaml"
 
         service = M3Service(
             autorag_adapter=mock_autorag_adapter,

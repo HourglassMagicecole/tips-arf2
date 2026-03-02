@@ -296,9 +296,7 @@ class TestAC2PostFeedbackEndpoint:
         payload = {
             "optimization_run_id": str(opt_run_id),
             "weak_points": [wp.model_dump(mode="json") for wp in sample_weak_points],
-            "suggested_testcases": [
-                stc.model_dump(mode="json") for stc in sample_suggested_testcases
-            ],
+            "suggested_testcases": [stc.model_dump(mode="json") for stc in sample_suggested_testcases],
         }
         resp = client.post("/api/v1/transfer/feedback", json=payload)
         assert resp.status_code == 200
@@ -456,19 +454,9 @@ class TestAC2FeedbackEndpointRouting:
         """POST /feedback 엔드포인트가 transfer 라우터에 등록되어 있다."""
         from app.api.v1.transfer import router
 
-        routes = [
-            (r.path, list(r.methods))
-            for r in router.routes
-            if hasattr(r, "methods")
-        ]
-        feedback_routes = [
-            (path, methods)
-            for path, methods in routes
-            if "feedback" in path and "POST" in methods
-        ]
-        assert len(feedback_routes) > 0, (
-            "POST /feedback 엔드포인트가 transfer 라우터에 없음"
-        )
+        routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
+        feedback_routes = [(path, methods) for path, methods in routes if "feedback" in path and "POST" in methods]
+        assert len(feedback_routes) > 0, "POST /feedback 엔드포인트가 transfer 라우터에 없음"
 
     def test_feedback_endpoint_in_v1_router(self):
         """POST /transfer/feedback 엔드포인트가 v1_router에 등록되어 있다."""
@@ -476,6 +464,4 @@ class TestAC2FeedbackEndpointRouting:
 
         route_paths = [r.path for r in v1_router.routes]
         feedback_routes = [p for p in route_paths if "transfer" in p and "feedback" in p]
-        assert len(feedback_routes) > 0, (
-            "POST /transfer/feedback가 v1_router에 등록되지 않음"
-        )
+        assert len(feedback_routes) > 0, "POST /transfer/feedback가 v1_router에 등록되지 않음"

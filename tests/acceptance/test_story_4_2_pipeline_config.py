@@ -70,27 +70,19 @@ def configured_builder() -> PipelineConfigBuilder:
 class TestPipelineConfigBuilderBasicFlow:
     """AC-1 시나리오 2: 기본 빌드 흐름 검증."""
 
-    def test_build_returns_optimization_yaml_config(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_returns_optimization_yaml_config(self, configured_builder: PipelineConfigBuilder) -> None:
         """build()는 OptimizationYAMLConfig 타입을 반환한다."""
         config = configured_builder.build()
         assert isinstance(config, OptimizationYAMLConfig)
 
-    def test_build_contains_configured_node(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_contains_configured_node(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 설정된 노드가 포함된다."""
         config = configured_builder.build()
         assert len(config.node_lines) >= 1
-        node_types = [
-            nl.nodes[0].node_type for nl in config.node_lines if nl.nodes
-        ]
+        node_types = [nl.nodes[0].node_type for nl in config.node_lines if nl.nodes]
         assert "retrieval" in node_types
 
-    def test_build_contains_configured_modules(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_contains_configured_modules(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 설정된 모듈이 포함된다."""
         config = configured_builder.build()
         # retrieval 노드 라인 찾기
@@ -104,9 +96,7 @@ class TestPipelineConfigBuilderBasicFlow:
         assert "bm25" in module_types
         assert "vectordb" in module_types
 
-    def test_build_contains_configured_metrics(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_contains_configured_metrics(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과의 strategy.metrics에 설정된 지표가 포함된다."""
         config = configured_builder.build()
         for nl in config.node_lines:
@@ -114,23 +104,17 @@ class TestPipelineConfigBuilderBasicFlow:
                 assert "retrieval_f1" in node.strategy.metrics
                 assert "meteor" in node.strategy.metrics
 
-    def test_build_contains_project_dir(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 project_dir가 설정된다."""
         config = configured_builder.build()
         assert config.project_dir == "/tmp/test-project"
 
-    def test_build_contains_qa_data_path(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_contains_qa_data_path(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 qa_data_path가 설정된다."""
         config = configured_builder.build()
         assert config.qa_data_path == "s3://bucket/qa.parquet"
 
-    def test_build_contains_corpus_data_path(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_contains_corpus_data_path(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 corpus_data_path가 설정된다."""
         config = configured_builder.build()
         assert config.corpus_data_path == "s3://bucket/corpus.parquet"
@@ -151,9 +135,7 @@ class TestPipelineConfigBuilderAddNode:
         # 빌더 패턴: self 반환
         assert result is builder
 
-    def test_add_node_invalid_type_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_add_node_invalid_type_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """무효한 노드 타입 추가 시 OptimizationError가 발생한다."""
         with pytest.raises(OptimizationError) as exc_info:
             builder.add_node("nonexistent_node")
@@ -185,9 +167,7 @@ class TestPipelineConfigBuilderAddModule:
         )
         assert result is builder
 
-    def test_add_module_invalid_module_type_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_add_module_invalid_module_type_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """무효한 module_type 추가 시 OptimizationError가 발생한다."""
         builder.add_node("retrieval")
         with pytest.raises(OptimizationError) as exc_info:
@@ -197,9 +177,7 @@ class TestPipelineConfigBuilderAddModule:
             )
         assert exc_info.value.error_code == "INVALID_MODULE_TYPE"
 
-    def test_add_module_to_nonexistent_node_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_add_module_to_nonexistent_node_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """등록되지 않은 노드에 모듈 추가 시 OptimizationError(NODE_NOT_CONFIGURED)가 발생한다."""
         with pytest.raises(OptimizationError) as exc_info:
             builder.add_module(
@@ -223,17 +201,13 @@ class TestPipelineConfigBuilderSetMetrics:
         result = builder.set_metrics(["retrieval_f1", "meteor"])
         assert result is builder
 
-    def test_set_metrics_empty_list_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_set_metrics_empty_list_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """빈 지표 목록 설정 시 OptimizationError가 발생한다."""
         with pytest.raises(OptimizationError) as exc_info:
             builder.set_metrics([])
         assert exc_info.value.error_code == "NO_METRICS_SELECTED"
 
-    def test_set_metrics_invalid_metric_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_set_metrics_invalid_metric_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """무효한 지표 포함 시 OptimizationError가 발생한다."""
         with pytest.raises(OptimizationError) as exc_info:
             builder.set_metrics(["retrieval_f1", "nonexistent_metric"])
@@ -249,9 +223,7 @@ class TestPipelineConfigBuilderSetMetrics:
 class TestPipelineConfigBuilderProjectConfig:
     """AC-1 시나리오 2: 프로젝트 설정 반영 검증."""
 
-    def test_set_project_config_reflected_in_build(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_set_project_config_reflected_in_build(self, builder: PipelineConfigBuilder) -> None:
         """set_project_config로 설정한 값이 build 결과에 반영된다."""
         builder.add_node("retrieval")
         builder.add_module(
@@ -279,9 +251,7 @@ class TestPipelineConfigBuilderProjectConfig:
 class TestPipelineConfigBuilderBuildErrors:
     """AC-1, AC-2: build() 전제 조건 미충족 시 에러."""
 
-    def test_build_without_nodes_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_without_nodes_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """노드 없이 build() 호출 시 OptimizationError가 발생한다."""
         builder.set_metrics(["retrieval_f1"])
         builder.set_project_config(
@@ -292,9 +262,7 @@ class TestPipelineConfigBuilderBuildErrors:
         with pytest.raises(OptimizationError):
             builder.build()
 
-    def test_build_without_metrics_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_without_metrics_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """지표 없이 build() 호출 시 OptimizationError가 발생한다."""
         builder.add_node("retrieval")
         builder.add_module(
@@ -309,9 +277,7 @@ class TestPipelineConfigBuilderBuildErrors:
         with pytest.raises(OptimizationError):
             builder.build()
 
-    def test_build_without_project_dir_raises_error(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_build_without_project_dir_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """project_dir 미설정 시 build() 호출하면 OptimizationError가 발생한다."""
         builder.add_node("retrieval")
         builder.add_module(
@@ -332,9 +298,7 @@ class TestPipelineConfigBuilderBuildErrors:
 class TestPipelineConfigBuilderHyperparameters:
     """AC-1 시나리오 3: 하이퍼파라미터 범위 설정."""
 
-    def test_parameter_list_preserved_in_build(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_parameter_list_preserved_in_build(self, configured_builder: PipelineConfigBuilder) -> None:
         """parameters={"top_k": [3, 5, 10]} 설정이 build 결과에 그대로 포함된다."""
         config = configured_builder.build()
         # retrieval 노드 라인에서 bm25 모듈 찾기
@@ -362,18 +326,14 @@ class TestPipelineConfigBuilderHyperparameters:
 class TestPipelineConfigBuilderNodeLineStructure:
     """AC-1 시나리오 2: node_lines 구조가 AutoRAG YAML 계층과 일치."""
 
-    def test_node_line_name_format(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_node_line_name_format(self, configured_builder: PipelineConfigBuilder) -> None:
         """node_line_name이 '{node_type}_line' 형식이다."""
         config = configured_builder.build()
         for nl in config.node_lines:
             # 형식 검증: "{node_type}_line"
             assert nl.node_line_name.endswith("_line")
 
-    def test_node_type_matches_line(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_node_type_matches_line(self, configured_builder: PipelineConfigBuilder) -> None:
         """nodes[0].node_type이 설정한 노드 타입과 일치한다."""
         config = configured_builder.build()
         for nl in config.node_lines:
@@ -381,9 +341,7 @@ class TestPipelineConfigBuilderNodeLineStructure:
             expected_type = nl.node_line_name.replace("_line", "")
             assert nl.nodes[0].node_type == expected_type
 
-    def test_strategy_metrics_in_each_node(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_strategy_metrics_in_each_node(self, configured_builder: PipelineConfigBuilder) -> None:
         """각 노드의 strategy.metrics에 설정한 지표가 포함된다."""
         config = configured_builder.build()
         for nl in config.node_lines:
@@ -391,9 +349,7 @@ class TestPipelineConfigBuilderNodeLineStructure:
                 assert "retrieval_f1" in node.strategy.metrics
                 assert "meteor" in node.strategy.metrics
 
-    def test_modules_in_node(
-        self, configured_builder: PipelineConfigBuilder
-    ) -> None:
+    def test_modules_in_node(self, configured_builder: PipelineConfigBuilder) -> None:
         """노드의 modules에 추가한 모듈이 포함된다."""
         config = configured_builder.build()
         retrieval_line = None
@@ -456,9 +412,7 @@ class TestPipelineConfigBuilderStrategyOptions:
             for node in nl.nodes:
                 assert node.top_k == 20
 
-    def test_strategy_options_chaining(
-        self, builder: PipelineConfigBuilder
-    ) -> None:
+    def test_strategy_options_chaining(self, builder: PipelineConfigBuilder) -> None:
         """set_strategy_options는 빌더 패턴(self 반환)을 지원한다."""
         result = builder.set_strategy_options(speed_threshold=5.0, top_k=10)
         assert result is builder

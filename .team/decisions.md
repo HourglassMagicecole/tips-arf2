@@ -2304,3 +2304,147 @@
 - **최종 수치**: 3,663 passed, 89% cov, TEA 88~93 (평균 91.5), 14/14 AC FULL
 - **완료 절차**: Step A-1(통합 41개) → Step A-2(미검증) → Step B(Smoke 9/9) → Step C(추적성 14/14 PASS) → Step D(회고 10건 액션)
 - **다음**: Epic 5 시작 게이트 → 회고 액션 아이템 반영 → Story 5.1 착수
+
+---
+
+## 2026-03-02 (Epic 5)
+
+### Epic 5 시작 게이트 — 2026-03-02
+- **실행 모드**: Epic 자동
+- **이전 회고**: Epic 4 회고 (10건 액션 아이템)
+- **반영 판정 10/10건**:
+  - AI-P1(Canvas 사전 설계): Story 5.1 Step 1 SM 조사에 포함
+  - AI-P2(Agent 분리): 기존 프로세스 유지
+  - AI-P3(커버리지 리팩토링 별도 Step): Story 5.1 Step 2 전 Dev에게 명시 위임
+  - AI-T1(task 로직 분리): AI-P3과 연동
+  - AI-T2(외부 실환경 검증 4회 이월): Epic 5 완료 단계에서 시도
+  - AI-T3(pipeline_run_id FK): Story 5.1 AC-1에서 해소
+  - AI-C1(Canvas API 조사): AI-P1과 동일
+  - AI-C2(TEA 90+): Celery Story 하락 주의
+  - AI-C3(커버리지 89% 유지): AI-P3/AI-T1 선행
+  - AI-C4(Transfer API 통합 검증): Epic 5 Step A-1
+- **P0 범위**: Story 5.1 단 1개 (5.2~5.3은 P1)
+- **다음**: Story 5.1 Step 1 (SM 스토리 파일 생성)
+
+### Story 5.1 Step 1 — SM 스토리 파일 생성 + 폴백 리뷰
+- **SM 산출물**: `_bmad-output/stories/5.1.md` (525줄, AC 6건, Task 12건)
+  - AC-1: pipeline_runs ORM + Alembic
+  - AC-2: POST /trigger + Celery Canvas chain
+  - AC-3: 이벤트 기반 chain 자동 전환
+  - AC-4: GET /status API
+  - AC-5: 메인 대시보드 (1_dashboard.py)
+  - AC-6: 설정 페이지 (5_settings.py)
+- **Celery Canvas 조사**: chain 에러 전파, link_error 콜백, S3 경로 전달 패턴 조사 완료 (AI-P1/AI-C1)
+- **사전 리팩토링**: Task 4로 pipeline_tasks.py 래퍼 task 생성 전략 포함 (AI-P3/AI-T1)
+- **pipeline_run_id FK**: AC-1에서 experiment_id FK 설계 (AI-T3)
+- **폴백 리뷰**: Approved with Comments (78/100) — Codex 인증 만료로 내부 에이전트 수행
+  - H-1: link_error 시그니처 주의 → Dev Notes에 주석 추가
+  - H-2: 예상 완료 시간 AC 누락 → AC-4에 estimated_completion_at 추가
+  - M-1: 의존성 방향 → 지연 import 주의사항 Dev Notes 추가
+  - M-2: 폴링 루프 종료 조건 → 비블로킹
+  - L-1: PipelineTriggerRequest vs PipelineConfig 역할 구분 명시
+  - L-2: Settings API 런타임 제한 명시
+  - I-1: test_settings.py 누락 → Task 9.4로 추가
+- **리더 판정**: Approved (H-1/H-2 스토리 반영 완료, 나머지 비블로킹)
+
+### Story 5.1 Step 1.5 — TEA ATDD 인수 테스트 생성
+- **TEA 산출물**: 인수 테스트 4파일, 82개 테스트, 1,568줄
+  - `test_story_5_1_pipeline_model.py` (365줄, 25 tests) — AC-1, DI 배선, 기존 스키마 유지
+  - `test_story_5_1_pipeline_chain.py` (529줄, 26 tests) — AC-2, AC-3, Celery chain/에러 콜백
+  - `test_story_5_1_pipeline_api.py` (301줄, 13 tests) — AC-4, API, 라우터 등록
+  - `test_story_5_1_dashboard_settings.py` (373줄, 18 tests) — AC-5, AC-6, ApiClient, Settings
+- **린트**: 통과, **RED 상태**: 82개 수집, ImportError로 정상 실패
+- **다음**: Step 2 (Dev 구현)
+
+### Story 5.1 Step 2 — Dev 구현
+- **Dev 산출물**: 신규 8파일, 수정 5파일
+  - `core/models/pipeline_run.py` — PipelineRunRecord ORM (AC-1)
+  - `core/schemas/pipeline.py` — PipelineTriggerRequest/Response, PipelineStatusResponse 추가 (AC-1)
+  - `modules/pipeline/service.py` — PipelineService (AC-2, AC-3)
+  - `core/tasks/pipeline_tasks.py` — Celery Canvas chain tasks (AC-2, AC-3)
+  - `app/api/v1/pipeline.py` — POST /trigger, GET /status, GET /runs (AC-4)
+  - `app/api/v1/settings.py` — GET/PUT /settings (AC-6)
+  - `frontend/pages/1_dashboard.py` — 대시보드 (AC-5)
+  - `frontend/pages/5_settings.py` — 설정 (AC-6)
+  - `app/api/router.py` — pipeline, settings 라우터 등록
+  - `frontend/api_client.py` — PipelineApiClient, SettingsApiClient 추가
+- **테스트**: 3726 passed, 1 failed, 85.60% cov
+- **인수 테스트**: 81/82 통과 (1건 UUID str 표현 한계 — 코드 결함 아님, TEA 검토 대상)
+- **아키텍처**: 어댑터 패턴, 단방향 의존성, Celery Canvas chain, APIResponse, ARFBaseError 준수
+- **리더 Spot Check**: 통과 — 1건 실패는 비블로킹 (인수 테스트 assertion 방식 문제)
+
+### Story 5.1 Step 2.5 — TEA 테스트 품질 검토
+- **TEA 점수**: 88/100 (A), Approve with Comments
+- **인수 테스트**: 82/82 통과 (UUID assertion → isinstance(col.type, Uuid) 수정 후 전체 통과)
+- **AC 커버리지**: 6/6 전체 커버
+- **아키텍처 준수**: 어댑터 패턴, 의존성 방향, Mock 규칙, APIResponse 모두 확인
+- **P0**: 없음
+- **P1**: (1) 별도 단위 테스트 파일 미생성 — 인수 테스트가 커버, 커버리지 85.60% 충족 (2) pipeline_tasks.py 커버리지 13% — Worker 비동기 코드 특성
+- **P2**: Celery chain 통합 테스트 부재, Settings 상태 격리, UI 테스트 부재
+- **리더 판정**: 통과 — P1 비블로킹, 코드 리뷰 참고 사항으로 기록
+
+### Story 5.1 Step 3 — 코드 리뷰 (폴백)
+- **판정**: Changes Requested (Critical 2건, Important 4건)
+- **이슈 1 (C, 수용)**: M1/M2/M3 Service 미호출 — 하드코딩 제거, 실제 서비스 호출 추가
+- **이슈 2 (C, 수용)**: link_error → chain.on_error() 패턴 변경
+- **이슈 3 (I, 수용)**: _init_pipeline_worker_deps() lazy singleton 패턴
+- **이슈 4 (I, 수용)**: pipeline_on_error errback 시그니처 표준화
+- **이슈 5 (I, 수용)**: conftest.py 전역 raise_server_exceptions=False 원복
+- **이슈 6 (I, 비블로킹)**: M1 완료 시 status 미갱신 — current_stage로 추적 가능
+- **수정 배치**: Dev A (이슈 1+3+4: pipeline_tasks.py) / Dev B (이슈 2: service.py + 이슈 5: conftest.py) 병렬
+
+### Story 5.1 Step 4 — 코드 리뷰 수정
+- **Dev A**: 이슈 1(Service 호출)+3(lazy singleton)+4(errback 시그니처) → pipeline_tasks.py 수정 완료
+- **Dev B**: 이슈 2(chain error_callback)+5(conftest 원복) → service.py + conftest.py 수정 완료
+- **수정 후 테스트**: 3793 passed, 82/82 인수, 84.68% cov, 린트 통과
+- **리더 판정**: Approved — 5건 수정 모두 완료, 기존 regression 없음
+- **Story 5.1 완료**
+
+### Epic 5 완료 절차
+#### Step A-1: 내부 모듈 통합 테스트
+- **TEA 산출물**: `tests/integration/test_pipeline_integration.py` — 65개 테스트, 전체 통과
+- **카테고리**: Service↔DB 13, Chain dispatch 5, API↔Service 7, Chain 구성 11, DI 배선 7, Settings 5, 상태 추론 5, 에러 전파 3, 마스킹 3, 스키마 6
+- **커버리지**: 85.19%, Mock 규칙 준수 (autospec=True)
+
+#### Step A-2: 외부 서비스 통합 검증
+- Celery task 등록 5/5 확인, Chain 구성 OK (M1→M2→M3→finalize)
+- PipelineService import + 메서드 5개 확인
+- **외부 서비스**: AutoRAG, S3, LLM API 환경 미설정 → **"미검증"**
+
+#### Step B: 실환경 Smoke 검증
+- FastAPI 앱 기동: PASS (44개 라우트)
+- Pipeline 라우트 3개 + Settings 라우트 2개: PASS
+- ORM PipelineRunRecord (16 컬럼): PASS
+- Pydantic 스키마 3개: PASS
+- Celery task 5개 + Chain 구성: PASS
+- Frontend 파일 3개: PASS
+- **외부 서비스 연동**: 미검증 (환경 미설정)
+- **전체 결과**: 8/8 PASS (외부 서비스 제외)
+
+#### Step C: 추적성 매핑
+- **매핑 완전성**: 6/6 AC **FULL**
+- AC-1: ORM 모델 13컬럼, DI 배선, Service↔Record 연동
+- AC-2: API 엔드포인트+Service+스키마+Chain dispatch (에러 경로 포함)
+- AC-3: Chain 순서, link_error, task 등록/라우팅/시그니처, 상태 전환
+- AC-4: Status/Runs API, progress 범위, 상태 추론 로직
+- AC-5: PipelineApiClient 메서드/DI, 대시보드 파일 존재
+- AC-6: SettingsApiClient, 마스킹, 라우터 등록, 설정 파일 존재
+
+#### Step D: 회고
+- **보고서**: `.team/reports/retros/epic_5.md`
+- **정량 지표**: 3,793 passed, 84.68% cov, TEA 88/100, 코드 리뷰 1라운드, 6/6 AC FULL, 통합 65개, Smoke 8/8
+- **이전 회고 추적**: Epic 4 10건 중 이행 6/부분 이행 1/미이행 2/이월 1
+  - 이행: AI-P1(Canvas 사전 설계), AI-P2(Agent 분리), AI-T3(pipeline_run_id FK), AI-C1(Canvas 조사), AI-C4(Transfer API 검증)
+  - 부분 이행: AI-P3(커버리지 리팩토링 — 계획은 반영했으나 실제 커버리지 하락)
+  - 미이행: AI-T1(task 로직 분리 — 3회 연속), AI-C2(TEA 90+ — 88점), AI-C3(89% 유지 — 84.68%)
+  - 이월: AI-T2(외부 실환경 검증 — 5회째)
+- **반복 패턴 5건**: Celery task 커버리지 하락(5회), TEA 88점 반복(3회), Service 하드코딩(신규), conftest 전역 변경(2회), 외부 실환경 미검증(5회)
+- **액션 아이템**: 리팩토링 권장 3건 (AI-R1 task 로직 분리, AI-R2 외부 실환경 환경 구축, AI-R3 conftest 보호) + P1 적용 3건 (AI-P1 Service 호출 확인, AI-P2 errback 시그니처, AI-P3 TEA 88점 한계 인정)
+- **판정**: P0 마일스톤 전체 완료. 기술 부채 해소는 P1 리팩토링 Sprint로 이월
+
+### Epic 5 완료 — 2026-03-02
+- **P0 마일스톤 전체 완료**: 29/29 Stories done
+- **최종 메트릭**: 3,793 passed, 84.68% cov (80% 기준 충족), 5/5 Epic FULL 추적성
+- **잔여 P1 Stories**: 7개 (2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3)
+- **주요 기술 부채**: Celery task 로직 분리 (High), 외부 실환경 검증 (Critical)
+- **다음 단계**: P1 Stories 구현 또는 리팩토링 Sprint (사용자 결정 대기)

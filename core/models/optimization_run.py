@@ -73,6 +73,5 @@ class OptimizationRunRecord(TimestampMixin, Base):
     def __repr__(self) -> str:
         """디버깅용 문자열 표현."""
         return (
-            f"<OptimizationRunRecord(id={self.id!r}, status={self.status!r}, "
-            f"total_trials={self.total_trials!r})>"
+            f"<OptimizationRunRecord(id={self.id!r}, status={self.status!r}, " f"total_trials={self.total_trials!r})>"
         )

@@ -99,9 +99,7 @@ class M3ReportService:
             completed_at=completed_at,
         )
 
-    def _parse_node_configs(
-        self, best_config: dict | None
-    ) -> list[NodeConfigDetail]:
+    def _parse_node_configs(self, best_config: dict | None) -> list[NodeConfigDetail]:
         """best_config JSONB에서 노드별 구조를 추출한다.
 
         두 가지 구조를 모두 처리한다:
@@ -135,9 +133,7 @@ class M3ReportService:
                 )
         return configs
 
-    def _parse_node_lines(
-        self, node_lines: list[dict]
-    ) -> list[NodeConfigDetail]:
+    def _parse_node_lines(self, node_lines: list[dict]) -> list[NodeConfigDetail]:
         """node_lines 배열에서 NodeConfigDetail 리스트를 추출한다."""
         configs = []
         for node_line in node_lines:
@@ -158,9 +154,7 @@ class M3ReportService:
                 continue
 
             module_type = first_module.get("module_type", "unknown")
-            parameters = {
-                k: v for k, v in first_module.items() if k != "module_type"
-            }
+            parameters = {k: v for k, v in first_module.items() if k != "module_type"}
             configs.append(
                 NodeConfigDetail(
                     node_type=node_type,
@@ -170,9 +164,7 @@ class M3ReportService:
             )
         return configs
 
-    def generate_yaml_bytes(
-        self, best_config: dict | None
-    ) -> bytes:
+    def generate_yaml_bytes(self, best_config: dict | None) -> bytes:
         """best_config를 YAML bytes로 직렬화한다.
 
         Args:

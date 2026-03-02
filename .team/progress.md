@@ -4,12 +4,12 @@
 | 항목 | 값 |
 |------|-----|
 | Phase | Phase 1 |
-| Epic | Epic 4 (M3 LLM/RAG 최적화 모듈) |
-| Story | Story 4.6 (약점 영역 M1 피드백 API) |
-| Step | Epic 4 완료 |
-| 실행 모드 | — (Epic 간 전환) |
-| 상태 | Epic 4 전체 완료 (6/6 P0, A-1~D 전부 PASS) |
-| 다음 액션 | Epic 4 완료 커밋 → Epic 5 시작 게이트 |
+| Epic | Epic 5 (통합 파이프라인 및 메인 대시보드) |
+| Story | Epic 완료 단계 |
+| Step | Step D (회고) 완료 |
+| 실행 모드 | Epic 자동 |
+| 상태 | Epic 5 완료 — P0 마일스톤 전체 완료 |
+| 다음 액션 | P1 Stories 또는 리팩토링 Sprint |
 | 최종 갱신 | 2026-03-02 |
 
 ---
@@ -337,3 +337,37 @@
 - [x] Step C: 추적성 매핑 (14/14 AC FULL, PASS) — 2026-03-02
 - [x] Step D: 회고 (10건 액션 아이템) — 2026-03-02
 - [x] **Epic 4 완료** — 2026-03-02
+
+### Epic 5: 통합 파이프라인 및 메인 대시보드 (1/1 P0 Stories 완료, Story 5.2~5.3은 P1)
+
+- Epic 5 시작 게이트 완료 — Epic 4 회고 액션 아이템 10건 반영 판정 완료, Epic 자동 모드 — 2026-03-02
+
+#### Story 5.1: 통합 파이프라인 오케스트레이션 (Celery Canvas M1→M2→M3)
+- [x] Step 1: SM 스토리 파일 생성 (AC 6건, Task 12건, 525줄) → 폴백 리뷰 Approved with Comments (78/100, H:2수정+M:2+L:2+I:1) → 리더 Approved — 2026-03-02
+- [x] Step 1.5: TEA ATDD 인수 테스트 생성 — 4파일 82개 테스트 (AC-1:25, AC-2+3:26, AC-4:13, AC-5+6:18), 1,568줄, 린트 통과, RED 확인 — 2026-03-02
+- [x] Step 2: Dev 구현 완료 — 신규 8파일+수정 5파일, 인수 81/82 (1건 UUID assertion 한계), 전체 3726 passed/1 failed, 85.60% cov, Spot Check 통과 — 2026-03-02
+- [x] Step 2.5: TEA 테스트 품질 검토 — 88/100 A, Approve with Comments, 82/82 인수 통과 (UUID 수정), AC 6/6, P0 없음, P1 비블로킹 2건 — 2026-03-02
+- [x] Step 3: 코드 리뷰 — CR (C:2, I:4), 5건 수용+1건 비블로킹 → Step 4 수정 — 2026-03-02
+- [x] Step 4: 수정 5건 병렬 완료 (Dev A: pipeline_tasks 3건, Dev B: service+conftest 2건) → 3793 passed, 84.68% cov → Approved — 2026-03-02
+- [x] **Story 5.1 완료 (done)** — 2026-03-02
+
+#### Epic 5 완료 단계
+- [x] Step A-1: 내부 모듈 통합 테스트 — TEA 생성 65개 (10카테고리), 85.19% cov — 2026-03-02
+- [x] Step A-2: 외부 서비스 통합 검증 — 미검증 (AutoRAG, S3, LLM API 환경 미설정, 5회째 이월) — 2026-03-02
+- [x] Step B: 실환경 Smoke 검증 — 8/8 PASS (외부 서비스 제외) — 2026-03-02
+- [x] Step C: 추적성 매핑 — TEA 매핑 PASS (6/6 AC FULL) — 2026-03-02
+- [x] Step D: 회고 — 보고서 작성 완료 (.team/reports/retros/epic_5.md), 액션 아이템: 리팩토링 3건 + P1 적용 3건 — 2026-03-02
+- [x] **Epic 5 완료 — P0 마일스톤 전체 완료** — 2026-03-02
+
+---
+
+## P0 마일스톤 최종 요약 (2026-03-02)
+
+| 항목 | 값 |
+|------|-----|
+| 총 P0 Stories | 29/29 완료 (100%) |
+| 총 테스트 수 | 3,793 passed |
+| 최종 커버리지 | 84.68% (기준 80% 충족) |
+| AC 추적성 | 5/5 Epic 전체 FULL (100%) |
+| P1 잔여 Stories | 7개 (2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
+| 주요 기술 부채 | Celery task 로직 분리 (High), 외부 실환경 검증 (Critical) |

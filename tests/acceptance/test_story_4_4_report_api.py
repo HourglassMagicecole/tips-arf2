@@ -33,42 +33,25 @@ class TestReportAPIEndpointRoutes:
         """GET /optimization/{optimization_run_id}/report 엔드포인트가 등록되어 있다."""
         from app.api.v1.m3 import router
 
-        routes = [
-            (r.path, list(r.methods))
-            for r in router.routes
-            if hasattr(r, "methods")
-        ]
+        routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
         report_routes = [
             (path, methods)
             for path, methods in routes
-            if "report" in path
-            and "{optimization_run_id}" in path
-            and "GET" in methods
-            and "download" not in path
+            if "report" in path and "{optimization_run_id}" in path and "GET" in methods and "download" not in path
         ]
-        assert len(report_routes) > 0, (
-            "GET /optimization/{id}/report 엔드포인트가 없음"
-        )
+        assert len(report_routes) > 0, "GET /optimization/{id}/report 엔드포인트가 없음"
 
     def test_download_endpoint_registered(self) -> None:
         """GET /optimization/{optimization_run_id}/report/download 엔드포인트가 등록되어 있다."""
         from app.api.v1.m3 import router
 
-        routes = [
-            (r.path, list(r.methods))
-            for r in router.routes
-            if hasattr(r, "methods")
-        ]
+        routes = [(r.path, list(r.methods)) for r in router.routes if hasattr(r, "methods")]
         download_routes = [
             (path, methods)
             for path, methods in routes
-            if "report/download" in path
-            and "{optimization_run_id}" in path
-            and "GET" in methods
+            if "report/download" in path and "{optimization_run_id}" in path and "GET" in methods
         ]
-        assert len(download_routes) > 0, (
-            "GET /optimization/{id}/report/download 엔드포인트가 없음"
-        )
+        assert len(download_routes) > 0, "GET /optimization/{id}/report/download 엔드포인트가 없음"
 
     def test_report_endpoints_in_v1_router(self) -> None:
         """리포트 엔드포인트가 v1_router에 등록되어 있다."""
@@ -76,9 +59,7 @@ class TestReportAPIEndpointRoutes:
 
         route_paths = [r.path for r in v1_router.routes]
         report_routes = [p for p in route_paths if "/m3/optimization" in p and "report" in p]
-        assert len(report_routes) > 0, (
-            "리포트 라우트가 v1_router에 등록되지 않음"
-        )
+        assert len(report_routes) > 0, "리포트 라우트가 v1_router에 등록되지 않음"
 
 
 # ==============================================================================

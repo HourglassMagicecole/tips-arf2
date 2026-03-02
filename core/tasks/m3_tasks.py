@@ -72,9 +72,7 @@ async def _update_optimization_run(
     from core.models.optimization_run import OptimizationRunRecord
 
     async with session_factory() as session:
-        stmt = select(OptimizationRunRecord).where(
-            OptimizationRunRecord.id == UUID(optimization_run_id)
-        )
+        stmt = select(OptimizationRunRecord).where(OptimizationRunRecord.id == UUID(optimization_run_id))
         result = await session.execute(stmt)
         record = result.scalar_one()
 
@@ -178,11 +176,7 @@ class _M3TaskBase(celery_app.Task):
                 )
                 return
             deps = _init_m3_worker_deps()
-            asyncio.run(
-                _update_optimization_run(
-                    deps["session_factory"], optimization_run_id, status="failed"
-                )
-            )
+            asyncio.run(_update_optimization_run(deps["session_factory"], optimization_run_id, status="failed"))
         except Exception:
             logger.warning(
                 "on_failure_status_update_failed",
@@ -230,11 +224,7 @@ def run_optimization(
         meta={"step": "initializing", "completed": 0, "total": 5},
     )
     try:
-        result = asyncio.run(
-            _async_execute_optimization(
-                self, config_json, evaluation_run_id, experiment_id
-            )
-        )
+        result = asyncio.run(_async_execute_optimization(self, config_json, evaluation_run_id, experiment_id))
         return result
     except (ConnectionError, TimeoutError):
         logger.warning(
@@ -295,12 +285,8 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
     config_request = PipelineConfigRequest(**config_json)
 
     # 3. DB: OptimizationRunRecord 생성 (status="running")
-    optimization_run_id = await _create_optimization_run(
-        session_factory, experiment_id, evaluation_run_id
-    )
-    await _update_optimization_run(
-        session_factory, optimization_run_id, status="running"
-    )
+    optimization_run_id = await _create_optimization_run(session_factory, experiment_id, evaluation_run_id)
+    await _update_optimization_run(session_factory, optimization_run_id, status="running")
     # optimization_run_id를 task meta에 저장 (on_failure 보상에서 참조)
     task_self.update_state(
         state="PROGRESS",
@@ -333,12 +319,8 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
 
         # 5. 결과 S3 저장
         artifact_path = f"optimizations/{optimization_run_id}/result.json"
-        result_json = json.dumps(
-            result.model_dump(mode="json"), ensure_ascii=False
-        ).encode("utf-8")
-        storage_adapter.upload(
-            storage_adapter.default_bucket, artifact_path, result_json
-        )
+        result_json = json.dumps(result.model_dump(mode="json"), ensure_ascii=False).encode("utf-8")
+        storage_adapter.upload(storage_adapter.default_bucket, artifact_path, result_json)
         task_self.update_state(
             state="PROGRESS",
             meta={
@@ -375,9 +357,7 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
     except OptimizationError:
         # 도메인 에러: 상태 갱신 후 re-raise
         try:
-            await _update_optimization_run(
-                session_factory, optimization_run_id, status="failed"
-            )
+            await _update_optimization_run(session_factory, optimization_run_id, status="failed")
         except Exception:
             logger.warning("failed_to_update_run_status", optimization_run_id=optimization_run_id)
         raise
@@ -387,9 +367,7 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
         raise
     except Exception as e:
         try:
-            await _update_optimization_run(
-                session_factory, optimization_run_id, status="failed"
-            )
+            await _update_optimization_run(session_factory, optimization_run_id, status="failed")
         except Exception:
             logger.warning("failed_to_update_run_status", optimization_run_id=optimization_run_id)
         raise OptimizationError(

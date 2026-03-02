@@ -205,9 +205,7 @@ class TestAC3ParameterImpactChart:
 
         # 차트 데이터의 문자열 표현에 "retrieval"이 포함되는지 확인
         fig_str = str(fig.to_dict())
-        assert "retrieval" in fig_str.lower(), (
-            "차트에 노드 타입 'retrieval' 정보가 반영되지 않았습니다"
-        )
+        assert "retrieval" in fig_str.lower(), "차트에 노드 타입 'retrieval' 정보가 반영되지 않았습니다"
 
 
 # ==============================================================================
