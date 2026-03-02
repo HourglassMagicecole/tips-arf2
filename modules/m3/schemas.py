@@ -246,11 +246,17 @@ class TransferFeedbackRequest(BaseModel):
         optimization_run_id: 최적화 실행 ID (UUID)
         weak_points: 약점 목록 (빈 리스트 허용)
         suggested_testcases: 제안 테스트케이스 목록 (빈 리스트 허용)
+        experiment_id: 자동 생성 시 필요한 실험 ID (Optional, Story 5.2)
+        template_id: 자동 생성 시 사용할 템플릿 ID (Optional, Story 5.2)
+        seed_data_path: 자동 생성 시 사용할 시드 데이터 S3 경로 (Optional, Story 5.2)
     """
 
     optimization_run_id: UUID
     weak_points: list[WeakPoint] = Field(default_factory=list)
     suggested_testcases: list[SuggestedTestCase] = Field(default_factory=list)
+    experiment_id: UUID | None = None
+    template_id: UUID | None = None
+    seed_data_path: str | None = None
 
 
 class TransferFeedbackResponse(BaseModel):
@@ -263,9 +269,11 @@ class TransferFeedbackResponse(BaseModel):
         artifact_path: S3 저장 경로
         total_weak_points: 약점 개수
         total_suggestions: 제안 테스트케이스 개수
+        generation_task_id: 자동 생성 Celery task ID (None이면 미트리거, Story 5.2)
     """
 
     feedback_id: UUID
     artifact_path: str
     total_weak_points: int = Field(..., ge=0)
     total_suggestions: int = Field(..., ge=0)
+    generation_task_id: str | None = None

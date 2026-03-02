@@ -798,7 +798,8 @@ class TestErrorPropagationIntegration:
         # Pydantic validation error (nodes min_length=1)
         assert resp.status_code == 422
 
-    def test_transfer_feedback_service_error_response(self, m3_service, mock_storage):
+    @pytest.mark.asyncio
+    async def test_transfer_feedback_service_error_response(self, m3_service, mock_storage):
         """transfer_feedback wraps storage errors in OptimizationError."""
         mock_storage.upload.side_effect = RuntimeError("Connection refused")
 
@@ -808,7 +809,7 @@ class TestErrorPropagationIntegration:
             suggested_testcases=[],
         )
         with pytest.raises(OptimizationError, match="피드백 전달 실패"):
-            m3_service.transfer_feedback(request)
+            await m3_service.transfer_feedback(request)
 
 
 # ==============================================================================
@@ -846,7 +847,8 @@ class TestDIWiringIntegration:
 class TestTransferFeedbackDataIntegrity:
     """Verify data flows correctly through transfer_feedback chain."""
 
-    def test_feedback_data_serialized_to_storage(self, m3_service, mock_storage):
+    @pytest.mark.asyncio
+    async def test_feedback_data_serialized_to_storage(self, m3_service, mock_storage):
         """transfer_feedback serializes data and calls storage.upload."""
         opt_run_id = uuid4()
         wp = WeakPoint(
@@ -868,7 +870,7 @@ class TestTransferFeedbackDataIntegrity:
             weak_points=[wp],
             suggested_testcases=[stc],
         )
-        result = m3_service.transfer_feedback(request)
+        result = await m3_service.transfer_feedback(request)
 
         assert isinstance(result, TransferFeedbackResponse)
         assert result.total_weak_points == 1
@@ -881,14 +883,15 @@ class TestTransferFeedbackDataIntegrity:
         assert call_args[0][0] == "test-bucket"
         assert call_args[0][1] == f"feedback/{opt_run_id}.json"
 
-    def test_feedback_response_has_valid_uuid(self, m3_service, mock_storage):
+    @pytest.mark.asyncio
+    async def test_feedback_response_has_valid_uuid(self, m3_service, mock_storage):
         """transfer_feedback response contains valid feedback_id UUID."""
         request = TransferFeedbackRequest(
             optimization_run_id=uuid4(),
             weak_points=[],
             suggested_testcases=[],
         )
-        result = m3_service.transfer_feedback(request)
+        result = await m3_service.transfer_feedback(request)
 
         assert result.feedback_id is not None
         # UUID format check

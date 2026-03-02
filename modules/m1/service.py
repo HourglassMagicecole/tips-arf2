@@ -12,6 +12,7 @@ AutoRAG Data Creation 파이프라인을 통해 LLM 기반 합성 테스트케�
 
 from __future__ import annotations
 
+import json as _json
 import os
 import random
 import shutil
@@ -31,9 +32,12 @@ from core.middleware.performance import measure_time
 from core.models.experiment import Experiment
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.test_case import TestCase, TestSuite, ValidationStatus
+from modules.m1.feedback_mapper import FeedbackMapper
 from modules.m1.schemas import (
     BatchItemRequest,
     BatchResultResponse,
+    FeedbackGenerationRequest,
+    FeedbackGenerationResponse,
     GenerationRequest,
     GenerationResponse,
     TemplateResponse,
@@ -319,6 +323,136 @@ class M1Service:
         # 셔플하여 랜덤 분배
         random.shuffle(difficulties)
         return difficulties[:count]
+
+    async def generate_from_feedback(
+        self,
+        request: FeedbackGenerationRequest,
+    ) -> FeedbackGenerationResponse:
+        """피드백 기반 추가 테스트케이스를 생성한다.
+
+        1. FeedbackMapper로 WeakPoint/SuggestedTestCase → GenerationRequest 매핑
+        2. 각 GenerationRequest에 대해 self.generate_test_cases() 호출
+        3. 결과를 S3 저장 + DB 기록
+        4. FeedbackGenerationResponse 반환
+
+        generate_test_cases() 내부에서 LLM 비용 추적이 수행되므로
+        별도 비용 추적 코드를 두지 않는다.
+
+        빈 입력(weak_points + suggested_testcases 모두 빈 리스트)이면
+        빈 결과를 반환한다 (에러 아님).
+
+        Args:
+            request: 피드백 생성 요청.
+
+        Returns:
+            FeedbackGenerationResponse.
+
+        Raises:
+            DataGenerationError: 외부 서비스 실패, S3/DB 저장 실패 시
+                (FEEDBACK_GENERATION_FAILED).
+        """
+        try:
+            # 1. FeedbackMapper로 GenerationRequest 목록 생성
+            mapper = FeedbackMapper()
+            gen_requests = mapper.map_all(request)
+
+            # 빈 입력 → 빈 결과 (에러 아님)
+            if not gen_requests:
+                return FeedbackGenerationResponse(
+                    suite_id=uuid4(),
+                    artifact_path="",
+                    total_generated=0,
+                    generation_sources=[],
+                )
+
+            # 2. 각 GenerationRequest에 대해 generate_test_cases() 호출
+            #    generate_test_cases() 내부에서 LLM 비용 추적도 수행됨
+            all_test_cases: list[TestCase] = []
+            generation_sources: list[str] = []
+
+            for gen_req in gen_requests:
+                gen_response = await self.generate_test_cases(gen_req)
+                all_test_cases.extend(gen_response.test_cases)
+                generation_sources.append(
+                    f"{gen_req.domain}: {len(gen_response.test_cases)}건"
+                )
+
+            # 3. S3 저장 + DB 기록
+            suite_id = uuid4()
+            suite_name = f"feedback-{request.optimization_run_id}"
+            artifact_path = f"test-suites/{suite_id}.json"
+
+            # JSON 직렬화 (빈 리스트여도 저장)
+            suite_data = {
+                "id": str(suite_id),
+                "name": suite_name,
+                "test_cases": [tc.model_dump(mode="json") for tc in all_test_cases],
+                "total_generated": len(all_test_cases),
+            }
+            suite_json = _json.dumps(suite_data, ensure_ascii=False)
+
+            try:
+                self._storage_adapter.upload(
+                    self._storage_adapter.default_bucket,
+                    artifact_path,
+                    suite_json,
+                )
+            except Exception as e:
+                raise DataGenerationError(
+                    message=f"피드백 생성 결과 S3 저장 실패: {e}",
+                    error_code="FEEDBACK_GENERATION_FAILED",
+                    details={"original_error": str(e)},
+                ) from e
+
+            # DB에 TestSuiteRecord 저장
+            record = TestSuiteRecord(
+                id=suite_id,
+                experiment_id=request.experiment_id,
+                name=suite_name,
+                total_cases=len(all_test_cases),
+                artifact_path=artifact_path,
+            )
+            self._session.add(record)
+            try:
+                await self._session.commit()
+            except SQLAlchemyError as e:
+                # best-effort S3 보상 삭제
+                try:
+                    self._storage_adapter.delete(
+                        self._storage_adapter.default_bucket,
+                        artifact_path,
+                    )
+                except Exception:
+                    self._logger.warning("s3_cleanup_failed", artifact_path=artifact_path)
+                raise DataGenerationError(
+                    message=f"피드백 생성 DB 저장 실패: {e}",
+                    error_code="FEEDBACK_GENERATION_FAILED",
+                    details={"original_error": str(e)},
+                ) from e
+
+            self._logger.info(
+                "generate_from_feedback_complete",
+                suite_id=str(suite_id),
+                total_generated=len(all_test_cases),
+                sources=generation_sources,
+            )
+
+            # 4. 응답 반환
+            return FeedbackGenerationResponse(
+                suite_id=suite_id,
+                artifact_path=artifact_path,
+                total_generated=len(all_test_cases),
+                generation_sources=generation_sources,
+            )
+
+        except DataGenerationError:
+            raise  # 이미 도메인 예외 → 그대로 전파
+        except Exception as e:
+            raise DataGenerationError(
+                message=f"피드백 기반 생성 실패: {e}",
+                error_code="FEEDBACK_GENERATION_FAILED",
+                details={"original_error": str(e)},
+            ) from e
 
     async def transfer_to_m2(
         self,

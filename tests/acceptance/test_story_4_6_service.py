@@ -105,7 +105,8 @@ def sample_suggested_testcases() -> list[SuggestedTestCase]:
 class TestAC2ServiceNormalPath:
     """AC-2: M3Service.transfer_feedback() 정상 경로."""
 
-    def test_transfer_feedback_returns_response(
+    @pytest.mark.asyncio
+    async def test_transfer_feedback_returns_response(
         self,
         m3_service,
         sample_weak_points: list[WeakPoint],
@@ -123,14 +124,15 @@ class TestAC2ServiceNormalPath:
             weak_points=sample_weak_points,
             suggested_testcases=sample_suggested_testcases,
         )
-        result = m3_service.transfer_feedback(request)
+        result = await m3_service.transfer_feedback(request)
 
         assert isinstance(result, TransferFeedbackResponse)
         assert result.feedback_id is not None
         assert result.total_weak_points == 1
         assert result.total_suggestions == 1
 
-    def test_transfer_feedback_s3_path_format(
+    @pytest.mark.asyncio
+    async def test_transfer_feedback_s3_path_format(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -149,7 +151,7 @@ class TestAC2ServiceNormalPath:
             weak_points=sample_weak_points,
             suggested_testcases=sample_suggested_testcases,
         )
-        result = m3_service.transfer_feedback(request)
+        result = await m3_service.transfer_feedback(request)
 
         # S3 upload 호출 검증
         mock_storage_adapter.upload.assert_called_once()
@@ -161,7 +163,8 @@ class TestAC2ServiceNormalPath:
         assert key == expected_key
         assert result.artifact_path == expected_key
 
-    def test_transfer_feedback_s3_upload_data_contains_required_fields(
+    @pytest.mark.asyncio
+    async def test_transfer_feedback_s3_upload_data_contains_required_fields(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -182,7 +185,7 @@ class TestAC2ServiceNormalPath:
             weak_points=sample_weak_points,
             suggested_testcases=sample_suggested_testcases,
         )
-        m3_service.transfer_feedback(request)
+        await m3_service.transfer_feedback(request)
 
         call_args = mock_storage_adapter.upload.call_args[0]
         json_data = call_args[2]
@@ -198,7 +201,8 @@ class TestAC2ServiceNormalPath:
         assert len(parsed["weak_points"]) == 1
         assert len(parsed["suggested_testcases"]) == 1
 
-    def test_transfer_feedback_upload_called_once(
+    @pytest.mark.asyncio
+    async def test_transfer_feedback_upload_called_once(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -216,7 +220,7 @@ class TestAC2ServiceNormalPath:
             weak_points=sample_weak_points,
             suggested_testcases=sample_suggested_testcases,
         )
-        m3_service.transfer_feedback(request)
+        await m3_service.transfer_feedback(request)
         mock_storage_adapter.upload.assert_called_once()
 
 
@@ -229,7 +233,8 @@ class TestAC2ServiceNormalPath:
 class TestAC2ServiceEmptyListPath:
     """AC-2: weak_points=[], suggested_testcases=[]인 경우 정상 저장."""
 
-    def test_empty_lists_returns_response(
+    @pytest.mark.asyncio
+    async def test_empty_lists_returns_response(
         self,
         m3_service,
     ):
@@ -244,13 +249,14 @@ class TestAC2ServiceEmptyListPath:
             weak_points=[],
             suggested_testcases=[],
         )
-        result = m3_service.transfer_feedback(request)
+        result = await m3_service.transfer_feedback(request)
 
         assert isinstance(result, TransferFeedbackResponse)
         assert result.total_weak_points == 0
         assert result.total_suggestions == 0
 
-    def test_empty_lists_still_uploads_to_s3(
+    @pytest.mark.asyncio
+    async def test_empty_lists_still_uploads_to_s3(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -266,7 +272,7 @@ class TestAC2ServiceEmptyListPath:
             weak_points=[],
             suggested_testcases=[],
         )
-        m3_service.transfer_feedback(request)
+        await m3_service.transfer_feedback(request)
         mock_storage_adapter.upload.assert_called_once()
 
 
@@ -279,7 +285,8 @@ class TestAC2ServiceEmptyListPath:
 class TestAC2ServiceErrorPath:
     """AC-2: S3 에러 → OptimizationError(M3_TRANSFER_FEEDBACK_FAILED) 변환."""
 
-    def test_s3_error_raises_optimization_error(
+    @pytest.mark.asyncio
+    async def test_s3_error_raises_optimization_error(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -300,10 +307,11 @@ class TestAC2ServiceErrorPath:
             suggested_testcases=sample_suggested_testcases,
         )
         with pytest.raises(OptimizationError) as exc_info:
-            m3_service.transfer_feedback(request)
+            await m3_service.transfer_feedback(request)
         assert exc_info.value.error_code == "M3_TRANSFER_FEEDBACK_FAILED"
 
-    def test_s3_error_is_arfbaseerror_subclass(
+    @pytest.mark.asyncio
+    async def test_s3_error_is_arfbaseerror_subclass(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -322,9 +330,10 @@ class TestAC2ServiceErrorPath:
             suggested_testcases=[],
         )
         with pytest.raises(ARFBaseError):
-            m3_service.transfer_feedback(request)
+            await m3_service.transfer_feedback(request)
 
-    def test_optimization_error_preserves_details(
+    @pytest.mark.asyncio
+    async def test_optimization_error_preserves_details(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -343,10 +352,11 @@ class TestAC2ServiceErrorPath:
             suggested_testcases=[],
         )
         with pytest.raises(OptimizationError) as exc_info:
-            m3_service.transfer_feedback(request)
+            await m3_service.transfer_feedback(request)
         assert "original_error" in exc_info.value.details
 
-    def test_optimization_error_not_raised_for_storage_error(
+    @pytest.mark.asyncio
+    async def test_optimization_error_not_raised_for_storage_error(
         self,
         m3_service,
         mock_storage_adapter: MagicMock,
@@ -369,4 +379,4 @@ class TestAC2ServiceErrorPath:
             suggested_testcases=[],
         )
         with pytest.raises(OptimizationError):
-            m3_service.transfer_feedback(request)
+            await m3_service.transfer_feedback(request)

@@ -502,6 +502,9 @@ class TestAC2GetPipelineStatus:
         mock_record.started_at = None
         mock_record.completed_at = None
         mock_record.error_message = None
+        mock_record.retry_from_run_id = None
+        mock_record.retry_from_stage = None
+        mock_record.result_metadata = None
 
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = mock_record

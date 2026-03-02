@@ -38,14 +38,17 @@ class TestDIM3Factories:
         get_m3_analyzer.cache_clear()
 
     def test_get_m3_service_returns_correct_type(self) -> None:
-        """get_m3_service가 M3Service 인스턴스를 반환한다."""
+        """get_m3_service가 M3Service 인스턴스를 반환한다.
+
+        NOTE: get_m3_service()는 Story 5.2에서 @lru_cache를 제거함
+        (patch("modules.m3.service.M3Service") 호환을 위해 매 호출마다 새 인스턴스 생성).
+        """
         from app.dependencies import get_m3_service
 
         mock_autorag = create_autospec(AutoRAGAdapter, instance=True)
         mock_storage = create_autospec(StorageAdapter, instance=True)
         mock_analyzer = M3Analyzer()
 
-        get_m3_service.cache_clear()
         with (
             patch("app.dependencies.get_autorag_adapter", return_value=mock_autorag),
             patch("app.dependencies.get_storage_adapter", return_value=mock_storage),
@@ -53,4 +56,3 @@ class TestDIM3Factories:
         ):
             result = get_m3_service()
             assert isinstance(result, M3Service)
-        get_m3_service.cache_clear()

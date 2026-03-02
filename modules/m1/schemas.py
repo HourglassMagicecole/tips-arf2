@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
 from core.schemas.test_case import TestCase, TestType
 
 # =============================================================================
@@ -432,3 +433,49 @@ class TransferTestCasesResponse(BaseModel):
                 f"total_passed({self.total_passed}) + total_excluded({self.total_excluded})"
             )
         return self
+
+
+# =============================================================================
+# 피드백 기반 자동 생성 스키마 (Story 5.2)
+# =============================================================================
+
+
+class FeedbackGenerationRequest(BaseModel):
+    """피드백 기반 테스트케이스 생성 요청 스키마.
+
+    M3로부터 수신된 WeakPoint/SuggestedTestCase를 M1에서
+    자동으로 추가 테스트케이스를 생성하기 위한 요청.
+
+    Args:
+        optimization_run_id: 최적화 실행 ID (UUID, 필수).
+        weak_points: 약점 목록 (기본값 빈 리스트).
+        suggested_testcases: 제안 테스트케이스 목록 (기본값 빈 리스트).
+        experiment_id: 실험 ID (UUID, 필수).
+        template_id: 피드백 생성에 사용할 기본 템플릿 ID (UUID, 필수).
+        seed_data_path: 피드백 기반 생성에 사용할 시드 데이터 S3 경로 (str, 필수).
+        base_num_questions: priority별 조정 전 기본 생성 건수 (1~500, 기본값 20).
+    """
+
+    optimization_run_id: UUID
+    weak_points: list[WeakPoint] = Field(default_factory=list)
+    suggested_testcases: list[SuggestedTestCase] = Field(default_factory=list)
+    experiment_id: UUID
+    template_id: UUID
+    seed_data_path: str
+    base_num_questions: int = Field(default=20, ge=1, le=500)
+
+
+class FeedbackGenerationResponse(BaseModel):
+    """피드백 기반 테스트케이스 생성 응답 스키마.
+
+    Args:
+        suite_id: 생성된 TestSuite ID (UUID).
+        artifact_path: S3 저장 경로.
+        total_generated: 생성된 총 TestCase 건수.
+        generation_sources: 생성 소스별 요약 (예: "weak_point: retrieval (20건)").
+    """
+
+    suite_id: UUID
+    artifact_path: str
+    total_generated: int
+    generation_sources: list[str] = Field(default_factory=list)

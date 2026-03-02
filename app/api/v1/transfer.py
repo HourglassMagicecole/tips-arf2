@@ -116,7 +116,7 @@ async def transfer_feedback(
     Returns:
         APIResponse[TransferFeedbackResponse].
     """
-    result = m3_service.transfer_feedback(request)
+    result = await m3_service.transfer_feedback(request)
     return APIResponse(
         status="success",
         data=result,

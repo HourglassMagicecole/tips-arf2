@@ -503,21 +503,28 @@ class M3Service:
                 details={"config_id": config_id, "original_error": str(e)},
             ) from e
 
-    def transfer_feedback(
+    async def transfer_feedback(
         self,
         request: TransferFeedbackRequest,
     ) -> TransferFeedbackResponse:
-        """피드백 데이터를 S3에 저장하고 결과를 반환한다.
+        """피드백 데이터를 S3에 저장하고 자동 생성 task를 트리거한다.
 
         M3→M1 피드백 전달 (IOptimizeToSynth).
         약점(WeakPoint)과 제안 테스트케이스(SuggestedTestCase)를
         S3에 JSON으로 저장한다.
 
+        experiment_id, template_id, seed_data_path가 모두 제공되면
+        Celery task(run_feedback_generation)를 트리거하여 M1에서
+        자동으로 추가 테스트케이스를 생성한다.
+        task 트리거 실패 시에도 피드백 저장은 정상 완료 (에러 격리).
+
         Args:
-            request: TransferFeedbackRequest (optimization_run_id, weak_points, suggested_testcases)
+            request: TransferFeedbackRequest (optimization_run_id, weak_points,
+                suggested_testcases, experiment_id, template_id, seed_data_path)
 
         Returns:
-            TransferFeedbackResponse (feedback_id, artifact_path, total_weak_points, total_suggestions)
+            TransferFeedbackResponse (feedback_id, artifact_path, total_weak_points,
+                total_suggestions, generation_task_id)
 
         Raises:
             OptimizationError: S3 저장 실패 시 (error_code: M3_TRANSFER_FEEDBACK_FAILED)
@@ -546,11 +553,42 @@ class M3Service:
                 total_suggestions=len(request.suggested_testcases),
             )
 
+            # Celery task 트리거 (experiment_id + template_id + seed_data_path 필수)
+            generation_task_id: str | None = None
+            if (
+                request.experiment_id is not None
+                and request.template_id is not None
+                and request.seed_data_path is not None
+            ):
+                try:
+                    from core.tasks.m1_tasks import run_feedback_generation
+
+                    task_result = run_feedback_generation.delay(
+                        feedback_artifact_path=s3_key,
+                        experiment_id=str(request.experiment_id),
+                        template_id=str(request.template_id),
+                        seed_data_path=request.seed_data_path,
+                    )
+                    generation_task_id = task_result.id
+                    self._logger.info(
+                        "feedback_generation_task_triggered",
+                        task_id=generation_task_id,
+                        optimization_run_id=str(request.optimization_run_id),
+                    )
+                except Exception as e:
+                    # task 트리거 실패 시에도 피드백 저장은 성공 (에러 격리)
+                    self._logger.warning(
+                        "feedback_generation_task_trigger_failed",
+                        error=str(e),
+                        optimization_run_id=str(request.optimization_run_id),
+                    )
+
             return TransferFeedbackResponse(
                 feedback_id=feedback_id,
                 artifact_path=s3_key,
                 total_weak_points=len(request.weak_points),
                 total_suggestions=len(request.suggested_testcases),
+                generation_task_id=generation_task_id,
             )
 
         except OptimizationError:
