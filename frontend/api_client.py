@@ -279,6 +279,28 @@ class M3ApiClient(_BaseApiClient):
         """GET /api/v1/experiments — 실험 목록 조회."""
         return self._request("GET", "/api/v1/experiments")
 
+    # Story 4.7: YAML 기반 설정 관리
+
+    def export_config(self, request: dict) -> dict:
+        """POST /api/v1/m3/config/export — 설정 YAML 내보내기."""
+        return self._request("POST", "/api/v1/m3/config/export", json=request)
+
+    def import_config(self, request: dict) -> dict:
+        """POST /api/v1/m3/config/import — 설정 YAML 불러오기."""
+        return self._request("POST", "/api/v1/m3/config/import", json=request)
+
+    def save_config(self, config: dict) -> dict:
+        """POST /api/v1/m3/config/save — 설정 S3 저장."""
+        return self._request("POST", "/api/v1/m3/config/save", json=config)
+
+    def list_configs(self) -> dict:
+        """GET /api/v1/m3/config — 저장된 설정 목록 조회."""
+        return self._request("GET", "/api/v1/m3/config")
+
+    def load_config(self, config_id: str) -> dict:
+        """GET /api/v1/m3/config/{config_id} — 저장된 설정 로딩."""
+        return self._request("GET", f"/api/v1/m3/config/{config_id}")
+
 
 class PipelineApiClient(_BaseApiClient):
     """Pipeline 모듈 HTTP 클라이언트.

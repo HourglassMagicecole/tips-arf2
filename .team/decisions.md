@@ -2648,3 +2648,55 @@
 - **검증**: ruff PASS, 인수 57/57 PASS, 전체 4195 passed, 85.97% cov
 - **판정**: Approved (재리뷰 불필요 — M급 수용 2건, 원래 Approved with Comments)
 - **Story 3.9 완료** → 다음: Story 4.7
+
+### Story 4.7 Step 1 — SM 스토리 파일 생성 + 리뷰 — 2026-03-02
+- **SM**: Story 4.7 파일 생성 (AC 6건, Task 8건, FR-M3-004)
+- **리뷰**: 폴백 CR (H:2, M:3, L:2)
+- **H-1 수용**: AC-1 field_validator 제거 → 메트릭 검증은 서비스 레이어에서만 수행
+- **H-2 수용**: Task 6에 export→import 라운드트립 테스트 추가
+- **M-1 수용**: last_modified를 None으로 설정 (StorageAdapter 제약, P1 기술부채)
+- **M-2 수용**: AC-3 validation_warnings 대상을 노드/모듈로 한정, 메트릭은 AC-4 에러
+- **M-3 수용**: Task 3.5에 HTTPException(404) 변환 패턴 명시
+- **L-1, L-2**: 기록만 (AutoRAG 호환 검증, N+1 성능)
+- **SM 수정 완료** → 리더 Approved
+
+### Story 4.7 Step 1.5 — TEA ATDD 인수 테스트 생성 — 2026-03-02
+- **TEA**: 4파일 111개 인수 테스트 생성
+  - `test_story_4_7_schema.py`: 25개 (AC-1 스키마 필드, 경계값, 기본값)
+  - `test_story_4_7_service_api.py`: 29개 (AC-2~5 서비스+API)
+  - `test_story_4_7_ui.py`: 10개 (AC-6 Streamlit UI)
+  - `test_story_4_7_di_wiring.py`: 47개 (DI 배선 + ADR-003)
+- **RED**: 101 RED (ImportError) + 10 PASS (UI 순수 로직)
+- **린트**: ruff check PASS
+
+### Story 4.7 Step 2 — Dev 구현 완료 — 2026-03-02
+- **Dev**: Task 8/8 전부 완료. 수정 5파일 + 신규 3파일
+  - schemas.py: 7개 스키마 추가 (OptimizationConfigYAML + 6개 req/res)
+  - service.py: 5개 메서드 (export/import/save/list/load)
+  - m3.py: 5개 엔드포인트 추가
+  - api_client.py: M3ApiClient 5개 메서드 추가
+  - 4_optimization.py: 설정 관리 UI 섹션 추가
+  - 신규: test_m3_config_schemas.py(16), test_m3_config_service.py(16), test_api_m3_config.py(9)
+- **테스트**: 인수 111/111, 전체 4351 passed (4 기존 실패), 86.24% cov
+- **설계 결정**: APIResponse 반환, CONFIG_NOT_FOUND 전역 핸들러 404, 메트릭=INVALID_METRIC_NAMES 에러, 노드/모듈=warning
+- **Spot Check**: PASS
+
+### Story 4.7 Step 2.5 — TEA 테스트 품질 검토 — 2026-03-02
+- **TEA**: 93/100 A등급, PASS, P0 없음
+- **AC 매핑**: 6/6 FULL
+- **P2**: API Mock spec(비블로킹), UI 테스트 깊이(프로젝트 패턴 일관)
+- **판정**: 보완 불필요, Step 3 진입
+
+### Story 4.7 Step 3 — 코드 리뷰 결과 — 2026-03-02
+- **판정**: Approved with Comments (H:2, M:3, L:2, I:1)
+- **수용 5건**: H-1(APIResponse[T] 제네릭), H-2(dict→Pydantic 반환), M-1(bytes decode), M-3(Mock spec=), L-2(list_configs 로깅)
+- **거부 3건**: M-2(UI version/description — defaults 처리), L-1(node_selections 포맷 — P1 기술부채), I-1(UI 중복 — 개선 제안)
+- **수정 파일**: m3.py(H-1+H-2), service.py(M-1+L-2), test_api_m3_config.py(M-3)
+
+### Story 4.7 Step 4 완료 → Approved 확정 — 2026-03-02
+- **수정 5건**: H-1(APIResponse[T] 5개 엔드포인트), H-2(export/save data=result), M-1(bytes decode 2곳), M-3(Mock spec=M3Service 10개), L-2(config_parse_failed 로깅)
+- **추가 수정**: 인수 테스트도 APIResponse[T] 대응으로 Pydantic 모델 반환 교체
+- **수정 파일 4건**: m3.py, service.py, test_api_m3_config.py, test_story_4_7_service_api.py
+- **품질 검사**: 4347 passed, 4 failed (기존), 86.24% cov, 린트 PASS, 인수 111/111 PASS
+- **리더 판정**: 변경 범위 최소, 재리뷰 불필요, Approved 확정
+- **Story 4.7 최종 상태**: done

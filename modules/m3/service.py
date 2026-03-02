@@ -12,6 +12,7 @@ import json
 from uuid import uuid4
 
 import structlog
+import yaml
 
 from core.adapters.autorag_adapter import AutoRAGAdapter, ModuleConfig, OptimizationYAMLConfig
 from core.adapters.storage_adapter import StorageAdapter
@@ -22,6 +23,13 @@ from modules.m3.analyzer import M3Analyzer
 from modules.m3.pipeline_config import PipelineConfigBuilder
 from modules.m3.pipeline_registry import MetricRegistry, ModuleInfo, PipelineNodeRegistry
 from modules.m3.schemas import (
+    OptConfigExportRequest,
+    OptConfigExportResponse,
+    OptConfigImportRequest,
+    OptConfigImportResponse,
+    OptConfigListItem,
+    OptConfigSaveResponse,
+    OptimizationConfigYAML,
     PipelineConfigRequest,
     PipelineRegistryResponse,
     TransferFeedbackRequest,
@@ -237,6 +245,262 @@ class M3Service:
                 message=f"파이프라인 구성 생성 실패: {e}",
                 error_code="PIPELINE_CONFIG_CREATE_FAILED",
                 details={"original_error": str(e)},
+            ) from e
+
+    # ==============================================================================
+    # YAML 설정 관리 메서드 (Story 4.7 — FR-M3-004)
+    # ==============================================================================
+
+    def export_config(
+        self,
+        request: OptConfigExportRequest,
+    ) -> OptConfigExportResponse:
+        """현재 파이프라인 설정을 YAML 문자열로 내보낸다.
+
+        I/O 없이 메모리 내 변환만 수행하므로 동기 메서드이다.
+
+        Args:
+            request: 내보내기 요청 (nodes, metrics, project_dir 등)
+
+        Returns:
+            OptConfigExportResponse (yaml_content, name)
+
+        Raises:
+            OptimizationError: YAML 직렬화 실패 시 (CONFIG_EXPORT_FAILED)
+        """
+        try:
+            config = OptimizationConfigYAML(
+                nodes=request.nodes,
+                metrics=request.metrics,
+                project_dir=request.project_dir,
+                qa_data_path=request.qa_data_path,
+                corpus_data_path=request.corpus_data_path,
+                speed_threshold=request.speed_threshold,
+                top_k=request.top_k,
+                name=request.name,
+            )
+            yaml_content = yaml.dump(
+                config.model_dump(mode="json"),
+                default_flow_style=False,
+                allow_unicode=True,
+            )
+            self._logger.info(
+                "export_config_success",
+                name=request.name,
+            )
+            return OptConfigExportResponse(
+                yaml_content=yaml_content,
+                name=request.name,
+            )
+        except OptimizationError:
+            raise
+        except Exception as e:
+            raise OptimizationError(
+                message=f"설정 내보내기 실패: {e}",
+                error_code="CONFIG_EXPORT_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+    async def import_config(
+        self,
+        request: OptConfigImportRequest,
+    ) -> OptConfigImportResponse:
+        """YAML 문자열을 파싱하고 유효성을 검증하여 설정을 불러온다.
+
+        Args:
+            request: 불러오기 요청 (yaml_content)
+
+        Returns:
+            OptConfigImportResponse (config, validation_warnings)
+
+        Raises:
+            OptimizationError: YAML 파싱 실패, 스키마 검증 실패, 잘못된 메트릭 이름
+        """
+        # 1. YAML 파싱
+        try:
+            parsed = yaml.safe_load(request.yaml_content)
+        except yaml.YAMLError as e:
+            raise OptimizationError(
+                message=f"YAML 파싱 실패: {e}",
+                error_code="YAML_PARSE_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+        if not isinstance(parsed, dict):
+            raise OptimizationError(
+                message="YAML 내용이 딕셔너리가 아닙니다",
+                error_code="YAML_PARSE_FAILED",
+                details={"parsed_type": type(parsed).__name__},
+            )
+
+        # 2. Pydantic 스키마 검증
+        try:
+            config = OptimizationConfigYAML.model_validate(parsed)
+        except Exception as e:
+            raise OptimizationError(
+                message=f"스키마 유효성 검증 실패: {e}",
+                error_code="YAML_VALIDATION_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+        # 3. 메트릭 존재 여부 검증
+        all_valid_metrics = set(MetricRegistry.get_all_metrics())
+        invalid_metrics = [m for m in config.metrics if m not in all_valid_metrics]
+        if invalid_metrics:
+            raise OptimizationError(
+                message=f"유효하지 않은 메트릭 이름: {invalid_metrics}",
+                error_code="INVALID_METRIC_NAMES",
+                details={"invalid_metrics": invalid_metrics},
+            )
+
+        # 4. 노드/모듈 유효성 검증 (경고 수준)
+        validation_warnings: list[str] = []
+        valid_node_types = set(PipelineNodeRegistry.get_all_node_types())
+        for node in config.nodes:
+            if node.node_type not in valid_node_types:
+                validation_warnings.append(
+                    f"알 수 없는 노드 타입: {node.node_type}"
+                )
+            else:
+                valid_modules = set(
+                    PipelineNodeRegistry.get_available_modules(node.node_type)
+                )
+                for module in node.modules:
+                    if module.module_type not in valid_modules:
+                        validation_warnings.append(
+                            f"알 수 없는 모듈 타입: {module.module_type} (노드: {node.node_type})"
+                        )
+
+        self._logger.info(
+            "import_config_success",
+            name=config.name,
+            warning_count=len(validation_warnings),
+        )
+
+        return OptConfigImportResponse(
+            config=config,
+            validation_warnings=validation_warnings,
+        )
+
+    async def save_config(
+        self,
+        config: OptimizationConfigYAML,
+    ) -> OptConfigSaveResponse:
+        """설정을 S3에 YAML 파일로 저장한다.
+
+        Args:
+            config: 저장할 설정
+
+        Returns:
+            OptConfigSaveResponse (config_id, s3_path, name)
+
+        Raises:
+            OptimizationError: S3 저장 실패 시 (CONFIG_SAVE_FAILED)
+        """
+        try:
+            config_id = uuid4()
+            s3_path = f"configs/m3/{config_id}.yaml"
+            bucket = self._storage_adapter.default_bucket
+
+            yaml_content = yaml.dump(
+                config.model_dump(mode="json"),
+                default_flow_style=False,
+                allow_unicode=True,
+            )
+
+            self._storage_adapter.upload(bucket, s3_path, yaml_content)
+
+            self._logger.info(
+                "save_config_success",
+                config_id=str(config_id),
+                s3_path=s3_path,
+                name=config.name,
+            )
+
+            return OptConfigSaveResponse(
+                config_id=config_id,
+                s3_path=s3_path,
+                name=config.name,
+            )
+        except OptimizationError:
+            raise
+        except Exception as e:
+            raise OptimizationError(
+                message=f"설정 저장 실패: {e}",
+                error_code="CONFIG_SAVE_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+    async def list_configs(self) -> list[OptConfigListItem]:
+        """S3에 저장된 M3 설정 파일 목록을 반환한다.
+
+        각 파일을 다운로드하여 YAML 헤더의 name 필드를 파싱한다.
+        파싱 실패 시 config_id를 name으로 사용한다.
+
+        Returns:
+            OptConfigListItem 리스트
+        """
+        bucket = self._storage_adapter.default_bucket
+        keys = self._storage_adapter.list_objects(bucket, prefix="configs/m3/")
+
+        items: list[OptConfigListItem] = []
+        for key in keys:
+            # config_id 추출: "configs/m3/{config_id}.yaml" -> config_id
+            filename = key.rsplit("/", 1)[-1]
+            config_id = filename.replace(".yaml", "")
+
+            # YAML 다운로드하여 name 추출
+            name = config_id
+            try:
+                raw = self._storage_adapter.download(bucket, key)
+                parsed = yaml.safe_load(raw.decode("utf-8"))
+                if isinstance(parsed, dict) and "name" in parsed:
+                    name = parsed["name"]
+            except Exception as e:
+                self._logger.warning("config_parse_failed", config_id=config_id, error=str(e))
+
+            items.append(
+                OptConfigListItem(
+                    config_id=config_id,
+                    name=name,
+                    last_modified=None,
+                )
+            )
+
+        return items
+
+    async def load_config(self, config_id: str) -> OptimizationConfigYAML:
+        """S3에서 설정 파일을 다운로드하여 파싱한다.
+
+        Args:
+            config_id: 설정 파일 ID
+
+        Returns:
+            OptimizationConfigYAML
+
+        Raises:
+            OptimizationError: 파일 미존재 (CONFIG_NOT_FOUND) 또는 파싱 실패
+        """
+        s3_path = f"configs/m3/{config_id}.yaml"
+        bucket = self._storage_adapter.default_bucket
+
+        try:
+            raw = self._storage_adapter.download(bucket, s3_path)
+        except Exception as e:
+            raise OptimizationError(
+                message=f"설정 파일을 찾을 수 없습니다: {config_id}",
+                error_code="CONFIG_NOT_FOUND",
+                details={"config_id": config_id, "s3_path": s3_path},
+            ) from e
+
+        try:
+            parsed = yaml.safe_load(raw.decode("utf-8"))
+            return OptimizationConfigYAML.model_validate(parsed)
+        except Exception as e:
+            raise OptimizationError(
+                message=f"설정 파일 파싱 실패: {e}",
+                error_code="YAML_PARSE_FAILED",
+                details={"config_id": config_id, "original_error": str(e)},
             ) from e
 
     def transfer_feedback(

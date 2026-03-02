@@ -124,6 +124,79 @@ class OptimizationReportResponse(BaseModel):
 # ==============================================================================
 
 
+# ==============================================================================
+# YAML 설정 관리 스키마 (Story 4.7 — FR-M3-004)
+# ==============================================================================
+
+
+class OptimizationConfigYAML(BaseModel):
+    """파이프라인 설정 YAML 스키마.
+
+    PipelineConfigRequest의 필드에 name/description/version을 추가한 상위 호환.
+    YAML 내보내기/불러오기/저장에 사용한다.
+    """
+
+    nodes: list[NodeSelection] = Field(..., min_length=1)
+    metrics: list[str] = Field(..., min_length=1)
+    project_dir: str = Field(..., min_length=1)
+    qa_data_path: str = Field(..., min_length=1)
+    corpus_data_path: str = Field(..., min_length=1)
+    speed_threshold: float | None = None
+    top_k: int | None = None
+    name: str = Field(..., min_length=1, max_length=255)
+    description: str | None = None
+    version: str = Field(default="1.0")
+
+
+class OptConfigExportRequest(BaseModel):
+    """YAML 내보내기 요청."""
+
+    nodes: list[NodeSelection] = Field(..., min_length=1)
+    metrics: list[str] = Field(..., min_length=1)
+    project_dir: str = Field(..., min_length=1)
+    qa_data_path: str = Field(..., min_length=1)
+    corpus_data_path: str = Field(..., min_length=1)
+    speed_threshold: float | None = None
+    top_k: int | None = None
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class OptConfigExportResponse(BaseModel):
+    """YAML 내보내기 응답."""
+
+    yaml_content: str
+    name: str
+
+
+class OptConfigImportRequest(BaseModel):
+    """YAML 불러오기 요청."""
+
+    yaml_content: str
+
+
+class OptConfigImportResponse(BaseModel):
+    """YAML 불러오기 응답."""
+
+    config: OptimizationConfigYAML
+    validation_warnings: list[str] = Field(default_factory=list)
+
+
+class OptConfigSaveResponse(BaseModel):
+    """설정 S3 저장 응답."""
+
+    config_id: UUID
+    s3_path: str
+    name: str
+
+
+class OptConfigListItem(BaseModel):
+    """저장된 설정 목록 항목."""
+
+    config_id: str
+    name: str
+    last_modified: datetime | None = None
+
+
 class TransferFeedbackRequest(BaseModel):
     """M3→M1 피드백 전달 요청.
 

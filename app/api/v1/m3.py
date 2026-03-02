@@ -32,6 +32,13 @@ from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
 from core.tasks.m3_tasks import run_optimization
 from modules.m3.schemas import (
+    OptConfigExportRequest,
+    OptConfigExportResponse,
+    OptConfigImportRequest,
+    OptConfigImportResponse,
+    OptConfigListItem,
+    OptConfigSaveResponse,
+    OptimizationConfigYAML,
     OptimizationReportResponse,
     OptimizationRunResponse,
     OptimizationStartRequest,
@@ -319,4 +326,80 @@ async def download_optimization_yaml(
         content=yaml_bytes,
         media_type="application/x-yaml",
         headers={"Content-Disposition": f'attachment; filename="best_config_{optimization_run_id}.yaml"'},
+    )
+
+
+# ==============================================================================
+# YAML 설정 관리 엔드포인트 (Story 4.7 — FR-M3-004)
+# ==============================================================================
+
+
+@router.post("/config/export")
+def export_config(
+    request: OptConfigExportRequest,
+) -> APIResponse[OptConfigExportResponse]:
+    """파이프라인 설정을 YAML 문자열로 내보낸다."""
+    service = get_m3_service()
+    result = service.export_config(request)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.post("/config/import")
+async def import_config(
+    request: OptConfigImportRequest,
+) -> APIResponse[OptConfigImportResponse]:
+    """YAML 문자열을 파싱하고 유효성을 검증하여 설정을 불러온다."""
+    service = get_m3_service()
+    result = await service.import_config(request)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.post("/config/save", status_code=201)
+async def save_config(
+    config: OptimizationConfigYAML,
+) -> APIResponse[OptConfigSaveResponse]:
+    """설정을 S3에 YAML 파일로 저장한다."""
+    service = get_m3_service()
+    result = await service.save_config(config)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.get("/config")
+async def list_configs() -> APIResponse[list[OptConfigListItem]]:
+    """S3에 저장된 M3 설정 파일 목록을 조회한다."""
+    service = get_m3_service()
+    result = await service.list_configs()
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.get("/config/{config_id}")
+async def get_config(
+    config_id: str,
+) -> APIResponse[OptimizationConfigYAML]:
+    """S3에서 저장된 설정을 로딩한다.
+
+    CONFIG_NOT_FOUND는 전역 에러 핸들러에서 HTTP 404로 매핑된다.
+    """
+    service = get_m3_service()
+    result = await service.load_config(config_id)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
     )

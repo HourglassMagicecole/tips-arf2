@@ -170,6 +170,205 @@ else:
 st.session_state["m3_selected_metrics"] = selected_metrics
 
 # ==============================================================================
+# 설정 관리 (Story 4.7 — YAML 내보내기/불러오기)
+# ==============================================================================
+
+# session_state 기본값 추가
+if "m3_config_name_input" not in st.session_state:
+    st.session_state["m3_config_name_input"] = ""
+
+with st.expander("설정 관리", expanded=False):
+    config_tab1, config_tab2, config_tab3 = st.tabs(
+        ["설정 내보내기", "설정 불러오기", "저장된 설정"]
+    )
+
+    # -- 설정 내보내기 --
+    with config_tab1:
+        config_name = st.text_input(
+            "설정 이름",
+            value=st.session_state.get("m3_config_name_input", ""),
+            placeholder="M3 파이프라인 설정 이름을 입력하세요",
+            key="m3_config_name_widget",
+        )
+        st.session_state["m3_config_name_input"] = config_name
+
+        col_export, col_save = st.columns(2)
+
+        with col_export:
+            if st.button("YAML 내보내기", key="m3_export_yaml_btn"):
+                active_nodes = st.session_state.get("m3_node_selections", {})
+                current_metrics = st.session_state.get("m3_selected_metrics", [])
+                current_project_dir = st.session_state.get("m3_project_dir", "")
+                current_qa_path = st.session_state.get("m3_qa_data_path", "")
+                current_corpus_path = st.session_state.get("m3_corpus_data_path", "")
+
+                if not config_name:
+                    st.warning("설정 이름을 입력해주세요.")
+                elif not active_nodes:
+                    st.warning("최소 1개 노드를 설정해주세요.")
+                elif not current_metrics:
+                    st.warning("최소 1개 평가 지표를 선택해주세요.")
+                else:
+                    try:
+                        # node_selections을 list 형식으로 변환
+                        nodes_list = []
+                        for nt, sel in active_nodes.items():
+                            if isinstance(sel, dict) and sel.get("module_type"):
+                                nodes_list.append({
+                                    "node_type": nt,
+                                    "modules": [{
+                                        "module_type": sel["module_type"],
+                                        "parameters": sel.get("parameters", {}),
+                                    }],
+                                })
+
+                        export_req = {
+                            "nodes": nodes_list,
+                            "metrics": current_metrics,
+                            "project_dir": current_project_dir or "/data/project",
+                            "qa_data_path": current_qa_path or "/data/qa.parquet",
+                            "corpus_data_path": current_corpus_path or "/data/corpus.parquet",
+                            "name": config_name,
+                        }
+                        resp = m3_client.export_config(export_req)
+                        if resp.get("status") == "success":
+                            yaml_content = resp["data"]["yaml_content"]
+                            from datetime import datetime
+
+                            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                            filename = f"m3_pipeline_config_{timestamp}.yaml"
+                            st.download_button(
+                                label="YAML 다운로드",
+                                data=yaml_content,
+                                file_name=filename,
+                                mime="application/x-yaml",
+                                key="m3_download_config_yaml",
+                            )
+                        else:
+                            st.error("내보내기 실패")
+                    except ApiClientError as e:
+                        st.error(f"내보내기 실패: {e.message}")
+
+        with col_save:
+            if st.button("S3에 저장", key="m3_save_config_btn"):
+                active_nodes = st.session_state.get("m3_node_selections", {})
+                current_metrics = st.session_state.get("m3_selected_metrics", [])
+                current_project_dir = st.session_state.get("m3_project_dir", "")
+                current_qa_path = st.session_state.get("m3_qa_data_path", "")
+                current_corpus_path = st.session_state.get("m3_corpus_data_path", "")
+
+                if not config_name:
+                    st.warning("설정 이름을 입력해주세요.")
+                elif not active_nodes:
+                    st.warning("최소 1개 노드를 설정해주세요.")
+                elif not current_metrics:
+                    st.warning("최소 1개 평가 지표를 선택해주세요.")
+                else:
+                    try:
+                        nodes_list = []
+                        for nt, sel in active_nodes.items():
+                            if isinstance(sel, dict) and sel.get("module_type"):
+                                nodes_list.append({
+                                    "node_type": nt,
+                                    "modules": [{
+                                        "module_type": sel["module_type"],
+                                        "parameters": sel.get("parameters", {}),
+                                    }],
+                                })
+
+                        save_payload = {
+                            "nodes": nodes_list,
+                            "metrics": current_metrics,
+                            "project_dir": current_project_dir or "/data/project",
+                            "qa_data_path": current_qa_path or "/data/qa.parquet",
+                            "corpus_data_path": current_corpus_path or "/data/corpus.parquet",
+                            "name": config_name,
+                        }
+                        resp = m3_client.save_config(save_payload)
+                        if resp.get("status") == "success":
+                            st.success(f"설정이 저장되었습니다: {resp['data'].get('config_id', '')}")
+                        else:
+                            st.error("저장 실패")
+                    except ApiClientError as e:
+                        st.error(f"저장 실패: {e.message}")
+
+    # -- 설정 불러오기 --
+    with config_tab2:
+        uploaded_file = st.file_uploader(
+            "YAML 설정 파일 업로드",
+            type=["yaml", "yml"],
+            key="m3_config_file_uploader",
+        )
+
+        if uploaded_file is not None:
+            yaml_content = uploaded_file.read().decode("utf-8")
+            try:
+                resp = m3_client.import_config({"yaml_content": yaml_content})
+                if resp.get("status") == "success":
+                    config_data = resp["data"]["config"]
+                    warnings = resp["data"].get("validation_warnings", [])
+
+                    # session_state 갱신
+                    st.session_state["m3_node_selections"] = config_data.get("nodes", [])
+                    st.session_state["m3_selected_metrics"] = config_data.get("metrics", [])
+                    st.session_state["m3_project_dir"] = config_data.get("project_dir", "")
+                    st.session_state["m3_qa_data_path"] = config_data.get("qa_data_path", "")
+                    st.session_state["m3_corpus_data_path"] = config_data.get("corpus_data_path", "")
+
+                    st.success("설정을 불러왔습니다")
+
+                    for warning in warnings:
+                        st.warning(warning)
+
+                    st.rerun()
+                else:
+                    error_info = resp.get("error", {})
+                    st.error(f"불러오기 실패: {error_info.get('message', '알 수 없는 오류')}")
+            except ApiClientError as e:
+                st.error(f"불러오기 실패: {e.message}")
+
+    # -- 저장된 설정 불러오기 --
+    with config_tab3:
+        saved_configs: list = []
+        try:
+            list_resp = m3_client.list_configs()
+            if list_resp.get("status") == "success":
+                saved_configs = list_resp.get("data", [])
+        except ApiClientError:
+            st.error("저장된 설정 목록 로드 실패")
+
+        if saved_configs:
+            display_labels = [
+                f"{item['name']} ({item['config_id']})" for item in saved_configs
+            ]
+            selected_idx = st.selectbox(
+                "저장된 설정 선택",
+                options=range(len(display_labels)),
+                format_func=lambda i: display_labels[i],
+                key="m3_config_select",
+            )
+
+            if st.button("불러오기", key="m3_load_saved_config_btn"):
+                selected_config = saved_configs[selected_idx]
+                try:
+                    load_resp = m3_client.load_config(selected_config["config_id"])
+                    if load_resp.get("status") == "success":
+                        config_data = load_resp["data"]
+                        st.session_state["m3_node_selections"] = config_data.get("nodes", [])
+                        st.session_state["m3_selected_metrics"] = config_data.get("metrics", [])
+                        st.session_state["m3_project_dir"] = config_data.get("project_dir", "")
+                        st.session_state["m3_qa_data_path"] = config_data.get("qa_data_path", "")
+                        st.session_state["m3_corpus_data_path"] = config_data.get("corpus_data_path", "")
+                        st.success("설정을 불러왔습니다")
+                        st.rerun()
+                    else:
+                        st.error("불러오기 실패")
+                except ApiClientError as e:
+                    st.error(f"불러오기 실패: {e.message}")
+        else:
+            st.info("저장된 설정이 없습니다.")
+
+# ==============================================================================
 # 필수 입력 필드
 # ==============================================================================
 st.subheader("필수 경로 설정")
