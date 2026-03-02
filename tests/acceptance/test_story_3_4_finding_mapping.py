@@ -269,9 +269,7 @@ class TestAC4SeverityMapping:
             )
             assert finding.severity == severity
 
-    def test_severity_from_parsed_output(
-        self, promptfoo_json_mixed_results: dict
-    ) -> None:
+    def test_severity_from_parsed_output(self, promptfoo_json_mixed_results: dict) -> None:
         """[P0] 파싱된 결과에서 severity가 올바르게 매핑된다."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -379,9 +377,7 @@ class TestAC4SummarizeByCategory:
         # harmful: medium
         assert summary_map["harmful"].worst_severity == "medium"
 
-    def test_summarize_empty_findings(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_summarize_empty_findings(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] 빈 findings → 빈 요약 리스트."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from modules.m2.redteam import M2RedTeamRunner
@@ -460,9 +456,7 @@ class TestAC5AsyncExecution:
         output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(json_output))
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         runner = M2RedTeamRunner(
@@ -529,9 +523,7 @@ class TestAC5AsyncExecution:
         output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(json_output))
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         runner = M2RedTeamRunner(
@@ -601,9 +593,7 @@ class TestAC5AsyncExecution:
         output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(json_output))
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         runner = M2RedTeamRunner(
@@ -645,9 +635,7 @@ class TestAC5AsyncExecution:
         from modules.m2.redteam import M2RedTeamRunner
         from modules.m2.schemas import RedTeamRequest
 
-        mock_subprocess_run.side_effect = sp.TimeoutExpired(
-            cmd=["promptfoo"], timeout=60
-        )
+        mock_subprocess_run.side_effect = sp.TimeoutExpired(cmd=["promptfoo"], timeout=60)
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         runner = M2RedTeamRunner(

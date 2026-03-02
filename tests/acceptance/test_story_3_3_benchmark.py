@@ -45,14 +45,10 @@ class TestAC3ContextF1Benchmark:
 
         gold_scores = [MetricScores(context_f1=expected_f1)]
         computed_scores = [
-            MetricScores(
-                context_f1=CustomMetrics.compute_context_f1(precision, recall)
-            ),
+            MetricScores(context_f1=CustomMetrics.compute_context_f1(precision, recall)),
         ]
 
-        result = CustomMetrics.benchmark_accuracy(
-            gold_scores, computed_scores, metric_names=["context_f1"]
-        )
+        result = CustomMetrics.benchmark_accuracy(gold_scores, computed_scores, metric_names=["context_f1"])
 
         assert "context_f1_mae" in result
         assert result["context_f1_mae"] == pytest.approx(0.0, abs=1e-10)
@@ -68,15 +64,9 @@ class TestAC3ContextF1Benchmark:
         for p, r in samples:
             f1 = 2 * p * r / (p + r)
             gold_scores.append(MetricScores(context_f1=f1))
-            computed_scores.append(
-                MetricScores(
-                    context_f1=CustomMetrics.compute_context_f1(p, r)
-                )
-            )
+            computed_scores.append(MetricScores(context_f1=CustomMetrics.compute_context_f1(p, r)))
 
-        result = CustomMetrics.benchmark_accuracy(
-            gold_scores, computed_scores, metric_names=["context_f1"]
-        )
+        result = CustomMetrics.benchmark_accuracy(gold_scores, computed_scores, metric_names=["context_f1"])
 
         assert result["context_f1_mae"] == pytest.approx(0.0, abs=1e-10)
 
@@ -102,9 +92,7 @@ class TestAC3NDCGBenchmark:
                 query="NDCG 벤치마크",
                 context=["doc1 관련 문서", "무관한 문서"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
 
@@ -114,9 +102,7 @@ class TestAC3NDCGBenchmark:
         gold_scores = [MetricScores(ndcg=ndcg_value)]
         computed_scores = [MetricScores(ndcg=CustomMetrics.compute_ndcg(test_case))]
 
-        result = CustomMetrics.benchmark_accuracy(
-            gold_scores, computed_scores, metric_names=["ndcg"]
-        )
+        result = CustomMetrics.benchmark_accuracy(gold_scores, computed_scores, metric_names=["ndcg"])
 
         assert "ndcg_mae" in result
         assert result["ndcg_mae"] == pytest.approx(0.0, abs=1e-10)
@@ -141,12 +127,8 @@ class TestAC3NFRP04:
 
         test_cases = [
             TestCase(
-                input=TestCaseInput(
-                    query=f"질문{i}", context=[f"doc{i} 관련 내용"]
-                ),
-                expected_output=TestCaseExpectedOutput(
-                    response=f"응답{i}", retrieval_gt=[f"doc{i}"]
-                ),
+                input=TestCaseInput(query=f"질문{i}", context=[f"doc{i} 관련 내용"]),
+                expected_output=TestCaseExpectedOutput(response=f"응답{i}", retrieval_gt=[f"doc{i}"]),
                 test_type=TestType.TESTING,
             )
             for i in range(1, 6)
@@ -173,9 +155,7 @@ class TestAC3NFRP04:
             # Computed: CustomMetrics로 계산
             computed_f1 = CustomMetrics.compute_context_f1(p, r)
             computed_ndcg = CustomMetrics.compute_ndcg(tc)
-            computed_scores.append(
-                MetricScores(context_f1=computed_f1, ndcg=computed_ndcg)
-            )
+            computed_scores.append(MetricScores(context_f1=computed_f1, ndcg=computed_ndcg))
 
         result = CustomMetrics.benchmark_accuracy(
             gold_scores,
@@ -205,9 +185,7 @@ class TestAC3BenchmarkEdgeCases:
         gold_scores = [MetricScores(context_f1=None)]
         computed_scores = [MetricScores(context_f1=None)]
 
-        result = CustomMetrics.benchmark_accuracy(
-            gold_scores, computed_scores, metric_names=["context_f1"]
-        )
+        result = CustomMetrics.benchmark_accuracy(gold_scores, computed_scores, metric_names=["context_f1"])
 
         assert result["context_f1_mae"] is None
 
@@ -222,9 +200,7 @@ class TestAC3BenchmarkEdgeCases:
         ]
 
         with pytest.raises(ValueError):
-            CustomMetrics.benchmark_accuracy(
-                gold_scores, computed_scores, metric_names=["context_f1"]
-            )
+            CustomMetrics.benchmark_accuracy(gold_scores, computed_scores, metric_names=["context_f1"])
 
     def test_benchmark_empty_lists(self) -> None:
         """[P0] 빈 리스트 입력 시 빈 딕셔너리가 아닌 메트릭별 None 반환."""
@@ -250,9 +226,7 @@ class TestAC3BenchmarkEdgeCases:
             MetricScores(context_f1=0.5),
         ]
 
-        result = CustomMetrics.benchmark_accuracy(
-            gold_scores, computed_scores, metric_names=["context_f1"]
-        )
+        result = CustomMetrics.benchmark_accuracy(gold_scores, computed_scores, metric_names=["context_f1"])
 
         # 유효 쌍: (0.7, 0.7), (0.5, 0.5) -> MAE = 0.0
         assert result["context_f1_mae"] == pytest.approx(0.0, abs=1e-10)

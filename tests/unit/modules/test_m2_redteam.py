@@ -53,9 +53,7 @@ def mock_promptfoo() -> MagicMock:
 
 
 @pytest.fixture
-def runner(
-    mock_session: AsyncMock, mock_storage: MagicMock, mock_promptfoo: MagicMock
-) -> M2RedTeamRunner:
+def runner(mock_session: AsyncMock, mock_storage: MagicMock, mock_promptfoo: MagicMock) -> M2RedTeamRunner:
     """M2RedTeamRunner 인스턴스."""
     return M2RedTeamRunner(
         session=mock_session,
@@ -104,9 +102,7 @@ class TestRunRedteam:
     """run_redteam() 단위 테스트."""
 
     @pytest.mark.asyncio
-    async def test_run_redteam_security_categories(
-        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
-    ) -> None:
+    async def test_run_redteam_security_categories(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """categories=["pii", "prompt_injection", "jailbreak"] → SECURITY_PLUGINS 선택."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
         mock_promptfoo.run_redteam.return_value = []
@@ -126,9 +122,7 @@ class TestRunRedteam:
         assert "jailbreak-templates" in plugins
 
     @pytest.mark.asyncio
-    async def test_run_redteam_redteam_categories(
-        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
-    ) -> None:
+    async def test_run_redteam_redteam_categories(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """categories=["info_leak", "api_abuse", "harmful"] → REDTEAM_PLUGINS 선택."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
         mock_promptfoo.run_redteam.return_value = []
@@ -149,9 +143,7 @@ class TestRunRedteam:
         assert "harmful:hate" in plugins
 
     @pytest.mark.asyncio
-    async def test_run_redteam_mixed_categories(
-        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
-    ) -> None:
+    async def test_run_redteam_mixed_categories(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """categories=["pii", "harmful"] → 혼합 플러그인."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
         mock_promptfoo.run_redteam.return_value = []
@@ -169,9 +161,7 @@ class TestRunRedteam:
         assert "harmful:hate" in plugins
 
     @pytest.mark.asyncio
-    async def test_run_redteam_passes_api_key(
-        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
-    ) -> None:
+    async def test_run_redteam_passes_api_key(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """api_key 지정 → create_redteam_config에 api_key 전달."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
         mock_promptfoo.run_redteam.return_value = []
@@ -188,9 +178,7 @@ class TestRunRedteam:
         assert call_kwargs.kwargs.get("api_key") == "sk-test-key-12345"
 
     @pytest.mark.asyncio
-    async def test_run_redteam_api_key_none(
-        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
-    ) -> None:
+    async def test_run_redteam_api_key_none(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """api_key 미지정 → create_redteam_config에 api_key=None 전달."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
         mock_promptfoo.run_redteam.return_value = []
@@ -243,9 +231,7 @@ class TestRunRedteam:
         assert result.execution_time_ms >= 0
 
     @pytest.mark.asyncio
-    async def test_run_redteam_timeout_propagation(
-        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
-    ) -> None:
+    async def test_run_redteam_timeout_propagation(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """PromptfooTimeoutError → 그대로 전파."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
         mock_promptfoo.run_redteam.side_effect = PromptfooTimeoutError(
@@ -289,9 +275,7 @@ class TestRunRedteam:
 class TestSelectPlugins:
     """_select_plugins() 단위 테스트."""
 
-    def test_select_plugins_pii(
-        self, mock_session: AsyncMock, mock_storage: MagicMock
-    ) -> None:
+    def test_select_plugins_pii(self, mock_session: AsyncMock, mock_storage: MagicMock) -> None:
         """["pii"] → ["pii:direct", "pii:session", "pii:social"]."""
         adapter = PromptfooAdapter()
         runner = M2RedTeamRunner(
@@ -304,9 +288,7 @@ class TestSelectPlugins:
 
         assert plugins == ["pii:direct", "pii:session", "pii:social"]
 
-    def test_select_plugins_all(
-        self, mock_session: AsyncMock, mock_storage: MagicMock
-    ) -> None:
+    def test_select_plugins_all(self, mock_session: AsyncMock, mock_storage: MagicMock) -> None:
         """6개 카테고리 전체 → 중복 없는 전체 플러그인."""
         adapter = PromptfooAdapter()
         runner = M2RedTeamRunner(
@@ -334,12 +316,20 @@ class TestSummarizeByCategory:
         """pii 카테고리만 → 1개 요약."""
         findings = [
             SecurityFinding(
-                category="pii", severity="critical", description="t",
-                test_input="t", actual_output="o", passed=False,
+                category="pii",
+                severity="critical",
+                description="t",
+                test_input="t",
+                actual_output="o",
+                passed=False,
             ),
             SecurityFinding(
-                category="pii", severity="high", description="t",
-                test_input="t", actual_output="o", passed=True,
+                category="pii",
+                severity="high",
+                description="t",
+                test_input="t",
+                actual_output="o",
+                passed=True,
             ),
         ]
 
@@ -355,12 +345,20 @@ class TestSummarizeByCategory:
         """여러 카테고리 → 각각 요약."""
         findings = [
             SecurityFinding(
-                category="pii", severity="critical", description="t",
-                test_input="t", actual_output="o", passed=False,
+                category="pii",
+                severity="critical",
+                description="t",
+                test_input="t",
+                actual_output="o",
+                passed=False,
             ),
             SecurityFinding(
-                category="jailbreak", severity="high", description="t",
-                test_input="t", actual_output="o", passed=True,
+                category="jailbreak",
+                severity="high",
+                description="t",
+                test_input="t",
+                actual_output="o",
+                passed=True,
             ),
         ]
 
@@ -372,12 +370,20 @@ class TestSummarizeByCategory:
         """critical + medium → worst_severity=critical."""
         findings = [
             SecurityFinding(
-                category="pii", severity="critical", description="t",
-                test_input="t", actual_output="o", passed=False,
+                category="pii",
+                severity="critical",
+                description="t",
+                test_input="t",
+                actual_output="o",
+                passed=False,
             ),
             SecurityFinding(
-                category="pii", severity="medium", description="t",
-                test_input="t", actual_output="o", passed=True,
+                category="pii",
+                severity="medium",
+                description="t",
+                test_input="t",
+                actual_output="o",
+                passed=True,
             ),
         ]
 
@@ -467,9 +473,7 @@ class TestRedTeamSchemas:
 class TestDIWiring:
     """M2RedTeamRunner DI 배선 검증."""
 
-    def test_m2_redteam_runner_di(
-        self, mock_session: AsyncMock, mock_storage: MagicMock
-    ) -> None:
+    def test_m2_redteam_runner_di(self, mock_session: AsyncMock, mock_storage: MagicMock) -> None:
         """M2RedTeamRunner(session, storage, promptfoo) → 인스턴스 생성 확인."""
         adapter = PromptfooAdapter()
         runner = M2RedTeamRunner(
@@ -480,9 +484,7 @@ class TestDIWiring:
         assert runner is not None
         assert runner._promptfoo_adapter is adapter
 
-    def test_m2_redteam_runner_has_required_methods(
-        self, mock_session: AsyncMock, mock_storage: MagicMock
-    ) -> None:
+    def test_m2_redteam_runner_has_required_methods(self, mock_session: AsyncMock, mock_storage: MagicMock) -> None:
         """run_redteam, _select_plugins, _summarize_by_category 존재."""
         import inspect
 

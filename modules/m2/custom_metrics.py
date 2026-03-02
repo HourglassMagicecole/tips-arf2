@@ -139,10 +139,7 @@ class CustomMetrics:
         """
         if len(test_cases) != len(ragas_scores):
             raise EvaluationError(
-                message=(
-                    f"test_cases({len(test_cases)})와 "
-                    f"ragas_scores({len(ragas_scores)}) 길이가 다릅니다."
-                ),
+                message=(f"test_cases({len(test_cases)})와 " f"ragas_scores({len(ragas_scores)}) 길이가 다릅니다."),
                 error_code="CUSTOM_METRIC_INPUT_MISMATCH",
                 details={
                     "test_cases_len": len(test_cases),
@@ -192,8 +189,7 @@ class CustomMetrics:
         """
         if len(gold_scores) != len(computed_scores):
             raise ValueError(
-                f"gold_scores({len(gold_scores)})와 "
-                f"computed_scores({len(computed_scores)}) 길이가 다릅니다."
+                f"gold_scores({len(gold_scores)})와 " f"computed_scores({len(computed_scores)}) 길이가 다릅니다."
             )
 
         # 메트릭 이름이 MetricScores의 유효한 필드인지 검증
@@ -201,8 +197,7 @@ class CustomMetrics:
         for name in metric_names:
             if name not in valid_fields:
                 raise ValueError(
-                    f"'{name}'은(는) MetricScores의 유효한 필드가 아닙니다. "
-                    f"유효한 필드: {sorted(valid_fields)}"
+                    f"'{name}'은(는) MetricScores의 유효한 필드가 아닙니다. " f"유효한 필드: {sorted(valid_fields)}"
                 )
 
         result: dict[str, float | None] = {}

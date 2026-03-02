@@ -120,7 +120,8 @@ class TestM2ApiClientMethods:
         config = {"url": "https://agent.example.com", "api_key": "sk-test"}
         result = m2_client.test_agent_connection(config)
         mock_httpx_client.post.assert_called_once_with(
-            "/api/v1/m2/agent/test-connection", json=config,
+            "/api/v1/m2/agent/test-connection",
+            json=config,
         )
         assert result["data"]["reachable"] is True
 
@@ -130,7 +131,8 @@ class TestM2ApiClientMethods:
         mock_httpx_client.get.return_value = _make_ok_response(expected)
         result = m2_client.get_available_metrics()
         mock_httpx_client.get.assert_called_once_with(
-            "/api/v1/m2/metrics", params={},
+            "/api/v1/m2/metrics",
+            params={},
         )
         assert len(result["data"]) == 1
 
@@ -157,7 +159,8 @@ class TestM2ApiClientMethods:
         req = {"suite_id": "sid", "metric_names": ["context_precision"]}
         result = m2_client.run_evaluation(req)
         mock_httpx_client.post.assert_called_once_with(
-            "/api/v1/m2/evaluate", json=req,
+            "/api/v1/m2/evaluate",
+            json=req,
         )
         assert result["data"]["evaluation_id"] == "abc"
 
@@ -168,7 +171,8 @@ class TestM2ApiClientMethods:
         req = {"target_url": "https://agent.example.com", "categories": ["pii"]}
         result = m2_client.run_redteam(req)
         mock_httpx_client.post.assert_called_once_with(
-            "/api/v1/m2/redteam", json=req,
+            "/api/v1/m2/redteam",
+            json=req,
         )
         assert result["data"]["redteam_id"] == "rt-1"
 
@@ -188,7 +192,8 @@ class TestM2ApiClientMethods:
         mock_httpx_client.get.return_value = _make_ok_response(expected)
         result = m2_client.list_evaluation_runs()
         mock_httpx_client.get.assert_called_once_with(
-            "/api/v1/m2/evaluation-runs", params={},
+            "/api/v1/m2/evaluation-runs",
+            params={},
         )
         assert result["data"] == []
 
@@ -207,7 +212,8 @@ class TestM2ApiClientMethods:
         req = {"evaluation_id": "ev-1", "results": []}
         result = m2_client.transfer_to_m3(req)
         mock_httpx_client.post.assert_called_once_with(
-            "/api/v1/transfer/results", json=req,
+            "/api/v1/transfer/results",
+            json=req,
         )
         assert result["data"]["transferred"] is True
 

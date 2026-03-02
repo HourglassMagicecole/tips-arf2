@@ -132,9 +132,7 @@ class TestComputeNDCG:
                 query="테스트",
                 context=["doc1 관련", "doc2 관련", "무관"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1", "doc2"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1", "doc2"]),
             test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
@@ -148,9 +146,7 @@ class TestComputeNDCG:
                 query="테스트",
                 context=["무관1", "무관2", "doc1 관련"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
@@ -165,9 +161,7 @@ class TestComputeNDCG:
                 query="테스트",
                 context=["무관1", "무관2"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["없는문서"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["없는문서"]),
             test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
@@ -188,9 +182,7 @@ class TestComputeNDCG:
         """context 비어있음 -> 0.0."""
         tc = TestCase(
             input=TestCaseInput(query="테스트", context=[]),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
@@ -200,9 +192,7 @@ class TestComputeNDCG:
         """context 1개, 정답 매칭 -> 1.0."""
         tc = TestCase(
             input=TestCaseInput(query="테스트", context=["doc1 관련"]),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
@@ -221,9 +211,7 @@ class TestComputeNDCG:
         """다양한 입력에 대해 NDCG가 0.0~1.0 범위."""
         tc = TestCase(
             input=TestCaseInput(query="테스트", context=context),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=retrieval_gt
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=retrieval_gt),
             test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
@@ -244,9 +232,7 @@ class TestComputeAll:
         test_cases = [
             TestCase(
                 input=TestCaseInput(query="q", context=["doc1 관련"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="r", retrieval_gt=["doc1"]
-                ),
+                expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
                 test_type=TestType.TESTING,
             ),
         ]
@@ -263,9 +249,7 @@ class TestComputeAll:
         test_cases = [
             TestCase(
                 input=TestCaseInput(query="q", context=["doc1"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="r", retrieval_gt=["doc1"]
-                ),
+                expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
                 test_type=TestType.TESTING,
             ),
         ]
@@ -324,11 +308,7 @@ class TestBenchmarkAccuracy:
         expected_f1 = 2 * precision * recall / (precision + recall)
 
         gold = [MetricScores(context_f1=expected_f1)]
-        computed = [
-            MetricScores(
-                context_f1=CustomMetrics.compute_context_f1(precision, recall)
-            )
-        ]
+        computed = [MetricScores(context_f1=CustomMetrics.compute_context_f1(precision, recall))]
 
         result = CustomMetrics.benchmark_accuracy(gold, computed, ["context_f1"])
         assert result["context_f1_mae"] == pytest.approx(0.0, abs=1e-10)
@@ -336,12 +316,8 @@ class TestBenchmarkAccuracy:
     def test_ndcg_deterministic(self) -> None:
         """NDCG는 결정적 -> MAE = 0.0."""
         tc = TestCase(
-            input=TestCaseInput(
-                query="q", context=["doc1 관련 문서", "무관"]
-            ),
-            expected_output=TestCaseExpectedOutput(
-                response="r", retrieval_gt=["doc1"]
-            ),
+            input=TestCaseInput(query="q", context=["doc1 관련 문서", "무관"]),
+            expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
 
@@ -357,12 +333,8 @@ class TestBenchmarkAccuracy:
         samples = [(0.9, 0.7), (0.5, 0.5), (1.0, 0.8)]
         test_cases = [
             TestCase(
-                input=TestCaseInput(
-                    query=f"q{i}", context=[f"doc{i} 내용", "무관"]
-                ),
-                expected_output=TestCaseExpectedOutput(
-                    response=f"r{i}", retrieval_gt=[f"doc{i}"]
-                ),
+                input=TestCaseInput(query=f"q{i}", context=[f"doc{i} 내용", "무관"]),
+                expected_output=TestCaseExpectedOutput(response=f"r{i}", retrieval_gt=[f"doc{i}"]),
                 test_type=TestType.TESTING,
             )
             for i in range(len(samples))
@@ -381,9 +353,7 @@ class TestBenchmarkAccuracy:
                 )
             )
 
-        result = CustomMetrics.benchmark_accuracy(
-            gold_scores, computed_scores, ["context_f1", "ndcg"]
-        )
+        result = CustomMetrics.benchmark_accuracy(gold_scores, computed_scores, ["context_f1", "ndcg"])
 
         for _key, value in result.items():
             assert value is not None
@@ -447,8 +417,6 @@ class TestBenchmarkAccuracy:
         gold = [MetricScores(context_f1=0.7, ndcg=0.8)]
         computed = [MetricScores(context_f1=0.7, ndcg=0.8)]
 
-        result = CustomMetrics.benchmark_accuracy(
-            gold, computed, ["context_f1", "ndcg"]
-        )
+        result = CustomMetrics.benchmark_accuracy(gold, computed, ["context_f1", "ndcg"])
         assert result["context_f1_mae"] == pytest.approx(0.0, abs=1e-10)
         assert result["ndcg_mae"] == pytest.approx(0.0, abs=1e-10)

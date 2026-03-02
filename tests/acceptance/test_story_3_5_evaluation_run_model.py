@@ -254,9 +254,7 @@ class TestAC2AlembicMigration:
             pytest.skip("alembic/versions/ directory not found")
 
         migration_files = list(migrations_dir.glob("*evaluation_runs*"))
-        assert len(migration_files) > 0, (
-            "alembic/versions/에 evaluation_runs 마이그레이션 파일이 없습니다"
-        )
+        assert len(migration_files) > 0, "alembic/versions/에 evaluation_runs 마이그레이션 파일이 없습니다"
 
     def test_migration_creates_evaluation_runs_table(self) -> None:
         """[P0] 마이그레이션 파일에 evaluation_runs 테이블 생성 로직이 포함된다."""

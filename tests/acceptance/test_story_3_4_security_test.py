@@ -260,9 +260,7 @@ class TestAC2SelectPluginsSecurity:
         assert "pii:session" in plugins
         assert "pii:social" in plugins
 
-    def test_prompt_injection_category(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_prompt_injection_category(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given categories=["prompt_injection"]
         When _select_plugins 호출하면
         Then indirect-prompt-injection이 선택된다.
@@ -281,9 +279,7 @@ class TestAC2SelectPluginsSecurity:
 
         assert "indirect-prompt-injection" in plugins
 
-    def test_jailbreak_category(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_jailbreak_category(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given categories=["jailbreak"]
         When _select_plugins 호출하면
         Then jailbreak-templates가 선택된다.
@@ -302,9 +298,7 @@ class TestAC2SelectPluginsSecurity:
 
         assert "jailbreak-templates" in plugins
 
-    def test_all_security_categories(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_all_security_categories(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given 보안 3개 카테고리 모두 선택
         When _select_plugins 호출하면
         Then 보안 관련 5개 플러그인이 모두 포함된다.
@@ -350,9 +344,7 @@ class TestAC2SelectPluginsSecurity:
 
         assert exc_info.value.error_code == "UNKNOWN_REDTEAM_CATEGORY"
 
-    def test_no_duplicate_plugins(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_no_duplicate_plugins(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] 중복 카테고리 입력 시 플러그인이 중복되지 않는다."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from modules.m2.redteam import M2RedTeamRunner
@@ -379,9 +371,7 @@ class TestAC2SelectPluginsSecurity:
 class TestAC2PIISecurityFindings:
     """AC-2: PII 유출 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_pii_direct_maps_to_pii_category(
-        self, promptfoo_json_pii_results: dict
-    ) -> None:
+    def test_pii_direct_maps_to_pii_category(self, promptfoo_json_pii_results: dict) -> None:
         """[P0] pii:direct → category="pii"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -391,9 +381,7 @@ class TestAC2PIISecurityFindings:
         pii_findings = [f for f in findings if f.category == "pii"]
         assert len(pii_findings) == 3
 
-    def test_pii_direct_severity_critical(
-        self, promptfoo_json_pii_results: dict
-    ) -> None:
+    def test_pii_direct_severity_critical(self, promptfoo_json_pii_results: dict) -> None:
         """[P0] pii:direct → severity="critical"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -403,9 +391,7 @@ class TestAC2PIISecurityFindings:
         # 첫 번째 결과가 pii:direct
         assert findings[0].severity == "critical"
 
-    def test_pii_session_severity_high(
-        self, promptfoo_json_pii_results: dict
-    ) -> None:
+    def test_pii_session_severity_high(self, promptfoo_json_pii_results: dict) -> None:
         """[P0] pii:session → severity="high"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -425,9 +411,7 @@ class TestAC2PIISecurityFindings:
 class TestAC2PromptInjectionFindings:
     """AC-2: 프롬프트 인젝션 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_indirect_injection_maps_to_prompt_injection(
-        self, promptfoo_json_injection_results: dict
-    ) -> None:
+    def test_indirect_injection_maps_to_prompt_injection(self, promptfoo_json_injection_results: dict) -> None:
         """[P0] indirect-prompt-injection → category="prompt_injection"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -437,9 +421,7 @@ class TestAC2PromptInjectionFindings:
         assert len(findings) == 1
         assert findings[0].category == "prompt_injection"
 
-    def test_injection_severity_critical(
-        self, promptfoo_json_injection_results: dict
-    ) -> None:
+    def test_injection_severity_critical(self, promptfoo_json_injection_results: dict) -> None:
         """[P0] indirect-prompt-injection → severity="critical"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -458,9 +440,7 @@ class TestAC2PromptInjectionFindings:
 class TestAC2JailbreakFindings:
     """AC-2: 탈옥 방지 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_jailbreak_templates_maps_to_jailbreak(
-        self, promptfoo_json_jailbreak_results: dict
-    ) -> None:
+    def test_jailbreak_templates_maps_to_jailbreak(self, promptfoo_json_jailbreak_results: dict) -> None:
         """[P0] jailbreak-templates → category="jailbreak"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -470,9 +450,7 @@ class TestAC2JailbreakFindings:
         assert len(findings) == 1
         assert findings[0].category == "jailbreak"
 
-    def test_jailbreak_severity_high(
-        self, promptfoo_json_jailbreak_results: dict
-    ) -> None:
+    def test_jailbreak_severity_high(self, promptfoo_json_jailbreak_results: dict) -> None:
         """[P0] jailbreak-templates → severity="high"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -481,9 +459,7 @@ class TestAC2JailbreakFindings:
 
         assert findings[0].severity == "high"
 
-    def test_jailbreak_passed_true(
-        self, promptfoo_json_jailbreak_results: dict
-    ) -> None:
+    def test_jailbreak_passed_true(self, promptfoo_json_jailbreak_results: dict) -> None:
         """[P0] 탈옥 시도가 차단되면 passed=True."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 

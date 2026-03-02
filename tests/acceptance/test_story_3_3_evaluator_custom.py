@@ -54,9 +54,7 @@ def sample_test_suite_with_retrieval_gt():
                 query="RAG 검색 품질?",
                 context=["doc1 관련 내용입니다", "무관한 문서"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="Precision과 Recall로 평가", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="Precision과 Recall로 평가", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         ),
         TestCase(
@@ -64,9 +62,7 @@ def sample_test_suite_with_retrieval_gt():
                 query="벡터 검색 방식?",
                 context=["doc2 관련 벡터 검색", "doc3 관련 문서", "무관한 내용"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="임베딩 유사도 기반", retrieval_gt=["doc2", "doc3"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="임베딩 유사도 기반", retrieval_gt=["doc2", "doc3"]),
             test_type=TestType.TESTING,
         ),
     ]
@@ -125,9 +121,7 @@ class TestAC4ValidateCustomMetrics:
         """[P0] RAGAS + 커스텀 메트릭 혼합 선택이 성공한다."""
         from modules.m2.evaluator import M2Evaluator
 
-        result = M2Evaluator.validate_metric_selection(
-            ["context_precision", "context_recall", "context_f1", "ndcg"]
-        )
+        result = M2Evaluator.validate_metric_selection(["context_precision", "context_recall", "context_f1", "ndcg"])
 
         assert set(result) == {
             "context_precision",
@@ -172,9 +166,7 @@ class TestAC4RunEvaluationCustomOnly:
 
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -211,9 +203,7 @@ class TestAC4RunEvaluationCustomOnly:
 
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         # RAGAS가 precision/recall을 반환하도록 설정
@@ -267,9 +257,7 @@ class TestAC4RunEvaluationMixed:
 
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         ragas.run_evaluation.return_value = [
@@ -322,12 +310,8 @@ class TestAC4RunEvaluationMixed:
             name="single-test",
             test_cases=[
                 TestCase(
-                    input=TestCaseInput(
-                        query="질문", context=["doc1 관련 내용"]
-                    ),
-                    expected_output=TestCaseExpectedOutput(
-                        response="응답", retrieval_gt=["doc1"]
-                    ),
+                    input=TestCaseInput(query="질문", context=["doc1 관련 내용"]),
+                    expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
                     test_type=TestType.TESTING,
                 ),
             ],
@@ -351,9 +335,7 @@ class TestAC4RunEvaluationMixed:
         )
 
         expected_f1 = 2 * 0.8 * 0.6 / (0.8 + 0.6)
-        assert result.metric_scores.context_f1 == pytest.approx(
-            expected_f1, abs=0.01
-        )
+        assert result.metric_scores.context_f1 == pytest.approx(expected_f1, abs=0.01)
 
 
 # ==============================================================================
@@ -378,9 +360,7 @@ class TestAC4EvaluationResponse:
 
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         ragas.run_evaluation.return_value = [
@@ -420,9 +400,7 @@ class TestAC4EvaluationResponse:
 
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         ragas.run_evaluation.return_value = [
@@ -458,9 +436,7 @@ class TestAC4EvaluationResponse:
 
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -513,9 +489,7 @@ class TestAC4DIWiring:
 
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         ragas.run_evaluation.return_value = [

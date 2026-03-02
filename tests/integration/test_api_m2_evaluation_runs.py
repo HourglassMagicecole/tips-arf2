@@ -89,10 +89,19 @@ class TestCreateEvaluationRunAPI:
 
         async def mock_refresh(record):
             for attr in [
-                "id", "experiment_id", "suite_id", "agent_endpoint",
-                "status", "aggregate_metrics", "total_cases", "passed_cases",
-                "security_findings_count", "artifact_path", "started_at",
-                "completed_at", "created_at",
+                "id",
+                "experiment_id",
+                "suite_id",
+                "agent_endpoint",
+                "status",
+                "aggregate_metrics",
+                "total_cases",
+                "passed_cases",
+                "security_findings_count",
+                "artifact_path",
+                "started_at",
+                "completed_at",
+                "created_at",
             ]:
                 setattr(record, attr, getattr(run_record, attr))
 

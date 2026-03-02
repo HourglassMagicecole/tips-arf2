@@ -80,9 +80,7 @@ class TestAC4CostTracking:
     """AC-4: LLMCostTracker.track_call() 호출 검증."""
 
     @pytest.mark.asyncio
-    async def test_track_call_invoked(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_track_call_invoked(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] Given 평가 실행 시
         When RAGAS 평가가 완료되면
         Then LLMCostTracker.track_call()이 호출된다.
@@ -113,9 +111,7 @@ class TestAC4CostTracking:
         cost_tracker.track_call.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_track_call_arguments(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_track_call_arguments(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] track_call 인자: module=m2, operation=ragas_evaluation, provider, model, tokens."""
         from modules.m2.evaluator import M2Evaluator
 
@@ -151,9 +147,7 @@ class TestAC4CostTracking:
             assert "output_tokens" in call_kwargs.kwargs
 
     @pytest.mark.asyncio
-    async def test_llm_cost_usd_mapping(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_llm_cost_usd_mapping(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] EvaluationResponse.llm_cost_usd에 record.estimated_cost_usd 매핑."""
         from modules.m2.evaluator import M2Evaluator
 
@@ -191,9 +185,7 @@ class TestAC4PerformanceSeparation:
     """AC-4: 시스템 시간과 LLM 시간 분리 측정."""
 
     @pytest.mark.asyncio
-    async def test_system_time_present(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_system_time_present(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] EvaluationResponse.system_time_ms 값이 양수."""
         from modules.m2.evaluator import M2Evaluator
 
@@ -221,9 +213,7 @@ class TestAC4PerformanceSeparation:
         assert result.system_time_ms >= 0
 
     @pytest.mark.asyncio
-    async def test_llm_time_present(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_llm_time_present(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] EvaluationResponse.llm_time_ms 값이 양수."""
         from modules.m2.evaluator import M2Evaluator
 
@@ -251,9 +241,7 @@ class TestAC4PerformanceSeparation:
         assert result.llm_time_ms >= 0
 
     @pytest.mark.asyncio
-    async def test_time_separation(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_time_separation(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] system_time_ms + llm_time_ms 값이 모두 0 이상이고,
         system_time_ms는 전체 시간에서 llm_time_ms를 뺀 값."""
         from modules.m2.evaluator import M2Evaluator

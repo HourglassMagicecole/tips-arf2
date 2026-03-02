@@ -157,21 +157,25 @@ class TestValidateMetricSelection:
 
     def test_validate_all_ragas_metrics(self) -> None:
         """4개 RAGAS 메트릭 모두 유효."""
-        result = M2Evaluator.validate_metric_selection([
-            "context_precision",
-            "context_recall",
-            "answer_relevancy",
-            "faithfulness",
-        ])
+        result = M2Evaluator.validate_metric_selection(
+            [
+                "context_precision",
+                "context_recall",
+                "answer_relevancy",
+                "faithfulness",
+            ]
+        )
         assert len(result) == 4
 
     def test_validate_duplicate_metrics_deduplicated(self) -> None:
         """중복 메트릭 -> 중복 제거 후 반환."""
-        result = M2Evaluator.validate_metric_selection([
-            "context_precision",
-            "context_precision",
-            "faithfulness",
-        ])
+        result = M2Evaluator.validate_metric_selection(
+            [
+                "context_precision",
+                "context_precision",
+                "faithfulness",
+            ]
+        )
         assert len(result) == 2
         assert result == ["context_precision", "faithfulness"]
 
@@ -342,9 +346,7 @@ class TestRunEvaluation:
         assert "SUITE_NOT_FOUND" in exc_info.value.error_code
 
     @pytest.mark.asyncio
-    async def test_run_evaluation_ragas_failure(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_run_evaluation_ragas_failure(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """RAGAS DataGenerationError -> EvaluationError(EVALUATION_FAILED)."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
@@ -398,9 +400,7 @@ class TestRunEvaluation:
         assert total_approx >= 0
 
     @pytest.mark.asyncio
-    async def test_run_evaluation_cost_tracking(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_run_evaluation_cost_tracking(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """track_call 전체 인자 + llm_cost_usd 매핑."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
@@ -436,9 +436,7 @@ class TestRunEvaluation:
         assert result.llm_cost_usd == 0.042
 
     @pytest.mark.asyncio
-    async def test_run_evaluation_cost_tracking_failure(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_run_evaluation_cost_tracking_failure(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """track_call 실패 -> llm_cost_usd=None (500이 아닌 정상 응답)."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
@@ -484,9 +482,7 @@ class TestValidateCustomMetrics:
 
     def test_mixed_ragas_and_custom(self) -> None:
         """RAGAS + 커스텀 혼합 -> 성공."""
-        result = M2Evaluator.validate_metric_selection(
-            ["context_precision", "context_f1"]
-        )
+        result = M2Evaluator.validate_metric_selection(["context_precision", "context_f1"])
         assert set(result) == {"context_precision", "context_f1"}
 
     def test_promptfoo_metric_wrong_endpoint_after_story_3_4(self) -> None:
@@ -511,9 +507,7 @@ def sample_test_suite_with_retrieval_gt():
                 query="RAG 품질?",
                 context=["doc1 관련 내용입니다", "무관한 문서"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="Precision 등", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="Precision 등", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         ),
         TestCase(
@@ -521,9 +515,7 @@ def sample_test_suite_with_retrieval_gt():
                 query="벡터 검색?",
                 context=["doc2 관련 벡터 검색", "doc3 관련 문서", "무관한 내용"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="임베딩 유사도", retrieval_gt=["doc2", "doc3"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="임베딩 유사도", retrieval_gt=["doc2", "doc3"]),
             test_type=TestType.TESTING,
         ),
     ]
@@ -540,9 +532,7 @@ class TestRunEvaluationCustomMetrics:
         """ndcg만 요청 -> RAGAS 미호출, cost_tracker 미호출, llm_cost_usd=None."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -571,9 +561,7 @@ class TestRunEvaluationCustomMetrics:
         """RAGAS 메트릭 포함 시 -> cost_tracker.track_call 호출됨."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         ragas.run_evaluation.return_value = [
             MetricScores(context_precision=0.85),
             MetricScores(context_precision=0.90),
@@ -602,9 +590,7 @@ class TestRunEvaluationCustomMetrics:
         """context_f1만 요청 -> RAGAS에 precision/recall 자동 요청."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         ragas.run_evaluation.return_value = [
@@ -634,9 +620,7 @@ class TestRunEvaluationCustomMetrics:
         """RAGAS + 커스텀 혼합 -> 4개 메트릭 모두 반환."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
-        storage.download.return_value = (
-            sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        )
+        storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         ragas.run_evaluation.return_value = [
@@ -662,9 +646,7 @@ class TestRunEvaluationCustomMetrics:
         assert len(result.evaluated_metrics) == 4
 
     @pytest.mark.asyncio
-    async def test_context_f1_uses_ragas_scores(
-        self, mock_deps, mock_suite_record, cost_record_mock
-    ) -> None:
+    async def test_context_f1_uses_ragas_scores(self, mock_deps, mock_suite_record, cost_record_mock) -> None:
         """RAGAS precision=0.8, recall=0.6 -> context_f1 ~= 0.6857."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
@@ -674,9 +656,7 @@ class TestRunEvaluationCustomMetrics:
             test_cases=[
                 TestCase(
                     input=TestCaseInput(query="q", context=["doc1 관련"]),
-                    expected_output=TestCaseExpectedOutput(
-                        response="r", retrieval_gt=["doc1"]
-                    ),
+                    expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
                     test_type=TestType.TESTING,
                 ),
             ],

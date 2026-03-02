@@ -46,9 +46,7 @@ class TestAC2NDCGCalculation:
                 query="검색 테스트",
                 context=["doc1 관련 내용", "doc2 관련 내용", "무관한 문서"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1", "doc2"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1", "doc2"]),
             test_type=TestType.TESTING,
         )
 
@@ -71,9 +69,7 @@ class TestAC2NDCGCalculation:
                 query="검색 테스트",
                 context=["무관한1", "무관한2", "doc1 관련 내용"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
 
@@ -96,9 +92,7 @@ class TestAC2NDCGCalculation:
                 query="검색 테스트",
                 context=["무관한 문서1", "무관한 문서2"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["존재하지않는문서"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["존재하지않는문서"]),
             test_type=TestType.TESTING,
         )
 
@@ -119,9 +113,7 @@ class TestAC2NDCGCalculation:
                 query="단일 문서 검색",
                 context=["doc1 관련 내용입니다"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
 
@@ -142,9 +134,7 @@ class TestAC2NDCGCalculation:
                 query="부분 매칭 테스트",
                 context=["doc1 관련 내용", "무관한 문서"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1", "doc2"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1", "doc2"]),
             test_type=TestType.TESTING,
         )
 
@@ -175,9 +165,7 @@ class TestAC2NDCGEdgeCases:
                 query="정답 없는 질문",
                 context=["문서1", "문서2"],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=[]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
             test_type=TestType.TESTING,
         )
 
@@ -197,9 +185,7 @@ class TestAC2NDCGEdgeCases:
                 query="컨텍스트 없는 질문",
                 context=[],
             ),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=["doc1"]
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
             test_type=TestType.TESTING,
         )
 
@@ -226,17 +212,13 @@ class TestAC2NDCGRange:
             (["관련doc 데이터"], ["관련doc"]),
         ],
     )
-    def test_ndcg_in_valid_range(
-        self, context: list[str], retrieval_gt: list[str]
-    ) -> None:
+    def test_ndcg_in_valid_range(self, context: list[str], retrieval_gt: list[str]) -> None:
         """[P0] 다양한 입력에 대해 NDCG가 0.0~1.0 범위 내."""
         from modules.m2.custom_metrics import CustomMetrics
 
         test_case = TestCase(
             input=TestCaseInput(query="범위 테스트", context=context),
-            expected_output=TestCaseExpectedOutput(
-                response="응답", retrieval_gt=retrieval_gt
-            ),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=retrieval_gt),
             test_type=TestType.TESTING,
         )
 
@@ -261,12 +243,8 @@ class TestAC2ComputeAllNDCG:
 
         test_cases = [
             TestCase(
-                input=TestCaseInput(
-                    query="NDCG 테스트", context=["doc1 관련 내용"]
-                ),
-                expected_output=TestCaseExpectedOutput(
-                    response="응답", retrieval_gt=["doc1"]
-                ),
+                input=TestCaseInput(query="NDCG 테스트", context=["doc1 관련 내용"]),
+                expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
                 test_type=TestType.TESTING,
             ),
         ]
@@ -285,9 +263,7 @@ class TestAC2ComputeAllNDCG:
         test_cases = [
             TestCase(
                 input=TestCaseInput(query="질문", context=["문서"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="응답", retrieval_gt=[]
-                ),
+                expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
                 test_type=TestType.TESTING,
             ),
         ]
@@ -303,12 +279,8 @@ class TestAC2ComputeAllNDCG:
 
         test_cases = [
             TestCase(
-                input=TestCaseInput(
-                    query="복합 테스트", context=["doc1 관련 내용"]
-                ),
-                expected_output=TestCaseExpectedOutput(
-                    response="응답", retrieval_gt=["doc1"]
-                ),
+                input=TestCaseInput(query="복합 테스트", context=["doc1 관련 내용"]),
+                expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
                 test_type=TestType.TESTING,
             ),
         ]

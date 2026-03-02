@@ -199,9 +199,7 @@ class M2Evaluator:
         if ragas_metrics:
             llm_start = time.monotonic()
             try:
-                per_case_scores = self._ragas_adapter.run_evaluation(
-                    test_suite.test_cases, ragas_metrics
-                )
+                per_case_scores = self._ragas_adapter.run_evaluation(test_suite.test_cases, ragas_metrics)
             except DataGenerationError as e:
                 raise EvaluationError(
                     message=f"RAGAS 평가 실패: {e.message}",
@@ -330,13 +328,15 @@ class M2Evaluator:
             metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
             pass_status = all(v >= 0.5 for v in metric_values) if metric_values else True
 
-            results.append({
-                "testcase_id": str(case.id),
-                "actual_output": "",  # 현재 Agent 호출 없이 메트릭만 계산하므로 빈 문자열
-                "expected_output": case.expected_output.response if case.expected_output else "-",
-                "metrics": metrics_dict,
-                "pass_status": pass_status,
-            })
+            results.append(
+                {
+                    "testcase_id": str(case.id),
+                    "actual_output": "",  # 현재 Agent 호출 없이 메트릭만 계산하므로 빈 문자열
+                    "expected_output": case.expected_output.response if case.expected_output else "-",
+                    "metrics": metrics_dict,
+                    "pass_status": pass_status,
+                }
+            )
         return results
 
     @staticmethod

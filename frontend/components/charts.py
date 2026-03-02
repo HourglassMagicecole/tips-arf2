@@ -26,10 +26,7 @@ def create_metric_bar_chart(metric_scores: dict[str, float]) -> go.Figure:
     """
     names = list(metric_scores.keys())
     values = list(metric_scores.values())
-    colors = [
-        "#2ecc71" if v >= 0.8 else "#f39c12" if v >= 0.5 else "#e74c3c"
-        for v in values
-    ]
+    colors = ["#2ecc71" if v >= 0.8 else "#f39c12" if v >= 0.5 else "#e74c3c" for v in values]
 
     fig = go.Figure(
         data=[

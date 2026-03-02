@@ -59,9 +59,7 @@ class TestAC1PageFileExists:
             "import boto3",
         ]
         for pattern in forbidden_patterns:
-            assert pattern not in content, (
-                f"3_test_evaluation.py must NOT contain '{pattern}' (fatal_implications #9)"
-            )
+            assert pattern not in content, f"3_test_evaluation.py must NOT contain '{pattern}' (fatal_implications #9)"
 
 
 # ==============================================================================
@@ -107,15 +105,9 @@ class TestAC1SessionState:
         # (m1_ 키에 값을 쓰는 경우만 문제)
         import re
 
-        m2_state_writes = re.findall(
-            r'st\.session_state\["(m1_[^"]+)"\]\s*=', m2_content
-        )
-        m2_state_writes += re.findall(
-            r"st\.session_state\['(m1_[^']+)'\]\s*=", m2_content
-        )
-        assert len(m2_state_writes) == 0, (
-            f"M2 페이지가 M1 session_state 키에 쓰기를 합니다: {m2_state_writes}"
-        )
+        m2_state_writes = re.findall(r'st\.session_state\["(m1_[^"]+)"\]\s*=', m2_content)
+        m2_state_writes += re.findall(r"st\.session_state\['(m1_[^']+)'\]\s*=", m2_content)
+        assert len(m2_state_writes) == 0, f"M2 페이지가 M1 session_state 키에 쓰기를 합니다: {m2_state_writes}"
 
     def test_session_state_required_keys_defined(self) -> None:
         """[P0] 필수 session_state 키가 _SESSION_DEFAULTS에 정의된다.
@@ -156,9 +148,7 @@ class TestAC1MetricCategories:
         """
         from modules.m2.schemas import AVAILABLE_METRICS, MetricCategory
 
-        retrieval_metrics = [
-            m for m in AVAILABLE_METRICS if m.category == MetricCategory.RETRIEVAL
-        ]
+        retrieval_metrics = [m for m in AVAILABLE_METRICS if m.category == MetricCategory.RETRIEVAL]
         assert len(retrieval_metrics) == 4
         retrieval_names = {m.name for m in retrieval_metrics}
         assert "context_precision" in retrieval_names
@@ -173,9 +163,7 @@ class TestAC1MetricCategories:
         """
         from modules.m2.schemas import AVAILABLE_METRICS, MetricCategory
 
-        generation_metrics = [
-            m for m in AVAILABLE_METRICS if m.category == MetricCategory.GENERATION
-        ]
+        generation_metrics = [m for m in AVAILABLE_METRICS if m.category == MetricCategory.GENERATION]
         assert len(generation_metrics) == 2
         gen_names = {m.name for m in generation_metrics}
         assert "answer_relevancy" in gen_names
@@ -188,9 +176,7 @@ class TestAC1MetricCategories:
         """
         from modules.m2.schemas import AVAILABLE_METRICS, MetricCategory
 
-        security_metrics = [
-            m for m in AVAILABLE_METRICS if m.category == MetricCategory.SECURITY
-        ]
+        security_metrics = [m for m in AVAILABLE_METRICS if m.category == MetricCategory.SECURITY]
         assert len(security_metrics) == 1
         assert security_metrics[0].name == "security_redteam"
 
@@ -273,9 +259,7 @@ class TestAC1FrontendNoForbiddenImports:
         for py_file in py_files:
             content = Path(py_file).read_text()
             for pattern in forbidden_patterns:
-                assert pattern not in content, (
-                    f"{py_file} must NOT contain '{pattern}' (fatal_implications #9)"
-                )
+                assert pattern not in content, f"{py_file} must NOT contain '{pattern}' (fatal_implications #9)"
 
 
 # ==============================================================================

@@ -81,9 +81,7 @@ class TestAC2ContextPrecision:
     """AC-2: Context Precision 평가."""
 
     @pytest.mark.asyncio
-    async def test_context_precision_returned(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_context_precision_returned(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] Given Retrieval 메트릭 평가 실행 시
         When context_precision을 선택하면
         Then MetricScores에 context_precision 값이 포함된다.
@@ -121,9 +119,7 @@ class TestAC2ContextPrecision:
         assert 0.0 <= result.metric_scores.context_precision <= 1.0
 
     @pytest.mark.asyncio
-    async def test_context_precision_score_range(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_context_precision_score_range(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] context_precision 값이 0~1 사이."""
         from modules.m2.evaluator import M2Evaluator
 
@@ -161,9 +157,7 @@ class TestAC2ContextRecall:
     """AC-2: Context Recall 평가."""
 
     @pytest.mark.asyncio
-    async def test_context_recall_returned(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_context_recall_returned(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] Given Retrieval 메트릭 평가 실행 시
         When context_recall을 선택하면
         Then MetricScores에 context_recall 값이 포함된다.
@@ -205,9 +199,7 @@ class TestAC2RetrievalCombined:
     """AC-2: Retrieval 메트릭 복합 평가 + aggregate."""
 
     @pytest.mark.asyncio
-    async def test_both_retrieval_metrics(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_both_retrieval_metrics(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] context_precision + context_recall 동시 선택 → 양쪽 값 모두 반환."""
         from modules.m2.evaluator import M2Evaluator
 
@@ -239,9 +231,7 @@ class TestAC2RetrievalCombined:
         assert "context_recall" in result.evaluated_metrics
 
     @pytest.mark.asyncio
-    async def test_aggregate_scores(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_aggregate_scores(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] 여러 TestCase 점수를 aggregate(평균)하여 반환."""
         from modules.m2.evaluator import M2Evaluator
 
@@ -282,9 +272,7 @@ class TestAC2ErrorHandling:
     """AC-2: RAGAS 실패 시 예외 변환."""
 
     @pytest.mark.asyncio
-    async def test_ragas_failure_converted(
-        self, mock_deps, sample_test_suite, mock_suite_record
-    ) -> None:
+    async def test_ragas_failure_converted(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
         """[P0] RAGAS DataGenerationError → EvaluationError(EVALUATION_FAILED)."""
         from modules.m2.evaluator import M2Evaluator
 

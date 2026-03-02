@@ -43,27 +43,37 @@ class EvaluationRunRecord(TimestampMixin, Base):
     __tablename__ = "evaluation_runs"
 
     experiment_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey("experiments.id"), nullable=False,
+        Uuid,
+        ForeignKey("experiments.id"),
+        nullable=False,
     )
     suite_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey("test_suites.id"), nullable=False,
+        Uuid,
+        ForeignKey("test_suites.id"),
+        nullable=False,
     )
     agent_endpoint: Mapped[str] = mapped_column(String(2048), nullable=False)
     status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="pending",
+        String(20),
+        nullable=False,
+        default="pending",
     )
     aggregate_metrics: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     total_cases: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     passed_cases: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     security_findings_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
+        Integer,
+        nullable=False,
+        default=0,
     )
     artifact_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
     completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     experiment = relationship("Experiment", backref="evaluation_runs")
@@ -71,7 +81,4 @@ class EvaluationRunRecord(TimestampMixin, Base):
 
     def __repr__(self) -> str:
         """디버깅용 문자열 표현."""
-        return (
-            f"<EvaluationRunRecord(id={self.id!r}, status={self.status!r}, "
-            f"total_cases={self.total_cases!r})>"
-        )
+        return f"<EvaluationRunRecord(id={self.id!r}, status={self.status!r}, " f"total_cases={self.total_cases!r})>"

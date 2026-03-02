@@ -183,9 +183,7 @@ class TestAC1ComputeAllContextF1:
         test_cases = [
             TestCase(
                 input=TestCaseInput(query="테스트 질문", context=["문서 내용"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="기대 응답", retrieval_gt=["doc1"]
-                ),
+                expected_output=TestCaseExpectedOutput(response="기대 응답", retrieval_gt=["doc1"]),
                 test_type=TestType.TESTING,
             ),
         ]
@@ -207,9 +205,7 @@ class TestAC1ComputeAllContextF1:
         test_cases = [
             TestCase(
                 input=TestCaseInput(query="질문", context=["컨텍스트"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="응답", retrieval_gt=["d1"]
-                ),
+                expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["d1"]),
                 test_type=TestType.TESTING,
             ),
         ]
@@ -236,9 +232,7 @@ class TestAC1ComputeAllContextF1:
         test_cases = [
             TestCase(
                 input=TestCaseInput(query="질문", context=["컨텍스트"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="응답", retrieval_gt=["d1"]
-                ),
+                expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["d1"]),
                 test_type=TestType.TESTING,
             ),
         ]
@@ -258,16 +252,12 @@ class TestAC1ComputeAllContextF1:
         test_cases = [
             TestCase(
                 input=TestCaseInput(query="질문1", context=["c1"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="응답1", retrieval_gt=["d1"]
-                ),
+                expected_output=TestCaseExpectedOutput(response="응답1", retrieval_gt=["d1"]),
                 test_type=TestType.TESTING,
             ),
             TestCase(
                 input=TestCaseInput(query="질문2", context=["c2"]),
-                expected_output=TestCaseExpectedOutput(
-                    response="응답2", retrieval_gt=["d2"]
-                ),
+                expected_output=TestCaseExpectedOutput(response="응답2", retrieval_gt=["d2"]),
                 test_type=TestType.TESTING,
             ),
         ]

@@ -117,9 +117,7 @@ class TestM2ApiClientMethods:
         expected = {"status": "success", "data": {"reachable": True}}
         mock_httpx_client.post.return_value = _make_ok_response(expected)
 
-        result = m2_api_client.test_agent_connection(
-            {"url": "http://example.com", "api_key": "test-key"}
-        )
+        result = m2_api_client.test_agent_connection({"url": "http://example.com", "api_key": "test-key"})
 
         mock_httpx_client.post.assert_called_once()
         call_args = mock_httpx_client.post.call_args
@@ -165,9 +163,7 @@ class TestM2ApiClientMethods:
         expected = {"status": "success", "data": {"evaluation_id": "uuid-1"}}
         mock_httpx_client.post.return_value = _make_ok_response(expected)
 
-        m2_api_client.run_evaluation(
-            {"suite_id": "uuid-1", "metric_names": ["context_precision"]}
-        )
+        m2_api_client.run_evaluation({"suite_id": "uuid-1", "metric_names": ["context_precision"]})
 
         mock_httpx_client.post.assert_called_once()
         call_args = mock_httpx_client.post.call_args
@@ -231,9 +227,7 @@ class TestM2ApiClientMethods:
         expected = {"status": "success", "data": {"transferred": True}}
         mock_httpx_client.post.return_value = _make_ok_response(expected)
 
-        result = m2_api_client.transfer_to_m3(
-            {"evaluation_id": "eval-1", "results": []}
-        )
+        result = m2_api_client.transfer_to_m3({"evaluation_id": "eval-1", "results": []})
 
         mock_httpx_client.post.assert_called_once()
         call_args = mock_httpx_client.post.call_args
@@ -329,7 +323,7 @@ class TestM2RouterRegistration:
         content = self._read_m2_router_source()
         assert "redteam" in content
         # @router.post("/redteam") 패턴 확인
-        assert 'post' in content.lower()
+        assert "post" in content.lower()
 
     def test_suites_list_endpoint_registered(self) -> None:
         """[P0] GET /suites (목록 조회) 엔드포인트가 m2.py에 등록되어 있다.
@@ -403,9 +397,7 @@ class TestM2SchemaExtensions:
             "security_findings_count",
         ]
         for field_name in required:
-            assert field_name in fields, (
-                f"EvaluationRunResponse에 '{field_name}' 필드가 없습니다"
-            )
+            assert field_name in fields, f"EvaluationRunResponse에 '{field_name}' 필드가 없습니다"
 
     def test_redteam_request_schema_exists(self) -> None:
         """[P0] RedTeamRequest 스키마가 이미 존재한다 (Story 3.4에서 생성)."""
@@ -453,9 +445,9 @@ class TestDIWiring:
             "import boto3",
         ]
         for pattern in forbidden_patterns:
-            assert pattern not in content, (
-                f"frontend/api_client.py must NOT contain '{pattern}' (fatal_implications #9)"
-            )
+            assert (
+                pattern not in content
+            ), f"frontend/api_client.py must NOT contain '{pattern}' (fatal_implications #9)"
 
 
 # ==============================================================================

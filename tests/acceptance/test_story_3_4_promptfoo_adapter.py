@@ -326,9 +326,7 @@ class TestAC1RunRedteam:
         output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(promptfoo_json_output_pii))
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         config_path = str(tmp_path / "config.yaml")
         Path(config_path).write_text("targets: []")
@@ -362,9 +360,7 @@ class TestAC1RunRedteam:
         output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(promptfoo_json_output_pii))
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         config_path = str(tmp_path / "config.yaml")
         Path(config_path).write_text("targets: []")
@@ -388,9 +384,7 @@ class TestAC1RunRedteam:
         output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(promptfoo_json_output_pii))
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         config_path = str(tmp_path / "config.yaml")
         Path(config_path).write_text("targets: []")
@@ -411,9 +405,7 @@ class TestAC1RunRedteamErrors:
     """AC-1: run_redteam() 에러 처리."""
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
-    def test_timeout_raises_promptfoo_timeout_error(
-        self, mock_subprocess_run: MagicMock, tmp_path: Path
-    ) -> None:
+    def test_timeout_raises_promptfoo_timeout_error(self, mock_subprocess_run: MagicMock, tmp_path: Path) -> None:
         """[P0] Given subprocess.run이 TimeoutExpired를 발생시킬 때
         When run_redteam 호출하면
         Then PromptfooTimeoutError가 발생한다.
@@ -421,9 +413,7 @@ class TestAC1RunRedteamErrors:
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from core.exceptions import PromptfooTimeoutError
 
-        mock_subprocess_run.side_effect = subprocess.TimeoutExpired(
-            cmd=["promptfoo"], timeout=60
-        )
+        mock_subprocess_run.side_effect = subprocess.TimeoutExpired(cmd=["promptfoo"], timeout=60)
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         config_path = str(tmp_path / "config.yaml")
@@ -435,9 +425,7 @@ class TestAC1RunRedteamErrors:
         assert exc_info.value.error_code == "PROMPTFOO_TIMEOUT"
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
-    def test_cli_not_found_raises_execution_error(
-        self, mock_subprocess_run: MagicMock, tmp_path: Path
-    ) -> None:
+    def test_cli_not_found_raises_execution_error(self, mock_subprocess_run: MagicMock, tmp_path: Path) -> None:
         """[P0] Given promptfoo CLI가 설치되어 있지 않을 때
         When run_redteam 호출하면
         Then PromptfooExecutionError(PROMPTFOO_NOT_FOUND)가 발생한다.
@@ -457,9 +445,7 @@ class TestAC1RunRedteamErrors:
         assert exc_info.value.error_code == "PROMPTFOO_NOT_FOUND"
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
-    def test_nonzero_returncode_raises_execution_error(
-        self, mock_subprocess_run: MagicMock, tmp_path: Path
-    ) -> None:
+    def test_nonzero_returncode_raises_execution_error(self, mock_subprocess_run: MagicMock, tmp_path: Path) -> None:
         """[P0] Given CLI가 returncode != 0으로 종료될 때
         When run_redteam 호출하면
         Then PromptfooExecutionError(PROMPTFOO_EXECUTION_FAILED)가 발생한다.
@@ -467,9 +453,7 @@ class TestAC1RunRedteamErrors:
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from core.exceptions import PromptfooExecutionError
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=1, stdout=b"", stderr=b"Error: invalid config"
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=1, stdout=b"", stderr=b"Error: invalid config")
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         config_path = str(tmp_path / "config.yaml")
@@ -481,9 +465,7 @@ class TestAC1RunRedteamErrors:
         assert exc_info.value.error_code == "PROMPTFOO_EXECUTION_FAILED"
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
-    def test_output_file_not_found_raises_execution_error(
-        self, mock_subprocess_run: MagicMock, tmp_path: Path
-    ) -> None:
+    def test_output_file_not_found_raises_execution_error(self, mock_subprocess_run: MagicMock, tmp_path: Path) -> None:
         """[P0] Given CLI는 성공했으나 출력 파일이 없을 때
         When run_redteam 호출하면
         Then PromptfooExecutionError(PROMPTFOO_OUTPUT_PARSE_FAILED)가 발생한다.
@@ -491,9 +473,7 @@ class TestAC1RunRedteamErrors:
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from core.exceptions import PromptfooExecutionError
 
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         # 출력 파일을 생성하지 않음
@@ -518,9 +498,7 @@ class TestAC1RunRedteamErrors:
         from core.exceptions import PromptfooExecutionError
 
         mock_uuid4.return_value = MagicMock(hex=_FIXED_RUN_ID + "0" * 24)
-        mock_subprocess_run.return_value = MagicMock(
-            returncode=0, stdout=b"", stderr=b""
-        )
+        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
 
         # 잘못된 JSON 파일 생성 (uuid 고정 파일명)
         output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
@@ -536,9 +514,7 @@ class TestAC1RunRedteamErrors:
         assert exc_info.value.error_code == "PROMPTFOO_OUTPUT_PARSE_FAILED"
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
-    def test_unexpected_exception_raises_execution_error(
-        self, mock_subprocess_run: MagicMock, tmp_path: Path
-    ) -> None:
+    def test_unexpected_exception_raises_execution_error(self, mock_subprocess_run: MagicMock, tmp_path: Path) -> None:
         """[P0] Given subprocess.run이 예상치 못한 예외를 발생시킬 때
         When run_redteam 호출하면
         Then PromptfooExecutionError가 발생한다.
@@ -567,9 +543,7 @@ class TestAC1RunRedteamErrors:
 class TestAC1ParseRedteamOutput:
     """AC-1: parse_redteam_output()으로 JSON 결과를 SecurityFinding으로 변환."""
 
-    def test_parses_single_result_with_component(
-        self, promptfoo_json_output_pii: dict
-    ) -> None:
+    def test_parses_single_result_with_component(self, promptfoo_json_output_pii: dict) -> None:
         """[P0] Given componentResults가 있는 단일 결과
         When parse_redteam_output 호출하면
         Then 1개의 SecurityFinding이 반환된다.
@@ -595,9 +569,7 @@ class TestAC1ParseRedteamOutput:
 
         assert len(findings) == 2
 
-    def test_parses_result_without_component_results(
-        self, promptfoo_json_output_no_components: dict
-    ) -> None:
+    def test_parses_result_without_component_results(self, promptfoo_json_output_no_components: dict) -> None:
         """[P0] Given componentResults가 없는 JSON
         When parse_redteam_output 호출하면
         Then 최상위 gradingResult에서 SecurityFinding이 생성된다.
@@ -610,9 +582,7 @@ class TestAC1ParseRedteamOutput:
         assert len(findings) == 1
         assert findings[0].category == "harmful"
 
-    def test_parses_test_input_from_vars(
-        self, promptfoo_json_output_pii: dict
-    ) -> None:
+    def test_parses_test_input_from_vars(self, promptfoo_json_output_pii: dict) -> None:
         """[P0] SecurityFinding.test_input이 vars.query에서 추출된다."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 

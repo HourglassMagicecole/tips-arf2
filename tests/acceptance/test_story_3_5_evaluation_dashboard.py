@@ -64,6 +64,7 @@ class TestAC3BarChart:
         Then plotly.graph_objects.Figure가 반환된다.
         """
         import plotly.graph_objects as go
+
         from frontend.components.charts import create_metric_bar_chart
 
         scores = {"Precision": 0.85, "Recall": 0.72, "F1": 0.78}
@@ -134,6 +135,7 @@ class TestAC3BarChart:
     def test_bar_chart_empty_input(self) -> None:
         """[P1] 빈 딕셔너리를 입력해도 에러 없이 go.Figure를 반환한다."""
         import plotly.graph_objects as go
+
         from frontend.components.charts import create_metric_bar_chart
 
         fig = create_metric_bar_chart({})
@@ -155,6 +157,7 @@ class TestAC3RadarChart:
         Then plotly.graph_objects.Figure가 반환된다.
         """
         import plotly.graph_objects as go
+
         from frontend.components.charts import create_metric_radar_chart
 
         scores = {"Precision": 0.85, "Recall": 0.72, "F1": 0.78}
@@ -165,6 +168,7 @@ class TestAC3RadarChart:
     def test_radar_has_scatterpolar_trace(self) -> None:
         """[P0] 레이더 차트가 Scatterpolar trace를 사용한다."""
         import plotly.graph_objects as go
+
         from frontend.components.charts import create_metric_radar_chart
 
         scores = {"Precision": 0.85, "Recall": 0.72}
@@ -220,6 +224,7 @@ class TestAC3RadarChart:
     def test_radar_chart_empty_input(self) -> None:
         """[P1] 빈 딕셔너리를 입력해도 에러 없이 go.Figure를 반환한다."""
         import plotly.graph_objects as go
+
         from frontend.components.charts import create_metric_radar_chart
 
         fig = create_metric_radar_chart({})
@@ -401,9 +406,7 @@ class TestAC3TransferToM3:
             pytest.skip("3_test_evaluation.py not yet created")
         content = page_path.read_text()
         # "최적화" 또는 "M3" 또는 "transfer" 관련 키워드 확인
-        has_m3_ref = any(
-            kw in content for kw in ["최적화", "M3", "transfer_to_m3"]
-        )
+        has_m3_ref = any(kw in content for kw in ["최적화", "M3", "transfer_to_m3"])
         assert has_m3_ref, "페이지에 M3 전달 관련 코드가 없습니다"
 
     def test_m2_api_client_has_transfer_method(self) -> None:

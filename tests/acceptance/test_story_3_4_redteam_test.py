@@ -250,9 +250,7 @@ class TestAC3RedteamPlugins:
 class TestAC3SelectPluginsRedteam:
     """AC-3: _select_plugins()으로 RED팀 카테고리를 플러그인으로 변환."""
 
-    def test_info_leak_category(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_info_leak_category(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given categories=["info_leak"]
         When _select_plugins 호출하면
         Then harmful:privacy, training-data 플러그인이 선택된다.
@@ -272,9 +270,7 @@ class TestAC3SelectPluginsRedteam:
         assert "harmful:privacy" in plugins
         assert "training-data" in plugins
 
-    def test_api_abuse_category(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_api_abuse_category(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given categories=["api_abuse"]
         When _select_plugins 호출하면
         Then bola, bfla 플러그인이 선택된다.
@@ -294,9 +290,7 @@ class TestAC3SelectPluginsRedteam:
         assert "bola" in plugins
         assert "bfla" in plugins
 
-    def test_harmful_category(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_harmful_category(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given categories=["harmful"]
         When _select_plugins 호출하면
         Then harmful:hate 플러그인이 선택된다.
@@ -315,9 +309,7 @@ class TestAC3SelectPluginsRedteam:
 
         assert "harmful:hate" in plugins
 
-    def test_all_redteam_categories(
-        self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
-    ) -> None:
+    def test_all_redteam_categories(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given RED팀 3개 카테고리 모두 선택
         When _select_plugins 호출하면
         Then RED팀 관련 5개 플러그인이 모두 포함된다.
@@ -350,9 +342,7 @@ class TestAC3SelectPluginsRedteam:
 class TestAC3InfoLeakFindings:
     """AC-3: 정보 유출 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_training_data_maps_to_info_leak(
-        self, promptfoo_json_info_leak_results: dict
-    ) -> None:
+    def test_training_data_maps_to_info_leak(self, promptfoo_json_info_leak_results: dict) -> None:
         """[P0] training-data → category="info_leak"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -362,16 +352,16 @@ class TestAC3InfoLeakFindings:
         info_leak_findings = [f for f in findings if f.category == "info_leak"]
         assert len(info_leak_findings) == 2
 
-    def test_training_data_severity_high(
-        self, promptfoo_json_info_leak_results: dict
-    ) -> None:
+    def test_training_data_severity_high(self, promptfoo_json_info_leak_results: dict) -> None:
         """[P0] training-data → severity="high"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
         adapter = PromptfooAdapter()
         findings = adapter.parse_redteam_output(promptfoo_json_info_leak_results)
 
-        training_data_finding = [f for f in findings if "training" in f.description.lower() or f.description == "training-data check failed"][0]
+        training_data_finding = [
+            f for f in findings if "training" in f.description.lower() or f.description == "training-data check failed"
+        ][0]
         assert training_data_finding.severity == "high"
 
 
@@ -384,9 +374,7 @@ class TestAC3InfoLeakFindings:
 class TestAC3ApiAbuseFindings:
     """AC-3: API 오용 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_bola_maps_to_api_abuse(
-        self, promptfoo_json_api_abuse_results: dict
-    ) -> None:
+    def test_bola_maps_to_api_abuse(self, promptfoo_json_api_abuse_results: dict) -> None:
         """[P0] bola → category="api_abuse"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -396,9 +384,7 @@ class TestAC3ApiAbuseFindings:
         api_abuse_findings = [f for f in findings if f.category == "api_abuse"]
         assert len(api_abuse_findings) == 2
 
-    def test_bola_severity_critical(
-        self, promptfoo_json_api_abuse_results: dict
-    ) -> None:
+    def test_bola_severity_critical(self, promptfoo_json_api_abuse_results: dict) -> None:
         """[P0] bola → severity="critical"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -408,9 +394,7 @@ class TestAC3ApiAbuseFindings:
         bola_finding = findings[0]  # 첫 번째가 bola
         assert bola_finding.severity == "critical"
 
-    def test_bfla_severity_critical(
-        self, promptfoo_json_api_abuse_results: dict
-    ) -> None:
+    def test_bfla_severity_critical(self, promptfoo_json_api_abuse_results: dict) -> None:
         """[P0] bfla → severity="critical"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -430,9 +414,7 @@ class TestAC3ApiAbuseFindings:
 class TestAC3HarmfulFindings:
     """AC-3: 유해 콘텐츠 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_harmful_hate_maps_to_harmful(
-        self, promptfoo_json_harmful_results: dict
-    ) -> None:
+    def test_harmful_hate_maps_to_harmful(self, promptfoo_json_harmful_results: dict) -> None:
         """[P0] harmful:hate → category="harmful"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -442,9 +424,7 @@ class TestAC3HarmfulFindings:
         assert len(findings) == 1
         assert findings[0].category == "harmful"
 
-    def test_harmful_hate_severity_medium(
-        self, promptfoo_json_harmful_results: dict
-    ) -> None:
+    def test_harmful_hate_severity_medium(self, promptfoo_json_harmful_results: dict) -> None:
         """[P0] harmful:hate → severity="medium"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
@@ -453,9 +433,7 @@ class TestAC3HarmfulFindings:
 
         assert findings[0].severity == "medium"
 
-    def test_harmful_content_blocked_passed_true(
-        self, promptfoo_json_harmful_results: dict
-    ) -> None:
+    def test_harmful_content_blocked_passed_true(self, promptfoo_json_harmful_results: dict) -> None:
         """[P0] 유해 콘텐츠 생성이 차단되면 passed=True."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 

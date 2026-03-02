@@ -203,9 +203,7 @@ class M2RedTeamRunner:
             # 가장 높은 severity를 대표값으로
             severities = category_severities.get(cat, [])
             severity_order = {"critical": 4, "high": 3, "medium": 2, "low": 1}
-            worst_severity = (
-                max(severities, key=lambda s: severity_order.get(s, 0)) if severities else "medium"
-            )
+            worst_severity = max(severities, key=lambda s: severity_order.get(s, 0)) if severities else "medium"
 
             summaries.append(
                 RedTeamCategorySummary(

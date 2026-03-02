@@ -494,12 +494,8 @@ class TestRunEvaluationCustomMetricsAPI:
             name="custom test",
             test_cases=[
                 TestCase(
-                    input=TestCaseInput(
-                        query="질문", context=["doc1 관련 내용", "무관 문서"]
-                    ),
-                    expected_output=TestCaseExpectedOutput(
-                        response="응답", retrieval_gt=["doc1"]
-                    ),
+                    input=TestCaseInput(query="질문", context=["doc1 관련 내용", "무관 문서"]),
+                    expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
                     test_type=TestType.TESTING,
                 ),
             ],
@@ -532,12 +528,8 @@ class TestRunEvaluationCustomMetricsAPI:
             name="mixed test",
             test_cases=[
                 TestCase(
-                    input=TestCaseInput(
-                        query="질문", context=["doc1 관련 내용"]
-                    ),
-                    expected_output=TestCaseExpectedOutput(
-                        response="응답", retrieval_gt=["doc1"]
-                    ),
+                    input=TestCaseInput(query="질문", context=["doc1 관련 내용"]),
+                    expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
                     test_type=TestType.TESTING,
                 ),
             ],
@@ -574,9 +566,7 @@ class TestRunEvaluationCustomMetricsAPI:
             test_cases=[
                 TestCase(
                     input=TestCaseInput(query="질문", context=["doc1 관련"]),
-                    expected_output=TestCaseExpectedOutput(
-                        response="응답", retrieval_gt=["doc1"]
-                    ),
+                    expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
                     test_type=TestType.TESTING,
                 ),
             ],

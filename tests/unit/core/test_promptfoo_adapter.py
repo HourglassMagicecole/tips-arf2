@@ -258,9 +258,7 @@ class TestRunRedteam:
         assert findings[0].category == "pii"
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
-    def test_run_redteam_timeout(
-        self, mock_run: MagicMock, adapter: PromptfooAdapter, tmp_path: Path
-    ) -> None:
+    def test_run_redteam_timeout(self, mock_run: MagicMock, adapter: PromptfooAdapter, tmp_path: Path) -> None:
         """subprocess.TimeoutExpired → PromptfooTimeoutError."""
         mock_run.side_effect = subprocess.TimeoutExpired(cmd=["promptfoo"], timeout=60)
 
@@ -288,9 +286,7 @@ class TestRunRedteam:
         assert exc_info.value.error_code == "PROMPTFOO_EXECUTION_FAILED"
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
-    def test_run_redteam_not_found(
-        self, mock_run: MagicMock, adapter: PromptfooAdapter, tmp_path: Path
-    ) -> None:
+    def test_run_redteam_not_found(self, mock_run: MagicMock, adapter: PromptfooAdapter, tmp_path: Path) -> None:
         """FileNotFoundError → PromptfooExecutionError(PROMPTFOO_NOT_FOUND)."""
         mock_run.side_effect = FileNotFoundError("promptfoo not found")
 
@@ -410,7 +406,15 @@ class TestParseRedteamOutput:
         assert len(findings) > 0
         for finding in findings:
             assert isinstance(finding, SecurityFinding)
-            assert finding.category in {"pii", "prompt_injection", "jailbreak", "info_leak", "api_abuse", "harmful", "unknown"}
+            assert finding.category in {
+                "pii",
+                "prompt_injection",
+                "jailbreak",
+                "info_leak",
+                "api_abuse",
+                "harmful",
+                "unknown",
+            }
             assert finding.severity in {"critical", "high", "medium", "low"}
 
 
