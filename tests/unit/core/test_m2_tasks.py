@@ -17,34 +17,7 @@ from core.exceptions import (
     RedTeamError,
 )
 from core.tasks.celery_app import celery_app
-
-
-def _make_mock_asyncio_run(return_value):
-    """asyncio.run Mock 생성 — 코루틴을 close()하여 RuntimeWarning 방지.
-
-    asyncio.run 자체를 Mock하면 _async_run_* 코루틴이 await되지 않아
-    'coroutine was never awaited' RuntimeWarning이 발생한다.
-    이 헬퍼는 코루틴을 받으면 close() 후 반환값을 리턴한다.
-    """
-
-    def mock_run(coro, *args, **kwargs):
-        if hasattr(coro, "close"):
-            coro.close()
-        return return_value
-
-    return mock_run
-
-
-def _make_mock_asyncio_run_error(error):
-    """asyncio.run Mock 생성 (에러 발생) — 코루틴을 close()하여 RuntimeWarning 방지."""
-
-    def mock_run(coro, *args, **kwargs):
-        if hasattr(coro, "close"):
-            coro.close()
-        raise error
-
-    return mock_run
-
+from tests.helpers.celery_test_helpers import make_mock_asyncio_run, make_mock_asyncio_run_error
 
 # ==============================================================================
 # _init_worker_deps 헬퍼
@@ -161,7 +134,7 @@ class TestRunEvaluationExecution:
 
         expected = {"status": "completed", "evaluation_run_id": self.EVAL_RUN_ID}
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run(expected)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run(expected)
 
         with patch.object(run_evaluation, "update_state"):
             result = run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
@@ -175,7 +148,7 @@ class TestRunEvaluationExecution:
         from core.tasks.m2_tasks import run_evaluation
 
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run({"status": "completed"})
+        mock_asyncio.run.side_effect = make_mock_asyncio_run({"status": "completed"})
 
         with patch.object(run_evaluation, "update_state") as mock_update:
             run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
@@ -192,7 +165,7 @@ class TestRunEvaluationExecution:
 
         error = EvaluationError(message="평가 실패", error_code="EVAL_FAILED", details={})
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(error)
 
         with patch.object(run_evaluation, "update_state"), pytest.raises(EvaluationError):
             run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
@@ -204,7 +177,7 @@ class TestRunEvaluationExecution:
         from core.tasks.m2_tasks import run_evaluation
 
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(RuntimeError("unexpected"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(RuntimeError("unexpected"))
 
         with patch.object(run_evaluation, "update_state"), pytest.raises(EvaluationError) as exc_info:
             run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
@@ -219,7 +192,7 @@ class TestRunEvaluationExecution:
         from core.tasks.m2_tasks import run_evaluation
 
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(ConnectionError("connection lost"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(ConnectionError("connection lost"))
 
         with patch.object(run_evaluation, "update_state"), pytest.raises(ConnectionError):
             run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
@@ -231,7 +204,7 @@ class TestRunEvaluationExecution:
         from core.tasks.m2_tasks import run_evaluation
 
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(TimeoutError("timed out"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(TimeoutError("timed out"))
 
         with patch.object(run_evaluation, "update_state"), pytest.raises(TimeoutError):
             run_evaluation(self.SUITE_ID, self.EVAL_RUN_ID, self.METRIC_NAMES, self.AGENT_ENDPOINT)
@@ -324,7 +297,7 @@ class TestRunRedteamExecution:
 
         expected = {"status": "completed"}
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run(expected)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run(expected)
 
         with patch.object(run_redteam, "update_state"):
             result = run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
@@ -339,7 +312,7 @@ class TestRunRedteamExecution:
 
         error = RedTeamError(message="RED팀 실패", error_code="REDTEAM_FAILED", details={})
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(error)
 
         with patch.object(run_redteam, "update_state"), pytest.raises(RedTeamError):
             run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
@@ -351,7 +324,7 @@ class TestRunRedteamExecution:
         from core.tasks.m2_tasks import run_redteam
 
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(RuntimeError("unexpected redteam"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(RuntimeError("unexpected redteam"))
 
         with patch.object(run_redteam, "update_state"), pytest.raises(ARFBaseError):
             run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
@@ -363,7 +336,7 @@ class TestRunRedteamExecution:
         from core.tasks.m2_tasks import run_redteam
 
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(ConnectionError("connection lost"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(ConnectionError("connection lost"))
 
         with patch.object(run_redteam, "update_state"), pytest.raises(ConnectionError):
             run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
@@ -375,7 +348,7 @@ class TestRunRedteamExecution:
         from core.tasks.m2_tasks import run_redteam
 
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(TimeoutError("timed out"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(TimeoutError("timed out"))
 
         with patch.object(run_redteam, "update_state"), pytest.raises(TimeoutError):
             run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
@@ -392,7 +365,7 @@ class TestRunRedteamExecution:
             details={"exit_code": 1},
         )
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(error)
 
         with patch.object(run_redteam, "update_state"), pytest.raises(PromptfooExecutionError) as exc_info:
             run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)
@@ -413,7 +386,7 @@ class TestRunRedteamExecution:
             details={"timeout": 3600},
         )
         mock_init_deps.return_value = self._mock_deps()
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(error)
 
         with patch.object(run_redteam, "update_state"), pytest.raises(PromptfooTimeoutError) as exc_info:
             run_redteam(self.TARGET_URL, self.EVAL_RUN_ID, self.CATEGORIES, self.NUM_TESTS)

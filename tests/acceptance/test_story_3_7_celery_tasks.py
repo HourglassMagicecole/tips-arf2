@@ -34,35 +34,9 @@ import pytest
 
 from core.exceptions import ARFBaseError, EvaluationError, RedTeamError
 from core.tasks.celery_app import celery_app
+from tests.helpers.celery_test_helpers import make_mock_asyncio_run, make_mock_asyncio_run_error
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-
-
-def _make_mock_asyncio_run(return_value):
-    """asyncio.run Mock 생성 — 코루틴을 close()하여 RuntimeWarning 방지.
-
-    asyncio.run 자체를 Mock하면 _async_run_* 코루틴이 await되지 않아
-    RuntimeWarning이 발생한다. side_effect로 코루틴을 close()한 뒤
-    원하는 값을 반환하면 경고를 제거할 수 있다.
-    """
-
-    def mock_run(coro, *args, **kwargs):
-        if hasattr(coro, "close"):
-            coro.close()
-        return return_value
-
-    return mock_run
-
-
-def _make_mock_asyncio_run_error(error):
-    """asyncio.run Mock 생성 (에러 발생) — 코루틴을 close()하여 RuntimeWarning 방지."""
-
-    def mock_run(coro, *args, **kwargs):
-        if hasattr(coro, "close"):
-            coro.close()
-        raise error
-
-    return mock_run
 
 
 # ==============================================================================
@@ -172,7 +146,7 @@ class TestAC1RunEvaluationExecution:
             "evaluation_run_id": self.EVAL_RUN_ID,
             "status": "completed",
         }
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run(expected)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run(expected)
 
         with patch.object(run_evaluation, "update_state"):
             result = run_evaluation(
@@ -206,7 +180,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run({"status": "completed"})
+        mock_asyncio.run.side_effect = make_mock_asyncio_run({"status": "completed"})
 
         with patch.object(run_evaluation, "update_state") as mock_update:
             run_evaluation(
@@ -247,7 +221,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run(expected)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run(expected)
 
         with patch.object(run_evaluation, "update_state"):
             result = run_evaluation(
@@ -285,7 +259,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(error)
 
         with (
             patch.object(run_evaluation, "update_state"),
@@ -322,7 +296,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(RuntimeError("unexpected failure"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(RuntimeError("unexpected failure"))
 
         with (
             patch.object(run_evaluation, "update_state"),
@@ -450,7 +424,7 @@ class TestAC2RunRedteamExecution:
             "evaluation_run_id": self.EVAL_RUN_ID,
             "status": "completed",
         }
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run(expected)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run(expected)
 
         with patch.object(run_redteam, "update_state"):
             result = run_redteam(
@@ -484,7 +458,7 @@ class TestAC2RunRedteamExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run({"status": "completed"})
+        mock_asyncio.run.side_effect = make_mock_asyncio_run({"status": "completed"})
 
         with patch.object(run_redteam, "update_state") as mock_update:
             run_redteam(
@@ -524,7 +498,7 @@ class TestAC2RunRedteamExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(error)
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(error)
 
         with (
             patch.object(run_redteam, "update_state"),
@@ -561,7 +535,7 @@ class TestAC2RunRedteamExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = _make_mock_asyncio_run_error(RuntimeError("unexpected redteam failure"))
+        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(RuntimeError("unexpected redteam failure"))
 
         with (
             patch.object(run_redteam, "update_state"),
