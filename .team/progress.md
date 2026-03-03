@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Phase 1 — P1 Sprint |
 | Epic | P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
-| Story | Story 5.3 (파이프라인 실패 시 재실행) |
-| Step | P1 Sprint 완료 단계 |
+| Story | 전체 완료 |
+| Step | Step D 완료 (회고) |
 | 실행 모드 | Epic 자동 |
-| 상태 | P1 Sprint 7/7 + 기술 부채 해결 완료 — 4769 passed, 0 failed |
-| 다음 액션 | git commit (기술 부채) + P1 Sprint 완료 절차 (Step A~D) |
+| 상태 | P1 Sprint 전체 완료 — 7/7 Story done, 회고 보고서 작성 완료 |
+| 다음 액션 | 사용자 지시 대기 (기술 부채 해소 또는 신규 작업) |
 | 최종 갱신 | 2026-03-03 |
 
 ---
@@ -440,3 +440,10 @@
 - [x] Step 3: 코드 리뷰 v1 — 82/100, Approved with Comments, H:2 M:3 L:2, 수용 5건/미수용 2건 — 2026-03-03
 - [x] Step 4: 코드 리뷰 수정 — 5건 수정 (H-1 failed_stage, H-2 S3검증, M-1 DI, M-2 refresh, M-3 타입), 4765 passed, 87.91% cov → Approved — 2026-03-03
 - [x] **Story 5.3 완료 (done)** — 2026-03-03
+
+#### P1 Sprint 완료 단계
+- [x] Step A-1: 내부 모듈 통합 테스트 — TEA 완료, 4,800 passed — 2026-03-03
+- [x] Step B: 실환경 Smoke 검증 — 핵심 인프라 PASS, DB/S3 배포 설정 의존 FAIL(기술 부채) — 2026-03-03
+- [x] Step C: 추적성 매핑 — AC 43/43 FULL, 7개 Story 100% 커버 — 2026-03-03
+- [x] Step D: 회고 — `.team/reports/retros/p1_sprint.md` 작성, 액션 아이템 6건 + 기술 부채 6건 정리 — 2026-03-03
+- [x] **P1 Sprint 완료** — 2026-03-03

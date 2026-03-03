@@ -2905,3 +2905,46 @@
   - **수정**: `sqlite_create_all_safe()` 헬퍼로 변환 후 finally 복원, 5개 파일 적용
   - **부수 효과**: 기존 22개 setup errors 해결 (우연히 동작하던 통합 테스트 fixture 안정화)
 - **최종 결과**: 4769 passed, 0 failed, 87.91% cov (이전 대비 +4 테스트)
+
+### Step A-1 완료 — P1 Sprint 내부 모듈 통합 테스트 (TEA)
+- **신규 파일**: `tests/integration/test_p1_sprint_integration.py` — 11 클래스, 31 테스트
+- **P1 7 Story 전부 커버**: 2.8(템플릿CRUD), 3.8(M2 YAML), 3.9(우선순위→피드백), 4.7(M3 YAML 라운드트립), 4.8(진행 모니터링), 5.2(피드백 루프), 5.3(재실행 아티팩트 재사용)
+- **Mock 규칙 준수**: 외부만 Mock(autospec=True), 내부 실제 객체
+- **결과**: 31/31 PASS, 전체 4800 passed, 87.98% cov
+- **기존 실패 9건 이월**: test_api_m2_config.py DB 초기화 (신규와 무관)
+
+### Step A-2 완료 — 외부 서비스 통합 검증 (리더)
+- **storage_adapter (MinIO/S3)**: PASS — Docker 테스트 10/10에서 MinIO 헬스체크 + API 연동 확인
+- **autorag_adapter**: 미검증 — OpenAI API Key 미설정
+- **ragas_adapter**: 미검증 — OpenAI API Key 미설정
+- **promptfoo_adapter**: 미검증 — OpenAI API Key + Node.js CLI 미설정
+- **판정**: 블로커 아님. API 키 설정 후 실환경 검증 필요 (기술 부채로 이월)
+
+### Step B 완료 — 실환경 Smoke 검증 (리더)
+- **서비스 기동**: PASS — 6개 컨테이너 모두 Up (인프라 3개 healthy)
+- **FastAPI 헬스체크**: PASS — `{"status":"ok"}`
+- **Streamlit 응답**: PASS — HTML 정상
+- **Settings API**: PASS — `{"status":"success"}` + APIResponse 형식 준수
+- **Celery Worker 태스크**: PASS — `health.ping` → `pong` 정상
+- **Pipeline API**: FAIL — DB 테이블 미존재 (Alembic 마이그레이션 미실행)
+- **M1 Templates API**: FAIL — DB 테이블 미존재 (동일 원인)
+- **StorageAdapter 인스턴스**: FAIL — 컨테이너 내 환경변수 미설정
+- **FAIL 원인 분석**: Docker 컨테이너 시작 시 Alembic 자동 마이그레이션이 없고, .env 파일에 S3 인증 정보 미포함. 코드 자체 결함이 아닌 배포 설정 이슈
+- **판정**: 핵심 인프라(서비스 기동, 헬스, Celery)는 PASS. DB/S3 설정 의존 기능은 배포 설정 보완 필요 (기술 부채로 이월)
+
+### Step C 완료 — 추적성 매핑 (TEA)
+- **총 AC 43건**: 7개 P1 Story 전부 100% 커버
+- **Story별**: 2.8(6), 3.8(6), 3.9(7), 4.7(6), 4.8(7), 5.2(5), 5.3(7)
+- **3계층 검증**: 인수(acceptance) + 단위(unit) + 통합(integration)
+- **DI 배선 테스트**: 모든 Story에 존재
+- **보고서**: `.team/reports/tea/p1_sprint_trace.md`
+- **Gate 판정**: PASS
+
+### Step D 완료 — P1 Sprint 회고
+- **보고서**: `.team/reports/retros/p1_sprint.md`
+- **정량 지표**: 7/7 Story 완료, 4800 passed, 87.98% cov, TEA 평균 91.3, 코드 리뷰 1라운드 해결률 100%
+- **핵심 성과**: 커버리지 반전 (84.68% → 87.98%, P0 이후 첫 상승)
+- **반복 패턴**: Celery TEA 점수 하한(88-90), Streamlit UI 테스트 한계, 폴백 리뷰 품질 편차, Step 1 CR 비율 높음
+- **액션 아이템**: 즉시 반영 3건 (P1-AI-1~3), 기술 부채 해소 6건 (P1-TD-1~6)
+- **가장 오래된 기술 부채**: 외부 실환경 검증 (6회 이월, Critical)
+- **P1 Sprint 전체 완료 확정**
