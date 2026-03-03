@@ -211,8 +211,10 @@ def async_engine():
 @pytest.fixture
 async def db_session(async_engine):
     """실제 DB 세션 (인메모리 SQLite, 테이블 자동 생성)."""
+    from tests.conftest import sqlite_create_all_safe
+
     async with async_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(sqlite_create_all_safe)
 
     session_factory = async_sessionmaker(async_engine, expire_on_commit=False)
     async with session_factory() as session:

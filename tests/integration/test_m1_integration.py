@@ -38,7 +38,6 @@ from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
 from core.exceptions import DataGenerationError
 from core.middleware.cost_tracker import LLMCostTracker
-from core.models.base import Base
 from core.models.experiment import Experiment
 from core.schemas.evaluation_result import MetricScores
 from core.schemas.experiment import ExperimentResponse
@@ -90,9 +89,11 @@ def m1_integration_app(_m1_integration_settings: Settings) -> FastAPI:
 @pytest.fixture()
 async def m1_async_session_factory():
     """SQLite in-memory async session factory. 테이블 자동 생성 포함."""
+    from tests.conftest import sqlite_create_all_safe
+
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(sqlite_create_all_safe)
 
     factory = async_sessionmaker(
         bind=engine,
@@ -1303,8 +1304,7 @@ class TestTemplateCRUDApiIntegration:
         import asyncio
         from collections.abc import AsyncGenerator
 
-        from sqlalchemy import JSON, event
-        from sqlalchemy.dialects.postgresql import JSONB
+        from tests.conftest import sqlite_create_all_safe
 
         engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
 
@@ -1313,15 +1313,7 @@ class TestTemplateCRUDApiIntegration:
 
             async def _create_tables():
                 async with engine.begin() as conn:
-
-                    @event.listens_for(Base.metadata, "before_create")
-                    def _replace_jsonb_with_json(target, connection, **kw):
-                        for table in target.tables.values():
-                            for col in table.columns:
-                                if isinstance(col.type, JSONB):
-                                    col.type = JSON()
-
-                    await conn.run_sync(Base.metadata.create_all)
+                    await conn.run_sync(sqlite_create_all_safe)
 
             loop.run_until_complete(_create_tables())
         finally:

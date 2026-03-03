@@ -7,7 +7,7 @@ RUN npm install -g promptfoo@0.120.25
 # ==================================
 # Stage 2: Python 런타임 + Node.js 복사
 # ==================================
-FROM python:3.10-slim AS runtime
+FROM python:3.11-slim AS runtime
 
 # Node.js 런타임과 Promptfoo 복사 (RED팀 테스트를 Worker에서 실행)
 COPY --from=node-base /usr/local/bin/node /usr/local/bin/node

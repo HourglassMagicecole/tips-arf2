@@ -2889,3 +2889,19 @@
 - **기존 실패 4건 이월**: Docker 3건 + Story 3.5 1건 (무관)
 - **Spot Check**: 통과
 - **판정**: 수정 충분, Story 완료 정리 진행
+
+### 기술 부채 해결 — Docker 호환성 + 테스트 안정성 (P1 Sprint 후)
+- **배경**: P1 Sprint 7/7 Stories 완료 후, 이월된 실패 테스트 4건 해결
+- **이슈 1 — Docker Python 호환성**: Dockerfile 3개가 Python 3.10 사용, 코드가 Python 3.11+ `datetime.UTC` 사용 → 컨테이너 시작 실패
+  - **수정**: Dockerfile, Dockerfile.worker, Dockerfile.streamlit → `python:3.11-slim`
+  - **결과**: Docker 테스트 7/10 → 8/10 (+API health)
+- **이슈 2 — docker-compose.yml `.env` 필수 참조**: `.env`가 `.gitignore` 대상이라 부재 시 `docker compose config` 실패
+  - **수정**: `env_file` → `path: .env, required: false` (Docker Compose v2.17+)
+- **이슈 3 — Celery `health.ping` 라우팅 불일치**: task_routes 패턴 미매칭 → `celery` 큐 라우팅 → Worker 미구독
+  - **수정**: `task_default_queue="default"` 추가
+  - **결과**: Docker 테스트 10/10 PASS
+- **이슈 4 — `test_has_aggregate_metrics_column` 순서 의존성**: conftest `before_create` 이벤트 리스너가 JSONB→JSON 영구 변환, 미복원
+  - **근본 원인**: `tests/acceptance/conftest.py`의 SQLite 호환 이벤트 리스너가 Base.metadata에 영구 등록 + 타입 미복원
+  - **수정**: `sqlite_create_all_safe()` 헬퍼로 변환 후 finally 복원, 5개 파일 적용
+  - **부수 효과**: 기존 22개 setup errors 해결 (우연히 동작하던 통합 테스트 fixture 안정화)
+- **최종 결과**: 4769 passed, 0 failed, 87.91% cov (이전 대비 +4 테스트)

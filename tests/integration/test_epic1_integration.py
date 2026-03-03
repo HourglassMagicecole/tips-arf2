@@ -39,7 +39,6 @@ from core.exceptions import (
 )
 from core.middleware.cost_tracker import LLMCostTracker
 from core.middleware.performance import TimerResult, measure_performance, measure_time
-from core.models.base import Base
 from core.models.cost import LLMCostRecord
 from core.models.experiment import Experiment
 from core.schemas.evaluation_result import (
@@ -97,9 +96,11 @@ def integration_client(integration_app: FastAPI) -> TestClient:
 @pytest.fixture()
 async def async_session_factory():
     """SQLite in-memory async session factory. 테이블 자동 생성 포함."""
+    from tests.conftest import sqlite_create_all_safe
+
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(sqlite_create_all_safe)
 
     factory = async_sessionmaker(
         bind=engine,

@@ -7,9 +7,44 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import JSON
 
 from app.dependencies import get_settings, get_storage_adapter
 from core.config import Settings
+from core.models.base import Base
+
+
+def sqlite_create_all_safe(conn_run_sync_fn):
+    """SQLite에서 Base.metadata.create_all을 안전하게 실행하는 동기 헬퍼.
+
+    PostgreSQL 전용 JSONB 타입을 SQLite 호환 JSON으로 일시 변환한 뒤
+    DDL을 생성하고, 완료 후 원래 타입으로 복원한다.
+    Base.metadata는 프로세스 전역 싱글턴이므로 복원하지 않으면
+    다른 테스트에서 타입 검사가 실패한다.
+
+    Usage (async)::
+
+        async with engine.begin() as conn:
+            await conn.run_sync(sqlite_create_all_safe)
+
+    Usage (sync, inside run_sync callback)::
+
+        def _create(connection):
+            sqlite_create_all_safe(connection)
+    """
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    original_types: dict[tuple[str, str], object] = {}
+    for table in Base.metadata.tables.values():
+        for col in table.columns:
+            if isinstance(col.type, JSONB):
+                original_types[(table.name, col.name)] = col.type
+                col.type = JSON()
+    try:
+        Base.metadata.create_all(bind=conn_run_sync_fn)
+    finally:
+        for (table_name, col_name), orig_type in original_types.items():
+            Base.metadata.tables[table_name].columns[col_name].type = orig_type
 
 # 프로젝트 루트의 .env 파일이 테스트 환경을 오염시키지 않도록
 # 테스트 세션 동안 임시로 비활성화한다.

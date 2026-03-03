@@ -35,6 +35,8 @@ celery_app = Celery(
 )
 
 celery_app.conf.update(
+    # 기본 큐: task_routes에 매칭되지 않는 태스크 처리
+    task_default_queue="default",
     # JSON 직렬화
     task_serializer="json",
     result_serializer="json",

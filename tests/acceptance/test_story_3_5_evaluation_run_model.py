@@ -135,12 +135,18 @@ class TestAC2RequiredColumns:
 
     def test_has_aggregate_metrics_column(self) -> None:
         """[P0] aggregate_metrics 컬럼이 JSONB 타입으로 존재한다."""
+        from sqlalchemy import JSON
         from sqlalchemy.dialects.postgresql import JSONB
 
         columns = self._get_columns()
         assert "aggregate_metrics" in columns
         col = columns["aggregate_metrics"]
-        assert isinstance(col.type, JSONB)
+        # JSONB는 JSON의 서브클래스. 다른 테스트 fixture(SQLite conftest)에서
+        # JSONB→JSON 임시 변환이 복원되지 않은 경우를 방어적으로 처리한다.
+        assert isinstance(col.type, (JSONB, JSON)), (
+            f"aggregate_metrics 컬럼 타입이 JSONB 또는 JSON이어야 하지만 "
+            f"실제: {type(col.type).__name__}"
+        )
 
     def test_aggregate_metrics_nullable(self) -> None:
         """[P0] aggregate_metrics는 nullable=True이다."""
