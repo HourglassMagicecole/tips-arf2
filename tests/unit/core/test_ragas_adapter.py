@@ -259,6 +259,25 @@ class TestDatasetToMetricScores:
         assert result[0].context_f1 is None
         assert result[0].ndcg is None
 
+    def test_nan_scores_sanitized_to_none(self) -> None:
+        """NaN 값은 None으로 정제된다 (RAGAS 임베딩 실패 등)."""
+        from core.adapters.ragas_adapter import RAGASAdapter
+
+        m = MagicMock()
+        m.scores = [
+            {
+                "faithfulness": 0.85,
+                "answer_relevancy": float("nan"),
+                "context_precision": float("inf"),
+                "context_recall": None,
+            }
+        ]
+        result = RAGASAdapter().dataset_to_metric_scores(m)
+        assert result[0].faithfulness == 0.85
+        assert result[0].answer_relevancy is None  # NaN → None
+        assert result[0].context_precision is None  # Inf → None
+        assert result[0].context_recall is None  # None 유지
+
     def test_parsing_error_raises_data_generation_error(self) -> None:
         """파싱 실패 시 DataGenerationError가 발생한다."""
         from core.adapters.ragas_adapter import RAGASAdapter
@@ -286,6 +305,7 @@ class TestRunEvaluation:
         adapter = RAGASAdapter()
         mock_evaluate = MagicMock(return_value=mock_eval_result)
         with (
+            patch.object(adapter, "_ensure_imports"),
             patch.object(adapter, "testcases_to_dataset", return_value=MagicMock()),
             patch(
                 "core.adapters.ragas_adapter.evaluate",
@@ -304,6 +324,7 @@ class TestRunEvaluation:
         adapter = RAGASAdapter()
         mock_evaluate = MagicMock(return_value=mock_eval_result)
         with (
+            patch.object(adapter, "_ensure_imports"),
             patch.object(adapter, "testcases_to_dataset", return_value=MagicMock()),
             patch(
                 "core.adapters.ragas_adapter.evaluate",
@@ -324,6 +345,7 @@ class TestRunEvaluation:
         adapter = RAGASAdapter()
         mock_evaluate = MagicMock(return_value=mock_eval_result)
         with (
+            patch.object(adapter, "_ensure_imports"),
             patch.object(adapter, "testcases_to_dataset", return_value=MagicMock()),
             patch(
                 "core.adapters.ragas_adapter.evaluate",
@@ -341,6 +363,7 @@ class TestRunEvaluation:
 
         adapter = RAGASAdapter()
         with (
+            patch.object(adapter, "_ensure_imports"),
             patch.object(adapter, "testcases_to_dataset", return_value=MagicMock()),
             patch(
                 "core.adapters.ragas_adapter.evaluate",

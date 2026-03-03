@@ -12,6 +12,8 @@ RAGAS v0.4.3의 평가 기능을 래핑하여
 
 from __future__ import annotations
 
+import math
+
 import structlog
 
 from core.exceptions import DataGenerationError
@@ -137,6 +139,30 @@ class RAGASAdapter:
         except Exception as e:
             self._handle_error("DATASET_CONVERSION", e)
 
+    @staticmethod
+    def _sanitize_score(value: object) -> float | None:
+        """RAGAS 메트릭 점수를 정제한다.
+
+        NaN, Inf 등 비정상 값을 None으로 변환한다.
+        RAGAS가 메트릭 계산 실패 시 NaN을 반환할 수 있으며,
+        이는 MetricScores의 0.0~1.0 범위 검증을 통과하지 못한다.
+
+        Args:
+            value: RAGAS가 반환한 점수 값
+
+        Returns:
+            유효한 float 또는 None
+        """
+        if value is None:
+            return None
+        try:
+            f = float(value)
+            if math.isnan(f) or math.isinf(f):
+                return None
+            return f
+        except (TypeError, ValueError):
+            return None
+
     def dataset_to_metric_scores(self, ragas_result: object) -> list[MetricScores]:
         """RAGAS EvaluationResult에서 MetricScores 리스트를 추출한다.
 
@@ -153,10 +179,10 @@ class RAGASAdapter:
             metric_scores_list: list[MetricScores] = []
             for score_dict in ragas_result.scores:  # type: ignore[union-attr]
                 metric_scores = MetricScores(
-                    faithfulness=score_dict.get("faithfulness"),
-                    answer_relevancy=score_dict.get("answer_relevancy"),
-                    context_precision=score_dict.get("context_precision"),
-                    context_recall=score_dict.get("context_recall"),
+                    faithfulness=self._sanitize_score(score_dict.get("faithfulness")),
+                    answer_relevancy=self._sanitize_score(score_dict.get("answer_relevancy")),
+                    context_precision=self._sanitize_score(score_dict.get("context_precision")),
+                    context_recall=self._sanitize_score(score_dict.get("context_recall")),
                     context_f1=None,  # RAGAS에서 미지원
                     ndcg=None,  # RAGAS에서 미지원
                 )

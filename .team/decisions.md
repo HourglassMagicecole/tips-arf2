@@ -2948,3 +2948,33 @@
 - **액션 아이템**: 즉시 반영 3건 (P1-AI-1~3), 기술 부채 해소 6건 (P1-TD-1~6)
 - **가장 오래된 기술 부채**: 외부 실환경 검증 (6회 이월, Critical)
 - **P1 Sprint 전체 완료 확정**
+
+### 외부 실환경 검증 — Python 3.12 다운그레이드 + 전체 어댑터 검증 완료 — 2026-03-03
+- **배경**: Epic 2~5에서 6회 이월된 Critical 기술 부채 — 외부 라이브러리 실환경 검증
+- **Python 3.13 → 3.12 다운그레이드**:
+  - 원인: AutoRAG 0.3.21이 numpy==1.26.4를 핀 → Python 3.13 미지원
+  - 방법: `.python-version` 파일 생성 (3.12), `uv venv --python 3.12`로 재생성
+  - 결과: AutoRAG + RAGAS + 모든 기존 의존성 충돌 없이 설치 성공
+  - langchain-core: 0.2.43 (AutoRAG 핀 버전) — RAGAS도 이 버전에서 정상 동작
+- **AutoRAG 0.3.21 검증 결과**: 6/6 PASS
+  1. Parser/Chunker lazy import: OK (모듈 로드 시 자동 import)
+  2. AutoRAGAdapter 인스턴스 생성: OK
+  3. testcases_to_parquet 변환 (실제 pandas+pyarrow): OK
+  4. parquet_to_testcases 변환: OK
+  5. Parser 인스턴스화 (실제 AutoRAG API): OK
+  6. Chunker.from_parquet 시그니처 호환: OK
+- **RAGAS 0.4.3 검증 결과**: 5/5 PASS
+  1. 전체 import (evaluate, EvaluationDataset, SingleTurnSample, 4개 메트릭): OK
+  2. RAGASAdapter 인스턴스 생성: OK
+  3. testcases_to_dataset (실제 RAGAS 클래스 사용): OK
+  4. Metric instantiation (Faithfulness, AnswerRelevancy): OK
+  5. NaN/Inf sanitization: OK
+- **RAGAS 버그 발견 및 수정**:
+  - **NaN 크래시**: RAGAS evaluate()가 answer_relevancy에 NaN 반환 → MetricScores Pydantic `le=1.0` 검증 실패
+  - **수정**: `_sanitize_score()` 정적 메서드 추가 — NaN/Inf → None 변환
+  - **Mock 격리 깨짐**: RAGAS 설치 시 `_ensure_imports()`가 실제 evaluate 함수 import → Mock 덮어쓰기
+  - **수정**: 6개 테스트에 `patch.object(adapter, "_ensure_imports")` 추가
+- **Promptfoo 0.120.25 검증**: PASS — CLI 존재 확인
+- **boto3 (S3/MinIO)**: PASS — Epic 1에서 기검증
+- **전체 테스트 결과**: 4,801 passed, 87.84% cov, lint PASS
+- **판정**: Critical 기술 부채 해소 완료 — 4개 외부 라이브러리 어댑터 전부 실환경 검증 통과

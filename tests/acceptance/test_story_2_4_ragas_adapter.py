@@ -188,6 +188,7 @@ class TestAC1RunEvaluation:
         adapter = RAGASAdapter()
         mock_evaluate = MagicMock(return_value=mock_eval_result)
         with (
+            patch.object(adapter, "_ensure_imports"),
             patch.object(adapter, "testcases_to_dataset", return_value=MagicMock()),
             patch("core.adapters.ragas_adapter.evaluate", mock_evaluate, create=True),
         ):
@@ -232,6 +233,7 @@ class TestAC1ErrorHandling:
 
         adapter = RAGASAdapter()
         with (
+            patch.object(adapter, "_ensure_imports"),
             patch.object(adapter, "testcases_to_dataset", return_value=MagicMock()),
             patch(
                 "core.adapters.ragas_adapter.evaluate", MagicMock(side_effect=RuntimeError("RAGAS error")), create=True
