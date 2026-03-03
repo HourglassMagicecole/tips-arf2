@@ -132,12 +132,12 @@ class TestM3TaskBase:
 
 
 class TestWorkerDIInit:
-    """Task 4: _init_m3_worker_deps 검증."""
+    """Task 4: init_m3_worker_deps 검증."""
 
     def test_exists_and_callable(self) -> None:
-        from core.tasks.m3_tasks import _init_m3_worker_deps
+        from core.tasks.worker_deps import init_m3_worker_deps
 
-        assert callable(_init_m3_worker_deps)
+        assert callable(init_m3_worker_deps)
 
 
 class TestAsyncExecuteOptimization:

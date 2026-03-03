@@ -147,22 +147,22 @@ class TestM3TaskBaseOnFailure:
 
 @pytest.mark.acceptance
 class TestWorkerDIInit:
-    """AC-3: _init_m3_worker_deps 함수 검증."""
+    """AC-3: init_m3_worker_deps 함수 검증."""
 
-    def test_init_m3_worker_deps_exists(self) -> None:
-        """_init_m3_worker_deps 함수가 존재한다."""
-        from core.tasks.m3_tasks import _init_m3_worker_deps
+    def testinit_m3_worker_deps_exists(self) -> None:
+        """init_m3_worker_deps 함수가 존재한다."""
+        from core.tasks.worker_deps import init_m3_worker_deps
 
-        assert callable(_init_m3_worker_deps)
+        assert callable(init_m3_worker_deps)
 
-    def test_init_m3_worker_deps_returns_dict(self) -> None:
-        """_init_m3_worker_deps()는 dict를 반환한다."""
+    def testinit_m3_worker_deps_returns_dict(self) -> None:
+        """init_m3_worker_deps()는 dict를 반환한다."""
 
-        from core.tasks.m3_tasks import _init_m3_worker_deps
+        from core.tasks.worker_deps import init_m3_worker_deps
 
         # 함수 시그니처가 dict를 반환하는지 확인 (실제 호출은 DB가 필요해 불가)
         # 대신 함수가 호출 가능하고, 반환 타입 어노테이션이 있는지 확인
-        assert callable(_init_m3_worker_deps)
+        assert callable(init_m3_worker_deps)
 
 
 # ==============================================================================

@@ -142,7 +142,7 @@ class TestAC3TaskArguments:
 class TestAC3AC5TaskExecution:
     """AC-3, AC-5: task 실행 시 에러 처리."""
 
-    @patch("core.tasks.m1_tasks._get_worker_deps")
+    @patch("core.tasks.m1_tasks.init_m1_worker_deps")
     def test_s3_download_failure_raises_error(self, mock_deps):
         """S3 다운로드 실패 → DataGenerationError(FEEDBACK_DATA_NOT_FOUND)."""
         mock_storage = MagicMock()
@@ -165,7 +165,7 @@ class TestAC3AC5TaskExecution:
             )
         assert "FEEDBACK_DATA_NOT_FOUND" in str(exc_info.value.error_code)
 
-    @patch("core.tasks.m1_tasks._get_worker_deps")
+    @patch("core.tasks.m1_tasks.init_m1_worker_deps")
     def test_task_returns_dict_on_success(self, mock_deps):
         """성공 시 dict 반환 (suite_id, artifact_path, total_generated)."""
         import json

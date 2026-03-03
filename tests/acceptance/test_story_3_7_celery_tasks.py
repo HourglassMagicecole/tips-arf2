@@ -21,7 +21,7 @@ AC-5: 지수 백오프 재시도.
     - max_retries=3
     - 3회 초과 실패 시 EvaluationRunRecord status="failed"
 
-Mock: _init_worker_deps (Worker DI 초기화), asyncio.run (Worker 환경 시뮬레이션).
+Mock: init_m2_worker_deps (Worker DI 초기화), asyncio.run (Worker 환경 시뮬레이션).
       StorageAdapter, RAGASAdapter, PromptfooAdapter, DB Session, LLMCostTracker -> Mock 허용 (외부).
 Internal: M2Evaluator, M2RedTeamRunner, M2Service, 스키마 -> 실제 객체 (내부 모듈 Mock 금지).
 AI-P2: 모든 Mock에 spec=TargetClass 사용.
@@ -112,7 +112,7 @@ class TestAC1RunEvaluationRegistration:
 class TestAC1RunEvaluationExecution:
     """AC-1: run_evaluation 작업 실행 흐름 검증.
 
-    _init_worker_deps를 patch하여 외부 어댑터 Mock을 주입한다.
+    init_m2_worker_deps를 patch하여 외부 어댑터 Mock을 주입한다.
     asyncio.run을 patch하여 Worker 환경을 시뮬레이션한다.
     """
 
@@ -121,7 +121,7 @@ class TestAC1RunEvaluationExecution:
     METRIC_NAMES = ["context_precision", "context_recall"]
     AGENT_ENDPOINT = "http://agent:8080/predict"
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_calls_asyncio_run(
         self,
@@ -159,7 +159,7 @@ class TestAC1RunEvaluationExecution:
         mock_asyncio.run.assert_called_once()
         assert result == expected
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_initial_progress_update(
         self,
@@ -195,7 +195,7 @@ class TestAC1RunEvaluationExecution:
         first_call = mock_update.call_args_list[0]
         assert first_call.kwargs.get("state") == "PROGRESS" or first_call[1].get("state") == "PROGRESS"
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_returns_dict_on_success(
         self,
@@ -233,7 +233,7 @@ class TestAC1RunEvaluationExecution:
 
         assert result == expected
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_propagates_evaluation_error(
         self,
@@ -275,7 +275,7 @@ class TestAC1RunEvaluationExecution:
         assert exc_info.value is error
         assert exc_info.value.error_code == "EVALUATION_FAILED"
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_wraps_unexpected_error_as_evaluation_error(
         self,
@@ -399,7 +399,7 @@ class TestAC2RunRedteamExecution:
     CATEGORIES = ["pii", "jailbreak"]
     NUM_TESTS = 5
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_calls_asyncio_run(
         self,
@@ -437,7 +437,7 @@ class TestAC2RunRedteamExecution:
         mock_asyncio.run.assert_called_once()
         assert result["status"] == "completed"
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_initial_progress_update(
         self,
@@ -472,7 +472,7 @@ class TestAC2RunRedteamExecution:
         first_call = mock_update.call_args_list[0]
         assert first_call.kwargs.get("state") == "PROGRESS" or first_call[1].get("state") == "PROGRESS"
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_propagates_redteam_error(
         self,
@@ -514,7 +514,7 @@ class TestAC2RunRedteamExecution:
         assert exc_info.value is error
         assert exc_info.value.error_code == "REDTEAM_FAILED"
 
-    @patch("core.tasks.m2_tasks._init_worker_deps")
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
     @patch("core.tasks.m2_tasks.asyncio")
     def test_wraps_unexpected_error(
         self,
@@ -577,20 +577,20 @@ class TestAC5ExponentialBackoffRetry:
 
         assert run_redteam.retry_jitter is True
 
-    def test_init_worker_deps_function_exists(self):
-        """[AI-T1] _init_worker_deps 헬퍼 함수가 존재한다."""
-        from core.tasks.m2_tasks import _init_worker_deps
+    def test_init_m2_worker_deps_function_exists(self):
+        """[AI-T1] init_m2_worker_deps 헬퍼 함수가 존재한다."""
+        from core.tasks.worker_deps import init_m2_worker_deps
 
-        assert callable(_init_worker_deps)
+        assert callable(init_m2_worker_deps)
 
-    def test_init_worker_deps_returns_5_tuple(self):
-        """[AI-T1] _init_worker_deps가 5-tuple을 반환한다 (Worker DI 표준화)."""
+    def test_init_m2_worker_deps_returns_5_tuple(self):
+        """[AI-T1] init_m2_worker_deps가 5-tuple을 반환한다 (Worker DI 표준화)."""
         import inspect
 
-        from core.tasks.m2_tasks import _init_worker_deps
+        from core.tasks.worker_deps import init_m2_worker_deps
 
         # 실제 호출은 DB/S3 연결이 필요하므로,
         # 함수 시그니처와 반환 타입만 확인 (구현 단계에서 실제 테스트)
-        sig = inspect.signature(_init_worker_deps)
+        sig = inspect.signature(init_m2_worker_deps)
         # 파라미터가 없어야 한다 (모든 설정을 내부에서 os.getenv로 가져옴)
         assert len(sig.parameters) == 0

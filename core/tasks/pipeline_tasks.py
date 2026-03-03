@@ -25,57 +25,9 @@ from celery import chain
 
 from core.exceptions import PipelineError
 from core.tasks.celery_app import celery_app
+from core.tasks.worker_deps import init_pipeline_worker_deps
 
 logger = structlog.get_logger(__name__)
-
-_worker_deps: dict | None = None
-
-
-def _init_pipeline_worker_deps() -> dict:
-    """Pipeline Worker 프로세스에서 DI 의존성을 표준화하여 생성한다.
-
-    Returns:
-        dict: session_factory, storage_adapter 등 공통 의존성.
-    """
-    import os
-
-    from core.adapters.autorag_adapter import AutoRAGAdapter
-    from core.adapters.storage_adapter import StorageAdapter
-    from core.database import get_session_factory, init_db
-    from core.middleware.cost_tracker import LLMCostTracker
-
-    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
-    session_factory = get_session_factory()
-    storage_adapter = StorageAdapter(
-        endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
-        access_key=os.getenv("S3_ACCESS_KEY", "minioadmin"),
-        secret_key=os.getenv("S3_SECRET_KEY", "minioadmin"),
-        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
-    )
-    autorag_adapter = AutoRAGAdapter(
-        storage_adapter=storage_adapter,
-        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
-    )
-    cost_tracker = LLMCostTracker(session_factory=session_factory)
-
-    return {
-        "session_factory": session_factory,
-        "storage_adapter": storage_adapter,
-        "autorag_adapter": autorag_adapter,
-        "cost_tracker": cost_tracker,
-    }
-
-
-def _get_worker_deps() -> dict:
-    """Pipeline Worker 의존성을 lazy singleton으로 반환한다.
-
-    최초 호출 시 _init_pipeline_worker_deps()로 생성하고,
-    이후 호출에서는 캐시된 인스턴스를 반환한다.
-    """
-    global _worker_deps
-    if _worker_deps is None:
-        _worker_deps = _init_pipeline_worker_deps()
-    return _worker_deps
 
 
 async def _update_pipeline_run(
@@ -170,7 +122,7 @@ def pipeline_run_m1(
         )
         # best-effort status 갱신
         try:
-            deps = _get_worker_deps()
+            deps = init_pipeline_worker_deps()
             asyncio.run(
                 _update_pipeline_run(
                     deps["session_factory"],
@@ -195,7 +147,7 @@ async def _async_pipeline_run_m1(task_self, pipeline_run_id, m1_config):
     from modules.m1.schemas import BatchItemRequest
     from modules.m1.service import M1Service
 
-    deps = _get_worker_deps()
+    deps = init_pipeline_worker_deps()
     session_factory = deps["session_factory"]
 
     # 상태: m1 running
@@ -314,7 +266,7 @@ def pipeline_run_m2(
             error=str(e),
         )
         try:
-            deps = _get_worker_deps()
+            deps = init_pipeline_worker_deps()
             asyncio.run(
                 _update_pipeline_run(
                     deps["session_factory"],
@@ -341,7 +293,7 @@ async def _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_confi
     from modules.m2.evaluator import M2Evaluator
     from modules.m2.service import M2Service
 
-    deps = _get_worker_deps()
+    deps = init_pipeline_worker_deps()
     session_factory = deps["session_factory"]
 
     # 상태: m2 running
@@ -495,7 +447,7 @@ def pipeline_run_m3(
             error=str(e),
         )
         try:
-            deps = _get_worker_deps()
+            deps = init_pipeline_worker_deps()
             asyncio.run(
                 _update_pipeline_run(
                     deps["session_factory"],
@@ -521,7 +473,7 @@ async def _async_pipeline_run_m3(task_self, m2_result, pipeline_run_id, m3_confi
     from modules.m3.schemas import PipelineConfigRequest
     from modules.m3.service import M3Service
 
-    deps = _get_worker_deps()
+    deps = init_pipeline_worker_deps()
     session_factory = deps["session_factory"]
 
     # 상태: m3 running
@@ -627,7 +579,7 @@ def pipeline_finalize(
         dict: 전체 파이프라인 결과 요약.
     """
     try:
-        deps = _get_worker_deps()
+        deps = init_pipeline_worker_deps()
         asyncio.run(
             _update_pipeline_run(
                 deps["session_factory"],
@@ -658,7 +610,7 @@ def pipeline_finalize(
             error=str(e),
         )
         try:
-            deps = _get_worker_deps()
+            deps = init_pipeline_worker_deps()
             asyncio.run(
                 _update_pipeline_run(
                     deps["session_factory"],
@@ -704,7 +656,7 @@ def pipeline_on_error(self, pipeline_run_id: str) -> None:
     )
 
     try:
-        deps = _get_worker_deps()
+        deps = init_pipeline_worker_deps()
         asyncio.run(
             _update_pipeline_run(
                 deps["session_factory"],

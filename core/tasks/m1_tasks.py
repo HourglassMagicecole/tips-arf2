@@ -11,55 +11,14 @@
 
 import asyncio
 import json as _json
-import os
 
 import structlog
 
 from core.exceptions import DataGenerationError
 from core.tasks.celery_app import celery_app
+from core.tasks.worker_deps import init_m1_worker_deps
 
 logger = structlog.get_logger(__name__)
-
-
-def _get_worker_deps() -> dict:
-    """Celery Worker 의존성을 생성한다.
-
-    Worker 독립 프로세스에서 DI 없이 직접 어댑터/세션 팩토리를 생성한다.
-
-    Returns:
-        dict: storage_adapter, autorag_adapter, cost_tracker, session_factory, settings.
-    """
-    from core.adapters.autorag_adapter import AutoRAGAdapter
-    from core.adapters.storage_adapter import StorageAdapter
-    from core.config import get_settings
-    from core.database import get_session_factory, init_db
-    from core.middleware.cost_tracker import LLMCostTracker
-
-    settings = get_settings()
-
-    # Worker 프로세스에서 DB 미초기화 대비 — 멱등 호출
-    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
-
-    session_factory = get_session_factory()
-    storage_adapter = StorageAdapter(
-        endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
-        access_key=os.getenv("S3_ACCESS_KEY", "minioadmin"),
-        secret_key=os.getenv("S3_SECRET_KEY", "minioadmin"),
-        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
-    )
-    autorag_adapter = AutoRAGAdapter(
-        storage_adapter=storage_adapter,
-        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
-    )
-    cost_tracker = LLMCostTracker(session_factory=session_factory)
-
-    return {
-        "storage_adapter": storage_adapter,
-        "autorag_adapter": autorag_adapter,
-        "cost_tracker": cost_tracker,
-        "session_factory": session_factory,
-        "settings": settings,
-    }
 
 
 @celery_app.task(
@@ -237,7 +196,7 @@ def run_feedback_generation(
     Raises:
         DataGenerationError: S3 다운로드 실패(FEEDBACK_DATA_NOT_FOUND) 또는 생성 실패.
     """
-    deps = _get_worker_deps()
+    deps = init_m1_worker_deps()
     storage_adapter = deps["storage_adapter"]
 
     # 1. S3에서 피드백 JSON 다운로드
@@ -298,7 +257,7 @@ async def _async_feedback_generate(
     Celery Worker에서 asyncio.run()으로 호출된다.
 
     Args:
-        deps: Worker 의존성 dict (_get_worker_deps 반환값).
+        deps: Worker 의존성 dict (init_m1_worker_deps 반환값).
         feedback_data: S3에서 다운로드한 피드백 JSON dict.
         experiment_id: 실험 ID (str).
         template_id: 템플릿 ID (str).

@@ -19,6 +19,7 @@ import structlog
 
 from core.exceptions import OptimizationError
 from core.tasks.celery_app import celery_app
+from core.tasks.worker_deps import init_m3_worker_deps
 
 logger = structlog.get_logger(__name__)
 
@@ -99,58 +100,6 @@ async def _update_optimization_run(
 
 
 # ==============================================================================
-# Worker DI 초기화 (Task 4)
-# ==============================================================================
-
-
-def _init_m3_worker_deps() -> dict:
-    """M3 Worker 프로세스에서 DI 의존성을 표준화하여 생성한다.
-
-    Returns:
-        dict: {
-            "session_factory": async_sessionmaker,
-            "service": M3Service (DB 접근 없음),
-            "storage_adapter": StorageAdapter,
-            "cost_tracker": LLMCostTracker,
-        }
-    """
-    import os
-
-    from core.adapters.autorag_adapter import AutoRAGAdapter
-    from core.adapters.storage_adapter import StorageAdapter
-    from core.database import get_session_factory, init_db
-    from core.middleware.cost_tracker import LLMCostTracker
-    from modules.m3.analyzer import M3Analyzer
-    from modules.m3.service import M3Service
-
-    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
-    session_factory = get_session_factory()
-    storage_adapter = StorageAdapter(
-        endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
-        access_key=os.getenv("S3_ACCESS_KEY", "minioadmin"),
-        secret_key=os.getenv("S3_SECRET_KEY", "minioadmin"),
-        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
-    )
-    autorag_adapter = AutoRAGAdapter(
-        storage_adapter=storage_adapter,
-        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
-    )
-    analyzer = M3Analyzer()
-    cost_tracker = LLMCostTracker(session_factory=session_factory)
-    service = M3Service(
-        autorag_adapter=autorag_adapter,
-        storage_adapter=storage_adapter,
-        analyzer=analyzer,
-    )
-    return {
-        "session_factory": session_factory,
-        "service": service,
-        "storage_adapter": storage_adapter,
-        "cost_tracker": cost_tracker,
-    }
-
-
-# ==============================================================================
 # _M3TaskBase + on_failure (Task 4)
 # ==============================================================================
 
@@ -175,7 +124,7 @@ class _M3TaskBase(celery_app.Task):
                     task_id=task_id,
                 )
                 return
-            deps = _init_m3_worker_deps()
+            deps = init_m3_worker_deps()
             asyncio.run(_update_optimization_run(deps["session_factory"], optimization_run_id, status="failed"))
         except Exception:
             logger.warning(
@@ -272,7 +221,7 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
     from modules.m3.schemas import PipelineConfigRequest
 
     # 1. Worker DI 초기화
-    deps = _init_m3_worker_deps()
+    deps = init_m3_worker_deps()
     service = deps["service"]
     session_factory = deps["session_factory"]
     storage_adapter = deps["storage_adapter"]

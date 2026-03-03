@@ -7,7 +7,7 @@
     - 작업 인자로 UUID, 메트릭 이름, URL 등 설정값만 전달한다.
     - TestSuite 데이터는 Worker가 DB+S3에서 직접 로딩한다.
 
-AI-T1: _init_worker_deps() 헬퍼 함수로 Worker DI 초기화를 표준화한다.
+AI-T1: init_m2_worker_deps() 헬퍼 함수로 Worker DI 초기화를 표준화한다.
 AI-C3: 작업 실패 시 EvaluationRunRecord status="failed" 갱신 보상 로직을 표준화한다.
 """
 
@@ -22,39 +22,9 @@ from core.exceptions import (
     RedTeamError,
 )
 from core.tasks.celery_app import celery_app
+from core.tasks.worker_deps import init_m2_worker_deps
 
 logger = structlog.get_logger(__name__)
-
-
-def _init_worker_deps():
-    """Worker 프로세스에서 DI 의존성을 표준화하여 생성한다.
-
-    M2 Celery 작업에서 공통으로 필요한 의존성을 일괄 생성한다.
-    DB 초기화는 멱등(idempotent)하므로 여러 번 호출해도 안전하다.
-
-    Returns:
-        tuple: (session_factory, storage_adapter, ragas_adapter, promptfoo_adapter, cost_tracker)
-    """
-    import os
-
-    from core.adapters.promptfoo_adapter import PromptfooAdapter
-    from core.adapters.ragas_adapter import RAGASAdapter
-    from core.adapters.storage_adapter import StorageAdapter
-    from core.database import get_session_factory, init_db
-    from core.middleware.cost_tracker import LLMCostTracker
-
-    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
-    session_factory = get_session_factory()
-    storage_adapter = StorageAdapter(
-        endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
-        access_key=os.getenv("S3_ACCESS_KEY", "minioadmin"),
-        secret_key=os.getenv("S3_SECRET_KEY", "minioadmin"),
-        default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
-    )
-    ragas_adapter = RAGASAdapter(storage_adapter=storage_adapter)
-    promptfoo_adapter = PromptfooAdapter()
-    cost_tracker = LLMCostTracker(session_factory=session_factory)
-    return session_factory, storage_adapter, ragas_adapter, promptfoo_adapter, cost_tracker
 
 
 class _M2TaskBase(celery_app.Task):
@@ -72,7 +42,7 @@ class _M2TaskBase(celery_app.Task):
 
             from modules.m2.service import M2Service
 
-            session_factory, storage_adapter, *_ = _init_worker_deps()
+            session_factory, storage_adapter, *_ = init_m2_worker_deps()
 
             async def _update_failed():
                 async with session_factory() as session:
@@ -179,9 +149,9 @@ async def _async_run_evaluation(
 
     # 1. Worker DI 초기화
     try:
-        session_factory, storage_adapter, ragas_adapter, _promptfoo_adapter, cost_tracker = _init_worker_deps()
+        session_factory, storage_adapter, ragas_adapter, _promptfoo_adapter, cost_tracker = init_m2_worker_deps()
     except Exception as init_err:
-        # _init_worker_deps 실패 시 best-effort status="failed" 갱신
+        # init_m2_worker_deps 실패 시 best-effort status="failed" 갱신
         logger.error("worker_init_failed", evaluation_run_id=evaluation_run_id, error=str(init_err))
         try:
             import os
@@ -429,9 +399,9 @@ async def _async_run_redteam(
 
     # 1. Worker DI 초기화
     try:
-        session_factory, storage_adapter, _ragas_adapter, promptfoo_adapter, _cost_tracker = _init_worker_deps()
+        session_factory, storage_adapter, _ragas_adapter, promptfoo_adapter, _cost_tracker = init_m2_worker_deps()
     except Exception as init_err:
-        # _init_worker_deps 실패 시 best-effort status="failed" 갱신
+        # init_m2_worker_deps 실패 시 best-effort status="failed" 갱신
         logger.error("worker_init_failed", evaluation_run_id=evaluation_run_id, error=str(init_err))
         try:
             import os

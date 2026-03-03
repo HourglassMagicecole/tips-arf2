@@ -71,10 +71,10 @@ class TestDICeleryTasksWiring:
             assert not inspect.iscoroutinefunction(run_redteam)
 
     def test_init_worker_deps_importable(self):
-        """[AI-T1] _init_worker_deps 헬퍼가 import 가능하다."""
-        from core.tasks.m2_tasks import _init_worker_deps
+        """[AI-T1] init_m2_worker_deps 헬퍼가 import 가능하다."""
+        from core.tasks.worker_deps import init_m2_worker_deps
 
-        assert callable(_init_worker_deps)
+        assert callable(init_m2_worker_deps)
 
 
 # ==============================================================================

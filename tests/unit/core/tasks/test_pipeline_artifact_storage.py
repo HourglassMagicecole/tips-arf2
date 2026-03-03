@@ -40,7 +40,7 @@ class TestM1ArtifactStorage:
 
         with (
             patch(
-                "core.tasks.pipeline_tasks._get_worker_deps",
+                "core.tasks.pipeline_tasks.init_pipeline_worker_deps",
                 return_value={
                     "session_factory": mock_session_factory,
                     "autorag_adapter": MagicMock(),
@@ -92,7 +92,7 @@ class TestM1ArtifactStorage:
 
         with (
             patch(
-                "core.tasks.pipeline_tasks._get_worker_deps",
+                "core.tasks.pipeline_tasks.init_pipeline_worker_deps",
                 return_value={
                     "session_factory": mock_session_factory,
                     "autorag_adapter": MagicMock(),
@@ -158,7 +158,7 @@ class TestM2ArtifactStorage:
 
         with (
             patch(
-                "core.tasks.pipeline_tasks._get_worker_deps",
+                "core.tasks.pipeline_tasks.init_pipeline_worker_deps",
                 return_value={
                     "session_factory": mock_session_factory,
                     "storage_adapter": mock_storage,
@@ -236,7 +236,7 @@ class TestM2ArtifactStorage:
 
         with (
             patch(
-                "core.tasks.pipeline_tasks._get_worker_deps",
+                "core.tasks.pipeline_tasks.init_pipeline_worker_deps",
                 return_value={
                     "session_factory": mock_session_factory,
                     "storage_adapter": mock_storage,
