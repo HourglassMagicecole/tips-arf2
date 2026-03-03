@@ -2978,3 +2978,42 @@
 - **boto3 (S3/MinIO)**: PASS — Epic 1에서 기검증
 - **전체 테스트 결과**: 4,801 passed, 87.84% cov, lint PASS
 - **판정**: Critical 기술 부채 해소 완료 — 4개 외부 라이브러리 어댑터 전부 실환경 검증 통과
+
+## 2026-03-03
+
+### 기술 부채 해소 — TD-2, TD-3, TD-4, TD-5
+
+P1 Sprint 회고에서 식별된 기술 부채 4건 해소.
+
+**TD-2: Celery 테스트 공유 fixture 추출** (High, 4회 이월 → 해소)
+- `tests/helpers/celery_test_helpers.py` 신규 생성
+- `make_mock_asyncio_run()`, `make_mock_asyncio_run_error()` 공유 헬퍼 추출
+- 2개 테스트 파일에서 중복 제거
+- 커밋: `6e3023c`
+
+**TD-3a: Worker DI 공유 모듈** (High, 5회 이월 → 해소)
+- `core/tasks/worker_deps.py` 신규 생성
+- `_init_common_deps()` + 모듈별 `init_*_worker_deps()` 4개 함수
+- 4개 task 파일에서 중복 DI 초기화 제거, 8+ 테스트 파일 patch 대상 수정
+- 커밋: `da402ca`
+
+**TD-3b: Task DB CRUD 헬퍼 분리** (TD-3a 후속)
+- `core/tasks/task_db_helpers.py` 신규 생성
+- `create_optimization_run`, `update_optimization_run` (m3_tasks.py에서), `update_pipeline_run`, `update_pipeline_result_metadata` (pipeline_tasks.py에서) 추출
+- 아키텍처 규칙 준수: task 파일은 서비스 호출만, DB CRUD는 헬퍼 모듈로
+- 커밋: `59a3b2d`
+
+**TD-5: pipeline_run_id FK 추가** (Medium, 2회 이월 → 해소)
+- `core/models/cost.py`에 FK 제약 추가 (`ForeignKey("pipeline_runs.id")`)
+- 마이그레이션 006: pipeline_runs + optimization_runs 테이블 생성 (ORM 모델은 있었으나 마이그레이션 누락 발견)
+- 마이그레이션 007: llm_cost_tracking.pipeline_run_id FK 제약 추가
+- 커밋: `53a590f`
+
+**TD-4: Streamlit AppTest PoC** (Medium, 3회 이월 → 해소)
+- `tests/unit/frontend/test_dashboard_apptest.py` 신규 생성
+- 3개 클래스, 10개 테스트: 페이지 로딩, 위젯 존재, API mock 데이터 표시 검증
+- AppTest.from_file() + PipelineApiClient mock 패턴 확립
+- 커밋: `318cc79`
+
+**검증 결과**: 4806 passed, 1 skipped, lint PASS
+**판정**: 5건 기술 부채 전부 해소 완료
