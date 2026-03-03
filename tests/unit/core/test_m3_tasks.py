@@ -1,6 +1,6 @@
 """M3 Celery 작업 단위 테스트.
 
-Task 3: DB CRUD 독립 함수 (_create_optimization_run, _update_optimization_run) 검증.
+Task 3: DB CRUD 헬퍼 함수 (create_optimization_run, update_optimization_run) 검증.
 Task 4: run_optimization Celery task 등록/설정/실행/on_failure 검증.
 
 Mock: AutoRAGAdapter, StorageAdapter, DB 세션 (외부 서비스 -- autospec=True, AI-P2)
@@ -16,31 +16,31 @@ import asyncio
 
 
 class TestCreateOptimizationRun:
-    """Task 3: _create_optimization_run 독립 async 함수 검증."""
+    """Task 3: create_optimization_run 독립 async 함수 검증."""
 
     def test_exists_and_callable(self) -> None:
-        from core.tasks.m3_tasks import _create_optimization_run
+        from core.tasks.m3_tasks import create_optimization_run
 
-        assert callable(_create_optimization_run)
+        assert callable(create_optimization_run)
 
     def test_is_async(self) -> None:
-        from core.tasks.m3_tasks import _create_optimization_run
+        from core.tasks.m3_tasks import create_optimization_run
 
-        assert asyncio.iscoroutinefunction(_create_optimization_run)
+        assert asyncio.iscoroutinefunction(create_optimization_run)
 
 
 class TestUpdateOptimizationRun:
-    """Task 3: _update_optimization_run 독립 async 함수 검증."""
+    """Task 3: update_optimization_run 독립 async 함수 검증."""
 
     def test_exists_and_callable(self) -> None:
-        from core.tasks.m3_tasks import _update_optimization_run
+        from core.tasks.m3_tasks import update_optimization_run
 
-        assert callable(_update_optimization_run)
+        assert callable(update_optimization_run)
 
     def test_is_async(self) -> None:
-        from core.tasks.m3_tasks import _update_optimization_run
+        from core.tasks.m3_tasks import update_optimization_run
 
-        assert asyncio.iscoroutinefunction(_update_optimization_run)
+        assert asyncio.iscoroutinefunction(update_optimization_run)
 
 
 # ==============================================================================

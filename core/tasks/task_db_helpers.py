@@ -1,0 +1,188 @@
+"""Task DB CRUD 헬퍼 함수.
+
+Celery task 파일(m3_tasks, pipeline_tasks)에서 사용하는 DB CRUD async 함수를 모아둔다.
+Task 파일은 서비스 호출에 집중하고, DB 직접 조작은 이 모듈을 통해 수행한다.
+
+함수 로직은 원래 위치에서 그대로 이동한 것이다 (순수 추출).
+"""
+
+from __future__ import annotations
+
+import structlog
+
+logger = structlog.get_logger(__name__)
+
+
+# ==============================================================================
+# OptimizationRunRecord CRUD (from m3_tasks.py)
+# ==============================================================================
+
+
+async def create_optimization_run(
+    session_factory,
+    experiment_id: str,
+    evaluation_run_id: str,
+) -> str:
+    """OptimizationRunRecord를 생성한다. 반환: optimization_run_id (str).
+
+    Celery 헬퍼에서만 호출한다. M3Service에서는 호출하지 않는다.
+    """
+    from uuid import UUID, uuid4
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    async with session_factory() as session:
+        record = OptimizationRunRecord(
+            id=uuid4(),
+            experiment_id=UUID(experiment_id),
+            evaluation_run_id=UUID(evaluation_run_id),
+            status="pending",
+        )
+        session.add(record)
+        await session.commit()
+        return str(record.id)
+
+
+async def update_optimization_run(
+    session_factory,
+    optimization_run_id: str,
+    *,
+    status: str | None = None,
+    total_trials: int | None = None,
+    best_trial_id: int | None = None,
+    improvement_rate: float | None = None,
+    best_config: dict | None = None,
+    weak_points: list | None = None,
+    artifact_path: str | None = None,
+) -> None:
+    """OptimizationRunRecord를 갱신한다.
+
+    Celery 헬퍼에서만 호출한다. M3Service에서는 호출하지 않는다.
+    """
+    from datetime import UTC, datetime
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    async with session_factory() as session:
+        stmt = select(OptimizationRunRecord).where(OptimizationRunRecord.id == UUID(optimization_run_id))
+        result = await session.execute(stmt)
+        record = result.scalar_one()
+
+        if status is not None:
+            record.status = status
+            if status == "running" and record.started_at is None:
+                record.started_at = datetime.now(UTC)
+            elif status in ("completed", "failed"):
+                record.completed_at = datetime.now(UTC)
+        if total_trials is not None:
+            record.total_trials = total_trials
+        if best_trial_id is not None:
+            record.best_trial_id = best_trial_id
+        if improvement_rate is not None:
+            record.improvement_rate = improvement_rate
+        if best_config is not None:
+            record.best_config = best_config
+        if weak_points is not None:
+            record.weak_points = weak_points
+        if artifact_path is not None:
+            record.artifact_path = artifact_path
+
+        await session.commit()
+
+
+# ==============================================================================
+# PipelineRunRecord CRUD (from pipeline_tasks.py)
+# ==============================================================================
+
+
+async def update_pipeline_run(
+    session_factory,
+    pipeline_run_id: str,
+    *,
+    stage: str | None = None,
+    status: str | None = None,
+    m1_progress: int | None = None,
+    m2_progress: int | None = None,
+    m3_progress: int | None = None,
+    error_message: str | None = None,
+) -> None:
+    """PipelineRunRecord를 갱신한다 (Worker 프로세스 내부 헬퍼)."""
+    from datetime import UTC, datetime
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.pipeline_run import PipelineRunRecord
+
+    async with session_factory() as session:
+        stmt = select(PipelineRunRecord).where(PipelineRunRecord.id == UUID(pipeline_run_id))
+        result = await session.execute(stmt)
+        record = result.scalar_one_or_none()
+        if record is None:
+            logger.warning("pipeline_run_not_found", pipeline_run_id=pipeline_run_id)
+            return
+
+        if stage is not None:
+            record.current_stage = stage
+        if status is not None:
+            record.status = status
+            if status == "running" and record.started_at is None:
+                record.started_at = datetime.now(UTC)
+            elif status in ("completed", "failed"):
+                record.completed_at = datetime.now(UTC)
+        if m1_progress is not None:
+            record.m1_progress = m1_progress
+        if m2_progress is not None:
+            record.m2_progress = m2_progress
+        if m3_progress is not None:
+            record.m3_progress = m3_progress
+        if error_message is not None:
+            record.error_message = error_message
+
+        await session.commit()
+
+
+async def update_pipeline_result_metadata(
+    session_factory,
+    pipeline_run_id: str,
+    key: str,
+    value: dict,
+) -> None:
+    """PipelineRunRecord.result_metadata에 단계 결과를 추가한다.
+
+    기존 result_metadata를 읽고 key-value를 병합한 뒤 저장한다.
+    config JSONB는 변경하지 않는다 (H-1).
+
+    Args:
+        session_factory: DB 세션 팩토리.
+        pipeline_run_id: 파이프라인 실행 ID (str).
+        key: 결과 키 (예: "m1_result", "m2_result").
+        value: 결과 dict.
+    """
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.pipeline_run import PipelineRunRecord
+
+    async with session_factory() as session:
+        stmt = select(PipelineRunRecord).where(
+            PipelineRunRecord.id == UUID(pipeline_run_id)
+        )
+        result = await session.execute(stmt)
+        record = result.scalar_one_or_none()
+        if record is None:
+            logger.warning(
+                "pipeline_run_not_found_for_result_metadata",
+                pipeline_run_id=pipeline_run_id,
+            )
+            return
+
+        metadata = dict(record.result_metadata or {})
+        metadata[key] = value
+        record.result_metadata = metadata
+
+        await session.commit()

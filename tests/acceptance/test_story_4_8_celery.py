@@ -120,8 +120,8 @@ class TestAC1CeleryTrialProgressMeta:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -166,8 +166,8 @@ class TestAC1CeleryTrialProgressMeta:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -218,8 +218,8 @@ class TestAC1CeleryTrialProgressMeta:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -268,8 +268,8 @@ class TestAC1CeleryTrialProgressMeta:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -311,8 +311,8 @@ class TestAC1CeleryTrialProgressMeta:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -365,8 +365,8 @@ class TestAC1ExistingProgressCompatibility:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -414,8 +414,8 @@ class TestAC1ExistingProgressCompatibility:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -469,8 +469,8 @@ class TestAC4TrialMetricsParsing:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -516,8 +516,8 @@ class TestAC4TrialMetricsParsing:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
@@ -564,8 +564,8 @@ class TestAC4TrialMetricsParsing:
 
         with (
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
-            patch("core.tasks.m3_tasks._create_optimization_run", new_callable=AsyncMock) as mock_create,
-            patch("core.tasks.m3_tasks._update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result

@@ -25,56 +25,10 @@ from celery import chain
 
 from core.exceptions import PipelineError
 from core.tasks.celery_app import celery_app
+from core.tasks.task_db_helpers import update_pipeline_result_metadata, update_pipeline_run
 from core.tasks.worker_deps import init_pipeline_worker_deps
 
 logger = structlog.get_logger(__name__)
-
-
-async def _update_pipeline_run(
-    session_factory,
-    pipeline_run_id: str,
-    *,
-    stage: str | None = None,
-    status: str | None = None,
-    m1_progress: int | None = None,
-    m2_progress: int | None = None,
-    m3_progress: int | None = None,
-    error_message: str | None = None,
-) -> None:
-    """PipelineRunRecord를 갱신한다 (Worker 프로세스 내부 헬퍼)."""
-    from datetime import UTC, datetime
-    from uuid import UUID
-
-    from sqlalchemy import select
-
-    from core.models.pipeline_run import PipelineRunRecord
-
-    async with session_factory() as session:
-        stmt = select(PipelineRunRecord).where(PipelineRunRecord.id == UUID(pipeline_run_id))
-        result = await session.execute(stmt)
-        record = result.scalar_one_or_none()
-        if record is None:
-            logger.warning("pipeline_run_not_found", pipeline_run_id=pipeline_run_id)
-            return
-
-        if stage is not None:
-            record.current_stage = stage
-        if status is not None:
-            record.status = status
-            if status == "running" and record.started_at is None:
-                record.started_at = datetime.now(UTC)
-            elif status in ("completed", "failed"):
-                record.completed_at = datetime.now(UTC)
-        if m1_progress is not None:
-            record.m1_progress = m1_progress
-        if m2_progress is not None:
-            record.m2_progress = m2_progress
-        if m3_progress is not None:
-            record.m3_progress = m3_progress
-        if error_message is not None:
-            record.error_message = error_message
-
-        await session.commit()
 
 
 # ==============================================================================
@@ -124,7 +78,7 @@ def pipeline_run_m1(
         try:
             deps = init_pipeline_worker_deps()
             asyncio.run(
-                _update_pipeline_run(
+                update_pipeline_run(
                     deps["session_factory"],
                     pipeline_run_id,
                     status="failed",
@@ -151,7 +105,7 @@ async def _async_pipeline_run_m1(task_self, pipeline_run_id, m1_config):
     session_factory = deps["session_factory"]
 
     # 상태: m1 running
-    await _update_pipeline_run(
+    await update_pipeline_run(
         session_factory,
         pipeline_run_id,
         stage="m1",
@@ -189,7 +143,7 @@ async def _async_pipeline_run_m1(task_self, pipeline_run_id, m1_config):
             }
 
         # 상태: m1 완료
-        await _update_pipeline_run(
+        await update_pipeline_run(
             session_factory,
             pipeline_run_id,
             stage="m1",
@@ -197,7 +151,7 @@ async def _async_pipeline_run_m1(task_self, pipeline_run_id, m1_config):
         )
 
         # H-1: result_metadata에 m1_result 저장 (retry 시 산출물 재사용용)
-        await _update_pipeline_result_metadata(
+        await update_pipeline_result_metadata(
             session_factory,
             pipeline_run_id,
             "m1_result",
@@ -212,7 +166,7 @@ async def _async_pipeline_run_m1(task_self, pipeline_run_id, m1_config):
         return result
 
     except Exception as e:
-        await _update_pipeline_run(
+        await update_pipeline_run(
             session_factory,
             pipeline_run_id,
             status="failed",
@@ -268,7 +222,7 @@ def pipeline_run_m2(
         try:
             deps = init_pipeline_worker_deps()
             asyncio.run(
-                _update_pipeline_run(
+                update_pipeline_run(
                     deps["session_factory"],
                     pipeline_run_id,
                     status="failed",
@@ -297,7 +251,7 @@ async def _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_confi
     session_factory = deps["session_factory"]
 
     # 상태: m2 running
-    await _update_pipeline_run(
+    await update_pipeline_run(
         session_factory,
         pipeline_run_id,
         stage="m2",
@@ -369,7 +323,7 @@ async def _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_confi
         }
 
         # 상태: m2 완료
-        await _update_pipeline_run(
+        await update_pipeline_run(
             session_factory,
             pipeline_run_id,
             stage="m2",
@@ -377,7 +331,7 @@ async def _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_confi
         )
 
         # H-1: result_metadata에 m2_result 저장 (retry 시 산출물 재사용용)
-        await _update_pipeline_result_metadata(
+        await update_pipeline_result_metadata(
             session_factory,
             pipeline_run_id,
             "m2_result",
@@ -393,7 +347,7 @@ async def _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_confi
         return result
 
     except Exception as e:
-        await _update_pipeline_run(
+        await update_pipeline_run(
             session_factory,
             pipeline_run_id,
             status="failed",
@@ -449,7 +403,7 @@ def pipeline_run_m3(
         try:
             deps = init_pipeline_worker_deps()
             asyncio.run(
-                _update_pipeline_run(
+                update_pipeline_run(
                     deps["session_factory"],
                     pipeline_run_id,
                     status="failed",
@@ -477,7 +431,7 @@ async def _async_pipeline_run_m3(task_self, m2_result, pipeline_run_id, m3_confi
     session_factory = deps["session_factory"]
 
     # 상태: m3 running
-    await _update_pipeline_run(
+    await update_pipeline_run(
         session_factory,
         pipeline_run_id,
         stage="m3",
@@ -527,7 +481,7 @@ async def _async_pipeline_run_m3(task_self, m2_result, pipeline_run_id, m3_confi
         }
 
         # 상태: m3 완료
-        await _update_pipeline_run(
+        await update_pipeline_run(
             session_factory,
             pipeline_run_id,
             stage="m3",
@@ -543,7 +497,7 @@ async def _async_pipeline_run_m3(task_self, m2_result, pipeline_run_id, m3_confi
         return result
 
     except Exception as e:
-        await _update_pipeline_run(
+        await update_pipeline_run(
             session_factory,
             pipeline_run_id,
             status="failed",
@@ -581,7 +535,7 @@ def pipeline_finalize(
     try:
         deps = init_pipeline_worker_deps()
         asyncio.run(
-            _update_pipeline_run(
+            update_pipeline_run(
                 deps["session_factory"],
                 pipeline_run_id,
                 stage="completed",
@@ -612,7 +566,7 @@ def pipeline_finalize(
         try:
             deps = init_pipeline_worker_deps()
             asyncio.run(
-                _update_pipeline_run(
+                update_pipeline_run(
                     deps["session_factory"],
                     pipeline_run_id,
                     status="failed",
@@ -658,7 +612,7 @@ def pipeline_on_error(self, pipeline_run_id: str) -> None:
     try:
         deps = init_pipeline_worker_deps()
         asyncio.run(
-            _update_pipeline_run(
+            update_pipeline_run(
                 deps["session_factory"],
                 pipeline_run_id,
                 status="failed",
@@ -727,49 +681,3 @@ def build_retry_chain(
         )
 
 
-# ==============================================================================
-# _update_pipeline_result_metadata: 단계 결과 저장 헬퍼 (Story 5.3 — H-1)
-# ==============================================================================
-
-
-async def _update_pipeline_result_metadata(
-    session_factory,
-    pipeline_run_id: str,
-    key: str,
-    value: dict,
-) -> None:
-    """PipelineRunRecord.result_metadata에 단계 결과를 추가한다.
-
-    기존 result_metadata를 읽고 key-value를 병합한 뒤 저장한다.
-    config JSONB는 변경하지 않는다 (H-1).
-
-    Args:
-        session_factory: DB 세션 팩토리.
-        pipeline_run_id: 파이프라인 실행 ID (str).
-        key: 결과 키 (예: "m1_result", "m2_result").
-        value: 결과 dict.
-    """
-    from uuid import UUID
-
-    from sqlalchemy import select
-
-    from core.models.pipeline_run import PipelineRunRecord
-
-    async with session_factory() as session:
-        stmt = select(PipelineRunRecord).where(
-            PipelineRunRecord.id == UUID(pipeline_run_id)
-        )
-        result = await session.execute(stmt)
-        record = result.scalar_one_or_none()
-        if record is None:
-            logger.warning(
-                "pipeline_run_not_found_for_result_metadata",
-                pipeline_run_id=pipeline_run_id,
-            )
-            return
-
-        metadata = dict(record.result_metadata or {})
-        metadata[key] = value
-        record.result_metadata = metadata
-
-        await session.commit()

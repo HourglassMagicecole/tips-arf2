@@ -20,7 +20,7 @@ class TestM1ArtifactStorage:
 
     @pytest.mark.asyncio
     async def test_m1_stores_result_in_result_metadata(self):
-        """M1 완료 시 _update_pipeline_result_metadata가 m1_result 키로 호출된다."""
+        """M1 완료 시 update_pipeline_result_metadata가 m1_result 키로 호출된다."""
         pipeline_run_id = str(uuid4())
         m1_config = {"experiment_id": str(uuid4()), "suite_name": "test", "items": []}
         expected_result = {
@@ -49,11 +49,11 @@ class TestM1ArtifactStorage:
                 },
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_run",
+                "core.tasks.pipeline_tasks.update_pipeline_run",
                 new_callable=AsyncMock,
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_result_metadata",
+                "core.tasks.pipeline_tasks.update_pipeline_result_metadata",
                 new_callable=AsyncMock,
             ) as mock_update_metadata,
             patch("modules.m1.service.M1Service", autospec=True) as mock_m1_cls,
@@ -101,11 +101,11 @@ class TestM1ArtifactStorage:
                 },
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_run",
+                "core.tasks.pipeline_tasks.update_pipeline_run",
                 new_callable=AsyncMock,
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_result_metadata",
+                "core.tasks.pipeline_tasks.update_pipeline_result_metadata",
                 new_callable=AsyncMock,
             ),
             patch("modules.m1.service.M1Service", autospec=True) as mock_m1_cls,
@@ -129,7 +129,7 @@ class TestM2ArtifactStorage:
 
     @pytest.mark.asyncio
     async def test_m2_stores_result_in_result_metadata(self):
-        """M2 완료 시 _update_pipeline_result_metadata가 m2_result 키로 호출된다."""
+        """M2 완료 시 update_pipeline_result_metadata가 m2_result 키로 호출된다."""
         pipeline_run_id = str(uuid4())
         m1_result = {"suite_id": str(uuid4()), "artifact_path": "datasets/test"}
         m2_config = {
@@ -166,11 +166,11 @@ class TestM2ArtifactStorage:
                 },
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_run",
+                "core.tasks.pipeline_tasks.update_pipeline_run",
                 new_callable=AsyncMock,
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_result_metadata",
+                "core.tasks.pipeline_tasks.update_pipeline_result_metadata",
                 new_callable=AsyncMock,
             ) as mock_update_metadata,
             patch("core.adapters.ragas_adapter.RAGASAdapter"),
@@ -244,11 +244,11 @@ class TestM2ArtifactStorage:
                 },
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_run",
+                "core.tasks.pipeline_tasks.update_pipeline_run",
                 new_callable=AsyncMock,
             ),
             patch(
-                "core.tasks.pipeline_tasks._update_pipeline_result_metadata",
+                "core.tasks.pipeline_tasks.update_pipeline_result_metadata",
                 new_callable=AsyncMock,
             ),
             patch("core.adapters.ragas_adapter.RAGASAdapter"),
@@ -284,8 +284,8 @@ class TestExistingConfigNotOverwritten:
 
     @pytest.mark.asyncio
     async def test_update_result_metadata_does_not_touch_config(self):
-        """_update_pipeline_result_metadata는 config JSONB가 아닌 result_metadata를 갱신한다."""
-        from core.tasks.pipeline_tasks import _update_pipeline_result_metadata
+        """update_pipeline_result_metadata는 config JSONB가 아닌 result_metadata를 갱신한다."""
+        from core.tasks.pipeline_tasks import update_pipeline_result_metadata
 
         pipeline_run_id = str(uuid4())
         original_config = {"m1_config": {"items": []}, "m2_config": {}}
@@ -305,7 +305,7 @@ class TestExistingConfigNotOverwritten:
 
         mock_session_factory = MagicMock(return_value=mock_session)
 
-        await _update_pipeline_result_metadata(
+        await update_pipeline_result_metadata(
             mock_session_factory,
             pipeline_run_id,
             "m1_result",
@@ -323,7 +323,7 @@ class TestExistingConfigNotOverwritten:
     @pytest.mark.asyncio
     async def test_update_result_metadata_merges_with_existing(self):
         """기존 result_metadata가 있으면 병합한다."""
-        from core.tasks.pipeline_tasks import _update_pipeline_result_metadata
+        from core.tasks.pipeline_tasks import update_pipeline_result_metadata
 
         pipeline_run_id = str(uuid4())
         existing_metadata = {"m1_result": {"suite_id": "old", "artifact_path": "old"}}
@@ -342,7 +342,7 @@ class TestExistingConfigNotOverwritten:
 
         mock_session_factory = MagicMock(return_value=mock_session)
 
-        await _update_pipeline_result_metadata(
+        await update_pipeline_result_metadata(
             mock_session_factory,
             pipeline_run_id,
             "m2_result",

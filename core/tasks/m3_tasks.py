@@ -2,7 +2,7 @@
 
 비동기 최적화(run_optimization) Celery 작업을 정의한다.
 비즈니스 로직은 포함하지 않고, M3Service.run_optimization()을 호출하는 것만 수행한다.
-DB 기록(OptimizationRunRecord 생성/갱신)은 이 모듈의 독립 함수에서 관리한다.
+DB 기록(OptimizationRunRecord 생성/갱신)은 core.tasks.task_db_helpers의 함수에서 관리한다.
 
 데이터 전달 규칙 (fatal_implications #4):
     - 작업 인자로 config JSON, evaluation_run_id, experiment_id 등 설정값만 전달한다.
@@ -12,91 +12,15 @@ DB 기록(OptimizationRunRecord 생성/갱신)은 이 모듈의 독립 함수에
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
-from uuid import UUID, uuid4
 
 import structlog
 
 from core.exceptions import OptimizationError
 from core.tasks.celery_app import celery_app
+from core.tasks.task_db_helpers import create_optimization_run, update_optimization_run
 from core.tasks.worker_deps import init_m3_worker_deps
 
 logger = structlog.get_logger(__name__)
-
-
-# ==============================================================================
-# DB CRUD 독립 async 함수 (Task 3)
-# ==============================================================================
-
-
-async def _create_optimization_run(
-    session_factory,
-    experiment_id: str,
-    evaluation_run_id: str,
-) -> str:
-    """OptimizationRunRecord를 생성한다. 반환: optimization_run_id (str).
-
-    Celery 헬퍼에서만 호출한다. M3Service에서는 호출하지 않는다.
-    """
-    from core.models.optimization_run import OptimizationRunRecord
-
-    async with session_factory() as session:
-        record = OptimizationRunRecord(
-            id=uuid4(),
-            experiment_id=UUID(experiment_id),
-            evaluation_run_id=UUID(evaluation_run_id),
-            status="pending",
-        )
-        session.add(record)
-        await session.commit()
-        return str(record.id)
-
-
-async def _update_optimization_run(
-    session_factory,
-    optimization_run_id: str,
-    *,
-    status: str | None = None,
-    total_trials: int | None = None,
-    best_trial_id: int | None = None,
-    improvement_rate: float | None = None,
-    best_config: dict | None = None,
-    weak_points: list | None = None,
-    artifact_path: str | None = None,
-) -> None:
-    """OptimizationRunRecord를 갱신한다.
-
-    Celery 헬퍼에서만 호출한다. M3Service에서는 호출하지 않는다.
-    """
-    from sqlalchemy import select
-
-    from core.models.optimization_run import OptimizationRunRecord
-
-    async with session_factory() as session:
-        stmt = select(OptimizationRunRecord).where(OptimizationRunRecord.id == UUID(optimization_run_id))
-        result = await session.execute(stmt)
-        record = result.scalar_one()
-
-        if status is not None:
-            record.status = status
-            if status == "running" and record.started_at is None:
-                record.started_at = datetime.now(UTC)
-            elif status in ("completed", "failed"):
-                record.completed_at = datetime.now(UTC)
-        if total_trials is not None:
-            record.total_trials = total_trials
-        if best_trial_id is not None:
-            record.best_trial_id = best_trial_id
-        if improvement_rate is not None:
-            record.improvement_rate = improvement_rate
-        if best_config is not None:
-            record.best_config = best_config
-        if weak_points is not None:
-            record.weak_points = weak_points
-        if artifact_path is not None:
-            record.artifact_path = artifact_path
-
-        await session.commit()
 
 
 # ==============================================================================
@@ -125,7 +49,7 @@ class _M3TaskBase(celery_app.Task):
                 )
                 return
             deps = init_m3_worker_deps()
-            asyncio.run(_update_optimization_run(deps["session_factory"], optimization_run_id, status="failed"))
+            asyncio.run(update_optimization_run(deps["session_factory"], optimization_run_id, status="failed"))
         except Exception:
             logger.warning(
                 "on_failure_status_update_failed",
@@ -234,8 +158,8 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
     config_request = PipelineConfigRequest(**config_json)
 
     # 3. DB: OptimizationRunRecord 생성 (status="running")
-    optimization_run_id = await _create_optimization_run(session_factory, experiment_id, evaluation_run_id)
-    await _update_optimization_run(session_factory, optimization_run_id, status="running")
+    optimization_run_id = await create_optimization_run(session_factory, experiment_id, evaluation_run_id)
+    await update_optimization_run(session_factory, optimization_run_id, status="running")
     # optimization_run_id를 task meta에 저장 (on_failure 보상에서 참조)
     task_self.update_state(
         state="PROGRESS",
@@ -313,7 +237,7 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
         )
 
         # 6. DB 갱신: completed
-        await _update_optimization_run(
+        await update_optimization_run(
             session_factory,
             optimization_run_id,
             status="completed",
@@ -338,7 +262,7 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
     except OptimizationError:
         # 도메인 에러: 상태 갱신 후 re-raise
         try:
-            await _update_optimization_run(session_factory, optimization_run_id, status="failed")
+            await update_optimization_run(session_factory, optimization_run_id, status="failed")
         except Exception:
             logger.warning("failed_to_update_run_status", optimization_run_id=optimization_run_id)
         raise
@@ -348,7 +272,7 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
         raise
     except Exception as e:
         try:
-            await _update_optimization_run(session_factory, optimization_run_id, status="failed")
+            await update_optimization_run(session_factory, optimization_run_id, status="failed")
         except Exception:
             logger.warning("failed_to_update_run_status", optimization_run_id=optimization_run_id)
         raise OptimizationError(

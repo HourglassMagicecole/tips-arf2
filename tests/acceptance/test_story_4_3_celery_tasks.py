@@ -13,7 +13,7 @@ Tests verify:
   - on_failure 보상: status="failed" 갱신
   - 에러 처리: OptimizationError re-raise, Exception → OptimizationError 래핑
   - 시간 측정: system_elapsed_seconds 포함
-  - DB CRUD 독립 함수: _create_optimization_run, _update_optimization_run
+  - DB CRUD 독립 함수: create_optimization_run, update_optimization_run
 
 Mock: AutoRAGAdapter, StorageAdapter, DB 세션 (외부 서비스 -- autospec=True, AI-P2)
 """
@@ -172,35 +172,35 @@ class TestWorkerDIInit:
 
 @pytest.mark.acceptance
 class TestDBCrudIndependentFunctions:
-    """AC-3: _create_optimization_run, _update_optimization_run 독립 함수 검증."""
+    """AC-3: create_optimization_run, update_optimization_run 독립 함수 검증."""
 
-    def test_create_optimization_run_exists(self) -> None:
-        """_create_optimization_run 함수가 core.tasks.m3_tasks에 존재한다."""
-        from core.tasks.m3_tasks import _create_optimization_run
+    def testcreate_optimization_run_exists(self) -> None:
+        """create_optimization_run 함수가 core.tasks.m3_tasks에 존재한다."""
+        from core.tasks.m3_tasks import create_optimization_run
 
-        assert callable(_create_optimization_run)
+        assert callable(create_optimization_run)
 
-    def test_create_optimization_run_is_async(self) -> None:
-        """_create_optimization_run은 async 함수이다."""
+    def testcreate_optimization_run_is_async(self) -> None:
+        """create_optimization_run은 async 함수이다."""
         import asyncio
 
-        from core.tasks.m3_tasks import _create_optimization_run
+        from core.tasks.m3_tasks import create_optimization_run
 
-        assert asyncio.iscoroutinefunction(_create_optimization_run)
+        assert asyncio.iscoroutinefunction(create_optimization_run)
 
-    def test_update_optimization_run_exists(self) -> None:
-        """_update_optimization_run 함수가 core.tasks.m3_tasks에 존재한다."""
-        from core.tasks.m3_tasks import _update_optimization_run
+    def testupdate_optimization_run_exists(self) -> None:
+        """update_optimization_run 함수가 core.tasks.m3_tasks에 존재한다."""
+        from core.tasks.m3_tasks import update_optimization_run
 
-        assert callable(_update_optimization_run)
+        assert callable(update_optimization_run)
 
-    def test_update_optimization_run_is_async(self) -> None:
-        """_update_optimization_run은 async 함수이다."""
+    def testupdate_optimization_run_is_async(self) -> None:
+        """update_optimization_run은 async 함수이다."""
         import asyncio
 
-        from core.tasks.m3_tasks import _update_optimization_run
+        from core.tasks.m3_tasks import update_optimization_run
 
-        assert asyncio.iscoroutinefunction(_update_optimization_run)
+        assert asyncio.iscoroutinefunction(update_optimization_run)
 
 
 # ==============================================================================
