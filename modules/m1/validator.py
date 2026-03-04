@@ -254,4 +254,5 @@ class M1Validator:
             false_positive=fp,
             true_negative=tn,
             false_negative=fn,
+            predicted_labels=[pl.value for pl in predicted_labels],
         )

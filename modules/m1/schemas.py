@@ -15,7 +15,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
-from core.schemas.test_case import TestCase, TestType
+from core.schemas.test_case import TestCase, TestType, ValidationStatus
 
 # =============================================================================
 # 커스텀 템플릿 CRUD 관련 상수
@@ -248,6 +248,37 @@ class BenchmarkResult(BaseModel):
     false_positive: int
     true_negative: int
     false_negative: int
+    predicted_labels: list[str]
+
+
+class BenchmarkRequest(BaseModel):
+    """벤치마크 정확도 측정 요청 스키마.
+
+    POST /api/v1/m1/benchmark 요청 바디.
+    test_cases와 gold_labels의 길이가 일치해야 하고,
+    test_cases는 최소 1개 이상이어야 한다.
+    """
+
+    test_cases: list[TestCase]
+    gold_labels: list[ValidationStatus]
+
+    @model_validator(mode="after")
+    def validate_lengths_match(self) -> "BenchmarkRequest":
+        """test_cases와 gold_labels의 길이가 일치하는지 검증한다."""
+        if len(self.test_cases) != len(self.gold_labels):
+            raise ValueError(
+                f"test_cases({len(self.test_cases)})와 "
+                f"gold_labels({len(self.gold_labels)}) 길이가 일치하지 않습니다"
+            )
+        return self
+
+    @field_validator("test_cases")
+    @classmethod
+    def test_cases_not_empty(cls, v: list[TestCase]) -> list[TestCase]:
+        """test_cases는 최소 1개 이상이어야 한다."""
+        if len(v) == 0:
+            raise ValueError("test_cases must contain at least one TestCase")
+        return v
 
 
 class ValidateRequest(BaseModel):

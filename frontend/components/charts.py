@@ -301,3 +301,48 @@ def create_improvement_gauge(
         )
     )
     return fig
+
+
+# ==============================================================================
+# M1 벤치마크 차트 (NFR-P02)
+# ==============================================================================
+
+
+def create_confusion_matrix_chart(
+    tp: int,
+    fp: int,
+    fn: int,
+    tn: int,
+) -> go.Figure:
+    """Confusion Matrix 히트맵 차트를 생성한다.
+
+    Args:
+        tp: True Positive (시스템 PASSED, 전문가 PASSED).
+        fp: False Positive (시스템 PASSED, 전문가 FAILED).
+        fn: False Negative (시스템 FAILED, 전문가 PASSED).
+        tn: True Negative (시스템 FAILED, 전문가 FAILED).
+
+    Returns:
+        Plotly go.Figure 히트맵 차트.
+    """
+    z = [[tp, fp], [fn, tn]]
+    labels = [["TP", "FP"], ["FN", "TN"]]
+    text = [[f"{labels[i][j]}<br>{z[i][j]}" for j in range(2)] for i in range(2)]
+
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=z,
+            x=["PASSED (전문가)", "FAILED (전문가)"],
+            y=["PASSED (시스템)", "FAILED (시스템)"],
+            text=text,
+            texttemplate="%{text}",
+            colorscale="Blues",
+            showscale=False,
+        )
+    )
+    fig.update_layout(
+        title="Confusion Matrix",
+        xaxis={"title": "전문가 판정 (골드 레이블)"},
+        yaxis={"title": "시스템 판정 (RAGAS)", "autorange": "reversed"},
+    )
+    return fig

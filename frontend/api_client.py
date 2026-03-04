@@ -73,7 +73,7 @@ class M1ApiClient(_BaseApiClient):
         self.base_url = os.getenv("API_BASE_URL", "http://localhost:8000")
         self.client = httpx.Client(
             base_url=self.base_url,
-            timeout=httpx.Timeout(30.0, read=120.0),
+            timeout=httpx.Timeout(30.0, read=300.0),
         )
 
     def list_templates(self, agent_type: str | None = None) -> dict:
@@ -111,6 +111,10 @@ class M1ApiClient(_BaseApiClient):
     def validate_test_cases(self, request: dict) -> dict:
         """POST /api/v1/m1/validate — 품질 검증."""
         return self._request("POST", "/api/v1/m1/validate", json=request)
+
+    def run_benchmark(self, request: dict) -> dict:
+        """POST /api/v1/m1/benchmark — 벤치마크 정확도 측정."""
+        return self._request("POST", "/api/v1/m1/benchmark", json=request)
 
     def start_batch_generation(self, request: dict) -> dict:
         """POST /api/v1/m1/batch — 배치 생성 시작."""

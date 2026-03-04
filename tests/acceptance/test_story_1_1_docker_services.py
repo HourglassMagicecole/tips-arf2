@@ -126,7 +126,7 @@ class TestAC7ServiceStartup:
         finally:
             # Teardown: stop and remove containers
             subprocess.run(
-                ["docker", "compose", "down", "-v", "--remove-orphans"],
+                ["docker", "compose", "down", "--remove-orphans"],
                 cwd=str(PROJECT_ROOT),
                 capture_output=True,
                 text=True,

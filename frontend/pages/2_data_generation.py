@@ -4,6 +4,8 @@ Story 2.7: 테스트케이스 생성, 품질 검증, M2 전달 UI.
 fatal_implications #9: DB/S3 직접 접근 금지. 모든 통신은 api_client 경유.
 """
 
+import csv
+import io
 import json
 import time
 
@@ -11,6 +13,8 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import ApiClientError, M1ApiClient
+from frontend.components.charts import create_confusion_matrix_chart
+from frontend.pages.data_generation_helpers import _sync_validation_status
 
 st.set_page_config(page_title="합성데이터 생성", layout="wide")
 st.title("합성데이터 생성")
@@ -39,6 +43,12 @@ if "suite_name" not in st.session_state:
     st.session_state["suite_name"] = None
 if "uploaded_file_key" not in st.session_state:
     st.session_state["uploaded_file_key"] = None
+if "benchmark_result" not in st.session_state:
+    st.session_state["benchmark_result"] = None
+if "gold_labels" not in st.session_state:
+    st.session_state["gold_labels"] = None
+if "benchmark_file_key" not in st.session_state:
+    st.session_state["benchmark_file_key"] = None
 
 # ==============================================================================
 # 실험 선택/생성 (폼 밖)
@@ -579,107 +589,231 @@ if gen_data:
 
         st.divider()
 
-        # 요약 통계
-        total = len(test_cases)
-        passed = sum(1 for tc in test_cases if tc.get("validation_status") == "PASSED")
-        failed = sum(1 for tc in test_cases if tc.get("validation_status") == "FAILED")
-        pending = total - passed - failed
-
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("전체", total)
-        col2.metric("통과 (PASSED)", passed)
-        col3.metric("실패 (FAILED)", failed)
-        col4.metric("대기 (PENDING)", pending)
-
-        # 이슈 4: validation_status 색상 표시 (이모지 prefix)
-        def _status_display(status: str) -> str:
-            """검증 상태에 이모지 prefix를 추가한다."""
-            status_map = {
-                "PASSED": "\u2705 PASSED",
-                "FAILED": "\u274c FAILED",
-                "PENDING": "\u23f3 PENDING",
-            }
-            return status_map.get(status, status)
-
-        # DataFrame 생성
+        # DataFrame 생성 (골드 레이블 컬럼 포함)
         df = pd.DataFrame(
             [
                 {
-                    "ID": str(tc.get("id", ""))[:8],
                     "질문": str(tc.get("input", {}).get("query", "")),
                     "답변": str(tc.get("expected_output", {}).get("response", "")),
                     "타입": tc.get("test_type", ""),
-                    "상태": _status_display(tc.get("validation_status", "PENDING")),
                     "난이도": (
                         tc.get("metadata", {}).get("difficulty", "-") if isinstance(tc.get("metadata"), dict) else "-"
                     ),
+                    "골드 레이블": (
+                        st.session_state.get("gold_labels", [None] * len(test_cases))[i]
+                        if st.session_state.get("gold_labels")
+                        and i < len(st.session_state["gold_labels"])
+                        else "PASSED"
+                    ),
                 }
-                for tc in test_cases
+                for i, tc in enumerate(test_cases)
             ]
         )
-        st.dataframe(
+        edited_df = st.data_editor(
             df,
             use_container_width=True,
             height=min(len(df) * 35 + 38, 600),
             column_config={
-                "ID": st.column_config.TextColumn(width="small"),
                 "질문": st.column_config.TextColumn(width="large"),
                 "답변": st.column_config.TextColumn(width="large"),
                 "타입": st.column_config.TextColumn(width="small"),
-                "상태": st.column_config.TextColumn(width="small"),
                 "난이도": st.column_config.TextColumn(width="small"),
+                "골드 레이블": st.column_config.SelectboxColumn(
+                    "골드 레이블",
+                    options=["PASSED", "FAILED"],
+                    required=True,
+                    width="small",
+                ),
             },
+            disabled=["질문", "답변", "타입", "난이도"],
+            key="test_cases_editor",
         )
+        # 골드 레이블 편집 결과를 session_state에 저장
+        st.session_state["gold_labels"] = edited_df["골드 레이블"].tolist()
 
-        # 품질 검증 버튼
-        # 이슈 3: PENDING 상태인 케이스만 필터링하여 검증
-        pending_cases = [tc for tc in test_cases if tc.get("validation_status", "PENDING") == "PENDING"]
-        if pending_cases and st.button("품질 검증 실행"):
-            try:
-                with st.spinner("품질 검증 중..."):
-                    validate_result = client.validate_test_cases({"test_cases": pending_cases})
-                if validate_result.get("data"):
-                    st.session_state["validation_result"] = validate_result["data"]
-                    # 결과 갱신: 검증된 케이스로 PENDING 케이스를 교체
-                    validated = validate_result["data"].get("validated_cases", [])
-                    if validated:
-                        validated_ids = {str(vc.get("id")) for vc in validated}
-                        # PENDING이 아닌 기존 케이스 유지 + 검증 결과로 교체
-                        updated_cases = [tc for tc in test_cases if str(tc.get("id")) not in validated_ids]
-                        updated_cases.extend(validated)
-                        st.session_state["generation_result"]["test_cases"] = updated_cases
-                    st.success("품질 검증 완료!")
-                    st.rerun()
-            except ApiClientError as e:
-                st.error(f"품질 검증 실패: {e.message}")
-        elif not pending_cases and pending == 0:
-            st.info("검증 대상이 없습니다")
-
-        # M2 전달 버튼
-        if st.button("테스트 실행으로 전달"):
-            experiment_id = st.session_state.get("experiment_id")
-            suite_name_val = st.session_state.get("suite_name")
-            if not experiment_id or not suite_name_val:
-                st.warning("실험과 TestSuite 이름이 설정되어야 합니다.")
-            else:
-                try:
-                    transfer_request = {
-                        "experiment_id": experiment_id,
-                        "suite_name": suite_name_val,
-                        "test_cases": test_cases,
-                    }
-                    with st.spinner("M2로 전달 중..."):
-                        transfer_result = client.transfer_to_m2(transfer_request)
-                    if transfer_result.get("data"):
-                        tr_data = transfer_result["data"]
-                        st.session_state["transfer_result"] = tr_data
-                        total_received = tr_data.get("total_received", 0)
-                        total_passed = tr_data.get("total_passed", 0)
-                        total_excluded = tr_data.get("total_excluded", 0)
-                        st.success(
-                            f"M2로 {total_passed}건 전달 완료 " f"(원본 {total_received}건 중 {total_excluded}건 제외)"
-                        )
-                except ApiClientError as e:
-                    st.error(f"M2 전달 실패: {e.message}")
     else:
         st.info("생성된 테스트케이스가 없습니다.")
+
+# ==============================================================================
+# 벤치마크 평가 (NFR-P02) — AC-3, AC-4, AC-5, AC-6
+# ==============================================================================
+
+# 벤치마크 섹션은 생성된 테스트케이스가 있을 때만 표시
+if gen_data and gen_data.get("test_cases"):
+    st.divider()
+    st.subheader("벤치마크 평가 (NFR-P02)")
+    st.info(
+        "위 테이블의 '골드 레이블' 컬럼에서 전문가 판정을 직접 입력하거나, "
+        "아래에서 CSV/JSON 파일을 업로드할 수 있습니다. "
+        f"벤치마크 실행 시 {len(gen_data['test_cases'])}회 LLM 호출이 발생합니다."
+    )
+
+    benchmark_test_cases = gen_data["test_cases"]
+
+    # --- 파일 업로드 (골드 레이블 일괄 적용) ---
+    with st.expander("파일로 골드 레이블 일괄 업로드"):
+        benchmark_file = st.file_uploader(
+            "골드 레이블 파일",
+            type=["csv", "json"],
+            help="CSV (test_case_id,gold_label) 또는 JSON ([{test_case_id, gold_label}]) 형식",
+            key="benchmark_file_uploader",
+        )
+        if benchmark_file is not None:
+            bm_file_key = f"bm_{benchmark_file.name}_{benchmark_file.size}"
+            if st.session_state.get("benchmark_file_key") != bm_file_key:
+                try:
+                    content = benchmark_file.read().decode("utf-8")
+                    file_labels: dict[str, str] = {}
+
+                    if benchmark_file.name.endswith(".csv"):
+                        reader = csv.DictReader(io.StringIO(content))
+                        for row in reader:
+                            tid = row.get("test_case_id", "")
+                            gl = row.get("gold_label", "")
+                            if tid and gl in ("PASSED", "FAILED"):
+                                file_labels[tid] = gl
+                    elif benchmark_file.name.endswith(".json"):
+                        json_data = json.loads(content)
+                        for item in json_data:
+                            tid = item.get("test_case_id", "")
+                            gl = item.get("gold_label", "")
+                            if tid and gl in ("PASSED", "FAILED"):
+                                file_labels[tid] = gl
+
+                    # test_case_id로 매칭
+                    matched_labels = []
+                    unmatched_count = 0
+                    for tc in benchmark_test_cases:
+                        tc_id = str(tc.get("id", ""))
+                        if tc_id in file_labels:
+                            matched_labels.append(file_labels[tc_id])
+                        else:
+                            # 매칭 안 되면 기본 PASSED
+                            matched_labels.append("PASSED")
+                            unmatched_count += 1
+
+                    if unmatched_count > 0:
+                        st.warning(
+                            f"{unmatched_count}건의 test_case_id가 매칭되지 않았습니다"
+                        )
+
+                    st.session_state["gold_labels"] = matched_labels
+                    st.session_state["benchmark_file_key"] = bm_file_key
+                    st.success(
+                        f"골드 레이블 파일 적용 완료: "
+                        f"{len(file_labels)}건 로드, "
+                        f"{len(benchmark_test_cases) - unmatched_count}건 매칭"
+                    )
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"파일 파싱 실패: {e}")
+
+    # --- 공통: 벤치마크 실행 버튼 ---
+    current_gold_labels = st.session_state.get("gold_labels")
+    if (
+        current_gold_labels
+        and len(current_gold_labels) == len(benchmark_test_cases)
+        and st.button("벤치마크 실행")
+    ):
+        try:
+            with st.spinner("품질 검증 + 벤치마크 실행 중... (RAGAS 검증 후 전문가 판정과 비교합니다)"):
+                bm_result = client.run_benchmark(
+                    {
+                        "test_cases": benchmark_test_cases,
+                        "gold_labels": current_gold_labels,
+                    }
+                )
+            if bm_result.get("data"):
+                st.session_state["benchmark_result"] = bm_result["data"]
+                # 벤치마크 결과의 predicted_labels로 test_cases validation_status 동기화
+                _sync_validation_status(
+                    benchmark_test_cases,
+                    bm_result["data"].get("predicted_labels", []),
+                )
+                st.success("벤치마크 완료!")
+                st.rerun()
+        except ApiClientError as e:
+            st.error(f"벤치마크 실패: {e.message}")
+
+    # --- 결과 시각화 (AC-5, AC-6) ---
+    bm_data = st.session_state.get("benchmark_result")
+    if bm_data:
+        st.divider()
+        st.subheader("벤치마크 결과")
+
+        # F1/Precision/Recall/NFR 충족 여부
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric("F1 Score", f"{bm_data['f1']:.4f}")
+        col2.metric("Precision", f"{bm_data['precision']:.4f}")
+        col3.metric("Recall", f"{bm_data['recall']:.4f}")
+        col4.metric("NFR-P02", "충족" if bm_data["meets_nfr"] else "미충족")
+
+        # NFR-P02 충족/미충족 메시지
+        if bm_data["meets_nfr"]:
+            st.success(
+                f"NFR-P02 충족: F1 = {bm_data['f1']:.4f} >= 0.9"
+            )
+        else:
+            st.warning(
+                f"NFR-P02 미충족: F1 = {bm_data['f1']:.4f} < 0.9"
+            )
+
+        # Confusion Matrix 차트
+        fig = create_confusion_matrix_chart(
+            tp=bm_data["true_positive"],
+            fp=bm_data["false_positive"],
+            fn=bm_data["false_negative"],
+            tn=bm_data["true_negative"],
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+        # 케이스별 비교 테이블
+        predicted = bm_data.get("predicted_labels", [])
+        if predicted and current_gold_labels and len(predicted) == len(
+            benchmark_test_cases
+        ):
+            comparison_data = []
+            for i, tc in enumerate(benchmark_test_cases):
+                query = str(tc.get("input", {}).get("query", ""))[:50]
+                sys_label = predicted[i]
+                gold = current_gold_labels[i]
+                match = "O" if sys_label == gold else "X"
+                comparison_data.append(
+                    {
+                        "질문": query,
+                        "시스템 판정": sys_label,
+                        "전문가 판정": gold,
+                        "일치": match,
+                    }
+                )
+            cmp_df = pd.DataFrame(comparison_data)
+            st.dataframe(cmp_df, use_container_width=True)
+
+    # --- M2 전달 버튼 (벤치마크 완료 후) ---
+    st.divider()
+    if st.button("테스트 실행으로 전달"):
+        experiment_id = st.session_state.get("experiment_id")
+        suite_name_val = st.session_state.get("suite_name")
+        if not experiment_id or not suite_name_val:
+            st.warning("실험과 TestSuite 이름이 설정되어야 합니다.")
+        else:
+            try:
+                transfer_request = {
+                    "experiment_id": experiment_id,
+                    "suite_name": suite_name_val,
+                    "test_cases": benchmark_test_cases,
+                }
+                with st.spinner("M2로 전달 중..."):
+                    transfer_result = client.transfer_to_m2(transfer_request)
+                if transfer_result.get("data"):
+                    tr_data = transfer_result["data"]
+                    st.session_state["transfer_result"] = tr_data
+                    total_received = tr_data.get("total_received", 0)
+                    total_passed = tr_data.get("total_passed", 0)
+                    total_excluded = tr_data.get("total_excluded", 0)
+                    st.success(
+                        f"M2로 {total_passed}건 전달 완료 "
+                        f"(원본 {total_received}건 중 {total_excluded}건 제외)"
+                    )
+            except ApiClientError as e:
+                st.error(f"M2 전달 실패: {e.message}")

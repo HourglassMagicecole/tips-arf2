@@ -3,14 +3,14 @@
 
 | 항목 | 값 |
 |------|-----|
-| Phase | Phase 1 — P1 Sprint |
-| Epic | P1 Sprint (Cross-Epic: 2.8, 3.8, 3.9, 4.7, 4.8, 5.2, 5.3) |
-| Story | 전체 완료 |
-| Step | Step D 완료 (회고) |
-| 실행 모드 | Epic 자동 |
-| 상태 | 기술 부채 5건 해소 완료 (TD-2, TD-3a, TD-3b, TD-4, TD-5) |
-| 다음 액션 | 사용자 지시 대기 |
-| 최종 갱신 | 2026-03-03 |
+| Phase | Maintenance |
+| Epic | — |
+| Story | Hotfix: 벤치마크 후 M2 전달 validation_status 미동기화 |
+| State | PROJECT_COMPLETE |
+| Mode | semi-auto |
+| Status | Hotfix benchmark-m2-sync 완료 (사용자 결정으로 TEA/CR 생략) |
+| Next Action | 대기 |
+| Updated | 2026-03-04 |
 
 ---
 
@@ -455,3 +455,23 @@
 - [x] Promptfoo 0.120.25 CLI 검증 — 2026-03-03
 - [x] 전체 테스트 재검증 — 4,801 passed, 87.84% cov, lint PASS — 2026-03-03
 - [x] **외부 실환경 검증 완료** — 4개 어댑터 전부 PASS — 2026-03-03
+
+---
+
+## Maintenance: Hotfix — NFR-P02 벤치마크 API/UI
+
+- [x] BUG_TRIAGE — P1 분류 (NFR-P02 검증 불가, API/UI 부재) — 2026-03-04
+- [x] HOTFIX_STORY — SM 스토리 파일 생성 완료 (AC 6건, Task 8건) — 2026-03-04
+- [x] HOTFIX_IMPL — Dev 구현 완료 (4811 passed, 86.29% cov, ruff PASS) — 2026-03-04
+- [x] HOTFIX_TEST_REVIEW — 사용자 생략 (실동작 확인 완료) — 2026-03-04
+- [x] HOTFIX_CODE_REVIEW — 사용자 생략 — 2026-03-04
+- [x] **Hotfix NFR-P02 완료** — 2026-03-04
+
+## Maintenance: Hotfix — 벤치마크 후 M2 전달 validation_status 미동기화
+
+- [x] BUG_TRIAGE — P1 분류 (벤치마크 API가 validation_status 변경 미반환) — 2026-03-04
+- [x] HOTFIX_STORY — SM 스토리 파일 생성 완료 (AC 1건, Task 2건) — 2026-03-04
+- [x] HOTFIX_IMPL — Dev 구현 완료 (헬퍼 함수 분리 + 테스트 3건, ruff PASS) — 2026-03-04
+- [x] HOTFIX_TEST_REVIEW — 사용자 생략 — 2026-03-04
+- [x] HOTFIX_CODE_REVIEW — 사용자 생략 — 2026-03-04
+- [x] **Hotfix benchmark-m2-sync 완료** — 2026-03-04

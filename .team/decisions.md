@@ -3017,3 +3017,68 @@ P1 Sprint 회고에서 식별된 기술 부채 4건 해소.
 
 **검증 결과**: 4806 passed, 1 skipped, lint PASS
 **판정**: 5건 기술 부채 전부 해소 완료
+
+## 2026-03-04
+
+### [BUG_TRIAGE] NFR-P02 검증 불가 — 전문가 벤치마크 API/UI 부재
+
+- **Agent**: 리더 direct
+- **Result**: NFR-P02(합성데이터 검증 정확도 F1 >= 0.9, 전문가 평가 대비)가 요구사항에 명시되어 있으나, `benchmark_accuracy()` 로직만 구현되고 API 엔드포인트와 UI가 없어 실제 검증 불가 상태. Quick Tech Spec이 `_bmad-output/implementation-artifacts/tech-spec-wip.md`에 이미 작성됨 (8 Tasks, 6 AC).
+- **Judgment**: P1 (Major) — 핵심 NFR 검증 불가. 핵심 로직은 존재하므로 API/UI 연결만 필요. HOTFIX 경로로 진행.
+- **Metrics**: 수정 대상 5파일, 신규 테스트 2파일, 기존 인수 테스트 68건(Story 2.4)이 핵심 로직 기검증
+- **Next**: HOTFIX_STORY
+
+### [HOTFIX_STORY] NFR-P02 벤치마크 — SM 스토리 파일 생성
+
+- **Agent**: SM
+- **Result**: `_bmad-output/stories/hotfix_nfr_p02.md` 생성 완료. tech-spec-wip.md 기반 변환. AC 6건 (Given/When/Then), Task 8건, 앵커 포인트 12개, regression 체크리스트 5건 포함.
+- **Judgment**: 수용. 스토리 파일이 tech-spec-wip.md의 모든 내용을 포함하고, 프로젝트 패턴(APIResponse, DI, session_state) 준수 확인.
+- **Metrics**: AC 6건, Task 8건, 수정 5파일, 신규 테스트 2파일
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL] NFR-P02 벤치마크 — Dev 구현 완료
+
+- **Agent**: Dev
+- **Result**: 7파일 변경 (5 수정 + 2 신규 테스트). BenchmarkRequest 스키마, POST /api/v1/m1/benchmark 엔드포인트, M1ApiClient.run_benchmark(), Confusion Matrix 차트, Streamlit 벤치마크 섹션(개별 평가 + 파일 업로드 + 결과 시각화) 구현 완료.
+- **Judgment**: 수용. AC 6건 모두 충족 확인. 기존 테스트 회귀 없음 (4806 → 4811, +5 신규). 프로젝트 패턴 준수 (APIResponse, DI, session_state, 어댑터 격리).
+- **Metrics**: 4811 passed, 1 skipped, 커버리지 86.29%, ruff PASS
+- **Next**: HOTFIX_TEST_REVIEW
+
+### [HOTFIX_COMPLETE] NFR-P02 벤치마크 — 사용자 승인 완료
+
+- **Agent**: 리더 direct
+- **Result**: 사용자가 실동작 확인 완료. HOTFIX_TEST_REVIEW(TEA 테스트 품질 검토) 및 HOTFIX_CODE_REVIEW(외부 코드 리뷰)를 사용자 결정으로 생략.
+- **Judgment**: 수용. 근거: (1) 핵심 로직은 Story 2.4 인수 테스트 68건으로 기검증, (2) 이번 변경은 API/UI 연결 계층만 (신규 테스트 9건), (3) 4811 passed / 86.29% cov / ruff PASS, (4) 사용자 실동작 확인 완료.
+- **Metrics**: 4811 passed, 86.29% cov, AC 6/6 충족
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] 벤치마크 후 M2 전달 실패 — validation_status 미동기화
+
+- **Agent**: 리더 direct
+- **Result**: 벤치마크 API가 내부적으로 validate_test_cases()를 호출하여 validation_status를 변경하지만, 변경 결과를 응답에 포함하지 않음. UI의 test_cases가 PENDING 상태로 남아 M2 전달 시 PASSED 필터에 걸림.
+- **Judgment**: P1 (Major) — 벤치마크→M2 전달 워크플로우가 깨짐. 수정 4줄 수준 (2_data_generation.py).
+- **Metrics**: 수정 1파일, 추가 4줄
+- **Next**: HOTFIX_STORY
+
+### [HOTFIX_STORY] 벤치마크 M2 전달 — SM 스토리 파일 생성
+
+- **Agent**: SM
+- **Result**: `_bmad-output/stories/hotfix_benchmark_m2_sync.md` 생성 완료. AC 1건, Task 2건 (코드 수정 + 테스트), 앵커 8개.
+- **Judgment**: 수용. 수정 범위가 명확하고 최소.
+- **Metrics**: AC 1건, Task 2건, 수정 1파일
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL] 벤치마크 M2 전달 — Dev 구현 완료
+
+- **Agent**: Dev
+- **Result**: 3파일 변경. `data_generation_helpers.py` 신규 (동기화 헬퍼 함수), `2_data_generation.py` 수정 (import + 호출 5줄), `test_benchmark_ui.py` 수정 (테스트 3건 추가). 스토리 원본은 인라인 4줄이었으나 TDD를 위해 헬퍼 모듈로 분리.
+- **Judgment**: 수용. 동기화 로직 분리로 테스트 가능성 향상. 동작은 동일.
+- **Metrics**: ruff PASS, 테스트 7/7 통과, 86.09% cov
+- **Next**: HOTFIX_TEST_REVIEW
+
+### [HOTFIX_COMPLETE] 벤치마크 M2 전달 — 사용자 승인 완료
+
+- **Agent**: 리더 direct
+- **Result**: 사용자 결정으로 TEA/CR 생략. 수정 범위 최소 (헬퍼 함수 1개 + 호출 5줄 + 테스트 3건).
+- **Judgment**: 수용.
+- **Next**: PROJECT_COMPLETE

@@ -25,11 +25,12 @@ line-length = 120
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-v --tb=short"
+addopts = "-v --tb=short -m 'not docker'"
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 markers = [
     "acceptance: Acceptance tests based on Story AC (ATDD)",
+    "docker: Docker 환경 필요 테스트 (기본 실행에서 제외)",
 ]
 
 [tool.coverage.run]

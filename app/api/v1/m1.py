@@ -33,6 +33,8 @@ from modules.m1.schemas import (
     BatchGenerationResponse,
     BatchProgressResponse,
     BatchResultResponse,
+    BenchmarkRequest,
+    BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
     TemplateCreateRequest,
@@ -273,6 +275,33 @@ async def validate_test_cases(
     """
     validator = M1Validator(ragas_adapter, cost_tracker)
     result = await validator.validate_test_cases(request.test_cases)
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/benchmark")
+async def run_benchmark(
+    request: BenchmarkRequest,
+    ragas_adapter: RAGASAdapter = Depends(get_ragas_adapter),  # noqa: B008
+    cost_tracker: LLMCostTracker = Depends(get_cost_tracker),  # noqa: B008
+) -> APIResponse[BenchmarkResult]:
+    """전문가 골드 레이블 대비 시스템 판정의 벤치마크 정확도를 측정한다.
+
+    Args:
+        request: 벤치마크 요청 (test_cases, gold_labels).
+        ragas_adapter: RAGAS 어댑터 (DI 주입).
+        cost_tracker: LLM 비용 추적기 (DI 주입).
+
+    Returns:
+        APIResponse[BenchmarkResult]: 벤치마크 결과.
+    """
+    validator = M1Validator(ragas_adapter, cost_tracker)
+    result = await validator.benchmark_accuracy(
+        request.test_cases, request.gold_labels
+    )
     return APIResponse(
         status="success",
         data=result,
