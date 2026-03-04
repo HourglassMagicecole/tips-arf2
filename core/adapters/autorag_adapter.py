@@ -16,8 +16,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import subprocess
 import tempfile
+from glob import glob as glob_files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
@@ -39,6 +41,7 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
+    TestCaseMetadata,
     TestType,
     ValidationStatus,
 )
@@ -148,6 +151,9 @@ class AutoRAGAdapter:
         self._storage_adapter = storage_adapter
         self._default_bucket = default_bucket
         self._logger = structlog.get_logger(__name__)
+        self._last_timing: dict[str, float] = {}
+        self._last_token_usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
+        self._last_chunk_stats: list[dict] = []
 
     def _handle_error(
         self,
@@ -693,6 +699,13 @@ class AutoRAGAdapter:
                 else:
                     response = str(generation_gt_raw) if generation_gt_raw else ""
 
+                # 건당 타이밍 정보 (있으면 metadata에 포함)
+                tc_metadata_kwargs: dict = {}
+                if "_llm_ms" in row:
+                    tc_metadata_kwargs["llm_ms"] = int(row["_llm_ms"])
+                if "_sys_us" in row:
+                    tc_metadata_kwargs["sys_us"] = int(row["_sys_us"])
+
                 tc = TestCase(
                     id=tc_id,
                     input=TestCaseInput(query=row["query"], context=[]),
@@ -702,6 +715,7 @@ class AutoRAGAdapter:
                     ),
                     test_type=TestType.TESTING,
                     validation_status=ValidationStatus.PENDING,
+                    metadata=TestCaseMetadata(**tc_metadata_kwargs) if tc_metadata_kwargs else TestCaseMetadata(),
                 )
                 test_cases.append(tc)
 
@@ -720,8 +734,7 @@ class AutoRAGAdapter:
     def create_qa_data(self, config: QACreationConfig) -> str:
         """AutoRAG Data Creation 파이프라인을 실행한다.
 
-        파싱 → 청킹 → QA 생성 순서로 파이프라인을 실행하고,
-        결과 qa.parquet을 S3에 업로드한다.
+        텍스트 읽기 → 청킹 → OpenAI QA 생성 → parquet 저장 → S3 업로드.
 
         Args:
             config: Data Creation 파이프라인 설정
@@ -732,6 +745,11 @@ class AutoRAGAdapter:
         Raises:
             DataGenerationError: 파이프라인 실행 실패 시
         """
+        import time as _time
+
+        timing: dict[str, float] = {}
+        token_usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
+
         try:
             self._logger.info(
                 "create_qa_data_start",
@@ -740,39 +758,67 @@ class AutoRAGAdapter:
                 qa_size=config.qa_size,
             )
 
-            # Step 1: 파싱
-            self._logger.info("create_qa_data_parsing_start")
-            parser = Parser(
-                data_path_glob=config.data_path_glob,
-                project_dir=config.project_dir,
+            # Step 1: 원본 텍스트 읽기
+            t0 = _time.perf_counter()
+            texts = self._read_documents(config.data_path_glob)
+            timing["read_documents_sec"] = round(_time.perf_counter() - t0, 4)
+            if not texts:
+                raise DataGenerationError(
+                    message=f"문서를 찾을 수 없습니다: {config.data_path_glob}",
+                    error_code="NO_DOCUMENTS_FOUND",
+                    details={"data_path_glob": config.data_path_glob},
+                )
+            self._logger.info("create_qa_data_reading_complete", doc_count=len(texts), elapsed=timing["read_documents_sec"])
+
+            # Step 2: 텍스트 청킹 (고유 청크 수 기준 병렬 호출, 최대 10)
+            t0 = _time.perf_counter()
+            chunks = self._chunk_texts(texts, chunk_size=500, chunk_overlap=50)
+            max_parallel = min(len(chunks), config.qa_size, 10)
+            if len(chunks) > max_parallel:
+                chunks = self._merge_chunks(chunks, max_parallel)
+            timing["chunking_sec"] = round(_time.perf_counter() - t0, 4)
+            self._logger.info("create_qa_data_chunking_complete", chunk_count=len(chunks), elapsed=timing["chunking_sec"])
+
+            # Step 3: OpenAI로 QA 쌍 병렬 생성
+            t0 = _time.perf_counter()
+            qa_pairs = self._generate_qa_with_openai(chunks, config, token_usage, max_workers=max_parallel)
+            timing["llm_generation_sec"] = round(_time.perf_counter() - t0, 4)
+            if not qa_pairs:
+                raise DataGenerationError(
+                    message="QA 쌍을 생성하지 못했습니다.",
+                    error_code="QA_GENERATION_EMPTY",
+                    details={"chunks_processed": len(chunks)},
+                )
+
+            self._logger.info(
+                "create_qa_data_qa_generation_complete",
+                qa_count=len(qa_pairs),
+                elapsed=timing["llm_generation_sec"],
+                input_tokens=token_usage["input_tokens"],
+                output_tokens=token_usage["output_tokens"],
             )
-            parser.start_parsing(config.parse_config_path)
-            self._logger.info("create_qa_data_parsing_complete")
 
-            # Step 2: 청킹
-            self._logger.info("create_qa_data_chunking_start")
-            parsed_path = f"{config.project_dir}/0/parsed_raw.parquet"
-            chunker = Chunker.from_parquet(
-                parsed_data_path=parsed_path,
-                project_dir=config.project_dir,
-            )
-            chunker.start_chunking(config.chunk_config_path)
-            self._logger.info("create_qa_data_chunking_complete")
-
-            # Step 3: QA 생성
-            self._logger.info("create_qa_data_qa_generation_start")
-            qa_path = f"{config.project_dir}/0/qa.parquet"
-
-            # QA 생성 결과를 S3에 업로드
-            with open(qa_path, "rb") as f:
-                qa_bytes = f.read()
-            s3_path = f"datasets/{config.project_dir}/qa.parquet"
-            self._storage_adapter.upload(self._default_bucket, s3_path, qa_bytes)
+            # Step 4: parquet 생성 (메모리) + S3 업로드
+            t0 = _time.perf_counter()
+            qa_df = pd.DataFrame(qa_pairs)
+            buffer = io.BytesIO()
+            qa_df.to_parquet(buffer, index=False, engine="pyarrow")
+            s3_path = f"datasets/qa_{uuid4().hex[:8]}/qa.parquet"
+            self._storage_adapter.upload(self._default_bucket, s3_path, buffer.getvalue())
+            timing["upload_sec"] = round(_time.perf_counter() - t0, 4)
 
             self._logger.info(
                 "create_qa_data_complete",
                 s3_path=s3_path,
+                total_qa=len(qa_pairs),
+                timing=timing,
+                token_usage=token_usage,
             )
+
+            # 결과에 타이밍/토큰 정보 첨부
+            self._last_timing = timing
+            self._last_token_usage = token_usage
+
             return s3_path
 
         except DataGenerationError:
@@ -780,3 +826,285 @@ class AutoRAGAdapter:
         except Exception as e:
             self._handle_error("QA_CREATION", e)
             return ""  # unreachable, for type checker
+
+    def _read_documents(self, data_path_glob: str) -> list[str]:
+        """glob 패턴으로 텍스트 파일을 읽는다."""
+        file_paths = glob_files(data_path_glob)
+        texts: list[str] = []
+        for fp in file_paths:
+            if os.path.isdir(fp):
+                continue
+            try:
+                with open(fp, encoding="utf-8") as f:
+                    content = f.read().strip()
+                if content:
+                    texts.append(content)
+            except (UnicodeDecodeError, OSError) as e:
+                self._logger.warning("file_read_skip", path=fp, reason=str(e))
+        return texts
+
+    def _chunk_texts(
+        self,
+        texts: list[str],
+        chunk_size: int = 500,
+        chunk_overlap: int = 50,
+    ) -> list[str]:
+        """텍스트를 고정 크기로 청킹한다."""
+        chunks: list[str] = []
+        for text in texts:
+            if len(text) <= chunk_size:
+                chunks.append(text)
+                continue
+            start = 0
+            while start < len(text):
+                end = start + chunk_size
+                chunk = text[start:end].strip()
+                if chunk:
+                    chunks.append(chunk)
+                start = end - chunk_overlap
+        return chunks
+
+    @staticmethod
+    def _merge_chunks(chunks: list[str], target_count: int) -> list[str]:
+        """청크를 target_count 개로 합친다."""
+        if len(chunks) <= target_count:
+            return chunks
+        merged: list[str] = []
+        per_group = len(chunks) / target_count
+        for i in range(target_count):
+            start = int(i * per_group)
+            end = int((i + 1) * per_group)
+            merged.append("\n\n".join(chunks[start:end]))
+        return merged
+
+    def _generate_qa_with_openai(
+        self,
+        chunks: list[str],
+        config: QACreationConfig,
+        token_usage: dict[str, int] | None = None,
+        max_workers: int = 3,
+    ) -> list[dict]:
+        """OpenAI API를 사용하여 청크로부터 QA 쌍을 병렬 생성한다.
+
+        Args:
+            chunks: 텍스트 청크 리스트
+            config: QA 생성 설정
+            token_usage: 토큰 사용량 누적 딕셔너리
+            max_workers: 병렬 API 호출 수 (기본 3, OpenAI rate limit 고려)
+        """
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        import openai
+
+        llm_config = config.llm_config
+        api_key = llm_config.get("api_key") or os.environ.get("OPENAI_API_KEY", "")
+        model = llm_config.get("model", "gpt-4o-mini")
+        lang = config.lang or "ko"
+
+        client = openai.OpenAI(api_key=api_key)
+
+        # 각 청크에서 생성할 QA 수를 균등 분배 (병렬 병목 방지)
+        n_chunks = len(chunks)
+        base_count, extra = divmod(config.qa_size, n_chunks)
+        chunk_assignments: list[tuple[int, str, int]] = []
+        for i, chunk in enumerate(chunks):
+            count = base_count + (1 if i < extra else 0)
+            if count > 0:
+                chunk_assignments.append((i, chunk, count))
+
+        self._logger.info(
+            "qa_parallel_dispatch",
+            max_workers=max_workers,
+            n_chunks=n_chunks,
+            assignments=[c for _, _, c in chunk_assignments],
+        )
+
+        def _process_chunk(idx: int, chunk_text: str, count: int) -> dict:
+            """단일 청크를 처리하여 QA 쌍과 통계를 반환한다."""
+            import threading
+            import time as _time
+
+            thread_name = threading.current_thread().name
+            self._logger.info(
+                "chunk_worker_start",
+                chunk_index=idx,
+                thread=thread_name,
+                count=count,
+            )
+            lang_label = "한국어" if lang == "ko" else "English"
+
+            system_prompt = (
+                f"당신은 주어진 텍스트에서 질문-답변 쌍을 생성하는 전문가입니다. "
+                f"텍스트를 분석하여 정확히 {count}개의 QA 쌍을 {lang_label}로 생성하세요."
+            )
+            domain_prompt = llm_config.get("domain_prompt", "")
+            if domain_prompt:
+                system_prompt += f"\n{domain_prompt}"
+
+            user_prompt = (
+                f"아래 텍스트를 읽고 정확히 {count}개의 질문-답변 쌍을 생성하세요.\n"
+                f'반드시 다음 JSON 형식으로 출력하세요: {{"qa_pairs": [{{"question": "...", "answer": "..."}}]}}\n'
+                f"qa_pairs 배열에 정확히 {count}개의 항목이 있어야 합니다.\n\n"
+                f"텍스트:\n{chunk_text}"
+            )
+
+            chunk_t_start = _time.perf_counter()
+
+            # --- LLM API 호출 ---
+            t_llm_start = _time.perf_counter()
+            response = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=llm_config.get("temperature", 0.7),
+                response_format={"type": "json_object"},
+            )
+            llm_elapsed = _time.perf_counter() - t_llm_start
+            self._logger.info(
+                "chunk_worker_done",
+                chunk_index=idx,
+                thread=thread_name,
+                llm_ms=round(llm_elapsed * 1000),
+            )
+
+            # --- 시스템 처리 ---
+            chunk_input_tokens = 0
+            chunk_output_tokens = 0
+            if response.usage:
+                chunk_input_tokens = response.usage.prompt_tokens
+                chunk_output_tokens = response.usage.completion_tokens
+
+            content = response.choices[0].message.content or "{}"
+            parsed = json.loads(content)
+
+            if isinstance(parsed, list):
+                items = parsed
+            elif isinstance(parsed, dict):
+                items = next(
+                    (v for v in parsed.values() if isinstance(v, list)),
+                    [],
+                )
+            else:
+                items = []
+
+            valid_items = []
+            for item in items[:count]:
+                if not isinstance(item, dict):
+                    continue
+                q = item.get("question", "")
+                a = item.get("answer", "")
+                if q and a:
+                    valid_items.append((q, a))
+
+            if not valid_items:
+                self._logger.warning(
+                    "chunk_zero_items",
+                    chunk_index=idx,
+                    raw_items_count=len(items),
+                    content_preview=content[:200],
+                )
+
+            chunk_total = _time.perf_counter() - chunk_t_start
+            sys_elapsed = chunk_total - llm_elapsed
+            generated_in_chunk = len(valid_items)
+
+            llm_per = round(llm_elapsed / max(generated_in_chunk, 1), 4)
+            sys_per = round(sys_elapsed / max(generated_in_chunk, 1), 4)
+
+            pairs = [
+                {
+                    "qid": str(uuid4()),
+                    "query": q,
+                    "retrieval_gt": [[]],
+                    "generation_gt": [a],
+                    "_llm_ms": round(llm_per * 1000),
+                    "_sys_us": round(sys_per * 1_000_000),
+                }
+                for q, a in valid_items
+            ]
+
+            stat = {
+                "chunk_index": idx,
+                "requested": count,
+                "generated": generated_in_chunk,
+                "llm_sec": round(llm_elapsed, 4),
+                "system_sec": round(sys_elapsed, 4),
+                "total_sec": round(chunk_total, 4),
+                "llm_per_item": round(llm_elapsed / max(generated_in_chunk, 1), 4),
+                "sys_per_item": round(sys_elapsed / max(generated_in_chunk, 1), 4),
+                "input_tokens": chunk_input_tokens,
+                "output_tokens": chunk_output_tokens,
+            }
+
+            return {"pairs": pairs, "stat": stat}
+
+        # 병렬 실행 + 부족분 재시도 (최대 2회)
+        qa_pairs: list[dict] = []
+        chunk_stats: list[dict] = []
+        remaining_assignments = list(chunk_assignments)
+
+        for attempt in range(3):
+            if not remaining_assignments:
+                break
+
+            results: dict[int, dict] = {}
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                futures = {
+                    executor.submit(_process_chunk, idx, chunk_text, count): idx
+                    for idx, chunk_text, count in remaining_assignments
+                }
+                for future in as_completed(futures):
+                    idx = futures[future]
+                    try:
+                        results[idx] = future.result()
+                    except Exception as e:
+                        self._logger.warning(
+                            "qa_generation_chunk_error",
+                            error=str(e),
+                            chunk_index=idx,
+                            attempt=attempt,
+                        )
+
+            # 결과 병합
+            for idx, _chunk_text, _count in remaining_assignments:
+                if idx not in results:
+                    continue
+                result = results[idx]
+                for pair in result["pairs"]:
+                    if len(qa_pairs) >= config.qa_size:
+                        break
+                    qa_pairs.append(pair)
+                chunk_stats.append(result["stat"])
+
+            # 부족분 확인
+            shortage = config.qa_size - len(qa_pairs)
+            if shortage <= 0:
+                break
+
+            # 부족분만큼 재시도 할당 (기존 청크 순환 사용)
+            self._logger.info("qa_generation_retry", shortage=shortage, attempt=attempt + 1)
+            remaining_assignments = []
+            base_chunks = [ct for _, ct, _ in chunk_assignments]
+            for i in range(shortage):
+                retry_idx = len(chunk_assignments) + attempt * 100 + i
+                remaining_assignments.append((retry_idx, base_chunks[i % len(base_chunks)], 1))
+
+        # 토큰 사용량 집계
+        if token_usage is not None:
+            for stat in chunk_stats:
+                token_usage["input_tokens"] += stat["input_tokens"]
+                token_usage["output_tokens"] += stat["output_tokens"]
+
+        # 청크별 통계를 인스턴스에 저장
+        self._last_chunk_stats = chunk_stats
+
+        if not qa_pairs:
+            raise DataGenerationError(
+                message="QA 쌍을 생성하지 못했습니다.",
+                error_code="QA_GENERATION_EMPTY",
+                details={"chunks_processed": len(chunks)},
+            )
+
+        return qa_pairs

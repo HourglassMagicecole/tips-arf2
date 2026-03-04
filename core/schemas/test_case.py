@@ -64,6 +64,8 @@ class TestCaseMetadata(BaseModel):
     tags: list[str] = Field(default_factory=list, description="태그 목록")
     agent_type: str | None = Field(default=None, description="에이전트 유형")
     created_at: datetime = Field(default_factory=datetime.utcnow, description="생성 시각")
+    llm_ms: int | None = Field(default=None, description="건당 LLM 호출 시간 (ms)")
+    sys_us: int | None = Field(default=None, description="건당 시스템 처리 시간 (μs)")
 
 
 class TestCase(BaseModel):

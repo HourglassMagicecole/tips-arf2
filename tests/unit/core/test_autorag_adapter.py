@@ -9,7 +9,7 @@ Mock 사용 범위:
 """
 
 import io
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 import pandas as pd
@@ -518,128 +518,109 @@ class TestCreateQAData:
         assert qa_config_minimal.parse_config_path is None
         assert qa_config_minimal.chunk_config_path is None
 
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_parser_called(
-        self, mock_parser_cls, mock_chunker_cls, autorag_adapter, qa_config, mock_storage_adapter
+    def test_read_documents_and_upload(
+        self, autorag_adapter, mock_storage_adapter, tmp_path
     ) -> None:
-        """Parser가 호출된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
-        mock_chunker_cls.from_parquet.return_value = MagicMock()
+        """문서를 읽고 QA를 생성하여 S3에 업로드한다."""
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("AI 에이전트 신뢰성 평가 가이드입니다.")
+        qa_config_local = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=2,
+            llm_config={"provider": "openai", "model": "gpt-4o-mini", "api_key": "test-key"},
+            lang="ko",
+        )
 
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            result = autorag_adapter.create_qa_data(qa_config)
+        fake_qa = [
+            {"qid": "1", "query": "Q1?", "retrieval_gt": [[]], "generation_gt": ["A1"]},
+            {"qid": "2", "query": "Q2?", "retrieval_gt": [[]], "generation_gt": ["A2"]},
+        ]
 
-        mock_parser_cls.assert_called_once()
-        mock_parser.start_parsing.assert_called_once()
+        with patch.object(autorag_adapter, "_generate_qa_with_openai", return_value=fake_qa):
+            result = autorag_adapter.create_qa_data(qa_config_local)
+
         mock_storage_adapter.upload.assert_called_once()
         assert isinstance(result, str)
+        assert "qa.parquet" in result
 
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_parser_receives_config(
-        self, mock_parser_cls, mock_chunker_cls, autorag_adapter, qa_config, mock_storage_adapter
-    ) -> None:
-        """Parser에 data_path_glob과 project_dir이 전달된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
-        mock_chunker_cls.from_parquet.return_value = MagicMock()
-
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
+    def test_no_documents_raises_error(self, autorag_adapter, qa_config) -> None:
+        """문서 없음 → DataGenerationError."""
+        with pytest.raises(DataGenerationError) as exc_info:
             autorag_adapter.create_qa_data(qa_config)
+        assert exc_info.value.error_code == "NO_DOCUMENTS_FOUND"
 
-        call_kwargs = mock_parser_cls.call_args
-        if call_kwargs[0]:
-            assert qa_config.data_path_glob in call_kwargs[0]
-        else:
-            assert call_kwargs.kwargs.get("data_path_glob") == qa_config.data_path_glob
-
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_start_parsing_receives_yaml(
-        self, mock_parser_cls, mock_chunker_cls, autorag_adapter, qa_config, mock_storage_adapter
+    def test_qa_generation_failure_raises_error(
+        self, autorag_adapter, tmp_path
     ) -> None:
-        """start_parsing에 parse_config_path가 전달된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
-        mock_chunker_cls.from_parquet.return_value = MagicMock()
+        """QA 생성이 빈 결과 → DataGenerationError."""
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서 내용입니다.")
+        qa_config_local = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=2,
+            llm_config={"provider": "openai", "model": "gpt-4o-mini", "api_key": "test-key"},
+        )
 
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_config)
-
-        call_args = mock_parser.start_parsing.call_args
-        assert call_args[0][0] == qa_config.parse_config_path
-
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_chunker_from_parquet_called(
-        self, mock_parser_cls, mock_chunker_cls, autorag_adapter, qa_config, mock_storage_adapter
-    ) -> None:
-        """Chunker.from_parquet이 호출된다."""
-        mock_parser_cls.return_value = MagicMock()
-        mock_chunker_cls.from_parquet.return_value = MagicMock()
-
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_config)
-
-        mock_chunker_cls.from_parquet.assert_called_once()
-
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_start_chunking_receives_yaml(
-        self, mock_parser_cls, mock_chunker_cls, autorag_adapter, qa_config, mock_storage_adapter
-    ) -> None:
-        """start_chunking에 chunk_config_path가 전달된다."""
-        mock_parser_cls.return_value = MagicMock()
-        mock_chunker = MagicMock()
-        mock_chunker_cls.from_parquet.return_value = mock_chunker
-
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_config)
-
-        mock_chunker.start_chunking.assert_called_once()
-        call_args = mock_chunker.start_chunking.call_args
-        assert call_args[0][0] == qa_config.chunk_config_path
-
-    def test_parser_exception_raises_data_generation_error(self, autorag_adapter, qa_config) -> None:
-        """Parser 예외 → DataGenerationError."""
-        with patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls:
-            mock_parser_cls.side_effect = RuntimeError("Parser init failed")
+        with patch.object(autorag_adapter, "_generate_qa_with_openai", return_value=[]):
             with pytest.raises(DataGenerationError) as exc_info:
-                autorag_adapter.create_qa_data(qa_config)
-            assert "AUTORAG" in exc_info.value.error_code
+                autorag_adapter.create_qa_data(qa_config_local)
+            assert exc_info.value.error_code == "QA_GENERATION_EMPTY"
 
-    def test_chunker_exception_raises_data_generation_error(self, autorag_adapter, qa_config) -> None:
-        """Chunker 예외 → DataGenerationError."""
-        with (
-            patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls,
-            patch("core.adapters.autorag_adapter.Chunker", create=True) as mock_chunker_cls,
+    def test_general_exception_raises_data_generation_error(
+        self, autorag_adapter, tmp_path
+    ) -> None:
+        """일반 예외 → DataGenerationError (QA_CREATION)."""
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서.")
+        qa_config_local = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "k"},
+        )
+
+        with patch.object(
+            autorag_adapter, "_read_documents", side_effect=OSError("disk error")
         ):
-            mock_parser_cls.return_value = MagicMock()
-            mock_chunker_cls.from_parquet.side_effect = RuntimeError("Chunker failed")
             with pytest.raises(DataGenerationError) as exc_info:
-                autorag_adapter.create_qa_data(qa_config)
-            assert "AUTORAG" in exc_info.value.error_code
+                autorag_adapter.create_qa_data(qa_config_local)
+            assert "QA_CREATION" in exc_info.value.error_code
 
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
     def test_pipeline_order(
-        self, mock_parser_cls, mock_chunker_cls, autorag_adapter, qa_config, mock_storage_adapter
+        self, autorag_adapter, mock_storage_adapter, tmp_path
     ) -> None:
-        """파이프라인 순서: 파싱 → 청킹."""
+        """파이프라인 순서: 읽기 → 청킹 → QA 생성."""
         call_order = []
+        original_read = autorag_adapter._read_documents
+        original_chunk = autorag_adapter._chunk_texts
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서 내용입니다.")
+        qa_config_local = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "k"},
+        )
 
-        mock_parser = MagicMock()
-        mock_parser.start_parsing.side_effect = lambda *a, **kw: call_order.append("parse")
-        mock_parser_cls.return_value = mock_parser
+        def mock_read(*a, **kw):
+            call_order.append("read")
+            return original_read(*a, **kw)
 
-        mock_chunker = MagicMock()
-        mock_chunker.start_chunking.side_effect = lambda *a, **kw: call_order.append("chunk")
-        mock_chunker_cls.from_parquet.return_value = mock_chunker
+        def mock_chunk(*a, **kw):
+            call_order.append("chunk")
+            return original_chunk(*a, **kw)
 
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_config)
+        def mock_gen(*a, **kw):
+            call_order.append("generate")
+            return [{"qid": "1", "query": "Q?", "retrieval_gt": [[]], "generation_gt": ["A"]}]
 
-        assert "parse" in call_order and "chunk" in call_order
-        assert call_order.index("parse") < call_order.index("chunk")
+        with (
+            patch.object(autorag_adapter, "_read_documents", side_effect=mock_read),
+            patch.object(autorag_adapter, "_chunk_texts", side_effect=mock_chunk),
+            patch.object(autorag_adapter, "_generate_qa_with_openai", side_effect=mock_gen),
+        ):
+            autorag_adapter.create_qa_data(qa_config_local)
+
+        assert call_order == ["read", "chunk", "generate"]

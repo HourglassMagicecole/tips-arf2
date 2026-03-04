@@ -164,6 +164,37 @@ class GenerationRequest(BaseModel):
         return v
 
 
+class GenerationTimingDetail(BaseModel):
+    """생성 파이프라인 단계별 소요 시간."""
+
+    read_documents_sec: float = 0.0
+    chunking_sec: float = 0.0
+    llm_generation_sec: float = 0.0
+    upload_sec: float = 0.0
+
+
+class GenerationTokenUsage(BaseModel):
+    """LLM API 실제 토큰 사용량."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class ChunkGenerationStat(BaseModel):
+    """청크별 LLM 호출 통계."""
+
+    chunk_index: int
+    requested: int
+    generated: int
+    llm_sec: float
+    system_sec: float
+    total_sec: float
+    llm_per_item: float
+    sys_per_item: float
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
 class GenerationResponse(BaseModel):
     """합성 테스트케이스 생성 응답 스키마.
 
@@ -173,6 +204,8 @@ class GenerationResponse(BaseModel):
         generation_time_seconds: 시스템 처리 시간 (LLM 호출 시간 제외).
         llm_time_seconds: LLM API 호출 시간.
         estimated_cost_usd: 추정 비용 (USD).
+        timing_detail: 단계별 소요 시간 상세.
+        token_usage: LLM 실제 토큰 사용량.
     """
 
     test_cases: list[TestCase]
@@ -180,6 +213,9 @@ class GenerationResponse(BaseModel):
     generation_time_seconds: float
     llm_time_seconds: float | None = None
     estimated_cost_usd: float | None = None
+    timing_detail: GenerationTimingDetail | None = None
+    token_usage: GenerationTokenUsage | None = None
+    chunk_stats: list[ChunkGenerationStat] | None = None
 
 
 class ValidationResult(BaseModel):

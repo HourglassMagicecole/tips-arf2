@@ -36,10 +36,13 @@ from modules.m1.feedback_mapper import FeedbackMapper
 from modules.m1.schemas import (
     BatchItemRequest,
     BatchResultResponse,
+    ChunkGenerationStat,
     FeedbackGenerationRequest,
     FeedbackGenerationResponse,
     GenerationRequest,
     GenerationResponse,
+    GenerationTimingDetail,
+    GenerationTokenUsage,
     TemplateResponse,
     TransferTestCasesRequest,
     TransferTestCasesResponse,
@@ -176,13 +179,33 @@ class M1Service:
                 llm_time=round(llm_time, 4),
             )
 
-            # 10. GenerationResponse 반환
+            # 10. adapter에서 단계별 타이밍/토큰/청크 정보 수집
+            adapter_timing = getattr(self._autorag_adapter, "_last_timing", {})
+            adapter_tokens = getattr(self._autorag_adapter, "_last_token_usage", {})
+            adapter_chunks = getattr(self._autorag_adapter, "_last_chunk_stats", [])
+
+            timing_detail = GenerationTimingDetail(**adapter_timing) if adapter_timing else None
+            token_usage = (
+                GenerationTokenUsage(**adapter_tokens)
+                if adapter_tokens and adapter_tokens.get("input_tokens", 0) > 0
+                else None
+            )
+            chunk_stats = (
+                [ChunkGenerationStat(**cs) for cs in adapter_chunks]
+                if adapter_chunks
+                else None
+            )
+
+            # 11. GenerationResponse 반환
             return GenerationResponse(
                 test_cases=test_cases,
                 total_generated=len(test_cases),
                 generation_time_seconds=round(system_time, 4),
                 llm_time_seconds=round(llm_time, 4),
                 estimated_cost_usd=estimated_cost,
+                timing_detail=timing_detail,
+                token_usage=token_usage,
+                chunk_stats=chunk_stats,
             )
         except DataGenerationError:
             raise  # 이미 도메인 예외 → 그대로 전파

@@ -16,10 +16,11 @@ Mock usage: autorag (Parser, Chunker, Corpus 등) is mocked (external library).
 Internal modules (DataGenerationError, QACreationConfig) use real objects.
 """
 
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from core.adapters.autorag_adapter import QACreationConfig
 from core.exceptions import DataGenerationError
 
 # ==============================================================================
@@ -115,167 +116,115 @@ class TestAC4CreateQAData:
             sig.return_annotation is str or sig.return_annotation == "str"
         ), f"Return type should be str, got {sig.return_annotation}"
 
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_ac4_calls_parser_start_parsing(
-        self,
-        mock_parser_cls,
-        mock_chunker_cls,
-        autorag_adapter,
-        qa_creation_config,
-        mock_storage_adapter,
+    def test_ac4_reads_documents(
+        self, autorag_adapter, mock_storage_adapter, tmp_path
     ) -> None:
-        """AC-4: Parser.start_parsing이 호출된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
+        """AC-4: data_path_glob에서 문서를 읽는다."""
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서 내용")
+        config = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "test"},
+        )
+        fake_qa = [{"qid": "1", "query": "Q?", "retrieval_gt": [[]], "generation_gt": ["A"]}]
 
-        mock_chunker = MagicMock()
-        mock_chunker_cls.from_parquet.return_value = mock_chunker
+        with patch.object(autorag_adapter, "_generate_qa_with_openai", return_value=fake_qa):
+            result = autorag_adapter.create_qa_data(config)
 
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_creation_config)
-
-        mock_parser_cls.assert_called_once()
-        mock_parser.start_parsing.assert_called_once()
+        assert isinstance(result, str)
         mock_storage_adapter.upload.assert_called_once()
 
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_ac4_parser_receives_config_paths(
-        self,
-        mock_parser_cls,
-        mock_chunker_cls,
-        autorag_adapter,
-        qa_creation_config,
-        mock_storage_adapter,
+    def test_ac4_chunks_text(self, autorag_adapter, tmp_path) -> None:
+        """AC-4: 텍스트가 청킹된다."""
+        long_text = "가" * 1000
+        chunks = autorag_adapter._chunk_texts([long_text], chunk_size=500, chunk_overlap=50)
+        assert len(chunks) > 1
+        assert all(len(c) <= 500 for c in chunks)
+
+    def test_ac4_generates_qa_pairs(
+        self, autorag_adapter, mock_storage_adapter, tmp_path
     ) -> None:
-        """AC-4: Parser에 data_path_glob과 project_dir이 전달된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
+        """AC-4: QA 쌍이 생성되어 S3에 업로드된다."""
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("AI 에이전트 신뢰성 평가 가이드")
+        config = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=2,
+            llm_config={"api_key": "test"},
+        )
+        fake_qa = [
+            {"qid": "1", "query": "Q1?", "retrieval_gt": [[]], "generation_gt": ["A1"]},
+            {"qid": "2", "query": "Q2?", "retrieval_gt": [[]], "generation_gt": ["A2"]},
+        ]
 
-        mock_chunker = MagicMock()
-        mock_chunker_cls.from_parquet.return_value = mock_chunker
+        with patch.object(autorag_adapter, "_generate_qa_with_openai", return_value=fake_qa):
+            result = autorag_adapter.create_qa_data(config)
 
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_creation_config)
+        assert "qa.parquet" in result
+        mock_storage_adapter.upload.assert_called_once()
 
-        # Parser(data_path_glob=..., project_dir=...)
-        call_args = mock_parser_cls.call_args
-        if call_args[0]:
-            assert qa_creation_config.data_path_glob in call_args[0]
-        else:
-            assert call_args.kwargs.get("data_path_glob") == qa_creation_config.data_path_glob
-
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_ac4_parser_start_parsing_receives_yaml_path(
-        self,
-        mock_parser_cls,
-        mock_chunker_cls,
-        autorag_adapter,
-        qa_creation_config,
-        mock_storage_adapter,
+    def test_ac4_no_documents_raises_error(
+        self, autorag_adapter, qa_creation_config
     ) -> None:
-        """AC-4: start_parsing에 parse_config_path(YAML 경로)가 전달된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
-
-        mock_chunker = MagicMock()
-        mock_chunker_cls.from_parquet.return_value = mock_chunker
-
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
+        """AC-4: 문서 없음 → DataGenerationError."""
+        with pytest.raises(DataGenerationError) as exc_info:
             autorag_adapter.create_qa_data(qa_creation_config)
+        assert exc_info.value.error_code == "NO_DOCUMENTS_FOUND"
 
-        # start_parsing("./configs/parse.yaml")
-        call_args = mock_parser.start_parsing.call_args
-        if call_args[0]:
-            assert call_args[0][0] == qa_creation_config.parse_config_path
-        else:
-            # 키워드 인자로 전달된 경우도 허용
-            assert qa_creation_config.parse_config_path in str(call_args)
-
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_ac4_calls_chunker_from_parquet(
-        self,
-        mock_parser_cls,
-        mock_chunker_cls,
-        autorag_adapter,
-        qa_creation_config,
-        mock_storage_adapter,
+    def test_ac4_returns_s3_path_string(
+        self, autorag_adapter, mock_storage_adapter, tmp_path
     ) -> None:
-        """AC-4: Chunker.from_parquet이 호출된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
-
-        mock_chunker = MagicMock()
-        mock_chunker_cls.from_parquet.return_value = mock_chunker
-
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_creation_config)
-
-        mock_chunker_cls.from_parquet.assert_called_once()
-
-    @patch("core.adapters.autorag_adapter.Chunker", create=True)
-    @patch("core.adapters.autorag_adapter.Parser", create=True)
-    def test_ac4_chunker_start_chunking_receives_yaml_path(
-        self,
-        mock_parser_cls,
-        mock_chunker_cls,
-        autorag_adapter,
-        qa_creation_config,
-        mock_storage_adapter,
-    ) -> None:
-        """AC-4: start_chunking에 chunk_config_path(YAML 경로)가 전달된다."""
-        mock_parser = MagicMock()
-        mock_parser_cls.return_value = mock_parser
-
-        mock_chunker = MagicMock()
-        mock_chunker_cls.from_parquet.return_value = mock_chunker
-
-        with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-            autorag_adapter.create_qa_data(qa_creation_config)
-
-        mock_chunker.start_chunking.assert_called_once()
-        call_args = mock_chunker.start_chunking.call_args
-        if call_args[0]:
-            assert call_args[0][0] == qa_creation_config.chunk_config_path
-        else:
-            assert qa_creation_config.chunk_config_path in str(call_args)
-
-    def test_ac4_returns_s3_path_string(self, autorag_adapter, qa_creation_config, mock_storage_adapter) -> None:
         """AC-4: create_qa_data가 S3 경로 문자열을 반환한다."""
-        with (
-            patch("core.adapters.autorag_adapter.Parser", create=True),
-            patch("core.adapters.autorag_adapter.Chunker", create=True),
-            patch("builtins.open", mock_open(read_data=b"fake_parquet_data")),
-        ):
-            result = autorag_adapter.create_qa_data(qa_creation_config)
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서")
+        config = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "test"},
+        )
+        fake_qa = [{"qid": "1", "query": "Q?", "retrieval_gt": [[]], "generation_gt": ["A"]}]
+
+        with patch.object(autorag_adapter, "_generate_qa_with_openai", return_value=fake_qa):
+            result = autorag_adapter.create_qa_data(config)
             assert isinstance(result, str)
             assert len(result) > 0
             mock_storage_adapter.upload.assert_called_once()
 
-    def test_ac4_parser_exception_raises_data_generation_error(self, autorag_adapter, qa_creation_config) -> None:
-        """AC-4: Parser 단계에서 예외 발생 시 DataGenerationError로 변환된다."""
-        with patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls:
-            mock_parser_cls.side_effect = RuntimeError("Parser initialization failed")
-
+    def test_ac4_parser_exception_raises_data_generation_error(
+        self, autorag_adapter, tmp_path
+    ) -> None:
+        """AC-4: 읽기 단계 예외 → DataGenerationError."""
+        config = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "test"},
+        )
+        with patch.object(autorag_adapter, "_read_documents", side_effect=OSError("read error")):
             with pytest.raises(DataGenerationError) as exc_info:
-                autorag_adapter.create_qa_data(qa_creation_config)
-            assert "AUTORAG" in exc_info.value.error_code
+                autorag_adapter.create_qa_data(config)
+            assert "QA_CREATION" in exc_info.value.error_code
 
-    def test_ac4_chunker_exception_raises_data_generation_error(self, autorag_adapter, qa_creation_config) -> None:
-        """AC-4: Chunker 단계에서 예외 발생 시 DataGenerationError로 변환된다."""
-        with (
-            patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls,
-            patch("core.adapters.autorag_adapter.Chunker", create=True) as mock_chunker_cls,
-        ):
-            mock_parser_cls.return_value = MagicMock()
-            mock_chunker_cls.from_parquet.side_effect = RuntimeError("Chunker failed")
-
+    def test_ac4_chunker_exception_raises_data_generation_error(
+        self, autorag_adapter, tmp_path
+    ) -> None:
+        """AC-4: 청킹 단계 예외 → DataGenerationError."""
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서")
+        config = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "test"},
+        )
+        with patch.object(autorag_adapter, "_chunk_texts", side_effect=ValueError("chunk error")):
             with pytest.raises(DataGenerationError) as exc_info:
-                autorag_adapter.create_qa_data(qa_creation_config)
-            assert "AUTORAG" in exc_info.value.error_code
+                autorag_adapter.create_qa_data(config)
+            assert "QA_CREATION" in exc_info.value.error_code
 
     def test_ac4_qa_creation_config_optional_paths_none(self, autorag_adapter, qa_creation_config_minimal) -> None:
         """AC-4: parse_config_path, chunk_config_path가 None이면 기본 설정 사용."""
@@ -290,45 +239,59 @@ class TestAC4CreateQAData:
         """AC-4: lang 기본값이 'ko'이다."""
         assert qa_creation_config_minimal.lang == "ko"
 
-    def test_ac4_pipeline_order_parse_then_chunk_then_qa(
-        self, autorag_adapter, qa_creation_config, mock_storage_adapter
+    def test_ac4_pipeline_order_read_then_chunk_then_qa(
+        self, autorag_adapter, mock_storage_adapter, tmp_path
     ) -> None:
-        """AC-4: 파이프라인이 파싱 → 청킹 → QA 생성 순서로 실행된다."""
+        """AC-4: 파이프라인이 읽기 → 청킹 → QA 생성 순서로 실행된다."""
         call_order = []
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서")
+        config = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "test"},
+        )
+
+        original_read = autorag_adapter._read_documents
+        original_chunk = autorag_adapter._chunk_texts
+
+        def mock_read(*a, **kw):
+            call_order.append("read")
+            return original_read(*a, **kw)
+
+        def mock_chunk(*a, **kw):
+            call_order.append("chunk")
+            return original_chunk(*a, **kw)
+
+        def mock_gen(*a, **kw):
+            call_order.append("generate")
+            return [{"qid": "1", "query": "Q?", "retrieval_gt": [[]], "generation_gt": ["A"]}]
 
         with (
-            patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls,
-            patch("core.adapters.autorag_adapter.Chunker", create=True) as mock_chunker_cls,
+            patch.object(autorag_adapter, "_read_documents", side_effect=mock_read),
+            patch.object(autorag_adapter, "_chunk_texts", side_effect=mock_chunk),
+            patch.object(autorag_adapter, "_generate_qa_with_openai", side_effect=mock_gen),
         ):
-            mock_parser = MagicMock()
-            mock_parser.start_parsing.side_effect = lambda *a, **kw: call_order.append("parse")
-            mock_parser_cls.return_value = mock_parser
+            autorag_adapter.create_qa_data(config)
 
-            mock_chunker = MagicMock()
-            mock_chunker.start_chunking.side_effect = lambda *a, **kw: call_order.append("chunk")
-            mock_chunker_cls.from_parquet.return_value = mock_chunker
+        assert call_order == ["read", "chunk", "generate"]
 
-            with patch("builtins.open", mock_open(read_data=b"fake_parquet_data")):
-                autorag_adapter.create_qa_data(qa_creation_config)
-
-            # 파싱이 청킹보다 먼저 호출되어야 한다
-            assert (
-                "parse" in call_order and "chunk" in call_order
-            ), f"Both parse and chunk must be called, got: {call_order}"
-            assert call_order.index("parse") < call_order.index(
-                "chunk"
-            ), f"Parse must come before chunk, got order: {call_order}"
-
-    def test_ac4_upload_called_after_pipeline(self, autorag_adapter, qa_creation_config, mock_storage_adapter) -> None:
+    def test_ac4_upload_called_after_pipeline(
+        self, autorag_adapter, mock_storage_adapter, tmp_path
+    ) -> None:
         """AC-4: 파이프라인 완료 후 S3 업로드가 호출된다."""
-        with (
-            patch("core.adapters.autorag_adapter.Parser", create=True) as mock_parser_cls,
-            patch("core.adapters.autorag_adapter.Chunker", create=True) as mock_chunker_cls,
-            patch("builtins.open", mock_open(read_data=b"fake_parquet_data")),
-        ):
-            mock_parser_cls.return_value = MagicMock()
-            mock_chunker_cls.from_parquet.return_value = MagicMock()
+        test_file = tmp_path / "doc.txt"
+        test_file.write_text("테스트 문서")
+        config = QACreationConfig(
+            data_path_glob=f"{tmp_path}/*",
+            project_dir=str(tmp_path),
+            qa_size=1,
+            llm_config={"api_key": "test"},
+        )
+        fake_qa = [{"qid": "1", "query": "Q?", "retrieval_gt": [[]], "generation_gt": ["A"]}]
 
-            result = autorag_adapter.create_qa_data(qa_creation_config)
+        with patch.object(autorag_adapter, "_generate_qa_with_openai", return_value=fake_qa):
+            result = autorag_adapter.create_qa_data(config)
             mock_storage_adapter.upload.assert_called_once()
             assert isinstance(result, str)

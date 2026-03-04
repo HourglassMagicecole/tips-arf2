@@ -11,6 +11,10 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://tips_arf2:tips_arf2_password@postgres:5432/tips_arf2
+      - REDIS_URL=redis://redis:6379/0
+      - S3_ENDPOINT_URL=http://minio:9000
     depends_on:
       postgres:
         condition: service_healthy
@@ -37,6 +41,8 @@ services:
     environment:
       - PYTHONPATH=/app
       - API_BASE_URL=http://api:8000
+      - DATABASE_URL=postgresql+asyncpg://tips_arf2:tips_arf2_password@postgres:5432/tips_arf2
+      - S3_ENDPOINT_URL=http://minio:9000
     depends_on:
       - api
     volumes:
@@ -52,6 +58,10 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://tips_arf2:tips_arf2_password@postgres:5432/tips_arf2
+      - REDIS_URL=redis://redis:6379/0
+      - S3_ENDPOINT_URL=http://minio:9000
     depends_on:
       postgres:
         condition: service_healthy

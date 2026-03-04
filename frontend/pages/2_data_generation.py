@@ -544,8 +544,8 @@ if gen_data:
         cost = gen_data.get("estimated_cost_usd")
         col1, col2, col3 = st.columns(3)
         col1.metric("생성 건수", batch_total_cases)
-        col2.metric("처리 시간", f"{gen_time:.1f}s")
-        col3.metric("LLM 시간", f"{llm_time:.1f}s")
+        col2.metric("처리 시간", f"{gen_time * 1000:.0f}ms")
+        col3.metric("LLM 시간", f"{llm_time * 1000:.0f}ms")
         if cost is not None:
             st.caption(f"추정 비용: ${cost:.4f}")
         st.divider()
@@ -556,6 +556,29 @@ if gen_data:
 
     elif test_cases:
         # 단건 생성 결과 — test_cases 테이블 표시
+        # 성능 지표
+        gen_time = gen_data.get("generation_time_seconds", 0)
+        llm_time = gen_data.get("llm_time_seconds", 0)
+
+        st.subheader("성능 지표")
+        col1, col2, col3 = st.columns(3)
+        col1.metric("생성 건수", len(test_cases))
+        col2.metric("시스템 처리", f"{gen_time * 1000:.0f}ms")
+        col3.metric("LLM 호출", f"{llm_time * 1000:.0f}ms")
+
+        # 건당 소요 시간 (wall clock 기준 — 병렬 실행 반영)
+        # gen_time = system-only time (전체 - LLM), llm_time = LLM wall clock
+        n_items = len(test_cases)
+        if n_items > 0 and llm_time > 0:
+            wall_llm_per_item = llm_time / n_items
+            wall_sys_per_item = gen_time / n_items
+
+            mc1, mc2 = st.columns(2)
+            mc1.metric("건당 LLM 호출", f"{wall_llm_per_item * 1000:.0f}ms")
+            mc2.metric("건당 시스템 처리", f"{wall_sys_per_item * 1_000_000:.0f}μs")
+
+        st.divider()
+
         # 요약 통계
         total = len(test_cases)
         passed = sum(1 for tc in test_cases if tc.get("validation_status") == "PASSED")
@@ -583,9 +606,10 @@ if gen_data:
             [
                 {
                     "ID": str(tc.get("id", ""))[:8],
-                    "질문": str(tc.get("input", {}).get("query", ""))[:50],
-                    "테스트 타입": tc.get("test_type", ""),
-                    "검증 상태": _status_display(tc.get("validation_status", "PENDING")),
+                    "질문": str(tc.get("input", {}).get("query", "")),
+                    "답변": str(tc.get("expected_output", {}).get("response", "")),
+                    "타입": tc.get("test_type", ""),
+                    "상태": _status_display(tc.get("validation_status", "PENDING")),
                     "난이도": (
                         tc.get("metadata", {}).get("difficulty", "-") if isinstance(tc.get("metadata"), dict) else "-"
                     ),
@@ -593,7 +617,19 @@ if gen_data:
                 for tc in test_cases
             ]
         )
-        st.dataframe(df, use_container_width=True)
+        st.dataframe(
+            df,
+            use_container_width=True,
+            height=min(len(df) * 35 + 38, 600),
+            column_config={
+                "ID": st.column_config.TextColumn(width="small"),
+                "질문": st.column_config.TextColumn(width="large"),
+                "답변": st.column_config.TextColumn(width="large"),
+                "타입": st.column_config.TextColumn(width="small"),
+                "상태": st.column_config.TextColumn(width="small"),
+                "난이도": st.column_config.TextColumn(width="small"),
+            },
+        )
 
         # 품질 검증 버튼
         # 이슈 3: PENDING 상태인 케이스만 필터링하여 검증

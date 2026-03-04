@@ -63,9 +63,15 @@ async def get_current_settings() -> APIResponse[dict]:
         "cors_origins": getattr(settings, "cors_origins", []),
     }
 
-    # 런타임 오버라이드 값 반영 (마스킹)
+    # 런타임 오버라이드 값 반영
+    if "openai_api_key" in _runtime_overrides:
+        data["openai_api_key"] = _mask_api_key(_runtime_overrides["openai_api_key"])
+    if "anthropic_api_key" in _runtime_overrides:
+        data["anthropic_api_key"] = _mask_api_key(_runtime_overrides["anthropic_api_key"])
     if "default_model" in _runtime_overrides:
         data["default_model"] = _runtime_overrides["default_model"]
+    if "s3_endpoint_url" in _runtime_overrides:
+        data["s3_endpoint_url"] = _runtime_overrides["s3_endpoint_url"]
 
     return APIResponse(
         status="success",
