@@ -15,6 +15,7 @@ M2Service(TestSuite 관리)와 분리된 별도 클래스로,
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -199,7 +200,9 @@ class M2Evaluator:
         if ragas_metrics:
             llm_start = time.monotonic()
             try:
-                per_case_scores = self._ragas_adapter.run_evaluation(test_suite.test_cases, ragas_metrics)
+                per_case_scores = await asyncio.to_thread(
+                    self._ragas_adapter.run_evaluation, test_suite.test_cases, ragas_metrics
+                )
             except DataGenerationError as e:
                 raise EvaluationError(
                     message=f"RAGAS 평가 실패: {e.message}",

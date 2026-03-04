@@ -12,6 +12,7 @@ RAGASAdapter와 LLMCostTracker를 DI로 주입받아 사용한다.
 
 from __future__ import annotations
 
+import asyncio
 import time
 
 import structlog
@@ -115,7 +116,9 @@ class M1Validator:
         estimated_cost = None
         if valid_cases:
             try:
-                metric_scores_list = self._ragas_adapter.run_evaluation(valid_cases)
+                metric_scores_list = await asyncio.to_thread(
+                    self._ragas_adapter.run_evaluation, valid_cases
+                )
             except ValueError as e:
                 raise DataGenerationError(
                     message=f"RAGAS 평가 결과 매핑 실패: {e}",

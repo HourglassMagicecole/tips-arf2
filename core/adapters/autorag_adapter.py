@@ -706,9 +706,15 @@ class AutoRAGAdapter:
                 if "_sys_us" in row:
                     tc_metadata_kwargs["sys_us"] = int(row["_sys_us"])
 
+                # context: QA 생성 시 사용된 원본 청크 텍스트
+                # RAGAS faithfulness 평가에 필수 (컨텍스트 없으면 점수 0)
+                context_value = []
+                if "context" in row and row["context"]:
+                    context_value = [str(row["context"])]
+
                 tc = TestCase(
                     id=tc_id,
-                    input=TestCaseInput(query=row["query"], context=[]),
+                    input=TestCaseInput(query=row["query"], context=context_value),
                     expected_output=TestCaseExpectedOutput(
                         response=response,
                         retrieval_gt=retrieval_gt,
@@ -1019,6 +1025,7 @@ class AutoRAGAdapter:
                     "query": q,
                     "retrieval_gt": [[]],
                     "generation_gt": [a],
+                    "context": chunk_text,
                     "_llm_ms": round(llm_per * 1000),
                     "_sys_us": round(sys_per * 1_000_000),
                 }

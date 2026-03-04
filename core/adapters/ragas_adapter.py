@@ -199,6 +199,19 @@ class RAGASAdapter:
             self._handle_error("RESULT_PARSING", e)
             return []  # unreachable, for type checker
 
+    def _set_embeddings(self, metric_instances: list) -> None:
+        """embeddings 속성이 있는 메트릭에 LangchainEmbeddingsWrapper를 설정한다."""
+        try:
+            from langchain_openai import OpenAIEmbeddings as LCOpenAIEmbeddings
+            from ragas.embeddings.base import LangchainEmbeddingsWrapper
+
+            wrapper = LangchainEmbeddingsWrapper(LCOpenAIEmbeddings())
+            for metric in metric_instances:
+                if hasattr(metric, "embeddings") and metric.embeddings is None:
+                    metric.embeddings = wrapper
+        except Exception as e:
+            self._logger.warning("embeddings_init_skipped", error=str(e))
+
     def _get_metrics(self, metric_names: list[str] | None = None) -> list:
         """메트릭 인스턴스 리스트를 생성한다.
 
@@ -253,6 +266,12 @@ class RAGASAdapter:
         try:
             dataset = self.testcases_to_dataset(cases)
             metric_instances = self._get_metrics(metrics)
+
+            # RAGAS v0.4.3 호환: embeddings가 필요한 메트릭에
+            # LangchainEmbeddingsWrapper를 명시 설정.
+            # RAGAS 자체 OpenAIEmbeddings에는 embed_query()가 없어서
+            # 자동 초기화 시 AttributeError가 발생한다.
+            self._set_embeddings(metric_instances)
 
             self._logger.info(
                 "run_evaluation_start",

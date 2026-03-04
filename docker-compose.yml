@@ -24,7 +24,7 @@ services:
         condition: service_healthy
     volumes:
       - .:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: sh -c "alembic upgrade head && python scripts/seed_templates.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
   # =========================
   # Streamlit 프론트엔드

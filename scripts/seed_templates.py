@@ -271,6 +271,12 @@ async def seed_templates() -> tuple[int, int]:
 
 def main() -> None:
     """메인 실행 함수."""
+    from core.config import Settings
+    from core.database import init_db
+
+    settings = Settings()
+    init_db(settings.database_url)
+
     inserted, skipped = asyncio.run(seed_templates())
     print(f"시드 데이터 삽입 완료: {inserted}건 삽입, {skipped}건 스킵")
 
