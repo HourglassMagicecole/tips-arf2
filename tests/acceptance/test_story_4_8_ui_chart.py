@@ -149,9 +149,7 @@ class TestAC6SingleMetric:
         fig = create_trial_progress_chart(single_metric_trial_metrics)
         assert len(fig.data) == 1
 
-    def test_single_metric_trace_has_correct_data_points(
-        self, single_metric_trial_metrics
-    ):
+    def test_single_metric_trace_has_correct_data_points(self, single_metric_trial_metrics):
         """[P0] Given 3개 Trial의 단일 메트릭 데이터
         When create_trial_progress_chart() 호출하면
         Then trace에 3개 데이터 포인트가 있다.

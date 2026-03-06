@@ -9,7 +9,7 @@ test_suites 테이블을 정의한다. TestSuite 메타데이터를 저장하고
 
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Integer, String, Uuid
+from sqlalchemy import ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.models.base import Base, TimestampMixin
@@ -26,6 +26,8 @@ class TestSuiteRecord(TimestampMixin, Base):
         name: TestSuite 이름 (필수, 최대 255자).
         total_cases: 전체 TestCase 수 (기본값 0).
         artifact_path: S3 저장 경로 (test-suites/{suite_id}.json).
+        system_prompt: test-agent에 적용할 시스템 프롬프트 (nullable, 기존 데이터 호환).
+        source_document_path: 원본 문서 S3 경로 (nullable). M2에서 test-agent /configure 시 s3_document_paths로 전달.
         created_at: 생성 시각 (TimestampMixin 상속).
         updated_at: 수정 시각 (TimestampMixin 상속).
         experiment: Experiment 관계.
@@ -37,6 +39,8 @@ class TestSuiteRecord(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     total_cases: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     artifact_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    source_document_path: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
 
     experiment = relationship("Experiment", backref="test_suites")
 

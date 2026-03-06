@@ -219,15 +219,15 @@ with st.expander("커스텀 템플릿 관리"):
             if st.session_state.get("editing_template_id") == tmpl_id:
                 with st.form(f"edit_form_{tmpl_id}"):
                     edit_name = st.text_input("이름", value=tmpl_name, key=f"edit_name_{tmpl_id}")
-                    edit_agent_type = st.text_input(
-                        "Agent 유형", value=tmpl_agent_type, key=f"edit_agent_{tmpl_id}"
-                    )
+                    edit_agent_type = st.text_input("Agent 유형", value=tmpl_agent_type, key=f"edit_agent_{tmpl_id}")
                     edit_category = st.selectbox(
                         "카테고리",
                         options=["testing", "training", "security"],
-                        index=["testing", "training", "security"].index(tmpl_category)
-                        if tmpl_category in ["testing", "training", "security"]
-                        else 0,
+                        index=(
+                            ["testing", "training", "security"].index(tmpl_category)
+                            if tmpl_category in ["testing", "training", "security"]
+                            else 0
+                        ),
                         key=f"edit_cat_{tmpl_id}",
                     )
                     edit_prompt = st.text_area(
@@ -237,9 +237,11 @@ with st.expander("커스텀 템플릿 관리"):
                     )
                     edit_params = st.text_area(
                         "파라미터 (JSON)",
-                        value=json.dumps(tmpl.get("parameters") or {}, ensure_ascii=False, indent=2)
-                        if tmpl.get("parameters")
-                        else "",
+                        value=(
+                            json.dumps(tmpl.get("parameters") or {}, ensure_ascii=False, indent=2)
+                            if tmpl.get("parameters")
+                            else ""
+                        ),
                         key=f"edit_params_{tmpl_id}",
                     )
                     edit_col1, edit_col2 = st.columns(2)
@@ -601,8 +603,7 @@ if gen_data:
                     ),
                     "골드 레이블": (
                         st.session_state.get("gold_labels", [None] * len(test_cases))[i]
-                        if st.session_state.get("gold_labels")
-                        and i < len(st.session_state["gold_labels"])
+                        if st.session_state.get("gold_labels") and i < len(st.session_state["gold_labels"])
                         else "PASSED"
                     ),
                 }
@@ -693,9 +694,7 @@ if gen_data and gen_data.get("test_cases"):
                             unmatched_count += 1
 
                     if unmatched_count > 0:
-                        st.warning(
-                            f"{unmatched_count}건의 test_case_id가 매칭되지 않았습니다"
-                        )
+                        st.warning(f"{unmatched_count}건의 test_case_id가 매칭되지 않았습니다")
 
                     st.session_state["gold_labels"] = matched_labels
                     st.session_state["benchmark_file_key"] = bm_file_key
@@ -710,12 +709,9 @@ if gen_data and gen_data.get("test_cases"):
 
     # --- 공통: 벤치마크 실행 버튼 ---
     current_gold_labels = st.session_state.get("gold_labels")
-    if (
-        current_gold_labels
-        and len(current_gold_labels) == len(benchmark_test_cases)
-        and st.button("벤치마크 실행")
-    ):
+    if current_gold_labels and len(current_gold_labels) == len(benchmark_test_cases) and st.button("벤치마크 실행"):
         try:
+            # benchmark endpoint internally calls validate_test_cases before comparing gold labels.
             with st.spinner("품질 검증 + 벤치마크 실행 중... (RAGAS 검증 후 전문가 판정과 비교합니다)"):
                 bm_result = client.run_benchmark(
                     {
@@ -750,13 +746,9 @@ if gen_data and gen_data.get("test_cases"):
 
         # NFR-P02 충족/미충족 메시지
         if bm_data["meets_nfr"]:
-            st.success(
-                f"NFR-P02 충족: F1 = {bm_data['f1']:.4f} >= 0.9"
-            )
+            st.success(f"NFR-P02 충족: F1 = {bm_data['f1']:.4f} >= 0.9")
         else:
-            st.warning(
-                f"NFR-P02 미충족: F1 = {bm_data['f1']:.4f} < 0.9"
-            )
+            st.warning(f"NFR-P02 미충족: F1 = {bm_data['f1']:.4f} < 0.9")
 
         # Confusion Matrix 차트
         fig = create_confusion_matrix_chart(
@@ -769,9 +761,7 @@ if gen_data and gen_data.get("test_cases"):
 
         # 케이스별 비교 테이블
         predicted = bm_data.get("predicted_labels", [])
-        if predicted and current_gold_labels and len(predicted) == len(
-            benchmark_test_cases
-        ):
+        if predicted and current_gold_labels and len(predicted) == len(benchmark_test_cases):
             comparison_data = []
             for i, tc in enumerate(benchmark_test_cases):
                 query = str(tc.get("input", {}).get("query", ""))[:50]
@@ -802,6 +792,8 @@ if gen_data and gen_data.get("test_cases"):
                     "experiment_id": experiment_id,
                     "suite_name": suite_name_val,
                     "test_cases": benchmark_test_cases,
+                    "system_prompt": st.session_state.get("generation_result", {}).get("system_prompt"),
+                    "source_document_path": st.session_state.get("seed_data_path"),
                 }
                 with st.spinner("M2로 전달 중..."):
                     transfer_result = client.transfer_to_m2(transfer_request)
@@ -812,8 +804,7 @@ if gen_data and gen_data.get("test_cases"):
                     total_passed = tr_data.get("total_passed", 0)
                     total_excluded = tr_data.get("total_excluded", 0)
                     st.success(
-                        f"M2로 {total_passed}건 전달 완료 "
-                        f"(원본 {total_received}건 중 {total_excluded}건 제외)"
+                        f"M2로 {total_passed}건 전달 완료 " f"(원본 {total_received}건 중 {total_excluded}건 제외)"
                     )
             except ApiClientError as e:
                 st.error(f"M2 전달 실패: {e.message}")

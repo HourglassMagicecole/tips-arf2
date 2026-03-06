@@ -1,0 +1,187 @@
+"""test-agent 엔드포인트 단위 테스트.
+
+OpenAI API는 Mock 처리. ChromaDB는 임베디드 모드 실제 사용.
+"""
+
+from __future__ import annotations
+
+CONFIGURE_PAYLOAD = {
+    "system_prompt": "당신은 안전교육 전문 AI입니다.",
+    "s3_document_paths": ["datasets/test-exp/seed_documents/"],
+    "model": "gpt-4o-mini",
+    "embedding_model": "text-embedding-3-small",
+    "chunk_size": 500,
+    "chunk_overlap": 50,
+}
+
+
+class TestHealthEndpoint:
+    """GET /health 엔드포인트 테스트."""
+
+    def test_health_returns_200(self, client):
+        """AC-4: /health -> 200, {"status": "healthy"}."""
+        response = client.get("/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "healthy"
+
+
+class TestChatBeforeConfigure:
+    """설정 전 /chat 호출 테스트."""
+
+    def test_chat_before_configure_returns_400(self, client):
+        """/configure 없이 /chat -> 400."""
+        response = client.post("/chat", json={"query": "안전모 착용 규정은?"})
+        assert response.status_code == 400
+        assert "설정되지 않았습니다" in response.json()["detail"]
+
+
+class TestConfigureEndpoint:
+    """/configure 엔드포인트 테스트."""
+
+    def test_configure_success(self, client):
+        """AC-1: /configure -> 200, ConfigureResponse 형식."""
+        response = client.post("/configure", json=CONFIGURE_PAYLOAD)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "configured"
+        assert isinstance(data["document_count"], int)
+        assert isinstance(data["chunk_count"], int)
+        assert data["document_count"] >= 0
+        assert data["chunk_count"] >= 0
+
+
+class TestChatAfterConfigure:
+    """/configure 후 /chat 호출 테스트."""
+
+    def test_chat_after_configure_returns_response(self, client):
+        """AC-2: /configure 후 /chat -> 200, ChatResponse 형식."""
+        # 먼저 configure
+        client.post("/configure", json=CONFIGURE_PAYLOAD)
+
+        # chat 호출
+        response = client.post("/chat", json={"query": "안전모 착용 규정은?"})
+        assert response.status_code == 200
+        data = response.json()
+        assert "answer" in data
+        assert "retrieved_contexts" in data
+        assert "model" in data
+        assert data["model"] == "gpt-4o-mini"
+
+    def test_retrieved_contexts_is_list_of_strings(self, client):
+        """AC-5: retrieved_contexts가 list[str] 타입이며 RAGAS 매핑 가능."""
+        client.post("/configure", json=CONFIGURE_PAYLOAD)
+
+        response = client.post("/chat", json={"query": "보호장갑 규정은?"})
+        assert response.status_code == 200
+        data = response.json()
+
+        contexts = data["retrieved_contexts"]
+        assert isinstance(contexts, list)
+        for ctx in contexts:
+            assert isinstance(ctx, str)
+
+
+class TestStatusEndpoint:
+    """GET /status 엔드포인트 테스트."""
+
+    def test_status_before_configure(self, client):
+        """/configure 전 /status -> 200, configured=False, document_count=0, chunk_count=0."""
+        response = client.get("/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["configured"] is False
+        assert data["document_count"] == 0
+        assert data["chunk_count"] == 0
+        assert data["system_prompt"] == ""
+        assert data["model"] == "gpt-4o-mini"
+        assert data["embedding_model"] == "text-embedding-3-small"
+        assert data["top_k"] == 3
+
+    def test_status_after_configure(self, client):
+        """/configure 후 /status -> 200, configured=True, document_count>0, chunk_count>0."""
+        client.post("/configure", json=CONFIGURE_PAYLOAD)
+
+        response = client.get("/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["configured"] is True
+        assert data["document_count"] > 0
+        assert data["chunk_count"] > 0
+        assert data["system_prompt"] == CONFIGURE_PAYLOAD["system_prompt"]
+        assert data["model"] == CONFIGURE_PAYLOAD["model"]
+        assert data["embedding_model"] == CONFIGURE_PAYLOAD["embedding_model"]
+
+    def test_status_after_reconfigure(self, client):
+        """/configure -> 재 /configure 후 /status -> 새 설정 반영 확인."""
+        client.post("/configure", json=CONFIGURE_PAYLOAD)
+
+        new_payload = {
+            **CONFIGURE_PAYLOAD,
+            "system_prompt": "당신은 환경안전 전문 AI입니다.",
+        }
+        client.post("/configure", json=new_payload)
+
+        response = client.get("/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["configured"] is True
+        assert data["system_prompt"] == "당신은 환경안전 전문 AI입니다."
+        assert data["document_count"] > 0
+        assert data["chunk_count"] > 0
+
+
+class TestStatusAfterResetModelDefaults:
+    """reset() 후 모델 기본값 복원 검증."""
+
+    def test_status_after_reconfigure_restores_model_defaults_during_reset(self, client):
+        """이슈 4: 다른 모델로 configure 후, 재 configure 시 reset()이 모델을 기본값으로 복원하는지 확인.
+
+        configure() 내부에서 reset()을 호출하므로, 다른 모델명으로 configure 후
+        기본 모델로 재 configure 하면 올바르게 전환되는지 검증.
+        """
+        # 1. 다른 모델명으로 configure
+        custom_payload = {
+            **CONFIGURE_PAYLOAD,
+            "model": "gpt-4o",
+            "embedding_model": "text-embedding-ada-002",
+        }
+        client.post("/configure", json=custom_payload)
+
+        status1 = client.get("/status").json()
+        assert status1["model"] == "gpt-4o"
+        assert status1["embedding_model"] == "text-embedding-ada-002"
+
+        # 2. 기본 모델로 재 configure — reset()이 모델을 기본값으로 복원 후 새 값 적용
+        client.post("/configure", json=CONFIGURE_PAYLOAD)
+
+        status2 = client.get("/status").json()
+        assert status2["model"] == "gpt-4o-mini"
+        assert status2["embedding_model"] == "text-embedding-3-small"
+
+
+class TestReconfigure:
+    """/configure 재호출 시 완전 초기화 테스트."""
+
+    def test_reconfigure_resets_state(self, client):
+        """AC-3: 두 번 /configure -> 이전 데이터 삭제 확인."""
+        # 첫 번째 설정
+        resp1 = client.post("/configure", json=CONFIGURE_PAYLOAD)
+        assert resp1.status_code == 200
+
+        # 두 번째 설정 (다른 system_prompt)
+        new_payload = {
+            **CONFIGURE_PAYLOAD,
+            "system_prompt": "당신은 환경안전 전문 AI입니다.",
+        }
+        resp2 = client.post("/configure", json=new_payload)
+        assert resp2.status_code == 200
+        data2 = resp2.json()
+        assert data2["status"] == "configured"
+        # 재설정 후에도 정상 동작 확인
+        assert data2["document_count"] >= 0
+        assert data2["chunk_count"] >= 0
+
+        # chat이 새 설정으로 동작하는지 확인
+        chat_resp = client.post("/chat", json={"query": "환경 안전 규정은?"})
+        assert chat_resp.status_code == 200

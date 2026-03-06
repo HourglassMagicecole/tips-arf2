@@ -206,6 +206,7 @@ class GenerationResponse(BaseModel):
         estimated_cost_usd: 추정 비용 (USD).
         timing_detail: 단계별 소요 시간 상세.
         token_usage: LLM 실제 토큰 사용량.
+        system_prompt: M1 입력값으로 자동 조합된 시스템 프롬프트.
     """
 
     test_cases: list[TestCase]
@@ -216,6 +217,7 @@ class GenerationResponse(BaseModel):
     timing_detail: GenerationTimingDetail | None = None
     token_usage: GenerationTokenUsage | None = None
     chunk_stats: list[ChunkGenerationStat] | None = None
+    system_prompt: str | None = None
 
 
 class ValidationResult(BaseModel):
@@ -248,7 +250,7 @@ class BenchmarkResult(BaseModel):
     false_positive: int
     true_negative: int
     false_negative: int
-    predicted_labels: list[str]
+    predicted_labels: list[str] = Field(default_factory=list)
 
 
 class BenchmarkRequest(BaseModel):
@@ -457,11 +459,15 @@ class TransferTestCasesRequest(BaseModel):
         experiment_id: 실험 ID (experiments FK).
         suite_name: 생성할 TestSuite 이름.
         test_cases: 전달할 TestCase 배열 (빈 리스트 금지).
+        system_prompt: test-agent에 적용할 시스템 프롬프트 (Optional).
+        source_document_path: 원본 문서 S3 경로 (Optional). M2에서 test-agent /configure 시 s3_document_paths로 전달.
     """
 
     experiment_id: UUID
     suite_name: str = Field(..., min_length=1, max_length=255)
     test_cases: list[TestCase]
+    system_prompt: str | None = None
+    source_document_path: str | None = None
 
     @field_validator("test_cases")
     @classmethod

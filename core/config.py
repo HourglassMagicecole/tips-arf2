@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # --- Cost Management ---
     cost_limit_per_run_usd: float = 50.0
 
+    # --- Test Agent ---
+    test_agent_url: str = "http://test-agent:8100"
+
     # --- Application ---
     log_level: str = "INFO"
     cors_origins: list[str] = ["http://localhost:8501"]

@@ -90,10 +90,20 @@ class TestPipelineRunRecordRetryColumns:
 
         table = PipelineRunRecord.__table__
         expected_cols = [
-            "id", "experiment_id", "status", "current_stage",
-            "m1_task_id", "m2_task_id", "m3_task_id",
-            "m1_progress", "m2_progress", "m3_progress",
-            "config", "started_at", "completed_at", "error_message",
+            "id",
+            "experiment_id",
+            "status",
+            "current_stage",
+            "m1_task_id",
+            "m2_task_id",
+            "m3_task_id",
+            "m1_progress",
+            "m2_progress",
+            "m3_progress",
+            "config",
+            "started_at",
+            "completed_at",
+            "error_message",
         ]
         for col_name in expected_cols:
             assert col_name in table.c, f"기존 컬럼 {col_name}이 누락됨"

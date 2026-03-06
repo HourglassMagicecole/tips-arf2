@@ -122,10 +122,7 @@ if run_id:
                     new_run_id = retry_data.get("new_pipeline_run_id")
                     st.session_state["pipeline_run_id"] = new_run_id
                     st.session_state["pipeline_auto_refresh"] = True
-                    st.success(
-                        f"재실행 트리거 성공: {new_run_id} "
-                        f"({retry_data.get('retry_from_stage', '?')}부터)"
-                    )
+                    st.success(f"재실행 트리거 성공: {new_run_id} " f"({retry_data.get('retry_from_stage', '?')}부터)")
                     st.rerun()
                 except ApiClientError as e:
                     st.error(f"재실행 실패: {e.message}")

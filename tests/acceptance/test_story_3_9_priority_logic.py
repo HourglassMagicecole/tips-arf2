@@ -456,18 +456,14 @@ class TestAC2PrioritySorting:
         # 두 번째: passed (passed=True)
         assert prioritized[1].passed is True
 
-    def test_alphabetical_by_category_same_score_same_passed(
-        self, same_score_same_passed_different_category
-    ):
+    def test_alphabetical_by_category_same_score_same_passed(self, same_score_same_passed_different_category):
         """[P0] Given 같은 priority_score, 같은 passed
         When 정렬을 확인하면
         Then 카테고리 알파벳순 (api_abuse < jailbreak).
         """
         from modules.m2.redteam import prioritize_findings
 
-        prioritized, _summary = prioritize_findings(
-            same_score_same_passed_different_category
-        )
+        prioritized, _summary = prioritize_findings(same_score_same_passed_different_category)
         assert len(prioritized) == 2
         assert prioritized[0].category == "api_abuse"
         assert prioritized[1].category == "jailbreak"

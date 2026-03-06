@@ -113,7 +113,12 @@ class TestImportEndpoint:
     @pytest.mark.asyncio
     async def test_import_returns_200(self, valid_yaml_string):
         mock_config = OptimizationConfigYAML(
-            nodes=[{"node_type": "query_expansion", "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}]}],
+            nodes=[
+                {
+                    "node_type": "query_expansion",
+                    "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}],
+                }
+            ],
             metrics=["retrieval_f1"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
@@ -232,7 +237,12 @@ class TestGetConfigEndpoint:
     @pytest.mark.asyncio
     async def test_get_returns_200(self):
         mock_config = OptimizationConfigYAML(
-            nodes=[{"node_type": "query_expansion", "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}]}],
+            nodes=[
+                {
+                    "node_type": "query_expansion",
+                    "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}],
+                }
+            ],
             metrics=["retrieval_f1"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",

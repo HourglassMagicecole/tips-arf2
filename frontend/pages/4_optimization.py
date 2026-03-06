@@ -179,9 +179,7 @@ if "m3_config_name_input" not in st.session_state:
     st.session_state["m3_config_name_input"] = ""
 
 with st.expander("설정 관리", expanded=False):
-    config_tab1, config_tab2, config_tab3 = st.tabs(
-        ["설정 내보내기", "설정 불러오기", "저장된 설정"]
-    )
+    config_tab1, config_tab2, config_tab3 = st.tabs(["설정 내보내기", "설정 불러오기", "저장된 설정"])
 
     # -- 설정 내보내기 --
     with config_tab1:
@@ -215,13 +213,17 @@ with st.expander("설정 관리", expanded=False):
                         nodes_list = []
                         for nt, sel in active_nodes.items():
                             if isinstance(sel, dict) and sel.get("module_type"):
-                                nodes_list.append({
-                                    "node_type": nt,
-                                    "modules": [{
-                                        "module_type": sel["module_type"],
-                                        "parameters": sel.get("parameters", {}),
-                                    }],
-                                })
+                                nodes_list.append(
+                                    {
+                                        "node_type": nt,
+                                        "modules": [
+                                            {
+                                                "module_type": sel["module_type"],
+                                                "parameters": sel.get("parameters", {}),
+                                            }
+                                        ],
+                                    }
+                                )
 
                         export_req = {
                             "nodes": nodes_list,
@@ -269,13 +271,17 @@ with st.expander("설정 관리", expanded=False):
                         nodes_list = []
                         for nt, sel in active_nodes.items():
                             if isinstance(sel, dict) and sel.get("module_type"):
-                                nodes_list.append({
-                                    "node_type": nt,
-                                    "modules": [{
-                                        "module_type": sel["module_type"],
-                                        "parameters": sel.get("parameters", {}),
-                                    }],
-                                })
+                                nodes_list.append(
+                                    {
+                                        "node_type": nt,
+                                        "modules": [
+                                            {
+                                                "module_type": sel["module_type"],
+                                                "parameters": sel.get("parameters", {}),
+                                            }
+                                        ],
+                                    }
+                                )
 
                         save_payload = {
                             "nodes": nodes_list,
@@ -339,9 +345,7 @@ with st.expander("설정 관리", expanded=False):
             st.error("저장된 설정 목록 로드 실패")
 
         if saved_configs:
-            display_labels = [
-                f"{item['name']} ({item['config_id']})" for item in saved_configs
-            ]
+            display_labels = [f"{item['name']} ({item['config_id']})" for item in saved_configs]
             selected_idx = st.selectbox(
                 "저장된 설정 선택",
                 options=range(len(display_labels)),

@@ -57,9 +57,7 @@ class TestDashboardLoads:
             at = AppTest.from_file(DASHBOARD_PATH)
             at.run(timeout=10)
 
-        assert len(at.exception) == 0, (
-            f"대시보드 로드 중 예외 발생: {at.exception}"
-        )
+        assert len(at.exception) == 0, f"대시보드 로드 중 예외 발생: {at.exception}"
 
     def test_dashboard_calls_list_pipeline_runs(self):
         """페이지 로드 시 list_pipeline_runs가 호출되어야 한다."""

@@ -46,6 +46,7 @@ def sqlite_create_all_safe(conn_run_sync_fn):
         for (table_name, col_name), orig_type in original_types.items():
             Base.metadata.tables[table_name].columns[col_name].type = orig_type
 
+
 # 프로젝트 루트의 .env 파일이 테스트 환경을 오염시키지 않도록
 # 테스트 세션 동안 임시로 비활성화한다.
 _ENV_FILE = Path(__file__).resolve().parent.parent / ".env"

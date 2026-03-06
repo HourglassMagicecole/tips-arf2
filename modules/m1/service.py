@@ -115,6 +115,9 @@ class M1Service:
             # 1. 템플릿 조회
             template = await self._get_template(request.template_id)
 
+            # 1.5. 시스템 프롬프트 자동 조합
+            system_prompt = self._compose_system_prompt(request, template)
+
             # 2. S3→로컬 스테이징
             tmp_dir = tempfile.mkdtemp()
             try:
@@ -190,11 +193,7 @@ class M1Service:
                 if adapter_tokens and adapter_tokens.get("input_tokens", 0) > 0
                 else None
             )
-            chunk_stats = (
-                [ChunkGenerationStat(**cs) for cs in adapter_chunks]
-                if adapter_chunks
-                else None
-            )
+            chunk_stats = [ChunkGenerationStat(**cs) for cs in adapter_chunks] if adapter_chunks else None
 
             # 11. GenerationResponse 반환
             return GenerationResponse(
@@ -206,6 +205,7 @@ class M1Service:
                 timing_detail=timing_detail,
                 token_usage=token_usage,
                 chunk_stats=chunk_stats,
+                system_prompt=system_prompt,
             )
         except DataGenerationError:
             raise  # 이미 도메인 예외 → 그대로 전파
@@ -242,6 +242,43 @@ class M1Service:
                 error_code="TEMPLATE_DB_ERROR",
                 details={"original_error": str(e), "template_id": str(template_id)},
             ) from e
+
+    def _compose_system_prompt(
+        self,
+        request: GenerationRequest,
+        template: TemplateResponse,
+    ) -> str:
+        """M1 입력값으로 시스템 프롬프트를 자동 조합한다.
+
+        조합 공식:
+        "당신은 {도메인카테고리} 분야의 {Agent유형} AI 어시스턴트입니다.
+         {도메인설명}. 주어진 문서를 기반으로 정확하게 답변하세요.
+         {언어}로 응답합니다."
+
+        Edge case:
+        - domain이 None이면 "일반" 사용
+        - domain_description이 None이면 해당 문구 생략
+        - language "ko" → "한국어", "en" → "영어"
+
+        Args:
+            request: 생성 요청.
+            template: 템플릿 응답.
+
+        Returns:
+            조합된 시스템 프롬프트 문자열.
+        """
+        agent_type = template.agent_type
+        domain = request.domain or "일반"
+        lang_map = {"ko": "한국어", "en": "영어"}
+        language = lang_map.get(request.language, request.language)
+
+        parts = [f"당신은 {domain} 분야의 {agent_type} AI 어시스턴트입니다."]
+        if request.domain_description:
+            parts.append(f"{request.domain_description}.")
+        parts.append("주어진 문서를 기반으로 정확하게 답변하세요.")
+        parts.append(f"{language}로 응답합니다.")
+
+        return " ".join(parts)
 
     def _build_qa_config(
         self,
@@ -396,9 +433,7 @@ class M1Service:
             for gen_req in gen_requests:
                 gen_response = await self.generate_test_cases(gen_req)
                 all_test_cases.extend(gen_response.test_cases)
-                generation_sources.append(
-                    f"{gen_req.domain}: {len(gen_response.test_cases)}건"
-                )
+                generation_sources.append(f"{gen_req.domain}: {len(gen_response.test_cases)}건")
 
             # 3. S3 저장 + DB 기록
             suite_id = uuid4()
@@ -427,13 +462,14 @@ class M1Service:
                     details={"original_error": str(e)},
                 ) from e
 
-            # DB에 TestSuiteRecord 저장
+            # DB에 TestSuiteRecord 저장 (피드백 생성은 시스템 프롬프트 대상 아님)
             record = TestSuiteRecord(
                 id=suite_id,
                 experiment_id=request.experiment_id,
                 name=suite_name,
                 total_cases=len(all_test_cases),
                 artifact_path=artifact_path,
+                system_prompt=None,
             )
             self._session.add(record)
             try:
@@ -555,6 +591,8 @@ class M1Service:
                 name=request.suite_name,
                 total_cases=total_passed,
                 artifact_path=artifact_path,
+                system_prompt=request.system_prompt,
+                source_document_path=request.source_document_path,
             )
             self._session.add(record)
             try:
@@ -623,6 +661,8 @@ class M1Service:
         all_test_cases: list[TestCase] = []
         total_cost: float = 0.0
         total_llm_time: float = 0.0
+        last_system_prompt: str | None = None
+        last_seed_data_path: str | None = None
 
         try:
             async with measure_time("m1_batch_total", category="system") as total_timer:
@@ -641,6 +681,8 @@ class M1Service:
                         )
                         result = await self.generate_test_cases(gen_request)
                         all_test_cases.extend(result.test_cases)
+                        last_system_prompt = result.system_prompt
+                        last_seed_data_path = item.seed_data_path
 
                         # 비용 누적
                         if result.estimated_cost_usd is not None:
@@ -684,6 +726,8 @@ class M1Service:
                 name=suite_name,
                 total_cases=len(all_test_cases),
                 artifact_path=artifact_path,
+                system_prompt=last_system_prompt,
+                source_document_path=last_seed_data_path,
             )
             self._session.add(record)
             await self._session.commit()

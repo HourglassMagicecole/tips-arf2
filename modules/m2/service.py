@@ -617,9 +617,7 @@ class M2Service:
     # Story 3.8: YAML 기반 설정 관리 메서드
     # ==================================================================
 
-    def export_config(
-        self, request: TestConfigExportRequest
-    ) -> TestConfigExportResponse:
+    def export_config(self, request: TestConfigExportRequest) -> TestConfigExportResponse:
         """테스트 설정을 YAML 문자열로 내보낸다 (동기 — I/O 없음).
 
         API 키를 마스킹 처리하여 YAML에 포함한다.
@@ -634,8 +632,8 @@ class M2Service:
             EvaluationError: CONFIG_EXPORT_FAILED.
         """
         try:
-            # AgentEndpointConfig에서 api_key 마스킹
-            masked_key = request.agent_endpoint.mask_api_key()
+            # AgentEndpointConfig에서 api_key 마스킹 (None이면 null로 유지)
+            masked_key = None if request.agent_endpoint.api_key is None else request.agent_endpoint.mask_api_key()
 
             # YAML 직렬화용 dict 조립
             config_dict: dict = {
@@ -676,9 +674,7 @@ class M2Service:
                 details={"original_error": str(e)},
             ) from e
 
-    async def import_config(
-        self, request: TestConfigImportRequest
-    ) -> TestConfigImportResponse:
+    async def import_config(self, request: TestConfigImportRequest) -> TestConfigImportResponse:
         """YAML 문자열을 파싱하여 테스트 설정을 불러온다.
 
         마스킹된 api_key 감지 시 None으로 설정하고 경고를 추가한다.
@@ -716,21 +712,17 @@ class M2Service:
         agent_ep = parsed.get("agent_endpoint", {})
         if isinstance(agent_ep, dict):
             raw_key = agent_ep.get("api_key", "")
-            if raw_key and isinstance(raw_key, str) and "****" in raw_key:
+            if raw_key and isinstance(raw_key, str) and ("****" in raw_key or raw_key == "(자동)"):
                 api_key_masked = True
                 # 임시로 유효한 api_key를 넣어 Pydantic 검증 통과
                 agent_ep["api_key"] = "placeholder_key"
-                validation_warnings.append(
-                    "API 키가 마스킹되어 있어 재입력이 필요합니다"
-                )
+                validation_warnings.append("API 키가 마스킹되어 있어 재입력이 필요합니다")
 
         # 3. metric_names 사전 검증 (Pydantic validator 전에 분리 에러코드 제공)
         raw_metric_names = parsed.get("metric_names", [])
         if isinstance(raw_metric_names, list) and raw_metric_names:
             valid_metric_names = {m.name for m in AVAILABLE_METRICS}
-            invalid_metrics = [
-                name for name in raw_metric_names if name not in valid_metric_names
-            ]
+            invalid_metrics = [name for name in raw_metric_names if name not in valid_metric_names]
             if invalid_metrics:
                 raise EvaluationError(
                     message=f"유효하지 않은 메트릭 이름: {invalid_metrics}",
@@ -787,9 +779,7 @@ class M2Service:
         # API 키 마스킹 후 직렬화
         config_dict = config.model_dump(mode="json")
         if config.agent_endpoint.api_key:
-            config_dict["agent_endpoint"]["api_key"] = (
-                config.agent_endpoint.mask_api_key()
-            )
+            config_dict["agent_endpoint"]["api_key"] = config.agent_endpoint.mask_api_key()
         config_dict["agent_endpoint"]["url"] = str(config.agent_endpoint.url)
 
         yaml_content = yaml.dump(
@@ -846,16 +836,12 @@ class M2Service:
             # 파일 다운로드하여 name 파싱
             name = config_id  # 기본값
             try:
-                data = self._storage_adapter.download(
-                    self._storage_adapter.default_bucket, key
-                )
+                data = self._storage_adapter.download(self._storage_adapter.default_bucket, key)
                 parsed = yaml.safe_load(data.decode("utf-8"))
                 if isinstance(parsed, dict) and "name" in parsed:
                     name = parsed["name"]
             except Exception:
-                self._logger.warning(
-                    "config_name_parse_failed", key=key, config_id=config_id
-                )
+                self._logger.warning("config_name_parse_failed", key=key, config_id=config_id)
 
             items.append(
                 TestConfigListItem(
@@ -883,9 +869,7 @@ class M2Service:
         s3_path = f"configs/m2/{config_id}.yaml"
 
         try:
-            data = self._storage_adapter.download(
-                self._storage_adapter.default_bucket, s3_path
-            )
+            data = self._storage_adapter.download(self._storage_adapter.default_bucket, s3_path)
         except StorageError as e:
             raise EvaluationError(
                 message=f"설정 파일을 찾을 수 없습니다: {config_id}",

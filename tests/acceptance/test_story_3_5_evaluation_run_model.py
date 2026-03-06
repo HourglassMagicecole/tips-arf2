@@ -144,8 +144,7 @@ class TestAC2RequiredColumns:
         # JSONB는 JSON의 서브클래스. 다른 테스트 fixture(SQLite conftest)에서
         # JSONB→JSON 임시 변환이 복원되지 않은 경우를 방어적으로 처리한다.
         assert isinstance(col.type, (JSONB, JSON)), (
-            f"aggregate_metrics 컬럼 타입이 JSONB 또는 JSON이어야 하지만 "
-            f"실제: {type(col.type).__name__}"
+            f"aggregate_metrics 컬럼 타입이 JSONB 또는 JSON이어야 하지만 " f"실제: {type(col.type).__name__}"
         )
 
     def test_aggregate_metrics_nullable(self) -> None:

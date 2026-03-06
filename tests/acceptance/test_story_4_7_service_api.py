@@ -110,9 +110,7 @@ def _m3_svc(storage):
 class TestAC2Export:
     """AC-2: M3Service.export_config() -- YAML 내보내기."""
 
-    def test_export_config_returns_yaml_string(
-        self, mock_storage_adapter, valid_node_selection
-    ):
+    def test_export_config_returns_yaml_string(self, mock_storage_adapter, valid_node_selection):
         """[P0] Given 유효한 export 요청
         When export_config() 호출하면
         Then OptConfigExportResponse.yaml_content에 YAML 문자열이 반환된다.
@@ -140,9 +138,7 @@ class TestAC2Export:
         assert "nodes" in result.yaml_content
         assert result.name == "Export Test"
 
-    def test_export_config_yaml_contains_all_fields(
-        self, mock_storage_adapter, valid_node_selection
-    ):
+    def test_export_config_yaml_contains_all_fields(self, mock_storage_adapter, valid_node_selection):
         """[P0] Given export 요청에 모든 필드가 포함될 때
         When export_config() 호출하면
         Then YAML 내용에 nodes, metrics, project_dir 등이 포함된다.
@@ -188,9 +184,7 @@ class TestAC3Import:
     """AC-3: M3Service.import_config() -- YAML 파싱, 유효성 검증."""
 
     @pytest.mark.asyncio
-    async def test_import_config_valid_yaml(
-        self, mock_storage_adapter, valid_yaml_string
-    ):
+    async def test_import_config_valid_yaml(self, mock_storage_adapter, valid_yaml_string):
         """[P0] Given 유효한 YAML 문자열
         When import_config() 호출하면
         Then OptConfigImportResponse가 반환되고 config 필드에 파싱된 설정이 있다.
@@ -209,9 +203,7 @@ class TestAC3Import:
         assert len(result.config.metrics) == 2
 
     @pytest.mark.asyncio
-    async def test_import_config_unknown_node_generates_warning(
-        self, mock_storage_adapter
-    ):
+    async def test_import_config_unknown_node_generates_warning(self, mock_storage_adapter):
         """[P0] Given YAML에 알 수 없는 노드 타입이 포함될 때
         When import_config() 호출하면
         Then validation_warnings에 경고 메시지가 추가되고 불러오기 자체는 성공한다.
@@ -243,9 +235,7 @@ class TestAC3Import:
         assert any("unknown_node_type" in w for w in result.validation_warnings)
 
     @pytest.mark.asyncio
-    async def test_import_config_unknown_module_generates_warning(
-        self, mock_storage_adapter
-    ):
+    async def test_import_config_unknown_module_generates_warning(self, mock_storage_adapter):
         """[P0] Given YAML에 알 수 없는 모듈 타입이 포함될 때
         When import_config() 호출하면
         Then validation_warnings에 경고 메시지가 추가되고 불러오기 자체는 성공한다.
@@ -258,9 +248,7 @@ class TestAC3Import:
             "nodes": [
                 {
                     "node_type": "query_expansion",
-                    "modules": [
-                        {"module_type": "nonexistent_module", "parameters": {}}
-                    ],
+                    "modules": [{"module_type": "nonexistent_module", "parameters": {}}],
                 }
             ],
             "metrics": ["retrieval_f1"],
@@ -279,9 +267,7 @@ class TestAC3Import:
         assert any("nonexistent_module" in w for w in result.validation_warnings)
 
     @pytest.mark.asyncio
-    async def test_import_export_roundtrip(
-        self, mock_storage_adapter, valid_node_selection
-    ):
+    async def test_import_export_roundtrip(self, mock_storage_adapter, valid_node_selection):
         """[P0] Given export -> import 라운드트립
         Then 모든 필드가 일치한다.
         """
@@ -394,9 +380,7 @@ class TestAC4ErrorHandling:
         assert exc_info.value.error_code == "YAML_PARSE_FAILED"
 
     @pytest.mark.asyncio
-    async def test_missing_required_fields_validation_failed(
-        self, mock_storage_adapter
-    ):
+    async def test_missing_required_fields_validation_failed(self, mock_storage_adapter):
         """[P0] Given YAML 파싱은 성공하지만 필수 필드(nodes)가 누락될 때
         When import_config() 호출하면
         Then OptimizationError(YAML_VALIDATION_FAILED) 발생.
@@ -505,9 +489,7 @@ class TestAC5S3ConfigManagement:
     """AC-5: save_config, list_configs, load_config S3 연동."""
 
     @pytest.mark.asyncio
-    async def test_save_config_uploads_to_s3(
-        self, mock_storage_adapter, valid_config_data
-    ):
+    async def test_save_config_uploads_to_s3(self, mock_storage_adapter, valid_config_data):
         """[P0] Given 유효한 OptimizationConfigYAML
         When save_config() 호출하면
         Then S3에 업로드되고 config_id, s3_path, name이 반환된다.
@@ -527,9 +509,7 @@ class TestAC5S3ConfigManagement:
         mock_storage_adapter.upload.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_save_config_s3_path_format(
-        self, mock_storage_adapter, valid_config_data
-    ):
+    async def test_save_config_s3_path_format(self, mock_storage_adapter, valid_config_data):
         """[P0] Given save_config 호출 성공 시
         Then s3_path가 'configs/m3/{uuid}.yaml' 형식이다.
         """
@@ -590,9 +570,7 @@ class TestAC5S3ConfigManagement:
         assert len(result) == 0
 
     @pytest.mark.asyncio
-    async def test_load_config_from_s3(
-        self, mock_storage_adapter, valid_config_data, valid_yaml_string
-    ):
+    async def test_load_config_from_s3(self, mock_storage_adapter, valid_config_data, valid_yaml_string):
         """[P0] Given S3에 유효한 설정 파일이 저장되어 있을 때
         When load_config("config-001") 호출하면
         Then OptimizationConfigYAML 객체가 반환된다.
@@ -606,9 +584,7 @@ class TestAC5S3ConfigManagement:
 
         assert isinstance(result, OptimizationConfigYAML)
         assert result.name == "My Optimization Config"
-        mock_storage_adapter.download.assert_called_once_with(
-            "tips-arf2", "configs/m3/config-001.yaml"
-        )
+        mock_storage_adapter.download.assert_called_once_with("tips-arf2", "configs/m3/config-001.yaml")
 
     @pytest.mark.asyncio
     async def test_load_config_not_found(self, mock_storage_adapter):
@@ -632,9 +608,7 @@ class TestAC5S3ConfigManagement:
         assert exc_info.value.error_code == "CONFIG_NOT_FOUND"
 
     @pytest.mark.asyncio
-    async def test_save_config_storage_error(
-        self, mock_storage_adapter, valid_config_data
-    ):
+    async def test_save_config_storage_error(self, mock_storage_adapter, valid_config_data):
         """[P0] Given S3 업로드가 실패할 때
         When save_config() 호출하면
         Then OptimizationError(CONFIG_SAVE_FAILED) 발생.
@@ -759,7 +733,12 @@ class TestAPIImportConfig:
         from app.main import app
 
         mock_config = OptimizationConfigYAML(
-            nodes=[{"node_type": "query_expansion", "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}]}],
+            nodes=[
+                {
+                    "node_type": "query_expansion",
+                    "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}],
+                }
+            ],
             metrics=["retrieval_f1"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
@@ -870,19 +849,21 @@ class TestAPIImportErrors:
         from app.main import app
         from core.exceptions import OptimizationError
 
-        bad_yaml = yaml.dump({
-            "nodes": [
-                {
-                    "node_type": "query_expansion",
-                    "modules": [{"module_type": "query_decompose", "parameters": {}}],
-                }
-            ],
-            "metrics": ["bad_metric"],
-            "project_dir": "/data/project",
-            "qa_data_path": "/data/qa.parquet",
-            "corpus_data_path": "/data/corpus.parquet",
-            "name": "Bad",
-        })
+        bad_yaml = yaml.dump(
+            {
+                "nodes": [
+                    {
+                        "node_type": "query_expansion",
+                        "modules": [{"module_type": "query_decompose", "parameters": {}}],
+                    }
+                ],
+                "metrics": ["bad_metric"],
+                "project_dir": "/data/project",
+                "qa_data_path": "/data/qa.parquet",
+                "corpus_data_path": "/data/corpus.parquet",
+                "name": "Bad",
+            }
+        )
 
         with patch("app.api.v1.m3.get_m3_service") as mock_get_svc:
             mock_svc = AsyncMock(spec=M3Service)
@@ -1040,7 +1021,12 @@ class TestAPIGetConfig:
         from app.main import app
 
         mock_config = OptimizationConfigYAML(
-            nodes=[{"node_type": "query_expansion", "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}]}],
+            nodes=[
+                {
+                    "node_type": "query_expansion",
+                    "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}],
+                }
+            ],
             metrics=["retrieval_f1"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",

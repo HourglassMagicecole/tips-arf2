@@ -298,9 +298,14 @@ class TestRetryPipelineSuccess:
         mock_on_error = MagicMock()
         mock_on_error.si = MagicMock(return_value=MagicMock())
 
-        return patch.dict(
-            "sys.modules",
-        ), mock_build, mock_workflow, mock_on_error
+        return (
+            patch.dict(
+                "sys.modules",
+            ),
+            mock_build,
+            mock_workflow,
+            mock_on_error,
+        )
 
     @pytest.mark.asyncio
     async def test_retry_creates_new_record(self, mock_session, failed_m2_record):
@@ -454,9 +459,7 @@ class TestRetryPipelineSuccess:
         assert new_record.m1_progress == 100
 
     @pytest.mark.asyncio
-    async def test_config_override_applies_to_retry_stage_onwards(
-        self, mock_session, failed_m2_record
-    ):
+    async def test_config_override_applies_to_retry_stage_onwards(self, mock_session, failed_m2_record):
         """config_override는 재실행 단계 이후만 적용된다 (M-4)."""
         from core.models.pipeline_run import PipelineRunRecord
         from core.schemas.pipeline import PipelineRetryRequest

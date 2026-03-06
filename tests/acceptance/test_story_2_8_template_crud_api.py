@@ -38,9 +38,7 @@ class TestAC1CreateTemplateAPI:
         Then 404가 아닌 응답을 받는다 (422 validation error도 허용).
         """
         response = client.post("/api/v1/m1/templates", json={})
-        assert response.status_code != 404, (
-            "POST /api/v1/m1/templates endpoint must exist"
-        )
+        assert response.status_code != 404, "POST /api/v1/m1/templates endpoint must exist"
 
     def test_create_template_success(self, client) -> None:
         """AC-1: 유효한 요청으로 템플릿 생성 시 200 + APIResponse 반환.
@@ -135,12 +133,8 @@ class TestAC2UpdateTemplateAPI:
         Then 404 또는 405가 아닌 응답을 받는다.
         """
         fake_id = str(uuid4())
-        response = client.put(
-            f"/api/v1/m1/templates/{fake_id}", json={"name": "수정"}
-        )
-        assert response.status_code not in (404, 405), (
-            "PUT /api/v1/m1/templates/{id} endpoint must exist"
-        )
+        response = client.put(f"/api/v1/m1/templates/{fake_id}", json={"name": "수정"})
+        assert response.status_code not in (404, 405), "PUT /api/v1/m1/templates/{id} endpoint must exist"
 
     def test_update_default_template_returns_400(self, client) -> None:
         """AC-2: 기본 템플릿 수정 시 400 에러 반환.
@@ -170,9 +164,7 @@ class TestAC2UpdateTemplateAPI:
     def test_update_nonexistent_template_returns_400(self, client) -> None:
         """AC-2: 존재하지 않는 template_id로 수정 시 400 에러 반환."""
         fake_id = str(uuid4())
-        response = client.put(
-            f"/api/v1/m1/templates/{fake_id}", json={"name": "없는 템플릿"}
-        )
+        response = client.put(f"/api/v1/m1/templates/{fake_id}", json={"name": "없는 템플릿"})
         assert response.status_code == 400
         body = response.json()
         assert body.get("error", {}).get("code") == "TEMPLATE_NOT_FOUND"
@@ -196,9 +188,7 @@ class TestAC3DeleteTemplateAPI:
         """
         fake_id = str(uuid4())
         response = client.delete(f"/api/v1/m1/templates/{fake_id}")
-        assert response.status_code not in (404, 405), (
-            "DELETE /api/v1/m1/templates/{id} endpoint must exist"
-        )
+        assert response.status_code not in (404, 405), "DELETE /api/v1/m1/templates/{id} endpoint must exist"
 
     def test_delete_nonexistent_template_returns_400(self, client) -> None:
         """AC-3: 존재하지 않는 template_id로 삭제 시 400 에러 반환."""
@@ -225,43 +215,33 @@ class TestAC5TemplateFilterAPI:
         When GET /api/v1/m1/templates를 호출하면
         Then 200 응답을 받는다.
         """
-        response = client.get(
-            "/api/v1/m1/templates", params={"is_default": False}
-        )
+        response = client.get("/api/v1/m1/templates", params={"is_default": False})
         assert response.status_code == 200
         body = response.json()
         assert body["status"] == "success"
 
-    def test_list_templates_is_default_true_returns_only_defaults(
-        self, client
-    ) -> None:
+    def test_list_templates_is_default_true_returns_only_defaults(self, client) -> None:
         """AC-5: is_default=true로 필터링하면 기본 템플릿만 반환된다.
 
         Given is_default=true 쿼리 파라미터가 주어졌을 때
         When GET /api/v1/m1/templates를 호출하면
         Then 반환된 모든 템플릿의 is_default가 True이다.
         """
-        response = client.get(
-            "/api/v1/m1/templates", params={"is_default": True}
-        )
+        response = client.get("/api/v1/m1/templates", params={"is_default": True})
         assert response.status_code == 200
         body = response.json()
         templates = body.get("data", {}).get("templates", [])
         for tmpl in templates:
             assert tmpl["is_default"] is True
 
-    def test_list_templates_is_default_false_returns_only_custom(
-        self, client
-    ) -> None:
+    def test_list_templates_is_default_false_returns_only_custom(self, client) -> None:
         """AC-5: is_default=false로 필터링하면 커스텀 템플릿만 반환된다.
 
         Given is_default=false 쿼리 파라미터가 주어졌을 때
         When GET /api/v1/m1/templates를 호출하면
         Then 반환된 모든 템플릿의 is_default가 False이다.
         """
-        response = client.get(
-            "/api/v1/m1/templates", params={"is_default": False}
-        )
+        response = client.get("/api/v1/m1/templates", params={"is_default": False})
         assert response.status_code == 200
         body = response.json()
         templates = body.get("data", {}).get("templates", [])
@@ -295,9 +275,7 @@ class TestDIWiringCRUD:
         """[DI] m1 라우터에 POST /templates 라우트가 등록되어 있다."""
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "m1.py"
         content = source_file.read_text()
-        assert 'post("/templates' in content or "@router.post" in content, (
-            "m1.py must have POST /templates route"
-        )
+        assert 'post("/templates' in content or "@router.post" in content, "m1.py must have POST /templates route"
         # create_template 핸들러가 TemplateService를 사용하는지 확인
         assert "TemplateService" in content
 
@@ -305,25 +283,19 @@ class TestDIWiringCRUD:
         """[DI] m1 라우터에 PUT /templates/{template_id} 라우트가 등록되어 있다."""
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "m1.py"
         content = source_file.read_text()
-        assert "put" in content.lower() and "templates" in content, (
-            "m1.py must have PUT /templates/{template_id} route"
-        )
+        assert "put" in content.lower() and "templates" in content, "m1.py must have PUT /templates/{template_id} route"
 
     def test_m1_router_has_delete_templates_route(self) -> None:
         """[DI] m1 라우터에 DELETE /templates/{template_id} 라우트가 등록되어 있다."""
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "m1.py"
         content = source_file.read_text()
-        assert "delete" in content.lower() and "templates" in content, (
-            "m1.py must have DELETE /templates/{template_id} route"
-        )
+        assert (
+            "delete" in content.lower() and "templates" in content
+        ), "m1.py must have DELETE /templates/{template_id} route"
 
     def test_crud_schemas_imported_in_m1_router(self) -> None:
         """[DI] m1.py에서 TemplateCreateRequest, TemplateUpdateRequest가 import된다."""
         source_file = PROJECT_ROOT / "app" / "api" / "v1" / "m1.py"
         content = source_file.read_text()
-        assert "TemplateCreateRequest" in content, (
-            "m1.py must import TemplateCreateRequest"
-        )
-        assert "TemplateUpdateRequest" in content, (
-            "m1.py must import TemplateUpdateRequest"
-        )
+        assert "TemplateCreateRequest" in content, "m1.py must import TemplateCreateRequest"
+        assert "TemplateUpdateRequest" in content, "m1.py must import TemplateUpdateRequest"

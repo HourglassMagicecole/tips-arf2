@@ -248,10 +248,7 @@ def create_trial_progress_chart(
                 mode="lines+markers",
                 name=metric_name,
                 marker={"symbol": marker_symbols, "size": 8},
-                hovertemplate=(
-                    "<b>Trial %{x}</b><br>"
-                    f"{metric_name}: " + "%{y:.3f}<extra></extra>"
-                ),
+                hovertemplate=("<b>Trial %{x}</b><br>" f"{metric_name}: " + "%{y:.3f}<extra></extra>"),
             )
         )
 

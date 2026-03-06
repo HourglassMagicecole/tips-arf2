@@ -380,9 +380,7 @@ class PipelineService:
 
         return record.current_stage
 
-    def _extract_stage_artifacts(
-        self, record: PipelineRunRecord, retry_stage: str
-    ) -> dict:
+    def _extract_stage_artifacts(self, record: PipelineRunRecord, retry_stage: str) -> dict:
         """원본 run에서 이전 단계의 산출물 정보를 추출한다.
 
         Args:
@@ -458,14 +456,9 @@ class PipelineService:
         m3_status = self._infer_stage_status(record, "m3")
 
         # Story 5.3: retry 관련 필드 추론
-        is_retryable = (
-            record.status == "failed"
-            and record.current_stage in ("m1", "m2", "m3")
-        )
+        is_retryable = record.status == "failed" and record.current_stage in ("m1", "m2", "m3")
         failed_stage = (
-            record.current_stage
-            if record.status == "failed" and record.current_stage in ("m1", "m2", "m3")
-            else None
+            record.current_stage if record.status == "failed" and record.current_stage in ("m1", "m2", "m3") else None
         )
 
         return PipelineStatusResponse(

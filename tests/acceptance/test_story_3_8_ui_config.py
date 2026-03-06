@@ -1,11 +1,14 @@
-"""Story 3.8 인수 테스트 — AC-6: Streamlit UI 내보내기/불러오기.
+"""Story 3.8 인수 테스트 -- AC-6: Streamlit UI 내보내기/불러오기.
 
 AC-6: Streamlit session_state에서 설정 수집/반영, file_uploader, api_client 호출.
       api_key None 시 warning 표시, 저장된 설정 목록 selectbox.
 
-Mock: api_client (HTTP 호출 — 외부 서비스 경계).
-Internal: session_state 로직 — 실제 검증.
+Mock: api_client (HTTP 호출 -- 외부 서비스 경계).
+Internal: session_state 로직 -- 실제 검증.
 AI-P1: session_state 검증 포함 (Epic 2 회고).
+
+Note: hotfix_m2-simplify 이후, m2_agent_url/m2_agent_api_key는 session_state에서 제거됨.
+test-agent URL은 환경변수에서 자동 로드되므로 설정 내보내기/불러오기에서 agent_endpoint는 자동 설정.
 """
 
 import pytest
@@ -20,23 +23,34 @@ class TestAC6ExportUI:
     """AC-6: Streamlit에서 설정 내보내기 로직."""
 
     def test_export_collects_session_state_fields(self):
-        """[P0] Given Streamlit session_state에 m2_agent_url, m2_agent_api_key,
-                m2_selected_metrics가 설정되어 있을 때
+        """[P0] Given Streamlit session_state에 m2_selected_metrics가 설정되어 있을 때
         Then export 호출에 필요한 필드가 session_state에서 수집 가능하다.
+
+        Note: hotfix_m2-simplify 이후, agent_url/api_key는 환경변수에서 자동 로드.
         """
         # session_state 시뮬레이션
         session_state = {
-            "m2_agent_url": "http://agent:8080/predict",
-            "m2_agent_api_key": "sk-test1234",
             "m2_selected_metrics": ["context_precision", "faithfulness"],
             "m2_config_name_input": "My Config",
         }
 
         # 수집 가능성 검증
-        assert "m2_agent_url" in session_state
-        assert "m2_agent_api_key" in session_state
         assert "m2_selected_metrics" in session_state
         assert len(session_state["m2_selected_metrics"]) > 0
+
+    def test_export_uses_auto_agent_url(self):
+        """[P0] Given test-agent URL이 환경변수에서 자동 로드될 때
+        Then export 호출 시 agent_endpoint.url이 자동으로 설정된다.
+        """
+        import os
+
+        test_agent_url = os.environ.get("TEST_AGENT_URL", "http://test-agent:8100")
+        export_payload = {
+            "metric_names": ["context_precision"],
+            "agent_endpoint": {"url": test_agent_url},
+            "name": "Auto Config",
+        }
+        assert export_payload["agent_endpoint"]["url"] == test_agent_url
 
     def test_export_filename_format(self):
         """[P0] Given YAML 내보내기 성공 시
@@ -62,10 +76,12 @@ class TestAC6ExportUI:
 class TestAC6ImportUI:
     """AC-6: Streamlit에서 설정 불러오기 + session_state 갱신."""
 
-    def test_import_updates_session_state(self):
+    def test_import_updates_session_state_metrics_only(self):
         """[P0] Given import API 호출이 성공하면
         When 응답의 config 데이터로 session_state를 갱신할 때
-        Then m2_agent_url, m2_selected_metrics이 올바르게 설정된다.
+        Then m2_selected_metrics이 올바르게 설정된다.
+
+        Note: hotfix_m2-simplify 이후, agent_endpoint 복원은 무시됨.
         """
         # import 응답 시뮬레이션
         import_response = {
@@ -84,20 +100,17 @@ class TestAC6ImportUI:
             },
         }
 
-        # session_state 갱신 시뮬레이션
+        # session_state 갱신 시뮬레이션 (프론트엔드 신규 동작)
         session_state = {}
         config = import_response["data"]["config"]
-        session_state["m2_agent_url"] = config["agent_endpoint"]["url"]
-        session_state["m2_agent_api_key"] = config["agent_endpoint"]["api_key"]
+        # agent_endpoint는 config 값으로 대체 (import된 URL 무시)
         session_state["m2_selected_metrics"] = config["metric_names"]
 
-        assert session_state["m2_agent_url"] == "http://imported-agent:8080/predict"
         assert session_state["m2_selected_metrics"] == ["context_precision", "context_recall"]
-        assert session_state["m2_agent_api_key"] == "sk-imported1234"
 
-    def test_import_api_key_none_triggers_warning(self):
-        """[P0] Given import 결과에서 api_key가 None일 때
-        Then session_state의 m2_agent_api_key가 None이고, warning 표시 조건이 True.
+    def test_import_validation_warnings_displayed(self):
+        """[P0] Given import 결과에 validation_warnings가 있을 때
+        Then 경고 목록이 존재한다.
         """
         import_response = {
             "status": "success",
@@ -115,12 +128,6 @@ class TestAC6ImportUI:
             },
         }
 
-        config = import_response["data"]["config"]
-        api_key = config["agent_endpoint"]["api_key"]
-
-        # warning 표시 조건 검증
-        needs_warning = api_key is None
-        assert needs_warning is True
         assert len(import_response["data"]["validation_warnings"]) > 0
 
 
@@ -131,7 +138,7 @@ class TestAC6ImportUI:
 
 @pytest.mark.acceptance
 class TestAC6SavedConfigUI:
-    """AC-6: 저장된 설정 목록 → selectbox → 불러오기."""
+    """AC-6: 저장된 설정 목록 -> selectbox -> 불러오기."""
 
     def test_list_configs_provides_selectbox_data(self):
         """[P0] Given list_configs API가 설정 목록을 반환할 때
@@ -151,10 +158,12 @@ class TestAC6SavedConfigUI:
         assert len(display_labels) == 2
         assert "Config One (config-001)" in display_labels
 
-    def test_load_config_updates_session_state(self):
+    def test_load_config_updates_metrics_only(self):
         """[P0] Given selectbox에서 설정을 선택하고 불러오기 버튼을 클릭할 때
         When load_config API가 성공하면
-        Then session_state에 설정이 반영된다.
+        Then session_state에 m2_selected_metrics가 반영된다.
+
+        Note: hotfix_m2-simplify 이후, agent_endpoint 복원은 무시됨.
         """
         load_response = {
             "status": "success",
@@ -171,11 +180,7 @@ class TestAC6SavedConfigUI:
 
         session_state = {}
         config = load_response["data"]
-        session_state["m2_agent_url"] = config["agent_endpoint"]["url"]
-        session_state["m2_agent_api_key"] = config["agent_endpoint"]["api_key"]
+        # agent_endpoint는 config 값으로 대체 (저장된 URL 무시)
         session_state["m2_selected_metrics"] = config["metric_names"]
 
-        assert session_state["m2_agent_url"] == "http://loaded-agent:8080/predict"
         assert session_state["m2_selected_metrics"] == ["faithfulness", "answer_relevancy"]
-        # api_key None 시 warning 필요
-        assert session_state["m2_agent_api_key"] is None

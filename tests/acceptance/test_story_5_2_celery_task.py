@@ -49,9 +49,7 @@ class TestAC3TaskRegistration:
     def test_task_is_bound(self):
         """task가 bind=True로 설정 (self 접근 가능)."""
         # bind=True인 task는 첫 번째 인자로 self를 받음
-        assert run_feedback_generation.bind is True or hasattr(
-            run_feedback_generation, "request"
-        )
+        assert run_feedback_generation.bind is True or hasattr(run_feedback_generation, "request")
 
     def test_task_queue_routing(self):
         """task가 generation 큐로 라우팅."""
@@ -61,16 +59,12 @@ class TestAC3TaskRegistration:
     def test_task_autoretry_for_connection_error(self):
         """autoretry_for에 ConnectionError가 포함."""
         retry_for = getattr(run_feedback_generation, "autoretry_for", ())
-        assert ConnectionError in retry_for or any(
-            issubclass(exc, ConnectionError) for exc in retry_for
-        )
+        assert ConnectionError in retry_for or any(issubclass(exc, ConnectionError) for exc in retry_for)
 
     def test_task_autoretry_for_timeout_error(self):
         """autoretry_for에 TimeoutError가 포함."""
         retry_for = getattr(run_feedback_generation, "autoretry_for", ())
-        assert TimeoutError in retry_for or any(
-            issubclass(exc, TimeoutError) for exc in retry_for
-        )
+        assert TimeoutError in retry_for or any(issubclass(exc, TimeoutError) for exc in retry_for)
 
     def test_task_max_retries(self):
         """max_retries가 3 이하."""

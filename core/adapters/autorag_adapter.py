@@ -774,7 +774,9 @@ class AutoRAGAdapter:
                     error_code="NO_DOCUMENTS_FOUND",
                     details={"data_path_glob": config.data_path_glob},
                 )
-            self._logger.info("create_qa_data_reading_complete", doc_count=len(texts), elapsed=timing["read_documents_sec"])
+            self._logger.info(
+                "create_qa_data_reading_complete", doc_count=len(texts), elapsed=timing["read_documents_sec"]
+            )
 
             # Step 2: 텍스트 청킹 (고유 청크 수 기준 병렬 호출, 최대 10)
             t0 = _time.perf_counter()
@@ -783,7 +785,9 @@ class AutoRAGAdapter:
             if len(chunks) > max_parallel:
                 chunks = self._merge_chunks(chunks, max_parallel)
             timing["chunking_sec"] = round(_time.perf_counter() - t0, 4)
-            self._logger.info("create_qa_data_chunking_complete", chunk_count=len(chunks), elapsed=timing["chunking_sec"])
+            self._logger.info(
+                "create_qa_data_chunking_complete", chunk_count=len(chunks), elapsed=timing["chunking_sec"]
+            )
 
             # Step 3: OpenAI로 QA 쌍 병렬 생성
             t0 = _time.perf_counter()

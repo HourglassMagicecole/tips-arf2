@@ -134,7 +134,7 @@ class PipelineRetryRequest(BaseModel):
 
     config_override: dict[str, Any] | None = Field(
         default=None,
-        description="단계별 설정 override (예: {\"m2_config\": {...}})",
+        description='단계별 설정 override (예: {"m2_config": {...}})',
     )
 
 

@@ -153,9 +153,7 @@ class TestAC1CeleryTrialProgressMeta:
                 break
         assert found_trial_metrics, "update_state 호출에 trial_metrics가 포함되어야 한다"
 
-    def test_trial_metrics_structure_in_meta(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_trial_metrics_structure_in_meta(self, sample_optimization_result, sample_config_json):
         """[P0] Given trial_metrics가 meta에 포함될 때
         Then 각 항목이 trial_id, metrics, status 키를 가진 dict이다.
         """
@@ -205,9 +203,7 @@ class TestAC1CeleryTrialProgressMeta:
             assert "metrics" in entry
             assert "status" in entry
 
-    def test_meta_contains_current_trial_and_total_trials(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_meta_contains_current_trial_and_total_trials(self, sample_optimization_result, sample_config_json):
         """[P0] Given 최적화 완료 후 trial_metrics가 meta에 포함될 때
         Then meta에 current_trial과 total_trials도 포함된다.
         """
@@ -255,9 +251,7 @@ class TestAC1CeleryTrialProgressMeta:
                 break
         assert found
 
-    def test_meta_step_is_optimizing(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_meta_step_is_optimizing(self, sample_optimization_result, sample_config_json):
         """[P0] Given trial_metrics가 포함된 update_state 호출에서
         Then step은 'optimizing'이어야 한다.
         """
@@ -298,9 +292,7 @@ class TestAC1CeleryTrialProgressMeta:
                 assert meta.get("step") == "optimizing"
                 break
 
-    def test_meta_contains_optimization_run_id(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_meta_contains_optimization_run_id(self, sample_optimization_result, sample_config_json):
         """[P0] Given trial_metrics가 포함된 update_state 호출에서
         Then optimization_run_id가 포함된다.
         """
@@ -352,9 +344,7 @@ class TestAC1CeleryTrialProgressMeta:
 class TestAC1ExistingProgressCompatibility:
     """AC-1: 기존 5단계 progress 보고와의 호환성."""
 
-    def test_existing_five_steps_still_reported(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_existing_five_steps_still_reported(self, sample_optimization_result, sample_config_json):
         """[P0] Given trial_metrics 로직이 추가된 후에도
         Then 기존 5단계 step이 여전히 보고된다 (initializing, deps_ready, running, optimizing, saving).
         """
@@ -401,9 +391,7 @@ class TestAC1ExistingProgressCompatibility:
         assert "optimizing" in reported_steps, "optimizing 단계가 보고되어야 한다"
         assert "saving" in reported_steps, "saving 단계가 보고되어야 한다"
 
-    def test_existing_completed_total_keys_preserved(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_existing_completed_total_keys_preserved(self, sample_optimization_result, sample_config_json):
         """[P0] Given 기존 meta에 completed/total 키가 있었을 때
         Then 비-trial 관련 step에서도 completed/total이 여전히 존재한다.
         """
@@ -456,9 +444,7 @@ class TestAC1ExistingProgressCompatibility:
 class TestAC4TrialMetricsParsing:
     """AC-4: _async_execute_optimization에서 OptimizationResult.trials를 파싱하여 trial_metrics 구성."""
 
-    def test_trial_metrics_count_matches_trials(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_trial_metrics_count_matches_trials(self, sample_optimization_result, sample_config_json):
         """[P0] Given OptimizationResult에 3개 Trial이 있을 때
         Then trial_metrics에도 3개 항목이 포함된다.
         """
@@ -503,9 +489,7 @@ class TestAC4TrialMetricsParsing:
         assert trial_metrics is not None
         assert len(trial_metrics) == 3
 
-    def test_trial_metrics_preserves_trial_ids(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_trial_metrics_preserves_trial_ids(self, sample_optimization_result, sample_config_json):
         """[P0] Given OptimizationResult.trials에 trial_id 1,2,3이 있을 때
         Then trial_metrics의 trial_id도 1,2,3이다.
         """
@@ -551,9 +535,7 @@ class TestAC4TrialMetricsParsing:
         trial_ids = [t["trial_id"] for t in trial_metrics]
         assert trial_ids == [1, 2, 3]
 
-    def test_trial_metrics_preserves_status(
-        self, sample_optimization_result, sample_config_json
-    ):
+    def test_trial_metrics_preserves_status(self, sample_optimization_result, sample_config_json):
         """[P0] Given OptimizationResult.trials에 completed와 failed Trial이 있을 때
         Then trial_metrics에서도 각 Trial의 status가 보존된다.
         """

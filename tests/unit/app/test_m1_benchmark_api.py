@@ -32,18 +32,12 @@ def _make_test_case(validation_status: str = "PENDING") -> dict:
     }
 
 
-def _make_benchmark_result(
-    tp: int = 2, fp: int = 0, fn: int = 0, tn: int = 1
-) -> BenchmarkResult:
+def _make_benchmark_result(tp: int = 2, fp: int = 0, fn: int = 0, tn: int = 1) -> BenchmarkResult:
     """테스트용 BenchmarkResult를 생성한다."""
     total = tp + fp + fn + tn
     precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if (precision + recall) > 0
-        else 0.0
-    )
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
     return BenchmarkResult(
         precision=precision,
         recall=recall,
@@ -83,9 +77,7 @@ class TestBenchmarkEndpoint:
 
         expected_result = _make_benchmark_result(tp=2, fp=0, fn=0, tn=1)
 
-        with patch(
-            "app.api.v1.m1.M1Validator"
-        ) as mock_validator_cls:
+        with patch("app.api.v1.m1.M1Validator") as mock_validator_cls:
             mock_validator = AsyncMock()
             mock_validator.benchmark_accuracy.return_value = expected_result
             mock_validator_cls.return_value = mock_validator
@@ -111,9 +103,7 @@ class TestBenchmarkEndpoint:
 
         expected_result = _make_benchmark_result(tp=1, fp=0, fn=0, tn=1)
 
-        with patch(
-            "app.api.v1.m1.M1Validator"
-        ) as mock_validator_cls:
+        with patch("app.api.v1.m1.M1Validator") as mock_validator_cls:
             mock_validator = AsyncMock()
             mock_validator.benchmark_accuracy.return_value = expected_result
             mock_validator_cls.return_value = mock_validator
@@ -132,9 +122,17 @@ class TestBenchmarkEndpoint:
 
         # BenchmarkResult 필드 존재 확인
         result = data["data"]
-        for field in ("f1", "precision", "recall", "meets_nfr",
-                      "total", "true_positive", "false_positive",
-                      "true_negative", "false_negative"):
+        for field in (
+            "f1",
+            "precision",
+            "recall",
+            "meets_nfr",
+            "total",
+            "true_positive",
+            "false_positive",
+            "true_negative",
+            "false_negative",
+        ):
             assert field in result, f"Missing field: {field}"
 
     def test_benchmark_422_empty_cases(self, app_with_mocks):
@@ -171,9 +169,7 @@ class TestBenchmarkEndpoint:
 
         from core.exceptions import DataGenerationError
 
-        with patch(
-            "app.api.v1.m1.M1Validator"
-        ) as mock_validator_cls:
+        with patch("app.api.v1.m1.M1Validator") as mock_validator_cls:
             mock_validator = AsyncMock()
             mock_validator.benchmark_accuracy.side_effect = DataGenerationError(
                 message="RAGAS 평가 실패",

@@ -116,9 +116,7 @@ class TestAC4CreateQAData:
             sig.return_annotation is str or sig.return_annotation == "str"
         ), f"Return type should be str, got {sig.return_annotation}"
 
-    def test_ac4_reads_documents(
-        self, autorag_adapter, mock_storage_adapter, tmp_path
-    ) -> None:
+    def test_ac4_reads_documents(self, autorag_adapter, mock_storage_adapter, tmp_path) -> None:
         """AC-4: data_path_glob에서 문서를 읽는다."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("테스트 문서 내용")
@@ -143,9 +141,7 @@ class TestAC4CreateQAData:
         assert len(chunks) > 1
         assert all(len(c) <= 500 for c in chunks)
 
-    def test_ac4_generates_qa_pairs(
-        self, autorag_adapter, mock_storage_adapter, tmp_path
-    ) -> None:
+    def test_ac4_generates_qa_pairs(self, autorag_adapter, mock_storage_adapter, tmp_path) -> None:
         """AC-4: QA 쌍이 생성되어 S3에 업로드된다."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("AI 에이전트 신뢰성 평가 가이드")
@@ -166,17 +162,13 @@ class TestAC4CreateQAData:
         assert "qa.parquet" in result
         mock_storage_adapter.upload.assert_called_once()
 
-    def test_ac4_no_documents_raises_error(
-        self, autorag_adapter, qa_creation_config
-    ) -> None:
+    def test_ac4_no_documents_raises_error(self, autorag_adapter, qa_creation_config) -> None:
         """AC-4: 문서 없음 → DataGenerationError."""
         with pytest.raises(DataGenerationError) as exc_info:
             autorag_adapter.create_qa_data(qa_creation_config)
         assert exc_info.value.error_code == "NO_DOCUMENTS_FOUND"
 
-    def test_ac4_returns_s3_path_string(
-        self, autorag_adapter, mock_storage_adapter, tmp_path
-    ) -> None:
+    def test_ac4_returns_s3_path_string(self, autorag_adapter, mock_storage_adapter, tmp_path) -> None:
         """AC-4: create_qa_data가 S3 경로 문자열을 반환한다."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("테스트 문서")
@@ -194,9 +186,7 @@ class TestAC4CreateQAData:
             assert len(result) > 0
             mock_storage_adapter.upload.assert_called_once()
 
-    def test_ac4_parser_exception_raises_data_generation_error(
-        self, autorag_adapter, tmp_path
-    ) -> None:
+    def test_ac4_parser_exception_raises_data_generation_error(self, autorag_adapter, tmp_path) -> None:
         """AC-4: 읽기 단계 예외 → DataGenerationError."""
         config = QACreationConfig(
             data_path_glob=f"{tmp_path}/*",
@@ -209,9 +199,7 @@ class TestAC4CreateQAData:
                 autorag_adapter.create_qa_data(config)
             assert "QA_CREATION" in exc_info.value.error_code
 
-    def test_ac4_chunker_exception_raises_data_generation_error(
-        self, autorag_adapter, tmp_path
-    ) -> None:
+    def test_ac4_chunker_exception_raises_data_generation_error(self, autorag_adapter, tmp_path) -> None:
         """AC-4: 청킹 단계 예외 → DataGenerationError."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("테스트 문서")
@@ -239,9 +227,7 @@ class TestAC4CreateQAData:
         """AC-4: lang 기본값이 'ko'이다."""
         assert qa_creation_config_minimal.lang == "ko"
 
-    def test_ac4_pipeline_order_read_then_chunk_then_qa(
-        self, autorag_adapter, mock_storage_adapter, tmp_path
-    ) -> None:
+    def test_ac4_pipeline_order_read_then_chunk_then_qa(self, autorag_adapter, mock_storage_adapter, tmp_path) -> None:
         """AC-4: 파이프라인이 읽기 → 청킹 → QA 생성 순서로 실행된다."""
         call_order = []
         test_file = tmp_path / "doc.txt"
@@ -277,9 +263,7 @@ class TestAC4CreateQAData:
 
         assert call_order == ["read", "chunk", "generate"]
 
-    def test_ac4_upload_called_after_pipeline(
-        self, autorag_adapter, mock_storage_adapter, tmp_path
-    ) -> None:
+    def test_ac4_upload_called_after_pipeline(self, autorag_adapter, mock_storage_adapter, tmp_path) -> None:
         """AC-4: 파이프라인 완료 후 S3 업로드가 호출된다."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("테스트 문서")

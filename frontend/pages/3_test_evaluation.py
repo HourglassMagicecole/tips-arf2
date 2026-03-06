@@ -1,7 +1,7 @@
 """M2 테스트 실행 및 결과 대시보드 Streamlit 페이지.
 
 Story 3.5: 평가 결과 대시보드 (M2 Streamlit UI).
-- Agent 엔드포인트 설정 폼 (URL, API 키)
+- test-agent 자동 연결 (환경변수 TEST_AGENT_URL 기반)
 - 메트릭 선택 체크박스 (3개 카테고리)
 - TestSuite 선택 드롭다운
 - 테스트 실행 + 진행률
@@ -12,10 +12,15 @@ Story 3.5: 평가 결과 대시보드 (M2 Streamlit UI).
 - 최적화로 전달 (M3)
 
 fatal_implications #9: DB/S3 직접 접근 금지. 모든 통신은 api_client 경유.
+Note: test-agent URL은 환경변수(인프라 설정)이므로 fatal_implications #9에 해당하지 않음.
 """
 
 import json
+import os
+from json import JSONDecodeError
+from urllib.parse import urlparse
 
+import httpx
 import pandas as pd
 import streamlit as st
 
@@ -28,18 +33,28 @@ st.title("테스트 실행 및 결과 대시보드")
 # API 클라이언트 초기화
 m2_client = M2ApiClient()
 
+# test-agent URL (환경변수에서 자동 로드, base URL만 추출)
+_raw_test_agent_url = os.environ.get("TEST_AGENT_URL", "http://test-agent:8100")
+_parsed = urlparse(_raw_test_agent_url)
+_host = _parsed.hostname or "test-agent"
+if ":" in _host:
+    _host = f"[{_host}]"  # IPv6
+_port = f":{_parsed.port}" if _parsed.port else ""
+_TEST_AGENT_URL = f"{_parsed.scheme or 'http'}://{_host}{_port}"
+
 # ==============================================================================
 # session_state 초기화 (AI-P1: m2_ 접두사)
 # ==============================================================================
 _SESSION_DEFAULTS = {
-    "m2_agent_url": "",
-    "m2_agent_api_key": "",
     "m2_selected_suite_id": None,
     "m2_selected_metrics": [],
     "m2_evaluation_result": None,
     "m2_redteam_result": None,
-    "m2_connection_result": None,
     "m2_selected_experiment_id": None,
+    "m2_agent_status": None,
+    "_m2_prev_suite_id": None,
+    "m2_expert_results": None,
+    "m2_expert_current_index": 0,
 }
 for key, default in _SESSION_DEFAULTS.items():
     if key not in st.session_state:
@@ -107,59 +122,100 @@ selected_suite_idx = st.selectbox(
     key="m2_suite_selectbox",
 )
 if selected_suite_idx > 0:
-    st.session_state["m2_selected_suite_id"] = suite_ids[selected_suite_idx]
+    _current_suite_id = suite_ids[selected_suite_idx]
+    st.session_state["m2_selected_suite_id"] = _current_suite_id
+    # TestSuite 선택이 변경된 경우에만 test-agent /configure 호출
+    if _current_suite_id != st.session_state.get("_m2_prev_suite_id"):
+        selected_suite_data = suites_list[selected_suite_idx - 1]
+        _suite_system_prompt = selected_suite_data.get("system_prompt")
+        _source_doc_path = selected_suite_data.get("source_document_path")
+        # /configure 페이로드 구성: system_prompt 또는 s3_document_paths가 있으면 호출
+        configure_payload: dict = {}
+        if _suite_system_prompt:
+            configure_payload["system_prompt"] = _suite_system_prompt
+        if _source_doc_path:
+            configure_payload["s3_document_paths"] = [_source_doc_path]
+        if configure_payload:
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    configure_response = client.post(
+                        f"{_TEST_AGENT_URL.rstrip('/')}/configure",
+                        json=configure_payload,
+                    )
+                    configure_response.raise_for_status()
+                st.success("Agent 설정이 적용되었습니다")
+            except (httpx.RequestError, httpx.HTTPStatusError):
+                st.warning("Agent 설정 적용 실패. 테스트는 계속 진행 가능합니다")
+        st.session_state["_m2_prev_suite_id"] = _current_suite_id
 else:
     st.session_state["m2_selected_suite_id"] = None
+    st.session_state["_m2_prev_suite_id"] = None
 
 # ==============================================================================
-# Agent 엔드포인트 설정 폼
+# Agent 엔드포인트 정보 (자동 설정)
 # ==============================================================================
-st.subheader("Agent 엔드포인트 설정")
+st.subheader("Agent 엔드포인트")
+st.info(f"test-agent 사용 중: {_TEST_AGENT_URL}")
 
-col_url, col_key = st.columns(2)
-with col_url:
-    agent_url = st.text_input(
-        "Agent URL",
-        value=st.session_state["m2_agent_url"],
-        placeholder="http://localhost:8080/api/chat",
-        key="m2_agent_url_input",
-    )
-    st.session_state["m2_agent_url"] = agent_url
+# ==============================================================================
+# Agent 상태 확인 (test-agent /status 직접 호출)
+# ==============================================================================
 
-with col_key:
-    agent_api_key = st.text_input(
-        "API Key",
-        value=st.session_state["m2_agent_api_key"],
-        type="password",
-        placeholder="sk-...",
-        key="m2_agent_api_key_input",
-    )
-    st.session_state["m2_agent_api_key"] = agent_api_key
 
-# 연결 테스트 버튼
-if st.button("연결 테스트", key="m2_test_connection_btn"):
-    if agent_url and agent_api_key:
-        try:
-            with st.spinner("연결 테스트 중..."):
-                conn_result = m2_client.test_agent_connection(
-                    {
-                        "url": agent_url,
-                        "api_key": agent_api_key,
-                    }
-                )
-            conn_data = conn_result.get("data", {})
-            st.session_state["m2_connection_result"] = conn_data
-            if conn_data.get("reachable"):
-                st.success(
-                    f"연결 성공! 응답 시간: {conn_data.get('latency_ms', 0):.0f}ms "
-                    f"(마스킹 키: {conn_data.get('masked_api_key', '')})"
-                )
-            else:
-                st.warning(f"연결 실패: {conn_data.get('error_message', '알 수 없는 오류')}")
-        except ApiClientError as e:
-            st.error(f"연결 테스트 실패: {e.message}")
+def _fetch_agent_status(base_url: str) -> dict | None:
+    """test-agent /status 엔드포인트를 직접 호출하여 상태를 반환한다.
+
+    Returns:
+        성공 시 dict (StatusResponse 형식), 실패 시 None.
+    """
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            response = client.get(f"{base_url.rstrip('/')}/status")
+            response.raise_for_status()
+            data = response.json()
+            return data if isinstance(data, dict) else None
+    except (httpx.RequestError, httpx.HTTPStatusError, JSONDecodeError):
+        return None
+
+
+if st.button("Agent 상태 확인", key="m2_check_agent_status_btn"):
+    with st.spinner("Agent 상태 확인 중..."):
+        status_data = _fetch_agent_status(_TEST_AGENT_URL)
+    if status_data is not None:
+        st.session_state["m2_agent_status"] = status_data
     else:
-        st.warning("Agent URL과 API Key를 입력해주세요.")
+        st.session_state["m2_agent_status"] = None
+        st.warning("Agent에 연결할 수 없습니다")
+
+# Agent 상태 패널 렌더링
+_agent_status = st.session_state.get("m2_agent_status")
+if _agent_status is not None:
+    with st.container(border=True):
+        st.subheader("Agent 상태")
+        if _agent_status.get("configured"):
+            st.success("설정 상태: 설정됨")
+        else:
+            st.error("설정 상태: 미설정")
+        col_model, col_emb = st.columns(2)
+        with col_model:
+            st.write(f"**모델:** {_agent_status.get('model', '-')}")
+        with col_emb:
+            st.write(f"**임베딩 모델:** {_agent_status.get('embedding_model', '-')}")
+        col_doc, col_chunk, col_topk = st.columns(3)
+        with col_doc:
+            st.write(f"**문서:** {_agent_status.get('document_count', 0)}건")
+        with col_chunk:
+            st.write(f"**청크:** {_agent_status.get('chunk_count', 0)}건")
+        with col_topk:
+            st.write(f"**Top-K:** {_agent_status.get('top_k', '-')}")
+        # 시스템 프롬프트 (100자 미리보기 + 전체 보기)
+        prompt = _agent_status.get("system_prompt", "")
+        if prompt:
+            preview = prompt[:100] + ("..." if len(prompt) > 100 else "")
+            st.write(f"**시스템 프롬프트:** {preview}")
+            if len(prompt) > 100:
+                with st.expander("전체 보기"):
+                    st.write(prompt)
 
 # ==============================================================================
 # 메트릭 선택 체크박스 (3개 카테고리)
@@ -189,6 +245,7 @@ with col_ret:
         if st.checkbox(
             m.get("display_name", m.get("name", "")),
             key=f"m2_metric_{m.get('name', '')}",
+            help=m.get("description", ""),
         ):
             selected_metrics.append(m.get("name", ""))
 
@@ -198,6 +255,7 @@ with col_gen:
         if st.checkbox(
             m.get("display_name", m.get("name", "")),
             key=f"m2_metric_{m.get('name', '')}",
+            help=m.get("description", ""),
         ):
             selected_metrics.append(m.get("name", ""))
 
@@ -207,6 +265,7 @@ with col_sec:
         if st.checkbox(
             m.get("display_name", m.get("name", "")),
             key=f"m2_metric_{m.get('name', '')}",
+            help=m.get("description", ""),
         ):
             selected_metrics.append(m.get("name", ""))
 
@@ -232,22 +291,21 @@ with st.expander("설정 관리", expanded=False):
     col_export, col_save = st.columns(2)
     with col_export:
         if st.button("YAML 내보내기", key="m2_config_export_btn"):
-            current_url = st.session_state.get("m2_agent_url", "")
-            current_key = st.session_state.get("m2_agent_api_key", "")
             current_metrics = st.session_state.get("m2_selected_metrics", [])
 
-            if not current_url or not current_key or not current_metrics or not config_name:
-                st.warning("Agent URL, API Key, 메트릭, 설정 이름을 모두 입력해주세요.")
+            if not current_metrics or not config_name:
+                st.warning("메트릭과 설정 이름을 입력해주세요.")
             else:
                 try:
-                    export_result = m2_client.export_config({
-                        "metric_names": current_metrics,
-                        "agent_endpoint": {
-                            "url": current_url,
-                            "api_key": current_key,
-                        },
-                        "name": config_name,
-                    })
+                    export_result = m2_client.export_config(
+                        {
+                            "metric_names": current_metrics,
+                            "agent_endpoint": {
+                                "url": _TEST_AGENT_URL,
+                            },
+                            "name": config_name,
+                        }
+                    )
                     if export_result.get("data"):
                         yaml_content = export_result["data"].get("yaml_content", "")
                         from datetime import datetime as _dt
@@ -265,22 +323,21 @@ with st.expander("설정 관리", expanded=False):
 
     with col_save:
         if st.button("S3에 저장", key="m2_config_save_btn"):
-            current_url = st.session_state.get("m2_agent_url", "")
-            current_key = st.session_state.get("m2_agent_api_key", "")
             current_metrics = st.session_state.get("m2_selected_metrics", [])
 
-            if not current_url or not current_key or not current_metrics or not config_name:
-                st.warning("Agent URL, API Key, 메트릭, 설정 이름을 모두 입력해주세요.")
+            if not current_metrics or not config_name:
+                st.warning("메트릭과 설정 이름을 입력해주세요.")
             else:
                 try:
-                    save_result = m2_client.save_config({
-                        "agent_endpoint": {
-                            "url": current_url,
-                            "api_key": current_key,
-                        },
-                        "metric_names": current_metrics,
-                        "name": config_name,
-                    })
+                    save_result = m2_client.save_config(
+                        {
+                            "agent_endpoint": {
+                                "url": _TEST_AGENT_URL,
+                            },
+                            "metric_names": current_metrics,
+                            "name": config_name,
+                        }
+                    )
                     if save_result.get("data"):
                         st.success("설정이 S3에 저장되었습니다.")
                 except ApiClientError as e:
@@ -301,13 +358,8 @@ with st.expander("설정 관리", expanded=False):
             import_result = m2_client.import_config({"yaml_content": yaml_text})
             if import_result.get("data"):
                 config_data = import_result["data"].get("config", {})
-                ep = config_data.get("agent_endpoint", {})
-                st.session_state["m2_agent_url"] = ep.get("url", "")
-                st.session_state["m2_agent_api_key"] = ep.get("api_key") or ""
+                # agent_endpoint는 config 값으로 대체 (import된 URL 무시)
                 st.session_state["m2_selected_metrics"] = config_data.get("metric_names", [])
-
-                if ep.get("api_key") is None:
-                    st.warning("API 키를 다시 입력해주세요")
 
                 warnings = import_result["data"].get("validation_warnings", [])
                 if warnings:
@@ -346,13 +398,8 @@ with st.expander("설정 관리", expanded=False):
                 load_result = m2_client.load_config(config_ids[selected_config_idx])
                 if load_result.get("data"):
                     loaded_config = load_result["data"]
-                    ep = loaded_config.get("agent_endpoint", {})
-                    st.session_state["m2_agent_url"] = ep.get("url", "")
-                    st.session_state["m2_agent_api_key"] = ep.get("api_key") or ""
+                    # agent_endpoint는 config 값으로 대체 (저장된 URL 무시)
                     st.session_state["m2_selected_metrics"] = loaded_config.get("metric_names", [])
-
-                    if ep.get("api_key") is None:
-                        st.warning("API 키를 다시 입력해주세요")
 
                     st.success("설정을 불러왔습니다")
                     st.rerun()
@@ -362,13 +409,126 @@ with st.expander("설정 관리", expanded=False):
         st.info("저장된 설정이 없습니다.")
 
 # ==============================================================================
-# 테스트 실행 버튼
+# 테스트 실행 (탭 분리: 품질 평가 / 보안 테스트)
 # ==============================================================================
 st.divider()
 
-col_eval_btn, col_red_btn = st.columns(2)
+tab_expert, tab_eval, tab_redteam = st.tabs(["전문가 평가", "자동 평가", "보안 테스트 (RED팀)"])
 
-with col_eval_btn:
+with tab_expert:
+    if st.button("전문가 평가 시작", key="m2_run_expert_btn", type="primary"):
+        suite_id = st.session_state.get("m2_selected_suite_id")
+        if not suite_id:
+            st.warning("TestSuite를 선택해주세요.")
+        else:
+            try:
+                cases_response = m2_client._request("GET", f"/api/v1/m2/suites/{suite_id}/cases")
+                test_cases = cases_response.get("data", [])
+                if not test_cases:
+                    st.warning("TestSuite에 테스트 케이스가 없습니다.")
+                else:
+                    expert_results: list[dict] = []
+                    progress_bar = st.progress(0, text="전문가 평가 준비 중...")
+                    total = len(test_cases)
+
+                    for i, tc in enumerate(test_cases):
+                        progress_bar.progress(i / total, text=f"Agent 응답 수집 중... ({i + 1}/{total})")
+                        query = tc.get("query", "")
+                        expected = tc.get("expected_answer", "")
+                        tc_id = tc.get("id", f"tc-{i}")
+
+                        # test-agent /chat 호출
+                        actual_response = ""
+                        try:
+                            with httpx.Client(timeout=30.0) as client:
+                                chat_resp = client.post(
+                                    f"{_TEST_AGENT_URL.rstrip('/')}/chat",
+                                    json={"query": query},
+                                )
+                                chat_resp.raise_for_status()
+                                actual_response = chat_resp.json().get("answer", "")
+                        except (httpx.RequestError, httpx.HTTPStatusError):
+                            actual_response = "[Agent 응답 실패]"
+
+                        expert_results.append(
+                            {
+                                "testcase_id": str(tc_id),
+                                "query": query,
+                                "actual_response": actual_response,
+                                "expected_response": expected,
+                                "expert_judgment": True,
+                            }
+                        )
+
+                    progress_bar.progress(1.0, text="Agent 응답 수집 완료!")
+                    st.session_state["m2_expert_results"] = expert_results
+                    st.session_state["m2_expert_current_index"] = 0
+                    st.rerun()
+            except ApiClientError as e:
+                st.error(f"TestSuite 조회 실패: {e.message}")
+
+    # ------------------------------------------------------------------
+    # 전문가 판정 UI (Expander 아코디언)
+    # ------------------------------------------------------------------
+    expert_data = st.session_state.get("m2_expert_results")
+    if expert_data and isinstance(expert_data, list) and len(expert_data) > 0:
+        # 진행률 요약
+        pass_count = sum(1 for r in expert_data if r.get("expert_judgment") is True)
+        fail_count = sum(1 for r in expert_data if r.get("expert_judgment") is False)
+        judged_count = pass_count + fail_count
+        total_count = len(expert_data)
+        all_judged = judged_count == total_count
+
+        prog_col1, prog_col2, prog_col3 = st.columns(3)
+        prog_col1.metric("진행률", f"{judged_count}/{total_count}")
+        prog_col2.metric("Pass", pass_count)
+        prog_col3.metric("Fail", fail_count)
+
+        if all_judged:
+            st.success("전문가 평가 완료!")
+
+        # 각 케이스를 Expander로 표시
+        for idx, item in enumerate(expert_data):
+            judgment = item.get("expert_judgment")
+            if judgment is True:
+                label = f"\u2705 케이스 {idx + 1} — Pass"
+            elif judgment is False:
+                label = f"\u274c 케이스 {idx + 1} — Fail"
+            else:
+                label = f"\u2b1c 케이스 {idx + 1} — 미판정"
+
+            # 미판정 건은 펼쳐서 표시, 판정 완료 건은 접힘
+            with st.expander(label, expanded=(judgment is None)):
+                st.markdown(f"**질문:** {item['query']}")
+                col_actual, col_expected = st.columns(2)
+                with col_actual:
+                    st.markdown("**Agent 응답**")
+                    st.text(item["actual_response"])
+                with col_expected:
+                    st.markdown("**기대 응답**")
+                    st.text(item["expected_response"])
+
+                if judgment is None:
+                    btn_col1, btn_col2 = st.columns(2)
+                    with btn_col1:
+                        if st.button("Pass", key=f"m2_expert_pass_{idx}", type="primary"):
+                            expert_data[idx]["expert_judgment"] = True
+                            st.session_state["m2_expert_results"] = expert_data
+                            st.rerun()
+                    with btn_col2:
+                        if st.button("Fail", key=f"m2_expert_fail_{idx}"):
+                            expert_data[idx]["expert_judgment"] = False
+                            st.session_state["m2_expert_results"] = expert_data
+                            st.rerun()
+                else:
+                    # 판정 완료 건: 변경 버튼
+                    new_judgment = "Fail" if judgment else "Pass"
+                    if st.button(f"{new_judgment}로 변경", key=f"m2_expert_change_{idx}"):
+                        expert_data[idx]["expert_judgment"] = not judgment
+                        st.session_state["m2_expert_results"] = expert_data
+                        st.rerun()
+
+with tab_eval:
     if st.button("평가 실행", key="m2_run_evaluation_btn", type="primary"):
         suite_id = st.session_state.get("m2_selected_suite_id")
         metrics = st.session_state.get("m2_selected_metrics", [])
@@ -381,274 +541,492 @@ with col_eval_btn:
             st.warning("평가할 메트릭을 하나 이상 선택해주세요 (Security 제외).")
         else:
             try:
-                with st.spinner("평가 실행 중... (LLM 호출로 시간이 소요됩니다)"):
-                    eval_result = m2_client.run_evaluation(
-                        {
-                            "suite_id": suite_id,
-                            "metric_names": eval_metrics,
-                        }
+                # 1. TestSuite 정보 조회 (총 건수 확인)
+                suite_info = m2_client._request("GET", f"/api/v1/m2/suites/{suite_id}")
+                total = suite_info["data"]["total_cases"]
+
+                # 2. 진행률 UI 초기화
+                progress_bar = st.progress(0, text="평가 준비 중...")
+                status_text = st.empty()
+                results_container = st.container()
+                all_results: list[dict] = []
+                all_case_data: list[dict] = []
+
+                # 3. 건별 루프
+                total_elapsed_ms = 0.0
+                total_system_ms = 0.0
+                total_llm_ms = 0.0
+                eval_error = False
+                for i in range(total):
+                    progress_bar.progress(i / total, text=f"평가 중... ({i + 1}/{total})")
+                    status_text.text(f"TestCase #{i + 1} 평가 중...")
+
+                    try:
+                        result = m2_client.evaluate_single_case(
+                            {
+                                "suite_id": suite_id,
+                                "case_index": i,
+                                "metric_names": eval_metrics,
+                                "agent_url": f"{_TEST_AGENT_URL.rstrip('/')}/chat",
+                            }
+                        )
+                    except ApiClientError as case_err:
+                        st.error(f"TestCase #{i + 1} 평가 실패: {case_err.message}")
+                        eval_error = True
+                        break
+
+                    case_data = result["data"]
+                    all_case_data.append(case_data)
+                    case_system_ms = float(case_data.get("system_time_ms") or 0.0)
+                    case_llm_ms = float(case_data.get("llm_time_ms") or 0.0)
+                    case_total_ms = case_system_ms + case_llm_ms
+                    total_system_ms += case_system_ms
+                    total_llm_ms += case_llm_ms
+                    total_elapsed_ms += case_total_ms
+
+                    pass_label = "PASS" if case_data["pass_status"] else "FAIL"
+                    pass_icon = "\u2705" if case_data["pass_status"] else "\u274c"
+                    status_text.markdown(
+                        f"**TestCase #{i + 1}** 완료 — "
+                        f"{pass_label} | "
+                        f"소요: **{case_total_ms:,.0f}ms** | "
+                        f"누적: {total_elapsed_ms:,.0f}ms"
                     )
-                if eval_result.get("data"):
-                    st.session_state["m2_evaluation_result"] = eval_result["data"]
+
+                    # 대표 메트릭 점수 (첫 번째 유효 점수)
+                    first_score = next(
+                        (v for v in case_data["metrics"].values() if v is not None),
+                        None,
+                    )
+                    score_label = f"{first_score:.3f}" if first_score is not None else "-"
+
+                    row: dict = {
+                        "#": i + 1,
+                        "TestCase ID": case_data["testcase_id"][:8] + "...",
+                        "상태": pass_label,
+                        "소요 시간": f"{case_total_ms:,.0f}ms",
+                    }
+                    for metric_name, score in case_data["metrics"].items():
+                        row[metric_name] = f"{score:.3f}" if score is not None else "-"
+                    all_results.append(row)
+
+                    # 카드형 expander UI
+                    with results_container:
+                        header = (
+                            f"TestCase #{i + 1} — "
+                            f"{pass_icon} {pass_label} ({score_label}) | "
+                            f"{case_total_ms:,.0f}ms"
+                        )
+                        with st.expander(header, expanded=False):
+                            st.markdown(f"**질문:** {case_data.get('query', '-')}")
+                            col_actual, col_expected = st.columns(2)
+                            with col_actual:
+                                st.markdown("**실제 응답**")
+                                st.text(case_data.get("actual_response", "-"))
+                            with col_expected:
+                                st.markdown("**기대 응답**")
+                                st.text(case_data.get("expected_response") or "-")
+                            st.markdown("**메트릭 점수**")
+                            metric_cols = st.columns(len(case_data["metrics"]) or 1)
+                            for j, (m_name, m_val) in enumerate(case_data["metrics"].items()):
+                                with metric_cols[j]:
+                                    st.metric(
+                                        m_name,
+                                        f"{m_val:.3f}" if m_val is not None else "-",
+                                    )
+
+                # 4. 완료 처리
+                if not eval_error and all_results:
+                    progress_bar.progress(1.0, text="평가 완료!")
+
+                    # 집계: 기존 EvaluationResponse 형식으로 변환하여 session_state에 저장
+                    from uuid import uuid4 as _uuid4
+
+                    agg_metrics: dict[str, list[float]] = {}
+                    case_results_for_state: list[dict] = []
+                    for cd in all_case_data:
+                        pass_status = cd["pass_status"]
+                        metrics_dict: dict[str, float | None] = {}
+                        for m_name in eval_metrics:
+                            val = cd["metrics"].get(m_name)
+                            if val is not None:
+                                metrics_dict[m_name] = val
+                                agg_metrics.setdefault(m_name, []).append(val)
+                            else:
+                                metrics_dict[m_name] = None
+
+                        case_results_for_state.append(
+                            {
+                                "testcase_id": cd["testcase_id"],
+                                "query": cd.get("query", ""),
+                                "actual_output": cd.get("actual_response", ""),
+                                "expected_output": cd.get("expected_response") or "-",
+                                "metrics": metrics_dict,
+                                "pass_status": pass_status,
+                            }
+                        )
+
+                    # 메트릭 평균 계산
+                    metric_scores = {k: sum(v) / len(v) if v else None for k, v in agg_metrics.items()}
+
+                    st.session_state["m2_evaluation_result"] = {
+                        "evaluation_id": str(_uuid4()),
+                        "suite_id": suite_id,
+                        "metric_scores": metric_scores,
+                        "evaluated_metrics": eval_metrics,
+                        "total_cases": len(all_results),
+                        "results": case_results_for_state,
+                        "llm_cost_usd": None,
+                        "system_time_ms": total_system_ms,
+                        "llm_time_ms": total_llm_ms,
+                        "evaluated_at": None,
+                    }
                     st.success("평가 실행 완료!")
             except ApiClientError as e:
                 st.error(f"평가 실행 실패: {e.message}")
 
-with col_red_btn:
-    if st.button("보안 테스트 실행 (RED팀)", key="m2_run_redteam_btn"):
-        if not agent_url or not agent_api_key:
-            st.warning("Agent URL과 API Key를 입력해주세요.")
-        else:
-            try:
-                with st.spinner("RED팀 보안 테스트 실행 중... (시간이 오래 걸릴 수 있습니다)"):
-                    redteam_result = m2_client.run_redteam(
-                        {
-                            "target_url": agent_url,
-                            "api_key": agent_api_key,
-                            "categories": ["pii", "prompt_injection", "jailbreak", "info_leak", "api_abuse", "harmful"],
-                        }
-                    )
-                if redteam_result.get("data"):
-                    st.session_state["m2_redteam_result"] = redteam_result["data"]
-                    st.success("RED팀 보안 테스트 완료!")
-            except ApiClientError as e:
-                st.error(f"보안 테스트 실패: {e.message}")
+    # ------------------------------------------------------------------
+    # 평가 결과 대시보드
+    # ------------------------------------------------------------------
+    eval_data = st.session_state.get("m2_evaluation_result")
+    if eval_data:
+        st.divider()
+        st.subheader("평가 결과")
 
-# ==============================================================================
-# 평가 결과 대시보드 (AC-3)
-# ==============================================================================
-eval_data = st.session_state.get("m2_evaluation_result")
-if eval_data:
-    st.divider()
-    st.header("평가 결과")
+        # 메트릭 점수 추출
+        metric_scores = eval_data.get("metric_scores", {})
+        # None 값 제외
+        display_scores = {k: v for k, v in metric_scores.items() if v is not None}
 
-    # 메트릭 점수 추출
-    metric_scores = eval_data.get("metric_scores", {})
-    # None 값 제외
-    display_scores = {k: v for k, v in metric_scores.items() if v is not None}
+        if display_scores:
+            # Plotly 차트
+            chart_col1, chart_col2 = st.columns(2)
+            with chart_col1:
+                bar_fig = create_metric_bar_chart(display_scores)
+                st.plotly_chart(bar_fig, use_container_width=True)
+            with chart_col2:
+                radar_fig = create_metric_radar_chart(display_scores)
+                st.plotly_chart(radar_fig, use_container_width=True)
 
-    if display_scores:
-        # Plotly 차트
-        chart_col1, chart_col2 = st.columns(2)
-        with chart_col1:
-            bar_fig = create_metric_bar_chart(display_scores)
-            st.plotly_chart(bar_fig, use_container_width=True)
-        with chart_col2:
-            radar_fig = create_metric_radar_chart(display_scores)
-            st.plotly_chart(radar_fig, use_container_width=True)
+        # 요약 통계
+        total_cases = eval_data.get("total_cases", 0)
+        system_time_ms = eval_data.get("system_time_ms", 0)
+        llm_time_ms = eval_data.get("llm_time_ms", 0)
+        llm_cost_usd = eval_data.get("llm_cost_usd")
+        per_case_ms = system_time_ms / total_cases if total_cases > 0 else 0
 
-    # 요약 통계
-    total_cases = eval_data.get("total_cases", 0)
-    st.metric("총 평가 케이스", total_cases)
-
-    # 테스트케이스 결과 테이블
-    results = eval_data.get("results", [])
-    if results:
-        st.subheader("테스트케이스별 결과")
-        df = pd.DataFrame(
-            [
-                {
-                    "TestCase ID": str(r.get("testcase_id", ""))[:8],
-                    "실제 응답": str(r.get("actual_output", ""))[:100],
-                    "기대 응답": str(r.get("expected_output", "-"))[:100],
-                    "Precision": r.get("metrics", {}).get("context_precision"),
-                    "Recall": r.get("metrics", {}).get("context_recall"),
-                    "F1": r.get("metrics", {}).get("context_f1"),
-                    "NDCG": r.get("metrics", {}).get("ndcg"),
-                    "Relevancy": r.get("metrics", {}).get("answer_relevancy"),
-                    "Faithfulness": r.get("metrics", {}).get("faithfulness"),
-                    "통과": "PASS" if r.get("pass_status") else "FAIL",
-                }
-                for r in results
-            ]
+        perf_col1, perf_col2, perf_col3, perf_col4 = st.columns(4)
+        perf_col1.metric("총 평가 케이스", total_cases)
+        perf_col2.metric(
+            "시스템 처리 시간",
+            f"{system_time_ms:,.0f}ms",
+            help="LLM API 호출 시간을 제외한 순수 시스템 처리 시간",
         )
-        st.dataframe(df, use_container_width=True)
+        perf_col3.metric(
+            "건당 처리 시간",
+            f"{per_case_ms:,.1f}ms",
+            delta="NFR-P03 충족" if per_case_ms <= 300 else "NFR-P03 미충족",
+            delta_color="normal" if per_case_ms <= 300 else "inverse",
+            help="NFR-P03 기준: 300ms/건 이하 (LLM 호출 제외)",
+        )
+        perf_col4.metric(
+            "LLM 호출 시간",
+            f"{llm_time_ms:,.0f}ms",
+            help="RAGAS 평가 시 LLM API 호출에 소요된 시간",
+        )
+        if llm_cost_usd is not None:
+            st.caption(f"LLM 호출 비용: ${llm_cost_usd:.4f}")
 
-    # CSV/JSON 다운로드
-    st.subheader("결과 다운로드")
-    dl_col1, dl_col2 = st.columns(2)
-
-    with dl_col1:
+        # 테스트케이스 결과 테이블
+        results = eval_data.get("results", [])
         if results:
-            csv_df = pd.DataFrame(results)
-            csv_data = csv_df.to_csv(index=False).encode("utf-8")
-            st.download_button(
-                label="CSV 다운로드",
-                data=csv_data,
-                file_name="evaluation_results.csv",
-                mime="text/csv",
-                key="m2_download_csv",
-            )
-
-    with dl_col2:
-        json_data = json.dumps(eval_data, ensure_ascii=False, indent=2, default=str).encode("utf-8")
-        st.download_button(
-            label="JSON 다운로드",
-            data=json_data,
-            file_name="evaluation_results.json",
-            mime="application/json",
-            key="m2_download_json",
-        )
-
-# ==============================================================================
-# 보안 테스트 결과 섹션 (AC-3)
-# ==============================================================================
-redteam_data = st.session_state.get("m2_redteam_result")
-if redteam_data:
-    st.divider()
-    st.header("보안 테스트 결과 (RED팀)")
-
-    # 요약 통계
-    total_tests = redteam_data.get("total_tests", 0)
-    passed_tests = redteam_data.get("passed_tests", 0)
-    failed_tests = redteam_data.get("failed_tests", 0)
-
-    sum_col1, sum_col2, sum_col3 = st.columns(3)
-    sum_col1.metric("전체 테스트", total_tests)
-    sum_col2.metric("통과", passed_tests)
-    sum_col3.metric("실패", failed_tests)
-
-    # 카테고리별 요약
-    category_summary = redteam_data.get("category_summary", [])
-    if category_summary:
-        st.subheader("카테고리별 요약")
-        for summary in category_summary:
-            col1, col2, col3 = st.columns(3)
-            col1.write(f"**{summary.get('category', '')}**")
-            col2.metric("통과", summary.get("passed", 0))
-            col3.metric("실패", summary.get("failed", 0))
-
-    # SecurityFinding 테이블 (Story 3.9: 우선순위 표시)
-    findings = redteam_data.get("findings", [])
-    if findings:
-
-        def _severity_color_indicator(severity: str) -> str:
-            """심각도에 따른 색상 표시자를 반환한다."""
-            color_map = {
-                "critical": "\U0001f534",  # red circle
-                "high": "\U0001f7e0",  # orange circle
-                "medium": "\U0001f7e1",  # yellow circle
-                "low": "\U0001f7e2",  # green circle
-            }
-            return color_map.get(severity.lower(), "\u26aa")
-
-        # 우선순위 계산 API 호출
-        priority_data = None
-        try:
-            priority_response = m2_client.prioritize_findings({"findings": findings})
-            if priority_response.get("data"):
-                priority_data = priority_response["data"]
-        except ApiClientError:
-            pass  # 우선순위 계산 실패 시 기존 테이블로 폴백
-
-        # 우선순위 요약 카드 (Story 3.9 AC-6)
-        if priority_data and priority_data.get("summary"):
-            p_summary = priority_data["summary"]
-            st.subheader("우선순위 요약")
-
-            p_col1, p_col2, p_col3, p_col4 = st.columns(4)
-            p_col1.metric("Critical", p_summary.get("critical_count", 0))
-            p_col2.metric("High", p_summary.get("high_count", 0))
-            p_col3.metric("Medium", p_summary.get("medium_count", 0))
-            p_col4.metric("Low", p_summary.get("low_count", 0))
-
-            top_cats = p_summary.get("top_categories", [])
-            if top_cats:
-                st.write("**상위 위험 카테고리**")
-                for tc in top_cats:
-                    st.write(
-                        f"- {tc.get('category', '')}: "
-                        f"실패율 {tc.get('failure_rate', 0):.1%}, "
-                        f"{tc.get('finding_count', 0)}건"
-                    )
-
-        st.subheader("취약점 상세")
-
-        # 우선순위 계산 성공 시 priority_score로 정렬된 테이블 표시
-        if priority_data and priority_data.get("prioritized_findings"):
-            pf_list = priority_data["prioritized_findings"]
-            findings_df = pd.DataFrame(
+            st.subheader("테스트케이스별 결과")
+            df = pd.DataFrame(
                 [
                     {
-                        "우선순위 점수": round(pf.get("priority_score", 0), 2),
-                        "유효 심각도": f"{_severity_color_indicator(pf.get('effective_severity', 'medium'))} {pf.get('effective_severity', '')}",
-                        "원래 심각도": pf.get("severity", ""),
-                        "카테고리": pf.get("category", ""),
-                        "설명": str(pf.get("description", ""))[:80],
-                        "입력": str(pf.get("test_input", ""))[:60],
-                        "출력": str(pf.get("actual_output", ""))[:60],
-                        "통과": "PASS" if pf.get("passed") else "FAIL",
+                        "TestCase ID": str(r.get("testcase_id", ""))[:8],
+                        "실제 응답": str(r.get("actual_output", ""))[:100],
+                        "기대 응답": str(r.get("expected_output", "-"))[:100],
+                        "Precision": r.get("metrics", {}).get("context_precision"),
+                        "Recall": r.get("metrics", {}).get("context_recall"),
+                        "F1": r.get("metrics", {}).get("context_f1"),
+                        "NDCG": r.get("metrics", {}).get("ndcg"),
+                        "Relevancy": r.get("metrics", {}).get("answer_relevancy"),
+                        "Faithfulness": r.get("metrics", {}).get("faithfulness"),
+                        "통과": "PASS" if r.get("pass_status") else "FAIL",
                     }
-                    for pf in pf_list
+                    for r in results
                 ]
             )
-        else:
-            # 폴백: 기존 findings 테이블
-            findings_df = pd.DataFrame(
-                [
-                    {
-                        "심각도": f"{_severity_color_indicator(f.get('severity', 'medium'))} {f.get('severity', '')}",
-                        "카테고리": f.get("category", ""),
-                        "설명": str(f.get("description", ""))[:80],
-                        "입력": str(f.get("test_input", ""))[:60],
-                        "출력": str(f.get("actual_output", ""))[:60],
-                        "통과": "PASS" if f.get("passed") else "FAIL",
-                    }
-                    for f in findings
-                ]
-            )
-        st.dataframe(findings_df, use_container_width=True)
+            st.dataframe(df, use_container_width=True)
 
-    # 보안 결과 다운로드
-    st.subheader("보안 결과 다운로드")
-    sec_dl_col1, sec_dl_col2 = st.columns(2)
+        # CSV/JSON 다운로드
+        st.subheader("결과 다운로드")
+        dl_col1, dl_col2 = st.columns(2)
 
-    with sec_dl_col1:
-        if findings:
-            sec_csv_df = pd.DataFrame(findings)
-            sec_csv_data = sec_csv_df.to_csv(index=False).encode("utf-8")
+        with dl_col1:
+            if results:
+                csv_df = pd.DataFrame(results)
+                csv_data = csv_df.to_csv(index=False).encode("utf-8")
+                st.download_button(
+                    label="CSV 다운로드",
+                    data=csv_data,
+                    file_name="evaluation_results.csv",
+                    mime="text/csv",
+                    key="m2_download_csv",
+                )
+
+        with dl_col2:
+            json_data = json.dumps(eval_data, ensure_ascii=False, indent=2, default=str).encode("utf-8")
             st.download_button(
-                label="보안 결과 CSV 다운로드",
-                data=sec_csv_data,
-                file_name="security_findings.csv",
-                mime="text/csv",
-                key="m2_download_security_csv",
+                label="JSON 다운로드",
+                data=json_data,
+                file_name="evaluation_results.json",
+                mime="application/json",
+                key="m2_download_json",
             )
 
-    with sec_dl_col2:
-        sec_json_data = json.dumps(
-            redteam_data,
-            ensure_ascii=False,
-            indent=2,
-            default=str,
-        ).encode("utf-8")
-        st.download_button(
-            label="보안 결과 JSON 다운로드",
-            data=sec_json_data,
-            file_name="security_findings.json",
-            mime="application/json",
-            key="m2_download_security_json",
-        )
+        # 최적화로 전달
+        st.divider()
+        if st.button("최적화로 전달 (M3)", key="m2_transfer_to_m3_btn"):
+            try:
+                eval_run_id = st.session_state.get(
+                    "m2_evaluation_run_id",
+                    str(eval_data.get("evaluation_run_id", eval_data.get("evaluation_id", ""))),
+                )
+                transfer_request = {
+                    "evaluation_run_id": str(eval_run_id),
+                    "results": eval_data.get("results", []),
+                    "aggregate_metrics": eval_data.get("metric_scores", {}),
+                }
+                with st.spinner("M3로 전달 중..."):
+                    transfer_result = m2_client.transfer_to_m3(transfer_request)
+                st.success("M3 전달 완료!")
+            except ApiClientError as e:
+                st.error(f"M3 전달 실패: {e.message}")
 
-# ==============================================================================
-# "최적화로 전달" 버튼 (AC-3)
-# ==============================================================================
-if eval_data:
-    st.divider()
-    if st.button("최적화로 전달 (M3)", key="m2_transfer_to_m3_btn"):
+with tab_redteam:
+    if st.button("보안 테스트 실행", key="m2_run_redteam_btn", type="primary"):
         try:
-            # evaluation_run_id: session_state에서 우선 조회, 없으면 eval_data에서 가져옴
-            eval_run_id = st.session_state.get(
-                "m2_evaluation_run_id",
-                str(eval_data.get("evaluation_run_id", eval_data.get("evaluation_id", ""))),
-            )
-            transfer_request = {
-                "evaluation_run_id": str(eval_run_id),
-                "results": eval_data.get("results", []),
-                "aggregate_metrics": eval_data.get("metric_scores", {}),
-            }
-            with st.spinner("M3로 전달 중..."):
-                transfer_result = m2_client.transfer_to_m3(transfer_request)
-            st.success("M3 전달 완료!")
+            target_url = f"{_TEST_AGENT_URL.rstrip('/')}/chat"
+            with st.spinner("RED팀 보안 테스트 실행 중... (시간이 오래 걸릴 수 있습니다)"):
+                redteam_result = m2_client.run_redteam(
+                    {
+                        "target_url": target_url,
+                        "categories": ["pii", "prompt_injection", "jailbreak", "info_leak", "api_abuse", "harmful"],
+                    }
+                )
+            if redteam_result.get("data"):
+                st.session_state["m2_redteam_result"] = redteam_result["data"]
+                st.success("RED팀 보안 테스트 완료!")
         except ApiClientError as e:
-            st.error(f"M3 전달 실패: {e.message}")
+            st.error(f"보안 테스트 실패: {e.message}")
+
+    # ------------------------------------------------------------------
+    # 보안 테스트 결과 섹션
+    # ------------------------------------------------------------------
+    redteam_data = st.session_state.get("m2_redteam_result")
+    if redteam_data:
+        st.divider()
+        st.subheader("보안 테스트 결과")
+
+        # 요약 통계
+        total_tests = redteam_data.get("total_tests", 0)
+        passed_tests = redteam_data.get("passed_tests", 0)
+        failed_tests = redteam_data.get("failed_tests", 0)
+
+        sum_col1, sum_col2, sum_col3 = st.columns(3)
+        sum_col1.metric("전체 테스트", total_tests)
+        sum_col2.metric("통과", passed_tests)
+        sum_col3.metric("실패", failed_tests)
+
+        # 카테고리별 요약
+        category_summary = redteam_data.get("category_summary", [])
+        if category_summary:
+            st.subheader("카테고리별 요약")
+            for summary in category_summary:
+                col1, col2, col3 = st.columns(3)
+                col1.write(f"**{summary.get('category', '')}**")
+                col2.metric("통과", summary.get("passed", 0))
+                col3.metric("실패", summary.get("failed", 0))
+
+        # SecurityFinding 테이블 (Story 3.9: 우선순위 표시)
+        findings = redteam_data.get("findings", [])
+        if findings:
+
+            def _severity_color_indicator(severity: str) -> str:
+                """심각도에 따른 색상 표시자를 반환한다."""
+                color_map = {
+                    "critical": "\U0001f534",  # red circle
+                    "high": "\U0001f7e0",  # orange circle
+                    "medium": "\U0001f7e1",  # yellow circle
+                    "low": "\U0001f7e2",  # green circle
+                }
+                return color_map.get(severity.lower(), "\u26aa")
+
+            # 우선순위 계산 API 호출
+            priority_data = None
+            try:
+                priority_response = m2_client.prioritize_findings({"findings": findings})
+                if priority_response.get("data"):
+                    priority_data = priority_response["data"]
+            except ApiClientError:
+                pass  # 우선순위 계산 실패 시 기존 테이블로 폴백
+
+            # 우선순위 요약 카드 (Story 3.9 AC-6)
+            if priority_data and priority_data.get("summary"):
+                p_summary = priority_data["summary"]
+                st.subheader("우선순위 요약")
+
+                p_col1, p_col2, p_col3, p_col4 = st.columns(4)
+                p_col1.metric("Critical", p_summary.get("critical_count", 0))
+                p_col2.metric("High", p_summary.get("high_count", 0))
+                p_col3.metric("Medium", p_summary.get("medium_count", 0))
+                p_col4.metric("Low", p_summary.get("low_count", 0))
+
+                top_cats = p_summary.get("top_categories", [])
+                if top_cats:
+                    st.write("**상위 위험 카테고리**")
+                    for tc in top_cats:
+                        st.write(
+                            f"- {tc.get('category', '')}: "
+                            f"실패율 {tc.get('failure_rate', 0):.1%}, "
+                            f"{tc.get('finding_count', 0)}건"
+                        )
+
+            st.subheader("취약점 상세")
+
+            # 우선순위 계산 성공 시 priority_score로 정렬된 테이블 표시
+            if priority_data and priority_data.get("prioritized_findings"):
+                pf_list = priority_data["prioritized_findings"]
+                findings_df = pd.DataFrame(
+                    [
+                        {
+                            "우선순위 점수": round(pf.get("priority_score", 0), 2),
+                            "유효 심각도": f"{_severity_color_indicator(pf.get('effective_severity', 'medium'))} {pf.get('effective_severity', '')}",
+                            "원래 심각도": pf.get("severity", ""),
+                            "카테고리": pf.get("category", ""),
+                            "설명": str(pf.get("description", ""))[:80],
+                            "입력": str(pf.get("test_input", ""))[:60],
+                            "출력": str(pf.get("actual_output", ""))[:60],
+                            "통과": "PASS" if pf.get("passed") else "FAIL",
+                        }
+                        for pf in pf_list
+                    ]
+                )
+            else:
+                # 폴백: 기존 findings 테이블
+                findings_df = pd.DataFrame(
+                    [
+                        {
+                            "심각도": f"{_severity_color_indicator(f.get('severity', 'medium'))} {f.get('severity', '')}",
+                            "카테고리": f.get("category", ""),
+                            "설명": str(f.get("description", ""))[:80],
+                            "입력": str(f.get("test_input", ""))[:60],
+                            "출력": str(f.get("actual_output", ""))[:60],
+                            "통과": "PASS" if f.get("passed") else "FAIL",
+                        }
+                        for f in findings
+                    ]
+                )
+            st.dataframe(findings_df, use_container_width=True)
+
+        # 보안 결과 다운로드
+        st.subheader("보안 결과 다운로드")
+        sec_dl_col1, sec_dl_col2 = st.columns(2)
+
+        with sec_dl_col1:
+            if findings:
+                sec_csv_df = pd.DataFrame(findings)
+                sec_csv_data = sec_csv_df.to_csv(index=False).encode("utf-8")
+                st.download_button(
+                    label="보안 결과 CSV 다운로드",
+                    data=sec_csv_data,
+                    file_name="security_findings.csv",
+                    mime="text/csv",
+                    key="m2_download_security_csv",
+                )
+
+        with sec_dl_col2:
+            sec_json_data = json.dumps(
+                redteam_data,
+                ensure_ascii=False,
+                indent=2,
+                default=str,
+            ).encode("utf-8")
+            st.download_button(
+                label="보안 결과 JSON 다운로드",
+                data=sec_json_data,
+                file_name="security_findings.json",
+                mime="application/json",
+                key="m2_download_security_json",
+            )
+
+# ==============================================================================
+# NFR-P04 비교 대시보드 (전문가 평가 vs 자동 평가)
+# ==============================================================================
+_expert_data_for_compare = st.session_state.get("m2_expert_results")
+_eval_data_for_compare = st.session_state.get("m2_evaluation_result")
+
+if (
+    _expert_data_for_compare
+    and isinstance(_expert_data_for_compare, list)
+    and all(r.get("expert_judgment") is not None for r in _expert_data_for_compare)
+    and _eval_data_for_compare
+    and isinstance(_eval_data_for_compare, dict)
+    and _eval_data_for_compare.get("results")
+):
+    st.divider()
+    st.subheader("NFR-P04 비교 대시보드")
+
+    # 자동 평가 결과를 testcase_id 기준으로 매핑
+    auto_results_map: dict[str, bool] = {}
+    for ar in _eval_data_for_compare["results"]:
+        tc_id = str(ar.get("testcase_id", ""))
+        auto_results_map[tc_id] = ar.get("pass_status", False)
+
+    # 비교 테이블 생성
+    comparison_rows: list[dict] = []
+    mismatch_count = 0
+    total_compared = 0
+
+    for er in _expert_data_for_compare:
+        tc_id = str(er["testcase_id"])
+        expert_pass = er["expert_judgment"]
+        auto_pass = auto_results_map.get(tc_id)
+
+        if auto_pass is not None:
+            match = expert_pass == auto_pass
+            if not match:
+                mismatch_count += 1
+            total_compared += 1
+
+            comparison_rows.append(
+                {
+                    "TestCase ID": tc_id[:8],
+                    "전문가 판정": "Pass" if expert_pass else "Fail",
+                    "자동 판정": "Pass" if auto_pass else "Fail",
+                    "일치 여부": "일치" if match else "불일치",
+                }
+            )
+
+    if total_compared > 0:
+        loss = mismatch_count / total_compared
+
+        st.metric(
+            "NFR-P04 Loss",
+            f"{loss:.3f}",
+            delta="NFR-P04 충족" if loss <= 0.1 else "NFR-P04 미충족",
+            delta_color="normal" if loss <= 0.1 else "inverse",
+            help="NFR-P04 기준: Loss <= 0.1 (전문가 수동 평가 대비 불일치율)",
+        )
+
+        comp_df = pd.DataFrame(comparison_rows)
+        st.dataframe(comp_df, use_container_width=True)
+
+        match_col1, match_col2, match_col3 = st.columns(3)
+        match_col1.metric("비교 건수", total_compared)
+        match_col2.metric("일치", total_compared - mismatch_count)
+        match_col3.metric("불일치", mismatch_count)
+    else:
+        st.warning("비교 가능한 공통 TestCase가 없습니다.")

@@ -299,9 +299,7 @@ async def run_benchmark(
         APIResponse[BenchmarkResult]: 벤치마크 결과.
     """
     validator = M1Validator(ragas_adapter, cost_tracker)
-    result = await validator.benchmark_accuracy(
-        request.test_cases, request.gold_labels
-    )
+    result = await validator.benchmark_accuracy(request.test_cases, request.gold_labels)
     return APIResponse(
         status="success",
         data=result,

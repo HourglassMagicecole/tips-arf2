@@ -83,17 +83,13 @@ class TestAC1CreateTemplateService:
         """AC-1: TemplateService에 create_template 메서드가 존재한다."""
         from modules.m1.templates import TemplateService
 
-        assert hasattr(TemplateService, "create_template"), (
-            "TemplateService must have create_template method"
-        )
+        assert hasattr(TemplateService, "create_template"), "TemplateService must have create_template method"
 
     def test_create_template_is_async(self) -> None:
         """AC-1: create_template 메서드가 async이다."""
         from modules.m1.templates import TemplateService
 
-        assert inspect.iscoroutinefunction(TemplateService.create_template), (
-            "create_template must be an async method"
-        )
+        assert inspect.iscoroutinefunction(TemplateService.create_template), "create_template must be an async method"
 
     def test_create_template_accepts_request(self) -> None:
         """AC-1: create_template이 TemplateCreateRequest를 받는다."""
@@ -101,14 +97,10 @@ class TestAC1CreateTemplateService:
 
         sig = inspect.signature(TemplateService.create_template)
         params = list(sig.parameters.keys())
-        assert "request" in params, (
-            "create_template must accept 'request' parameter"
-        )
+        assert "request" in params, "create_template must accept 'request' parameter"
 
     @pytest.mark.asyncio
-    async def test_create_template_returns_template_response(
-        self, mock_db_session, sample_custom_template
-    ) -> None:
+    async def test_create_template_returns_template_response(self, mock_db_session, sample_custom_template) -> None:
         """AC-1: 정상 생성 시 TemplateResponse가 반환된다.
 
         Given 유효한 TemplateCreateRequest가 주어졌을 때
@@ -138,9 +130,7 @@ class TestAC1CreateTemplateService:
         assert isinstance(result, TemplateResponse)
 
     @pytest.mark.asyncio
-    async def test_create_template_sets_is_default_false(
-        self, mock_db_session
-    ) -> None:
+    async def test_create_template_sets_is_default_false(self, mock_db_session) -> None:
         """AC-1: 생성된 템플릿의 is_default는 항상 False이다.
 
         Given TemplateCreateRequest가 주어졌을 때
@@ -166,9 +156,7 @@ class TestAC1CreateTemplateService:
         assert result.is_default is False
 
     @pytest.mark.asyncio
-    async def test_create_template_has_id_and_created_at(
-        self, mock_db_session
-    ) -> None:
+    async def test_create_template_has_id_and_created_at(self, mock_db_session) -> None:
         """AC-1: 생성된 TemplateResponse에 id, created_at이 포함된다."""
         from modules.m1.schemas import TemplateCreateRequest
         from modules.m1.templates import TemplateService
@@ -190,9 +178,7 @@ class TestAC1CreateTemplateService:
         assert result.created_at is not None
 
     @pytest.mark.asyncio
-    async def test_create_template_db_error_raises_data_generation_error(
-        self, mock_db_session
-    ) -> None:
+    async def test_create_template_db_error_raises_data_generation_error(self, mock_db_session) -> None:
         """AC-1: DB 에러 시 DataGenerationError가 발생한다."""
         from sqlalchemy.exc import SQLAlchemyError
 
@@ -206,9 +192,7 @@ class TestAC1CreateTemplateService:
             prompt_template="프롬프트",
         )
 
-        mock_db_session.commit = AsyncMock(
-            side_effect=SQLAlchemyError("DB commit failed")
-        )
+        mock_db_session.commit = AsyncMock(side_effect=SQLAlchemyError("DB commit failed"))
 
         service = TemplateService(mock_db_session)
         with pytest.raises(DataGenerationError):
@@ -228,17 +212,13 @@ class TestAC2UpdateTemplateService:
         """AC-2: TemplateService에 update_template 메서드가 존재한다."""
         from modules.m1.templates import TemplateService
 
-        assert hasattr(TemplateService, "update_template"), (
-            "TemplateService must have update_template method"
-        )
+        assert hasattr(TemplateService, "update_template"), "TemplateService must have update_template method"
 
     def test_update_template_is_async(self) -> None:
         """AC-2: update_template 메서드가 async이다."""
         from modules.m1.templates import TemplateService
 
-        assert inspect.iscoroutinefunction(TemplateService.update_template), (
-            "update_template must be an async method"
-        )
+        assert inspect.iscoroutinefunction(TemplateService.update_template), "update_template must be an async method"
 
     def test_update_template_accepts_template_id_and_request(self) -> None:
         """AC-2: update_template이 template_id와 request를 받는다."""
@@ -246,12 +226,8 @@ class TestAC2UpdateTemplateService:
 
         sig = inspect.signature(TemplateService.update_template)
         params = list(sig.parameters.keys())
-        assert "template_id" in params, (
-            "update_template must accept 'template_id' parameter"
-        )
-        assert "request" in params, (
-            "update_template must accept 'request' parameter"
-        )
+        assert "template_id" in params, "update_template must accept 'template_id' parameter"
+        assert "request" in params, "update_template must accept 'request' parameter"
 
     @pytest.mark.asyncio
     async def test_update_custom_template_returns_updated_response(
@@ -273,9 +249,7 @@ class TestAC2UpdateTemplateService:
         request = TemplateUpdateRequest(name="수정된 이름")
 
         service = TemplateService(mock_db_session)
-        result = await service.update_template(
-            sample_custom_template.id, request
-        )
+        result = await service.update_template(sample_custom_template.id, request)
 
         from modules.m1.schemas import TemplateResponse
 
@@ -301,16 +275,12 @@ class TestAC2UpdateTemplateService:
 
         service = TemplateService(mock_db_session)
         with pytest.raises(DataGenerationError) as exc_info:
-            await service.update_template(
-                sample_default_template.id, request
-            )
+            await service.update_template(sample_default_template.id, request)
 
         assert exc_info.value.error_code == "DEFAULT_TEMPLATE_IMMUTABLE"
 
     @pytest.mark.asyncio
-    async def test_update_nonexistent_template_raises_not_found(
-        self, mock_db_session
-    ) -> None:
+    async def test_update_nonexistent_template_raises_not_found(self, mock_db_session) -> None:
         """AC-2: 존재하지 않는 template_id로 수정 시 에러가 발생한다.
 
         Given 존재하지 않는 template_id일 때
@@ -332,9 +302,7 @@ class TestAC2UpdateTemplateService:
         assert exc_info.value.error_code == "TEMPLATE_NOT_FOUND"
 
     @pytest.mark.asyncio
-    async def test_update_template_partial_fields(
-        self, mock_db_session, sample_custom_template
-    ) -> None:
+    async def test_update_template_partial_fields(self, mock_db_session, sample_custom_template) -> None:
         """AC-2: None이 아닌 필드만 업데이트된다 (부분 수정).
 
         Given 커스텀 템플릿이 존재하고 name만 전달할 때
@@ -352,9 +320,7 @@ class TestAC2UpdateTemplateService:
         request = TemplateUpdateRequest(name="부분 수정된 이름")
 
         service = TemplateService(mock_db_session)
-        result = await service.update_template(
-            sample_custom_template.id, request
-        )
+        result = await service.update_template(sample_custom_template.id, request)
 
         assert result.name == "부분 수정된 이름"
         assert result.category == original_category
@@ -373,17 +339,13 @@ class TestAC3DeleteTemplateService:
         """AC-3: TemplateService에 delete_template 메서드가 존재한다."""
         from modules.m1.templates import TemplateService
 
-        assert hasattr(TemplateService, "delete_template"), (
-            "TemplateService must have delete_template method"
-        )
+        assert hasattr(TemplateService, "delete_template"), "TemplateService must have delete_template method"
 
     def test_delete_template_is_async(self) -> None:
         """AC-3: delete_template 메서드가 async이다."""
         from modules.m1.templates import TemplateService
 
-        assert inspect.iscoroutinefunction(TemplateService.delete_template), (
-            "delete_template must be an async method"
-        )
+        assert inspect.iscoroutinefunction(TemplateService.delete_template), "delete_template must be an async method"
 
     @pytest.mark.asyncio
     async def test_delete_custom_template_returns_delete_response(
@@ -429,9 +391,7 @@ class TestAC3DeleteTemplateService:
         assert exc_info.value.error_code == "DEFAULT_TEMPLATE_IMMUTABLE"
 
     @pytest.mark.asyncio
-    async def test_delete_nonexistent_template_raises_not_found(
-        self, mock_db_session
-    ) -> None:
+    async def test_delete_nonexistent_template_raises_not_found(self, mock_db_session) -> None:
         """AC-3: 존재하지 않는 template_id로 삭제 시 에러가 발생한다.
 
         Given 존재하지 않는 template_id일 때
@@ -450,9 +410,7 @@ class TestAC3DeleteTemplateService:
         assert exc_info.value.error_code == "TEMPLATE_NOT_FOUND"
 
     @pytest.mark.asyncio
-    async def test_delete_template_calls_session_delete(
-        self, mock_db_session, sample_custom_template
-    ) -> None:
+    async def test_delete_template_calls_session_delete(self, mock_db_session, sample_custom_template) -> None:
         """AC-3: 삭제 시 session.delete()와 session.commit()이 호출된다."""
         from modules.m1.templates import TemplateService
 

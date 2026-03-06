@@ -114,10 +114,12 @@ class TestAC1SchemaDefinition:
         from modules.m2.schemas import TestConfigYAML
 
         with pytest.raises(PydanticValidationError):
-            TestConfigYAML.model_validate({
-                "metric_names": ["context_precision"],
-                "name": "Incomplete Config",
-            })
+            TestConfigYAML.model_validate(
+                {
+                    "metric_names": ["context_precision"],
+                    "name": "Incomplete Config",
+                }
+            )
 
     def test_test_config_yaml_empty_metric_names(self, valid_config_data):
         """[P0] Given metric_names가 빈 리스트일 때
@@ -222,14 +224,16 @@ class TestAC1SchemaDefinition:
         from modules.m2.schemas import TestConfigImportResponse, TestConfigYAML
 
         # TestConfigYAML을 먼저 생성 (유효한 데이터)
-        config = TestConfigYAML.model_validate({
-            "agent_endpoint": {
-                "url": "http://agent:8080/predict",
-                "api_key": "sk-test1234",
-            },
-            "metric_names": ["context_precision"],
-            "name": "Import Test",
-        })
+        config = TestConfigYAML.model_validate(
+            {
+                "agent_endpoint": {
+                    "url": "http://agent:8080/predict",
+                    "api_key": "sk-test1234",
+                },
+                "metric_names": ["context_precision"],
+                "name": "Import Test",
+            }
+        )
 
         resp = TestConfigImportResponse(
             config=config,
@@ -265,9 +269,7 @@ class TestAC1SchemaDefinition:
 class TestAC2Export:
     """AC-2: M2Service.export_config() — YAML 내보내기, API 키 마스킹."""
 
-    def test_export_config_returns_yaml_string(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    def test_export_config_returns_yaml_string(self, mock_db_session, mock_storage_adapter):
         """[P0] Given 유효한 export 요청
         When export_config() 호출하면
         Then TestConfigExportResponse.yaml_content에 YAML 문자열이 반환된다.
@@ -296,9 +298,7 @@ class TestAC2Export:
         assert "metric_names" in result.yaml_content
         assert result.name == "Export Test"
 
-    def test_export_config_masks_api_key(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    def test_export_config_masks_api_key(self, mock_db_session, mock_storage_adapter):
         """[P0] Given API 키가 'sk-1234567890abcdef'일 때
         When export_config() 호출하면
         Then YAML 내용에 마스킹된 키(앞 4자 + '****')가 포함된다.
@@ -325,9 +325,7 @@ class TestAC2Export:
         # 원본 키가 노출되지 않아야 함
         assert "sk-1234567890abcdef" not in result.yaml_content
 
-    def test_export_config_is_sync_method(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    def test_export_config_is_sync_method(self, mock_db_session, mock_storage_adapter):
         """[P0] Given export_config가 동기 메서드인지 확인
         Then async가 아닌 일반 함수이다 (I/O 없이 메모리 내 변환만).
         """
@@ -348,9 +346,7 @@ class TestAC3Import:
     """AC-3: M2Service.import_config() — YAML 파싱, 마스킹 api_key 감지."""
 
     @pytest.mark.asyncio
-    async def test_import_config_valid_yaml(
-        self, mock_db_session, mock_storage_adapter, valid_yaml_string
-    ):
+    async def test_import_config_valid_yaml(self, mock_db_session, mock_storage_adapter, valid_yaml_string):
         """[P0] Given 유효한 YAML 문자열
         When import_config() 호출하면
         Then TestConfigImportResponse가 반환되고 config 필드에 파싱된 설정이 있다.
@@ -369,9 +365,7 @@ class TestAC3Import:
         assert len(result.config.metric_names) == 3
 
     @pytest.mark.asyncio
-    async def test_import_config_masked_api_key_detection(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    async def test_import_config_masked_api_key_detection(self, mock_db_session, mock_storage_adapter):
         """[P0] Given YAML에 마스킹된 api_key(앞 4자 + '****')가 포함될 때
         When import_config() 호출하면
         Then api_key가 None으로 설정되고 validation_warnings에 메시지가 추가된다.
@@ -400,9 +394,7 @@ class TestAC3Import:
         assert any("마스킹" in w or "재입력" in w for w in result.validation_warnings)
 
     @pytest.mark.asyncio
-    async def test_import_export_roundtrip(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    async def test_import_export_roundtrip(self, mock_db_session, mock_storage_adapter):
         """[P0] Given export → import 라운드트립
         Then api_key를 제외한 나머지 필드가 일치한다.
         """
@@ -446,9 +438,7 @@ class TestAC4ErrorHandling:
     """AC-4: 잘못된 YAML, 필수 필드 누락, 잘못된 메트릭 이름 에러 처리."""
 
     @pytest.mark.asyncio
-    async def test_invalid_yaml_parse_failed(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    async def test_invalid_yaml_parse_failed(self, mock_db_session, mock_storage_adapter):
         """[P0] Given 유효하지 않은 YAML 문자열
         When import_config() 호출하면
         Then EvaluationError(YAML_PARSE_FAILED) 발생.
@@ -465,9 +455,7 @@ class TestAC4ErrorHandling:
         assert exc_info.value.error_code == "YAML_PARSE_FAILED"
 
     @pytest.mark.asyncio
-    async def test_missing_required_fields_validation_failed(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    async def test_missing_required_fields_validation_failed(self, mock_db_session, mock_storage_adapter):
         """[P0] Given YAML 파싱은 성공하지만 필수 필드(agent_endpoint)가 누락될 때
         When import_config() 호출하면
         Then EvaluationError(YAML_VALIDATION_FAILED) 발생하고 details에 누락 필드 포함.
@@ -490,9 +478,7 @@ class TestAC4ErrorHandling:
         assert exc_info.value.details is not None
 
     @pytest.mark.asyncio
-    async def test_invalid_metric_names_error(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    async def test_invalid_metric_names_error(self, mock_db_session, mock_storage_adapter):
         """[P0] Given metric_names에 존재하지 않는 메트릭 이름이 포함될 때
         When import_config() 호출하면
         Then EvaluationError(INVALID_METRIC_NAMES) 발생하고 details에 잘못된 이름 포함.
@@ -532,9 +518,7 @@ class TestAC5S3ConfigManagement:
     """AC-5: save_config, list_configs, load_config S3 연동."""
 
     @pytest.mark.asyncio
-    async def test_save_config_uploads_to_s3(
-        self, mock_db_session, mock_storage_adapter, valid_config_data
-    ):
+    async def test_save_config_uploads_to_s3(self, mock_db_session, mock_storage_adapter, valid_config_data):
         """[P0] Given 유효한 TestConfigYAML
         When save_config() 호출하면
         Then S3에 업로드되고 config_id가 반환된다.
@@ -574,9 +558,7 @@ class TestAC5S3ConfigManagement:
         assert hasattr(result, "name")
 
     @pytest.mark.asyncio
-    async def test_list_configs_returns_list(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    async def test_list_configs_returns_list(self, mock_db_session, mock_storage_adapter):
         """[P0] Given S3에 2개의 설정 파일이 저장되어 있을 때
         When list_configs() 호출하면
         Then TestConfigListItem 리스트가 반환된다.
@@ -622,14 +604,10 @@ class TestAC5S3ConfigManagement:
 
         assert isinstance(result, TestConfigYAML)
         assert result.name == "My Test Config"
-        mock_storage_adapter.download.assert_called_once_with(
-            "tips-arf2", "configs/m2/config-001.yaml"
-        )
+        mock_storage_adapter.download.assert_called_once_with("tips-arf2", "configs/m2/config-001.yaml")
 
     @pytest.mark.asyncio
-    async def test_load_config_not_found(
-        self, mock_db_session, mock_storage_adapter
-    ):
+    async def test_load_config_not_found(self, mock_db_session, mock_storage_adapter):
         """[P0] Given S3에 해당 config_id 파일이 없을 때
         When load_config("nonexistent") 호출하면
         Then EvaluationError(CONFIG_NOT_FOUND) 발생.
@@ -650,9 +628,7 @@ class TestAC5S3ConfigManagement:
         assert exc_info.value.error_code == "CONFIG_NOT_FOUND"
 
     @pytest.mark.asyncio
-    async def test_save_config_storage_error(
-        self, mock_db_session, mock_storage_adapter, valid_config_data
-    ):
+    async def test_save_config_storage_error(self, mock_db_session, mock_storage_adapter, valid_config_data):
         """[P0] Given S3 업로드가 실패할 때
         When save_config() 호출하면
         Then EvaluationError(CONFIG_SAVE_FAILED) 발생.

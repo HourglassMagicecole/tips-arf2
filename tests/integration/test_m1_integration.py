@@ -1319,9 +1319,7 @@ class TestTemplateCRUDApiIntegration:
         finally:
             loop.close()
 
-        factory = async_sessionmaker(
-            bind=engine, class_=AsyncSession, expire_on_commit=False
-        )
+        factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
 
         async def _override_db_session() -> AsyncGenerator[AsyncSession, None]:
             async with factory() as session:

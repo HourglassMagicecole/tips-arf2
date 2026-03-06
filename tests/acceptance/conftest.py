@@ -51,6 +51,7 @@ def client(test_settings: Settings) -> TestClient:
 
     loop = asyncio.new_event_loop()
     try:
+
         async def _create_tables():
             async with engine.begin() as conn:
                 await conn.run_sync(sqlite_create_all_safe)

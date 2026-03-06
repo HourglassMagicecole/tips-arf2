@@ -165,13 +165,9 @@ class TestFeedbackMapperToServiceIntegration:
     """FeedbackMapper → M1Service.generate_from_feedback 연동."""
 
     @pytest.mark.asyncio
-    async def test_mapper_output_flows_to_service(
-        self, m1_service
-    ):
+    async def test_mapper_output_flows_to_service(self, m1_service):
         """FeedbackMapper가 생성한 GenerationRequest가 M1Service에서 정상 처리된다."""
-        m1_service.generate_test_cases = AsyncMock(
-            return_value=_make_gen_response([_make_test_case()])
-        )
+        m1_service.generate_test_cases = AsyncMock(return_value=_make_gen_response([_make_test_case()]))
 
         request = FeedbackGenerationRequest(
             optimization_run_id=uuid4(),
@@ -190,13 +186,9 @@ class TestFeedbackMapperToServiceIntegration:
         assert len(result.generation_sources) > 0
 
     @pytest.mark.asyncio
-    async def test_mapper_dedup_reduces_generate_calls(
-        self, m1_service
-    ):
+    async def test_mapper_dedup_reduces_generate_calls(self, m1_service):
         """같은 area의 WeakPoint + SuggestedTestCase → 중복 제거 후 단일 호출."""
-        m1_service.generate_test_cases = AsyncMock(
-            return_value=_make_gen_response([_make_test_case()])
-        )
+        m1_service.generate_test_cases = AsyncMock(return_value=_make_gen_response([_make_test_case()]))
 
         # retrieval area 중복: weak_point(retrieval) + suggestion(retrieval)
         request = FeedbackGenerationRequest(
@@ -247,13 +239,9 @@ class TestM1ServiceFeedbackFullChain:
     """M1Service.generate_from_feedback 전체 체인."""
 
     @pytest.mark.asyncio
-    async def test_s3_and_db_both_called(
-        self, m1_service, mock_storage, mock_session
-    ):
+    async def test_s3_and_db_both_called(self, m1_service, mock_storage, mock_session):
         """생성 결과가 S3에 저장되고 DB에 기록된다."""
-        m1_service.generate_test_cases = AsyncMock(
-            return_value=_make_gen_response([_make_test_case()])
-        )
+        m1_service.generate_test_cases = AsyncMock(return_value=_make_gen_response([_make_test_case()]))
 
         request = FeedbackGenerationRequest(
             optimization_run_id=uuid4(),
@@ -276,13 +264,9 @@ class TestM1ServiceFeedbackFullChain:
         assert len(result.artifact_path) > 0
 
     @pytest.mark.asyncio
-    async def test_generate_test_cases_called_for_each_request(
-        self, m1_service
-    ):
+    async def test_generate_test_cases_called_for_each_request(self, m1_service):
         """generate_test_cases가 각 GenerationRequest마다 호출된다."""
-        m1_service.generate_test_cases = AsyncMock(
-            return_value=_make_gen_response([_make_test_case()])
-        )
+        m1_service.generate_test_cases = AsyncMock(return_value=_make_gen_response([_make_test_case()]))
 
         request = FeedbackGenerationRequest(
             optimization_run_id=uuid4(),
@@ -358,9 +342,7 @@ class TestM3ServiceTaskTriggerIsolation:
     """M3Service.transfer_feedback → Celery task 트리거 에러 격리."""
 
     @pytest.mark.asyncio
-    async def test_feedback_saved_when_task_trigger_fails(
-        self, m3_service, mock_storage
-    ):
+    async def test_feedback_saved_when_task_trigger_fails(self, m3_service, mock_storage):
         """Celery task 트리거 실패 시에도 피드백 저장은 성공."""
         request = TransferFeedbackRequest(
             optimization_run_id=uuid4(),
@@ -478,9 +460,7 @@ class TestErrorPropagationIntegration:
     """에러가 올바르게 전파되는지 통합 검증."""
 
     @pytest.mark.asyncio
-    async def test_generate_failure_propagates_as_domain_error(
-        self, m1_service
-    ):
+    async def test_generate_failure_propagates_as_domain_error(self, m1_service):
         """generate_test_cases 실패 → DataGenerationError 전파."""
         m1_service.generate_test_cases = AsyncMock(
             side_effect=DataGenerationError(
@@ -505,9 +485,7 @@ class TestErrorPropagationIntegration:
         assert exc_info.value.error_code in ("GENERATION_FAILED", "FEEDBACK_GENERATION_FAILED")
 
     @pytest.mark.asyncio
-    async def test_m3_storage_failure_propagates_as_optimization_error(
-        self, m3_service, mock_storage
-    ):
+    async def test_m3_storage_failure_propagates_as_optimization_error(self, m3_service, mock_storage):
         """M3 S3 실패 → OptimizationError(M3_TRANSFER_FEEDBACK_FAILED)."""
         mock_storage.upload.side_effect = Exception("S3 down")
 

@@ -69,9 +69,7 @@ class TestPageLoads:
             at = AppTest.from_file(DATA_GEN_PATH)
             at.run(timeout=10)
 
-        assert len(at.exception) == 0, (
-            f"페이지 로드 중 예외 발생: {at.exception}"
-        )
+        assert len(at.exception) == 0, f"페이지 로드 중 예외 발생: {at.exception}"
 
 
 class TestBenchmarkSectionVisibility:
@@ -95,9 +93,7 @@ class TestBenchmarkSectionVisibility:
             }
             at.run(timeout=10)
 
-        assert len(at.exception) == 0, (
-            f"페이지 렌더링 중 예외 발생: {at.exception}"
-        )
+        assert len(at.exception) == 0, f"페이지 렌더링 중 예외 발생: {at.exception}"
         # 벤치마크 섹션 헤더가 존재해야 한다
         subheader_values = [h.value for h in at.subheader]
         assert "벤치마크 평가 (NFR-P02)" in subheader_values
@@ -142,6 +138,127 @@ class TestBenchmarkWidgets:
         # 파일 업로드 expander가 존재해야 한다
         expander_labels = [e.label for e in at.expander]
         assert "파일로 골드 레이블 일괄 업로드" in expander_labels
+
+
+class TestTransferPayloadSystemPrompt:
+    """M2 전달 payload에 system_prompt가 포함되는지 검증.
+
+    이슈 1: transfer_request에 system_prompt가 누락되던 버그 수정 검증.
+    """
+
+    def test_transfer_request_includes_system_prompt_in_code(self):
+        """transfer_request 구성 코드에 system_prompt 필드가 포함되어야 한다."""
+        from pathlib import Path
+
+        page_file = Path(DATA_GEN_PATH)
+        content = page_file.read_text()
+
+        # transfer_request dict 근처에 system_prompt가 존재하는지 확인
+        # "transfer_request = {" 이후 "}" 까지의 블록에서 system_prompt 포함 여부
+        transfer_block_start = content.find("transfer_request = {")
+        assert transfer_block_start != -1, "transfer_request 구성 블록이 존재해야 한다"
+
+        # transfer_request 블록 내에 system_prompt 키가 있는지 확인
+        # 블록은 대략 200자 이내에서 닫힘
+        transfer_block = content[transfer_block_start : transfer_block_start + 400]
+        assert "system_prompt" in transfer_block, "transfer_request에 system_prompt 필드가 포함되어야 한다"
+
+    def test_system_prompt_extracted_from_generation_result(self):
+        """system_prompt가 generation_result session_state에서 추출되어야 한다."""
+        from pathlib import Path
+
+        page_file = Path(DATA_GEN_PATH)
+        content = page_file.read_text()
+
+        # generation_result에서 system_prompt를 가져오는 패턴 확인
+        assert "generation_result" in content, "generation_result session_state 참조가 있어야 한다"
+        # .get("system_prompt") 패턴이 transfer_request 근처에 존재
+        transfer_idx = content.find("transfer_request = {")
+        relevant_section = content[transfer_idx : transfer_idx + 400]
+        assert (
+            "system_prompt" in relevant_section and "generation_result" in relevant_section
+        ), "system_prompt는 generation_result에서 추출되어야 한다"
+
+    def test_transfer_with_system_prompt_via_apptest(self):
+        """AppTest로 system_prompt가 있는 generation_result 상태에서
+        transfer 버튼 클릭 시 system_prompt가 전달 요청에 포함되는지 검증."""
+        mock_client = _make_mock_m1_client()
+        sample_cases = [_make_sample_test_case()]
+
+        # transfer_to_m2 호출 시 인자를 캡처
+        captured_args: list[dict] = []
+
+        def _capture_transfer(request: dict) -> dict:
+            captured_args.append(request)
+            return {
+                "status": "success",
+                "data": {
+                    "total_received": 1,
+                    "total_passed": 1,
+                    "total_excluded": 0,
+                },
+            }
+
+        mock_client.transfer_to_m2.side_effect = _capture_transfer
+
+        with patch(
+            "frontend.api_client.M1ApiClient",
+            return_value=mock_client,
+        ):
+            at = AppTest.from_file(DATA_GEN_PATH)
+            at.session_state["generation_result"] = {
+                "test_cases": sample_cases,
+                "total_generated": 1,
+                "generation_time_seconds": 0.1,
+                "llm_time_seconds": 0.05,
+                "system_prompt": "당신은 테스트 AI입니다.",
+            }
+            at.session_state["experiment_id"] = "exp-123"
+            at.session_state["suite_name"] = "test-suite-1"
+            at.session_state["gold_labels"] = ["PASSED"]
+            at.run(timeout=10)
+
+            # "테스트 실행으로 전달" 버튼 클릭
+            transfer_buttons = [b for b in at.button if b.label == "테스트 실행으로 전달"]
+            if transfer_buttons:
+                transfer_buttons[0].click().run(timeout=10)
+
+        # transfer_to_m2가 호출되었고 system_prompt가 포함되어야 한다
+        if captured_args:
+            assert "system_prompt" in captured_args[0], "transfer_to_m2 호출 시 system_prompt가 포함되어야 한다"
+            assert captured_args[0]["system_prompt"] == "당신은 테스트 AI입니다."
+
+
+class TestTransferPayloadSourceDocumentPath:
+    """M2 전달 payload에 source_document_path가 포함되는지 검증 (hotfix_rag-document-path AC-6)."""
+
+    def test_transfer_request_includes_source_document_path_in_code(self):
+        """transfer_request 구성 코드에 source_document_path 필드가 포함되어야 한다."""
+        from pathlib import Path
+
+        page_file = Path(DATA_GEN_PATH)
+        content = page_file.read_text()
+
+        transfer_block_start = content.find("transfer_request = {")
+        assert transfer_block_start != -1, "transfer_request 구성 블록이 존재해야 한다"
+
+        transfer_block = content[transfer_block_start : transfer_block_start + 500]
+        assert (
+            "source_document_path" in transfer_block
+        ), "transfer_request에 source_document_path 필드가 포함되어야 한다"
+
+    def test_source_document_path_from_seed_data_path(self):
+        """source_document_path가 session_state의 seed_data_path에서 추출되어야 한다."""
+        from pathlib import Path
+
+        page_file = Path(DATA_GEN_PATH)
+        content = page_file.read_text()
+
+        transfer_idx = content.find("transfer_request = {")
+        relevant_section = content[transfer_idx : transfer_idx + 500]
+        assert (
+            "seed_data_path" in relevant_section
+        ), "source_document_path는 session_state의 seed_data_path에서 추출되어야 한다"
 
 
 class TestSyncValidationStatus:

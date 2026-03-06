@@ -92,6 +92,7 @@ class TestSuite(BaseModel):
     id: UUID = Field(default_factory=uuid4, description="테스트 스위트 ID")
     name: str = Field(..., description="테스트 스위트 이름")
     test_cases: list[TestCase] = Field(..., description="테스트 케이스 목록")
+    system_prompt: str | None = Field(default=None, description="test-agent에 적용할 시스템 프롬프트")
     created_at: datetime = Field(default_factory=datetime.utcnow, description="생성 시각")
 
     @field_validator("test_cases")

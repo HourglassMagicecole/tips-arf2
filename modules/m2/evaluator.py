@@ -36,6 +36,7 @@ from modules.m2.schemas import (
     AvailableMetric,
     EvaluationResponse,
     MetricCategory,
+    SingleCaseEvaluationResponse,
 )
 
 logger = structlog.get_logger(__name__)
@@ -66,6 +67,7 @@ class M2Evaluator:
         self._ragas_adapter = ragas_adapter
         self._cost_tracker = cost_tracker
         self._logger = logger.bind(service="M2Evaluator")
+        self._suite_cache: dict[UUID, TestSuite] = {}
 
     @staticmethod
     def get_available_metrics(
@@ -260,6 +262,159 @@ class M2Evaluator:
             system_time_ms=system_time_ms,
             llm_time_ms=llm_time_ms,
             evaluated_at=datetime.now(timezone.utc),
+        )
+
+    @staticmethod
+    async def _call_agent(agent_url: str, query: str) -> str:
+        """test-agent /chat 엔드포인트를 호출하여 실제 응답을 받는다.
+
+        Args:
+            agent_url: test-agent /chat URL (예: "http://test-agent:8100/chat").
+            query: 질문 문자열.
+
+        Returns:
+            Agent의 응답 문자열.
+
+        Raises:
+            EvaluationError: Agent 호출 실패 시.
+        """
+        import httpx
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(agent_url, json={"query": query})
+                resp.raise_for_status()
+                return resp.json()["answer"]
+        except Exception as e:
+            raise EvaluationError(
+                message=f"Agent 호출 실패: {e}",
+                error_code="AGENT_CALL_FAILED",
+                details={"agent_url": agent_url, "query": query[:100], "error": str(e)},
+            ) from e
+
+    async def evaluate_single_case(
+        self,
+        suite_id: UUID,
+        case_index: int,
+        metric_names: list[str],
+        agent_url: str,
+    ) -> SingleCaseEvaluationResponse:
+        """단건 TestCase를 평가한다.
+
+        1) Agent에 query를 보내 실제 응답을 받고,
+        2) 그 응답을 RAGAS에 전달하여 메트릭을 계산한다.
+
+        Args:
+            suite_id: 평가 대상 TestSuite UUID.
+            case_index: TestCase 인덱스 (0-based).
+            metric_names: 평가할 메트릭 이름 목록.
+            agent_url: test-agent /chat 엔드포인트 URL.
+
+        Returns:
+            SingleCaseEvaluationResponse.
+
+        Raises:
+            EvaluationError: SUITE_NOT_FOUND, CASE_INDEX_OUT_OF_RANGE, AGENT_CALL_FAILED, EVALUATION_FAILED.
+        """
+        # 1. 메트릭 검증
+        validated_metrics = self.validate_metric_selection(metric_names)
+
+        # 2. TestSuite 로딩 (캐시 우선)
+        if suite_id in self._suite_cache:
+            test_suite = self._suite_cache[suite_id]
+        else:
+            test_suite = await self._load_test_suite(suite_id)
+            self._suite_cache[suite_id] = test_suite
+
+        # 3. case_index 범위 검증
+        if case_index >= len(test_suite.test_cases):
+            raise EvaluationError(
+                message=f"case_index {case_index}가 범위를 초과합니다 (총 {len(test_suite.test_cases)}건)",
+                error_code="CASE_INDEX_OUT_OF_RANGE",
+                details={
+                    "case_index": case_index,
+                    "total_cases": len(test_suite.test_cases),
+                },
+            )
+
+        single_case = test_suite.test_cases[case_index]
+
+        # 4. Agent 호출 — 실제 응답 획득
+        actual_response = await self._call_agent(agent_url, single_case.input.query)
+
+        # 5. 메트릭 분류 (RAGAS vs Custom)
+        ragas_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "ragas"]
+        custom_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "custom"]
+
+        # context_f1 의존성 해결
+        if "context_f1" in custom_metrics:
+            for dep in ["context_precision", "context_recall"]:
+                if dep not in ragas_metrics:
+                    ragas_metrics.append(dep)
+
+        # 6. 성능 측정 시작
+        total_start = time.monotonic()
+
+        # 7. RAGAS 평가 (실제 응답 전달)
+        if ragas_metrics:
+            llm_start = time.monotonic()
+            try:
+                per_case_scores = await asyncio.to_thread(
+                    self._ragas_adapter.run_evaluation,
+                    [single_case],
+                    ragas_metrics,
+                    [actual_response],
+                )
+            except DataGenerationError as e:
+                raise EvaluationError(
+                    message=f"RAGAS 평가 실패: {e.message}",
+                    error_code="EVALUATION_FAILED",
+                    details=e.details,
+                ) from e
+            llm_end = time.monotonic()
+            llm_time_ms = (llm_end - llm_start) * 1000
+        else:
+            per_case_scores = [MetricScores()]
+            llm_time_ms = 0.0
+
+        # 8. 커스텀 메트릭 계산
+        if custom_metrics:
+            per_case_scores = CustomMetrics.compute_all([single_case], per_case_scores)
+
+        # 9. 성능 측정 종료
+        total_end = time.monotonic()
+        system_time_ms = (total_end - total_start - llm_time_ms / 1000) * 1000
+
+        # 10. LLM 비용 추적
+        if ragas_metrics:
+            try:
+                await self._cost_tracker.track_call(
+                    module="m2",
+                    operation="ragas_evaluation_single",
+                    provider="openai",
+                    model="gpt-4o",
+                    input_tokens=0,
+                    output_tokens=0,
+                )
+            except Exception as e:
+                self._logger.warning("cost_tracking_failed", error=str(e))
+
+        # 11. 응답 구성
+        scores = per_case_scores[0]
+        metrics_dict = scores.model_dump(exclude_none=True)
+        metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
+        pass_status = all(v >= 0.5 for v in metric_values) if metric_values else True
+
+        return SingleCaseEvaluationResponse(
+            case_index=case_index,
+            testcase_id=str(single_case.id),
+            query=single_case.input.query,
+            actual_response=actual_response,
+            expected_response=single_case.expected_output.response if single_case.expected_output else None,
+            metrics=metrics_dict,
+            pass_status=pass_status,
+            system_time_ms=system_time_ms,
+            llm_time_ms=llm_time_ms,
         )
 
     async def _load_test_suite(self, suite_id: UUID) -> TestSuite:

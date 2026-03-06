@@ -1,0 +1,20 @@
+"""test-agent 환경 변수 설정."""
+
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    """test-agent 설정. 환경 변수에서 로드."""
+
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_access_key: str = "minioadmin"
+    s3_secret_key: str = "minioadmin"
+    s3_bucket: str = "tips-arf2"
+    openai_api_key: str = ""
+    chroma_persist_dir: str = "/tmp/chroma_data"
+    top_k: int = 3
+
+    model_config = {"env_prefix": "", "case_sensitive": False}
+
+
+settings = Settings()

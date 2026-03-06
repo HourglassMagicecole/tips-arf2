@@ -78,9 +78,7 @@ class TestAC3AC4RequestSchemaExtension:
         """TransferFeedbackRequest에 seed_data_path 필드 존재 (Optional)."""
         assert "seed_data_path" in TransferFeedbackRequest.model_fields
 
-    def test_backward_compatible_without_new_fields(
-        self, sample_weak_points, sample_suggestions
-    ):
+    def test_backward_compatible_without_new_fields(self, sample_weak_points, sample_suggestions):
         """기존 필드만으로 인스턴스 생성 가능 (하위 호환성)."""
         request = TransferFeedbackRequest(
             optimization_run_id=uuid4(),
@@ -90,9 +88,7 @@ class TestAC3AC4RequestSchemaExtension:
         assert request.optimization_run_id is not None
         assert len(request.weak_points) == 1
 
-    def test_new_fields_default_to_none(
-        self, sample_weak_points, sample_suggestions
-    ):
+    def test_new_fields_default_to_none(self, sample_weak_points, sample_suggestions):
         """새 필드들의 기본값이 None."""
         request = TransferFeedbackRequest(
             optimization_run_id=uuid4(),
@@ -103,9 +99,7 @@ class TestAC3AC4RequestSchemaExtension:
         assert getattr(request, "template_id", None) is None
         assert getattr(request, "seed_data_path", None) is None
 
-    def test_new_fields_accept_values(
-        self, sample_weak_points, sample_suggestions
-    ):
+    def test_new_fields_accept_values(self, sample_weak_points, sample_suggestions):
         """새 필드들에 값을 전달하면 정상 설정."""
         exp_id = uuid4()
         tmpl_id = uuid4()

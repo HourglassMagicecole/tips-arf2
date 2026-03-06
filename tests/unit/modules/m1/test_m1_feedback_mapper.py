@@ -49,49 +49,41 @@ class TestMapWeakPoints:
 
     def test_generation_area(self, mapper, template_id, seed_path):
         """generation WeakPoint → domain='generation'."""
-        wps = [
-            WeakPoint(area="generation", metric_name="faith", current_score=0.3, target_score=0.7, description="t")
-        ]
+        wps = [WeakPoint(area="generation", metric_name="faith", current_score=0.3, target_score=0.7, description="t")]
         result = mapper.map_weak_points(wps, template_id, seed_path, 20)
         assert result[0].domain == "generation"
 
     def test_metric_name_in_description(self, mapper, template_id, seed_path):
         """metric_name이 domain_description에 포함."""
         wps = [
-            WeakPoint(area="retrieval", metric_name="context_precision", current_score=0.4, target_score=0.7, description="t")
+            WeakPoint(
+                area="retrieval", metric_name="context_precision", current_score=0.4, target_score=0.7, description="t"
+            )
         ]
         result = mapper.map_weak_points(wps, template_id, seed_path, 20)
         assert "context_precision" in result[0].domain_description
 
     def test_priority_high(self, mapper, template_id, seed_path):
         """current_score가 매우 낮으면 high → base*2."""
-        wps = [
-            WeakPoint(area="retrieval", metric_name="t", current_score=0.1, target_score=0.9, description="t")
-        ]
+        wps = [WeakPoint(area="retrieval", metric_name="t", current_score=0.1, target_score=0.9, description="t")]
         result = mapper.map_weak_points(wps, template_id, seed_path, 20)
         assert result[0].num_questions == 40
 
     def test_priority_medium(self, mapper, template_id, seed_path):
         """current_score가 중간이면 medium → base."""
-        wps = [
-            WeakPoint(area="retrieval", metric_name="t", current_score=0.5, target_score=0.7, description="t")
-        ]
+        wps = [WeakPoint(area="retrieval", metric_name="t", current_score=0.5, target_score=0.7, description="t")]
         result = mapper.map_weak_points(wps, template_id, seed_path, 20)
         assert result[0].num_questions == 20
 
     def test_priority_low(self, mapper, template_id, seed_path):
         """current_score가 높으면 low → max(base*0.5, 5)."""
-        wps = [
-            WeakPoint(area="retrieval", metric_name="t", current_score=0.65, target_score=0.7, description="t")
-        ]
+        wps = [WeakPoint(area="retrieval", metric_name="t", current_score=0.65, target_score=0.7, description="t")]
         result = mapper.map_weak_points(wps, template_id, seed_path, 20)
         assert result[0].num_questions == 10
 
     def test_priority_low_min_five(self, mapper, template_id, seed_path):
         """base 작을 때 low → min 5건."""
-        wps = [
-            WeakPoint(area="retrieval", metric_name="t", current_score=0.65, target_score=0.7, description="t")
-        ]
+        wps = [WeakPoint(area="retrieval", metric_name="t", current_score=0.65, target_score=0.7, description="t")]
         result = mapper.map_weak_points(wps, template_id, seed_path, 6)
         assert result[0].num_questions == 5
 
@@ -102,9 +94,7 @@ class TestMapWeakPoints:
 
     def test_template_id_and_seed_path(self, mapper, template_id, seed_path):
         """template_id, seed_data_path 전달 확인."""
-        wps = [
-            WeakPoint(area="retrieval", metric_name="t", current_score=0.4, target_score=0.7, description="t")
-        ]
+        wps = [WeakPoint(area="retrieval", metric_name="t", current_score=0.4, target_score=0.7, description="t")]
         result = mapper.map_weak_points(wps, template_id, seed_path, 20)
         assert result[0].template_id == template_id
         assert result[0].seed_data_path == seed_path
@@ -116,7 +106,9 @@ class TestMapSuggestions:
     def test_retrieval_optimization(self, mapper, template_id, seed_path):
         """retrieval_optimization → TestType.TESTING, domain=focus_area."""
         stcs = [
-            SuggestedTestCase(test_type="retrieval_optimization", focus_area="retrieval", description="test", priority="medium")
+            SuggestedTestCase(
+                test_type="retrieval_optimization", focus_area="retrieval", description="test", priority="medium"
+            )
         ]
         result = mapper.map_suggestions(stcs, template_id, seed_path, 20)
         assert result[0].test_type == TestType.TESTING
@@ -125,7 +117,9 @@ class TestMapSuggestions:
     def test_generation_optimization(self, mapper, template_id, seed_path):
         """generation_optimization → TestType.TESTING."""
         stcs = [
-            SuggestedTestCase(test_type="generation_optimization", focus_area="generation", description="test", priority="medium")
+            SuggestedTestCase(
+                test_type="generation_optimization", focus_area="generation", description="test", priority="medium"
+            )
         ]
         result = mapper.map_suggestions(stcs, template_id, seed_path, 20)
         assert result[0].test_type == TestType.TESTING
@@ -134,7 +128,9 @@ class TestMapSuggestions:
     def test_description_in_domain_description(self, mapper, template_id, seed_path):
         """description이 domain_description에 포함."""
         stcs = [
-            SuggestedTestCase(test_type="retrieval_optimization", focus_area="retrieval", description="custom desc", priority="medium")
+            SuggestedTestCase(
+                test_type="retrieval_optimization", focus_area="retrieval", description="custom desc", priority="medium"
+            )
         ]
         result = mapper.map_suggestions(stcs, template_id, seed_path, 20)
         assert "custom desc" in result[0].domain_description
@@ -142,7 +138,9 @@ class TestMapSuggestions:
     def test_priority_high(self, mapper, template_id, seed_path):
         """high → base*2."""
         stcs = [
-            SuggestedTestCase(test_type="retrieval_optimization", focus_area="retrieval", description="t", priority="high")
+            SuggestedTestCase(
+                test_type="retrieval_optimization", focus_area="retrieval", description="t", priority="high"
+            )
         ]
         result = mapper.map_suggestions(stcs, template_id, seed_path, 20)
         assert result[0].num_questions == 40
@@ -164,7 +162,9 @@ class TestMapAll:
                 WeakPoint(area="retrieval", metric_name="t", current_score=0.4, target_score=0.7, description="t"),
             ],
             suggested_testcases=[
-                SuggestedTestCase(test_type="generation_optimization", focus_area="generation", description="t", priority="medium"),
+                SuggestedTestCase(
+                    test_type="generation_optimization", focus_area="generation", description="t", priority="medium"
+                ),
             ],
             experiment_id=uuid4(),
             template_id=template_id,
@@ -192,8 +192,12 @@ class TestMapAll:
         req = FeedbackGenerationRequest(
             optimization_run_id=uuid4(),
             weak_points=[
-                WeakPoint(area="retrieval", metric_name="ctx_prec", current_score=0.4, target_score=0.7, description="w1"),
-                WeakPoint(area="retrieval", metric_name="ctx_recall", current_score=0.5, target_score=0.8, description="w2"),
+                WeakPoint(
+                    area="retrieval", metric_name="ctx_prec", current_score=0.4, target_score=0.7, description="w1"
+                ),
+                WeakPoint(
+                    area="retrieval", metric_name="ctx_recall", current_score=0.5, target_score=0.8, description="w2"
+                ),
             ],
             suggested_testcases=[],
             experiment_id=uuid4(),
@@ -213,7 +217,9 @@ class TestMapAll:
                 WeakPoint(area="retrieval", metric_name="t", current_score=0.4, target_score=0.7, description="wp"),
             ],
             suggested_testcases=[
-                SuggestedTestCase(test_type="retrieval_optimization", focus_area="retrieval", description="sg", priority="medium"),
+                SuggestedTestCase(
+                    test_type="retrieval_optimization", focus_area="retrieval", description="sg", priority="medium"
+                ),
             ],
             experiment_id=uuid4(),
             template_id=template_id,
@@ -229,10 +235,14 @@ class TestMapAll:
         req = FeedbackGenerationRequest(
             optimization_run_id=uuid4(),
             weak_points=[
-                WeakPoint(area="retrieval", metric_name="ctx_prec", current_score=0.5, target_score=0.7, description="w1"),  # medium → 20
+                WeakPoint(
+                    area="retrieval", metric_name="ctx_prec", current_score=0.5, target_score=0.7, description="w1"
+                ),  # medium → 20
             ],
             suggested_testcases=[
-                SuggestedTestCase(test_type="retrieval_optimization", focus_area="retrieval", description="sg", priority="high"),  # high → 40
+                SuggestedTestCase(
+                    test_type="retrieval_optimization", focus_area="retrieval", description="sg", priority="high"
+                ),  # high → 40
             ],
             experiment_id=uuid4(),
             template_id=template_id,

@@ -28,9 +28,7 @@ class TestAC6ExportUI:
             "m3_node_selections": [
                 {
                     "node_type": "query_expansion",
-                    "modules": [
-                        {"module_type": "query_decompose", "parameters": {}}
-                    ],
+                    "modules": [{"module_type": "query_decompose", "parameters": {}}],
                 }
             ],
             "m3_selected_metrics": ["retrieval_f1", "bleu"],
@@ -140,9 +138,7 @@ class TestAC6ImportUI:
                     "nodes": [
                         {
                             "node_type": "unknown_node",
-                            "modules": [
-                                {"module_type": "unknown_module", "parameters": {}}
-                            ],
+                            "modules": [{"module_type": "unknown_module", "parameters": {}}],
                         }
                     ],
                     "metrics": ["retrieval_f1"],
@@ -220,9 +216,7 @@ class TestAC6SavedConfigUI:
                 "nodes": [
                     {
                         "node_type": "retrieval",
-                        "modules": [
-                            {"module_type": "bm25", "parameters": {"top_k": 10}}
-                        ],
+                        "modules": [{"module_type": "bm25", "parameters": {"top_k": 10}}],
                     }
                 ],
                 "metrics": ["retrieval_f1", "retrieval_precision"],
@@ -266,9 +260,7 @@ class TestAC6SavedConfigUI:
             "m3_node_selections": [
                 {
                     "node_type": "query_expansion",
-                    "modules": [
-                        {"module_type": "query_decompose", "parameters": {}}
-                    ],
+                    "modules": [{"module_type": "query_decompose", "parameters": {}}],
                 }
             ],
             "m3_selected_metrics": ["retrieval_f1"],

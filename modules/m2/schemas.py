@@ -156,6 +156,48 @@ AVAILABLE_METRICS: list[AvailableMetric] = [
 ]
 
 
+class SingleCaseEvaluationRequest(BaseModel):
+    """단건 TestCase 평가 요청.
+
+    Attributes:
+        suite_id: 평가 대상 TestSuite UUID.
+        case_index: TestCase 인덱스 (0-based).
+        metric_names: 평가할 메트릭 이름 목록 (최소 1개).
+        agent_url: test-agent의 /chat 엔드포인트 URL.
+    """
+
+    suite_id: UUID
+    case_index: int = Field(..., ge=0)
+    metric_names: list[str] = Field(..., min_length=1)
+    agent_url: str = Field(..., min_length=1)
+
+
+class SingleCaseEvaluationResponse(BaseModel):
+    """단건 TestCase 평가 응답.
+
+    Attributes:
+        case_index: TestCase 인덱스.
+        testcase_id: TestCase UUID 문자열.
+        query: 평가에 사용된 질문.
+        actual_response: Agent가 반환한 실제 응답.
+        expected_response: 기대 응답 (없으면 None).
+        metrics: 메트릭 이름 → 점수 매핑.
+        pass_status: 통과 여부.
+        system_time_ms: 시스템 처리 시간 (ms).
+        llm_time_ms: LLM API 호출 시간 (ms).
+    """
+
+    case_index: int
+    testcase_id: str
+    query: str
+    actual_response: str
+    expected_response: str | None
+    metrics: dict[str, float | None]
+    pass_status: bool
+    system_time_ms: float
+    llm_time_ms: float
+
+
 class TestSuiteSummary(BaseModel):
     """TestSuite 요약 정보.
 
@@ -224,6 +266,22 @@ class TestSuiteLoadResponse(BaseModel):
     artifact_path: str
 
 
+class TestCaseItem(BaseModel):
+    """TestSuite 내 개별 TestCase 요약.
+
+    전문가 평가 등에서 케이스 목록을 표시할 때 사용한다.
+
+    Attributes:
+        id: TestCase UUID.
+        query: 사용자 질문.
+        expected_answer: 기대 응답 (Ground Truth).
+    """
+
+    id: str
+    query: str
+    expected_answer: str
+
+
 class AgentEndpointConfig(BaseModel):
     """Agent 엔드포인트 설정.
 
@@ -237,13 +295,14 @@ class AgentEndpointConfig(BaseModel):
     """
 
     url: HttpUrl
-    api_key: str = Field(..., min_length=1)
+    api_key: str | None = Field(default=None, description="API 키 (선택)")
     name: str = Field(default="", description="Agent 식별 이름")
     timeout_seconds: int = Field(default=10, ge=1, le=60)
 
     def mask_api_key(self) -> str:
         """API 키를 마스킹한다.
 
+        None: "(자동)" 반환
         4자 이상: 앞 4자 + "****"
         4자 미만: 전체 + "****"
 
@@ -251,6 +310,8 @@ class AgentEndpointConfig(BaseModel):
             마스킹된 API 키 문자열.
         """
         key = self.api_key
+        if key is None:
+            return "(자동)"
         if len(key) <= 4:
             return key + "****"
         return key[:4] + "****"
@@ -354,12 +415,16 @@ class TestSuiteListItem(BaseModel):
         name: TestSuite 이름.
         total_cases: 전체 TestCase 건수.
         created_at: 생성 시각.
+        system_prompt: test-agent에 적용할 시스템 프롬프트 (nullable).
+        source_document_path: 원본 문서 S3 경로 (nullable).
     """
 
     id: UUID
     name: str
     total_cases: int
     created_at: datetime
+    system_prompt: str | None = None
+    source_document_path: str | None = None
 
 
 class EvaluationRunResponse(BaseModel):
@@ -601,10 +666,7 @@ class TestConfigYAML(BaseModel):
         valid_names = {m.name for m in AVAILABLE_METRICS}
         invalid = [name for name in v if name not in valid_names]
         if invalid:
-            raise ValueError(
-                f"유효하지 않은 메트릭 이름: {invalid}. "
-                f"사용 가능: {sorted(valid_names)}"
-            )
+            raise ValueError(f"유효하지 않은 메트릭 이름: {invalid}. " f"사용 가능: {sorted(valid_names)}")
         return v
 
 
@@ -719,9 +781,7 @@ class PrioritizedFinding(BaseModel):
     passed: bool = Field(..., description="통과 여부")
     priority_score: float = Field(..., ge=1.0, le=8.0, description="우선순위 점수")
     effective_severity: str = Field(..., description="재계산된 심각도")
-    category_failure_rate: float = Field(
-        ..., ge=0.0, le=1.0, description="카테고리 실패율"
-    )
+    category_failure_rate: float = Field(..., ge=0.0, le=1.0, description="카테고리 실패율")
 
 
 class VulnerabilityPrioritySummary(BaseModel):
@@ -741,9 +801,7 @@ class VulnerabilityPrioritySummary(BaseModel):
     high_count: int = Field(default=0, description="High 건수")
     medium_count: int = Field(default=0, description="Medium 건수")
     low_count: int = Field(default=0, description="Low 건수")
-    top_categories: list[dict] = Field(
-        ..., description="상위 위험 카테고리 (최대 3개)"
-    )
+    top_categories: list[dict] = Field(..., description="상위 위험 카테고리 (최대 3개)")
 
 
 class PrioritizeRequest(BaseModel):
@@ -753,9 +811,7 @@ class PrioritizeRequest(BaseModel):
         findings: 우선순위를 계산할 SecurityFinding 리스트.
     """
 
-    findings: list[SecurityFinding] = Field(
-        ..., description="우선순위를 계산할 SecurityFinding 리스트"
-    )
+    findings: list[SecurityFinding] = Field(..., description="우선순위를 계산할 SecurityFinding 리스트")
 
 
 class PrioritizeResponse(BaseModel):
@@ -766,7 +822,5 @@ class PrioritizeResponse(BaseModel):
         summary: 요약 정보.
     """
 
-    prioritized_findings: list[PrioritizedFinding] = Field(
-        ..., description="정렬된 우선순위 결과"
-    )
+    prioritized_findings: list[PrioritizedFinding] = Field(..., description="정렬된 우선순위 결과")
     summary: VulnerabilityPrioritySummary = Field(..., description="요약 정보")

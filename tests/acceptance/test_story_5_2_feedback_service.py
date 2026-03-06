@@ -41,6 +41,7 @@ from modules.m1.service import M1Service
 def _make_test_case() -> TestCase:
     """테스트용 유효한 TestCase 생성."""
     from uuid import uuid4 as _uuid4
+
     return TestCase(
         id=_uuid4(),
         test_type=TestType.TESTING,
@@ -74,7 +75,7 @@ def mock_storage_adapter():
     """StorageAdapter Mock (외부 서비스)."""
     adapter = create_autospec(StorageAdapter, instance=True)
     adapter.upload = MagicMock()
-    adapter.download = MagicMock(return_value=b'{}')
+    adapter.download = MagicMock(return_value=b"{}")
     return adapter
 
 
@@ -340,9 +341,7 @@ class TestAC5ErrorHandling:
     ):
         """S3 업로드 실패 → DataGenerationError."""
         m1_service.generate_test_cases = AsyncMock(return_value=_make_gen_response())
-        mock_storage_adapter.upload = MagicMock(
-            side_effect=RuntimeError("S3 upload failed")
-        )
+        mock_storage_adapter.upload = MagicMock(side_effect=RuntimeError("S3 upload failed"))
         with pytest.raises(DataGenerationError):
             await m1_service.generate_from_feedback(feedback_request)
 

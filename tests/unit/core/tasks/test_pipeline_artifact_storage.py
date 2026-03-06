@@ -115,9 +115,7 @@ class TestM1ArtifactStorage:
 
             from core.tasks.pipeline_tasks import _async_pipeline_run_m1
 
-            result = await _async_pipeline_run_m1(
-                MagicMock(), pipeline_run_id, m1_config
-            )
+            result = await _async_pipeline_run_m1(MagicMock(), pipeline_run_id, m1_config)
 
             assert "suite_id" in result
             assert "artifact_path" in result
@@ -135,6 +133,7 @@ class TestM2ArtifactStorage:
         m2_config = {
             "metric_names": ["context_precision"],
             "agent_endpoint": "http://test",
+            "auto_configure_agent": True,
             "experiment_id": str(uuid4()),
         }
         eval_run_id = str(uuid4())
@@ -175,27 +174,24 @@ class TestM2ArtifactStorage:
             ) as mock_update_metadata,
             patch("core.adapters.ragas_adapter.RAGASAdapter"),
             patch("modules.m2.service.M2Service", autospec=True) as mock_m2_cls,
+            patch("modules.m2.evaluator.M2Evaluator", autospec=True) as mock_eval_cls,
             patch(
-                "modules.m2.evaluator.M2Evaluator", autospec=True
-            ) as mock_eval_cls,
+                "core.tasks.pipeline_tasks._configure_test_agent",
+                new_callable=AsyncMock,
+                return_value={"status": "configured", "document_count": 0, "chunk_count": 0},
+            ),
         ):
             mock_m2_instance = mock_m2_cls.return_value
-            mock_m2_instance.create_evaluation_run = AsyncMock(
-                return_value=mock_eval_run
-            )
+            mock_m2_instance.create_evaluation_run = AsyncMock(return_value=mock_eval_run)
             mock_m2_instance.update_evaluation_run = AsyncMock()
 
             mock_eval_instance = mock_eval_cls.return_value
-            mock_eval_instance.run_evaluation = AsyncMock(
-                return_value=mock_eval_response
-            )
+            mock_eval_instance.run_evaluation = AsyncMock(return_value=mock_eval_response)
 
             from core.tasks.pipeline_tasks import _async_pipeline_run_m2
 
             task_self = MagicMock()
-            result = await _async_pipeline_run_m2(
-                task_self, m1_result, pipeline_run_id, m2_config
-            )
+            result = await _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_config)
 
             # result_metadata에 m2_result가 저장되어야 한다
             mock_update_metadata.assert_called_once_with(
@@ -213,6 +209,7 @@ class TestM2ArtifactStorage:
         m2_config = {
             "metric_names": ["context_precision"],
             "agent_endpoint": "http://test",
+            "auto_configure_agent": True,
             "experiment_id": str(uuid4()),
         }
         eval_run_id = str(uuid4())
@@ -253,26 +250,23 @@ class TestM2ArtifactStorage:
             ),
             patch("core.adapters.ragas_adapter.RAGASAdapter"),
             patch("modules.m2.service.M2Service", autospec=True) as mock_m2_cls,
+            patch("modules.m2.evaluator.M2Evaluator", autospec=True) as mock_eval_cls,
             patch(
-                "modules.m2.evaluator.M2Evaluator", autospec=True
-            ) as mock_eval_cls,
+                "core.tasks.pipeline_tasks._configure_test_agent",
+                new_callable=AsyncMock,
+                return_value={"status": "configured", "document_count": 0, "chunk_count": 0},
+            ),
         ):
             mock_m2_instance = mock_m2_cls.return_value
-            mock_m2_instance.create_evaluation_run = AsyncMock(
-                return_value=mock_eval_run
-            )
+            mock_m2_instance.create_evaluation_run = AsyncMock(return_value=mock_eval_run)
             mock_m2_instance.update_evaluation_run = AsyncMock()
 
             mock_eval_instance = mock_eval_cls.return_value
-            mock_eval_instance.run_evaluation = AsyncMock(
-                return_value=mock_eval_response
-            )
+            mock_eval_instance.run_evaluation = AsyncMock(return_value=mock_eval_response)
 
             from core.tasks.pipeline_tasks import _async_pipeline_run_m2
 
-            result = await _async_pipeline_run_m2(
-                MagicMock(), m1_result, pipeline_run_id, m2_config
-            )
+            result = await _async_pipeline_run_m2(MagicMock(), m1_result, pipeline_run_id, m2_config)
 
             assert "evaluation_run_id" in result
             assert "artifact_path" in result

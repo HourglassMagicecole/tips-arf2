@@ -358,13 +358,9 @@ class M3Service:
         valid_node_types = set(PipelineNodeRegistry.get_all_node_types())
         for node in config.nodes:
             if node.node_type not in valid_node_types:
-                validation_warnings.append(
-                    f"알 수 없는 노드 타입: {node.node_type}"
-                )
+                validation_warnings.append(f"알 수 없는 노드 타입: {node.node_type}")
             else:
-                valid_modules = set(
-                    PipelineNodeRegistry.get_available_modules(node.node_type)
-                )
+                valid_modules = set(PipelineNodeRegistry.get_available_modules(node.node_type))
                 for module in node.modules:
                     if module.module_type not in valid_modules:
                         validation_warnings.append(

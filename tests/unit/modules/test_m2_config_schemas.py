@@ -106,10 +106,12 @@ class TestTestConfigYAML:
     def test_missing_agent_endpoint(self):
         """agent_endpoint 누락 시 ValidationError."""
         with pytest.raises(PydanticValidationError):
-            TestConfigYAML.model_validate({
-                "metric_names": ["context_precision"],
-                "name": "Incomplete",
-            })
+            TestConfigYAML.model_validate(
+                {
+                    "metric_names": ["context_precision"],
+                    "name": "Incomplete",
+                }
+            )
 
     def test_empty_metric_names(self, valid_data):
         """metric_names 빈 리스트 시 ValidationError."""
@@ -173,14 +175,16 @@ class TestRequestResponseSchemas:
 
     def test_import_response_with_warnings(self):
         """TestConfigImportResponse warnings 필드."""
-        config = TestConfigYAML.model_validate({
-            "agent_endpoint": {
-                "url": "http://agent:8080",
-                "api_key": "sk-test1234",
-            },
-            "metric_names": ["context_precision"],
-            "name": "Import Test",
-        })
+        config = TestConfigYAML.model_validate(
+            {
+                "agent_endpoint": {
+                    "url": "http://agent:8080",
+                    "api_key": "sk-test1234",
+                },
+                "metric_names": ["context_precision"],
+                "name": "Import Test",
+            }
+        )
         resp = TestConfigImportResponse(
             config=config,
             validation_warnings=["Warning 1"],

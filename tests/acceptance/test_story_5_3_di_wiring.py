@@ -34,18 +34,14 @@ class TestAC7RetryPipelineMethodSignature:
         """[P0] PipelineService에 retry_pipeline 메서드가 존재한다."""
         from modules.pipeline.service import PipelineService
 
-        assert hasattr(PipelineService, "retry_pipeline"), (
-            "PipelineService에 retry_pipeline 메서드가 없다"
-        )
+        assert hasattr(PipelineService, "retry_pipeline"), "PipelineService에 retry_pipeline 메서드가 없다"
 
     def test_retry_pipeline_is_async(self):
         """[P0] retry_pipeline이 async 메서드이다."""
         from modules.pipeline.service import PipelineService
 
         method = PipelineService.retry_pipeline
-        assert inspect.iscoroutinefunction(method), (
-            "retry_pipeline은 async 메서드여야 한다"
-        )
+        assert inspect.iscoroutinefunction(method), "retry_pipeline은 async 메서드여야 한다"
 
     def test_retry_pipeline_accepts_pipeline_run_id(self):
         """[P0] retry_pipeline(pipeline_run_id: UUID, ...) 시그니처."""
@@ -54,9 +50,7 @@ class TestAC7RetryPipelineMethodSignature:
         sig = inspect.signature(PipelineService.retry_pipeline)
         params = list(sig.parameters.keys())
         # self + pipeline_run_id 최소
-        assert "pipeline_run_id" in params, (
-            f"pipeline_run_id 파라미터가 없다: {params}"
-        )
+        assert "pipeline_run_id" in params, f"pipeline_run_id 파라미터가 없다: {params}"
 
     def test_retry_pipeline_accepts_optional_request(self):
         """[P0] retry_pipeline의 request 파라미터가 optional이다."""
@@ -66,9 +60,9 @@ class TestAC7RetryPipelineMethodSignature:
         params = sig.parameters
         # request 파라미터 존재 여부 확인
         if "request" in params:
-            assert params["request"].default is not inspect.Parameter.empty, (
-                "request 파라미터는 optional이어야 한다 (default 필요)"
-            )
+            assert (
+                params["request"].default is not inspect.Parameter.empty
+            ), "request 파라미터는 optional이어야 한다 (default 필요)"
 
 
 # ==============================================================================
@@ -97,9 +91,7 @@ class TestAC7PipelineServiceStorageAdapterDI:
             # __init__에 없다면 retry_pipeline에서 접근 가능한지 확인
             # PipelineService 소스코드에서 storage_adapter 사용 여부 확인
             source = inspect.getsource(PipelineService)
-            assert "storage_adapter" in source, (
-                "PipelineService에 storage_adapter 참조가 전혀 없다"
-            )
+            assert "storage_adapter" in source, "PipelineService에 storage_adapter 참조가 전혀 없다"
 
 
 # ==============================================================================
@@ -123,9 +115,7 @@ class TestAC7BuildRetryChainSignature:
         params = list(sig.parameters.keys())
         expected = ["pipeline_run_id", "retry_stage", "stage_configs", "previous_artifacts"]
         for expected_param in expected:
-            assert expected_param in params, (
-                f"{expected_param} 파라미터가 없다: {params}"
-            )
+            assert expected_param in params, f"{expected_param} 파라미터가 없다: {params}"
 
 
 # ==============================================================================
@@ -203,9 +193,7 @@ class TestAC7ModuleBoundaryAST:
             pytest.skip("modules/pipeline/service.py not found")
         imports = self._get_imports(filepath)
         app_imports = [i for i in imports if i.startswith("app")]
-        assert len(app_imports) == 0, (
-            f"modules/pipeline/service.py가 app을 import한다: {app_imports}"
-        )
+        assert len(app_imports) == 0, f"modules/pipeline/service.py가 app을 import한다: {app_imports}"
 
     def test_pipeline_tasks_does_not_import_app(self):
         """[P0] core/tasks/pipeline_tasks.py가 app/ 패키지를 import하지 않는다."""
@@ -214,9 +202,7 @@ class TestAC7ModuleBoundaryAST:
             pytest.skip("core/tasks/pipeline_tasks.py not found")
         imports = self._get_imports(filepath)
         app_imports = [i for i in imports if i.startswith("app")]
-        assert len(app_imports) == 0, (
-            f"core/tasks/pipeline_tasks.py가 app을 import한다: {app_imports}"
-        )
+        assert len(app_imports) == 0, f"core/tasks/pipeline_tasks.py가 app을 import한다: {app_imports}"
 
     def test_pipeline_service_does_not_import_other_modules(self):
         """[P0] modules/pipeline/service.py가 modules/m1, m2, m3을 직접 import하지 않는다."""
@@ -224,13 +210,8 @@ class TestAC7ModuleBoundaryAST:
         if not filepath.exists():
             pytest.skip("modules/pipeline/service.py not found")
         imports = self._get_imports(filepath)
-        forbidden = [
-            i for i in imports
-            if i.startswith(("modules.m1", "modules.m2", "modules.m3"))
-        ]
-        assert len(forbidden) == 0, (
-            f"modules/pipeline/service.py가 다른 모듈을 직접 import한다: {forbidden}"
-        )
+        forbidden = [i for i in imports if i.startswith(("modules.m1", "modules.m2", "modules.m3"))]
+        assert len(forbidden) == 0, f"modules/pipeline/service.py가 다른 모듈을 직접 import한다: {forbidden}"
 
     def test_pipeline_schemas_importable(self):
         """[P0] 새 스키마가 core.schemas.pipeline에서 import 가능하다."""
@@ -244,9 +225,5 @@ class TestAC7ModuleBoundaryAST:
         """[P0] PipelineRetryRequest, PipelineRetryResponse가 pipeline 스키마 모듈에 정의되어 있다."""
         import core.schemas.pipeline as pipeline_module
 
-        assert hasattr(pipeline_module, "PipelineRetryRequest"), (
-            "PipelineRetryRequest가 core.schemas.pipeline에 없다"
-        )
-        assert hasattr(pipeline_module, "PipelineRetryResponse"), (
-            "PipelineRetryResponse가 core.schemas.pipeline에 없다"
-        )
+        assert hasattr(pipeline_module, "PipelineRetryRequest"), "PipelineRetryRequest가 core.schemas.pipeline에 없다"
+        assert hasattr(pipeline_module, "PipelineRetryResponse"), "PipelineRetryResponse가 core.schemas.pipeline에 없다"

@@ -61,9 +61,7 @@ class TestAC2ProgressResponseTrialInfo:
     """AC-2: PROGRESS 상태에서 current_trial, total_trials, trial_metrics 반환."""
 
     @pytest.mark.asyncio
-    async def test_progress_response_contains_current_trial(
-        self, progress_meta_with_trials
-    ):
+    async def test_progress_response_contains_current_trial(self, progress_meta_with_trials):
         """[P0] Given PROGRESS 상태의 Celery 태스크
         When GET /optimization/task/{task_id}/status 호출하면
         Then 응답 data에 current_trial이 포함된다.
@@ -81,9 +79,7 @@ class TestAC2ProgressResponseTrialInfo:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         assert response.status_code == 200
         body = response.json()
@@ -92,16 +88,13 @@ class TestAC2ProgressResponseTrialInfo:
         # OptimizationProgressResponse 형식에서 current_trial 필드 확인
         # 기존: data["progress"]["current_trial"]
         # 변경 후: data["current_trial"] 또는 data["progress"]["current_trial"]
-        has_current_trial = (
-            "current_trial" in data
-            or (isinstance(data.get("progress"), dict) and "current_trial" in data["progress"])
+        has_current_trial = "current_trial" in data or (
+            isinstance(data.get("progress"), dict) and "current_trial" in data["progress"]
         )
         assert has_current_trial, "응답에 current_trial이 포함되어야 한다"
 
     @pytest.mark.asyncio
-    async def test_progress_response_contains_total_trials(
-        self, progress_meta_with_trials
-    ):
+    async def test_progress_response_contains_total_trials(self, progress_meta_with_trials):
         """[P0] Given PROGRESS 상태의 Celery 태스크
         When GET /optimization/task/{task_id}/status 호출하면
         Then 응답 data에 total_trials이 포함된다.
@@ -119,22 +112,17 @@ class TestAC2ProgressResponseTrialInfo:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
-        has_total_trials = (
-            "total_trials" in data
-            or (isinstance(data.get("progress"), dict) and "total_trials" in data["progress"])
+        has_total_trials = "total_trials" in data or (
+            isinstance(data.get("progress"), dict) and "total_trials" in data["progress"]
         )
         assert has_total_trials, "응답에 total_trials이 포함되어야 한다"
 
     @pytest.mark.asyncio
-    async def test_progress_response_contains_trial_metrics(
-        self, progress_meta_with_trials
-    ):
+    async def test_progress_response_contains_trial_metrics(self, progress_meta_with_trials):
         """[P0] Given PROGRESS 상태에서 trial_metrics가 Celery meta에 있을 때
         When GET /optimization/task/{task_id}/status 호출하면
         Then 응답 data에 trial_metrics가 포함된다.
@@ -152,15 +140,12 @@ class TestAC2ProgressResponseTrialInfo:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
-        has_trial_metrics = (
-            "trial_metrics" in data
-            or (isinstance(data.get("progress"), dict) and "trial_metrics" in data["progress"])
+        has_trial_metrics = "trial_metrics" in data or (
+            isinstance(data.get("progress"), dict) and "trial_metrics" in data["progress"]
         )
         assert has_trial_metrics, "응답에 trial_metrics가 포함되어야 한다"
 
@@ -175,9 +160,7 @@ class TestAC3ResponseSchemaCompatibility:
     """AC-3: 응답이 OptimizationProgressResponse로 역직렬화 가능."""
 
     @pytest.mark.asyncio
-    async def test_progress_response_parseable_as_schema(
-        self, progress_meta_with_trials
-    ):
+    async def test_progress_response_parseable_as_schema(self, progress_meta_with_trials):
         """[P0] Given PROGRESS 상태의 API 응답
         Then 응답 data를 OptimizationProgressResponse.model_validate()로 파싱 가능.
         """
@@ -195,9 +178,7 @@ class TestAC3ResponseSchemaCompatibility:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
@@ -226,9 +207,7 @@ class TestAC3ResponseSchemaCompatibility:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
@@ -261,9 +240,7 @@ class TestAC3ResponseSchemaCompatibility:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
@@ -293,9 +270,7 @@ class TestAC3ResponseSchemaCompatibility:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
@@ -333,9 +308,7 @@ class TestAC2ExistingResponseCompatibility:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
@@ -365,9 +338,7 @@ class TestAC2ExistingResponseCompatibility:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         data = body["data"]
@@ -392,9 +363,7 @@ class TestAC2ExistingResponseCompatibility:
 
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                response = await client.get(
-                    "/api/v1/m3/optimization/task/test-task-id/status"
-                )
+                response = await client.get("/api/v1/m3/optimization/task/test-task-id/status")
 
         body = response.json()
         assert "status" in body

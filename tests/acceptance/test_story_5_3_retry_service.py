@@ -76,9 +76,7 @@ class TestAC2RetryPipelineSuccess:
         return record
 
     @pytest.mark.asyncio
-    async def test_retry_creates_new_pipeline_run_record(
-        self, mock_session, failed_record
-    ):
+    async def test_retry_creates_new_pipeline_run_record(self, mock_session, failed_record):
         """[P0] retry_pipeline()이 새 PipelineRunRecord를 DB에 추가한다."""
         from modules.pipeline.service import PipelineService
 
@@ -88,8 +86,10 @@ class TestAC2RetryPipelineSuccess:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -102,9 +102,7 @@ class TestAC2RetryPipelineSuccess:
         mock_session.commit.assert_called()
 
     @pytest.mark.asyncio
-    async def test_retry_returns_pipeline_retry_response(
-        self, mock_session, failed_record
-    ):
+    async def test_retry_returns_pipeline_retry_response(self, mock_session, failed_record):
         """[P0] retry_pipeline()이 PipelineRetryResponse를 반환한다."""
         from core.schemas.pipeline import PipelineRetryResponse
         from modules.pipeline.service import PipelineService
@@ -115,8 +113,10 @@ class TestAC2RetryPipelineSuccess:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -130,9 +130,7 @@ class TestAC2RetryPipelineSuccess:
         assert result.original_run_id == failed_record.id
 
     @pytest.mark.asyncio
-    async def test_retry_dispatches_celery_chain(
-        self, mock_session, failed_record
-    ):
+    async def test_retry_dispatches_celery_chain(self, mock_session, failed_record):
         """[P0] retry_pipeline()이 Celery chain을 dispatch한다."""
         from modules.pipeline.service import PipelineService
 
@@ -142,8 +140,10 @@ class TestAC2RetryPipelineSuccess:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -154,9 +154,7 @@ class TestAC2RetryPipelineSuccess:
         mock_workflow.apply_async.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_retry_copies_experiment_id_from_original(
-        self, mock_session, failed_record
-    ):
+    async def test_retry_copies_experiment_id_from_original(self, mock_session, failed_record):
         """[P0] 새 record의 experiment_id가 원본과 동일하다 (M-3)."""
         from core.models.pipeline_run import PipelineRunRecord
         from modules.pipeline.service import PipelineService
@@ -167,8 +165,10 @@ class TestAC2RetryPipelineSuccess:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -241,9 +241,7 @@ class TestAC2RetryPipelineErrors:
         assert exc_info.value.error_code == "PIPELINE_NOT_RETRYABLE"
 
     @pytest.mark.asyncio
-    async def test_retry_failed_completed_stage_raises_not_retryable(
-        self, mock_session
-    ):
+    async def test_retry_failed_completed_stage_raises_not_retryable(self, mock_session):
         """[P0] status=failed이지만 current_stage=completed인 경우 NOT_RETRYABLE."""
         from core.models.pipeline_run import PipelineRunRecord
         from modules.pipeline.service import PipelineService
@@ -265,9 +263,7 @@ class TestAC2RetryPipelineErrors:
         assert exc_info.value.error_code == "PIPELINE_NOT_RETRYABLE"
 
     @pytest.mark.asyncio
-    async def test_retry_failed_none_stage_raises_not_retryable(
-        self, mock_session
-    ):
+    async def test_retry_failed_none_stage_raises_not_retryable(self, mock_session):
         """[P0] status=failed, current_stage=None인 경우 NOT_RETRYABLE."""
         from core.models.pipeline_run import PipelineRunRecord
         from modules.pipeline.service import PipelineService
@@ -361,8 +357,10 @@ class TestAC3ArtifactReuse:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -403,8 +401,10 @@ class TestAC3ArtifactReuse:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -440,8 +440,10 @@ class TestAC3ArtifactReuse:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -497,8 +499,10 @@ class TestAC5PartialChainAndProgress:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -536,8 +540,10 @@ class TestAC5PartialChainAndProgress:
 
         service = PipelineService(session=mock_session)
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
@@ -551,9 +557,7 @@ class TestAC5PartialChainAndProgress:
         assert new_record.m2_progress == 100
 
     @pytest.mark.asyncio
-    async def test_config_override_applies_to_retry_stage_onwards(
-        self, mock_session
-    ):
+    async def test_config_override_applies_to_retry_stage_onwards(self, mock_session):
         """[P0] config_override는 재실행 단계 이후만 적용된다 (M-4)."""
         from core.models.pipeline_run import PipelineRunRecord
         from core.schemas.pipeline import PipelineRetryRequest
@@ -588,16 +592,16 @@ class TestAC5PartialChainAndProgress:
             }
         )
 
-        with patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain, \
-             patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error:
+        with (
+            patch("core.tasks.pipeline_tasks.build_retry_chain") as mock_build_chain,
+            patch("core.tasks.pipeline_tasks.pipeline_on_error") as mock_on_error,
+        ):
             mock_workflow = MagicMock()
             mock_build_chain.return_value = mock_workflow
             mock_workflow.apply_async = MagicMock()
             mock_on_error.si = MagicMock()
 
-            await service.retry_pipeline(
-                record.id, request=retry_request
-            )
+            await service.retry_pipeline(record.id, request=retry_request)
 
         # 새 record의 config에서 m2_config가 override된 값인지 확인
         add_call = mock_session.add.call_args

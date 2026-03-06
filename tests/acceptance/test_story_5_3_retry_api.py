@@ -137,11 +137,7 @@ class TestAC2RetryEndpointSuccess:
 
             response = client.post(
                 f"/api/v1/pipeline/{failed_id}/retry",
-                json={
-                    "config_override": {
-                        "m2_config": {"agent_endpoint": "http://new"}
-                    }
-                },
+                json={"config_override": {"m2_config": {"agent_endpoint": "http://new"}}},
             )
 
         assert response.status_code == 200
@@ -172,9 +168,7 @@ class TestAC2RetryEndpointErrors:
                 )
             )
 
-            response = api_client.post(
-                f"/api/v1/pipeline/{uuid4()}/retry"
-            )
+            response = api_client.post(f"/api/v1/pipeline/{uuid4()}/retry")
 
         assert response.status_code in (400, 404, 500)
         body = response.json()
@@ -194,9 +188,7 @@ class TestAC2RetryEndpointErrors:
                 )
             )
 
-            response = api_client.post(
-                f"/api/v1/pipeline/{uuid4()}/retry"
-            )
+            response = api_client.post(f"/api/v1/pipeline/{uuid4()}/retry")
 
         assert response.status_code in (400, 409, 500)
         body = response.json()
@@ -221,9 +213,7 @@ class TestAC2RetryEndpointErrors:
                 )
             )
 
-            response = client.post(
-                f"/api/v1/pipeline/{uuid4()}/retry"
-            )
+            response = client.post(f"/api/v1/pipeline/{uuid4()}/retry")
 
         body = response.json()
         assert "metadata" in body
@@ -243,12 +233,8 @@ class TestAC6FrontendRetryApiClient:
         """[P0] PipelineApiClient 클래스에 retry_pipeline 메서드가 존재한다."""
         from frontend.api_client import PipelineApiClient
 
-        assert hasattr(PipelineApiClient, "retry_pipeline"), (
-            "PipelineApiClient에 retry_pipeline 메서드가 없다"
-        )
-        assert callable(PipelineApiClient.retry_pipeline), (
-            "retry_pipeline이 callable이 아니다"
-        )
+        assert hasattr(PipelineApiClient, "retry_pipeline"), "PipelineApiClient에 retry_pipeline 메서드가 없다"
+        assert callable(PipelineApiClient.retry_pipeline), "retry_pipeline이 callable이 아니다"
 
     def test_pipeline_api_client_retry_accepts_pipeline_run_id(self):
         """[P0] retry_pipeline(pipeline_run_id, config_override=None) 시그니처."""
@@ -260,6 +246,4 @@ class TestAC6FrontendRetryApiClient:
         params = list(sig.parameters.keys())
         # self, pipeline_run_id 최소 2개 파라미터
         assert len(params) >= 2, f"파라미터 수가 부족하다: {params}"
-        assert "pipeline_run_id" in params, (
-            f"pipeline_run_id 파라미터가 없다: {params}"
-        )
+        assert "pipeline_run_id" in params, f"pipeline_run_id 파라미터가 없다: {params}"

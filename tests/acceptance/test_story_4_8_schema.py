@@ -314,9 +314,7 @@ class TestAC3OptimizationProgressResponse:
         with pytest.raises(PydanticValidationError):
             OptimizationProgressResponse.model_validate(data)
 
-    def test_trial_metrics_contains_trial_progress_entries(
-        self, valid_progress_response_data
-    ):
+    def test_trial_metrics_contains_trial_progress_entries(self, valid_progress_response_data):
         """[P0] Given PROGRESS 상태에서 trial_metrics가 포함될 때
         Then trial_metrics 각 항목은 TrialProgressEntry 인스턴스이다.
         """

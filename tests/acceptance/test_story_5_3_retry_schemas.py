@@ -43,9 +43,9 @@ class TestAC4RetryColumnsOnPipelineRunRecord:
 
         col = PipelineRunRecord.__table__.c["retry_from_run_id"]
         fk_targets = [str(fk.target_fullname) for fk in col.foreign_keys]
-        assert "pipeline_runs.id" in fk_targets, (
-            f"retry_from_run_id FK target should be pipeline_runs.id, got {fk_targets}"
-        )
+        assert (
+            "pipeline_runs.id" in fk_targets
+        ), f"retry_from_run_id FK target should be pipeline_runs.id, got {fk_targets}"
 
     def test_retry_from_stage_column_exists(self):
         """[P0] retry_from_stage 컬럼이 존재한다 (String(20), nullable)."""
@@ -71,11 +71,22 @@ class TestAC4RetryColumnsOnPipelineRunRecord:
 
         table = PipelineRunRecord.__table__
         expected_cols = [
-            "id", "experiment_id", "status", "current_stage",
-            "m1_task_id", "m2_task_id", "m3_task_id",
-            "m1_progress", "m2_progress", "m3_progress",
-            "config", "started_at", "completed_at", "error_message",
-            "created_at", "updated_at",
+            "id",
+            "experiment_id",
+            "status",
+            "current_stage",
+            "m1_task_id",
+            "m2_task_id",
+            "m3_task_id",
+            "m1_progress",
+            "m2_progress",
+            "m3_progress",
+            "config",
+            "started_at",
+            "completed_at",
+            "error_message",
+            "created_at",
+            "updated_at",
         ]
         for col_name in expected_cols:
             assert col_name in table.c, f"기존 컬럼 {col_name}이 누락되었다"
@@ -100,9 +111,7 @@ class TestAC4RetryColumnsOnPipelineRunRecord:
         from core.models.pipeline_run import PipelineRunRecord
 
         mapper = PipelineRunRecord.__mapper__
-        assert "original_run" in mapper.relationships, (
-            "original_run relationship이 정의되지 않았다"
-        )
+        assert "original_run" in mapper.relationships, "original_run relationship이 정의되지 않았다"
 
 
 # ==============================================================================

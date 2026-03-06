@@ -1,0 +1,197 @@
+"""RAG 엔진 -- ChromaDB + OpenAI 임베딩 + 검색 + LLM 생성."""
+
+from __future__ import annotations
+
+import chromadb
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from openai import OpenAI
+
+from app.config import settings
+from app.models import ChatResponse
+
+# ChromaDB 컬렉션 이름 (고정)
+COLLECTION_NAME = "test_agent_docs"
+
+
+class RagEngine:
+    """RAG 파이프라인 엔진.
+
+    configure -> 문서 임베딩 -> chat -> 검색 + LLM 생성.
+    """
+
+    def __init__(self) -> None:
+        self._configured: bool = False
+        self._system_prompt: str = ""
+        self._model: str = "gpt-4o-mini"
+        self._embedding_model: str = "text-embedding-3-small"
+        self._document_count: int = 0
+        self._chroma_client: chromadb.ClientAPI = chromadb.Client()
+        self._collection: chromadb.Collection | None = None
+        self._openai: OpenAI = OpenAI(api_key=settings.openai_api_key)
+
+    @property
+    def is_configured(self) -> bool:
+        """Agent가 /configure로 설정되었는지 여부."""
+        return self._configured
+
+    def configure(
+        self,
+        system_prompt: str,
+        documents: list[str],
+        model: str,
+        embedding_model: str,
+        chunk_size: int,
+        chunk_overlap: int,
+    ) -> tuple[int, int]:
+        """Agent를 설정한다. 기존 데이터는 완전 초기화된다.
+
+        Args:
+            system_prompt: 시스템 프롬프트.
+            documents: 원본 문서 텍스트 리스트.
+            model: LLM 모델명.
+            embedding_model: 임베딩 모델명.
+            chunk_size: 청크 크기.
+            chunk_overlap: 청크 오버랩.
+
+        Returns:
+            (document_count, chunk_count) 튜플.
+        """
+        # 1. 기존 컬렉션 삭제 (AC-3 완전 초기화)
+        self.reset()
+
+        # 2. 문서 분할
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+        )
+        chunks: list[str] = []
+        for doc in documents:
+            chunks.extend(splitter.split_text(doc))
+
+        # 3. ChromaDB 컬렉션 생성 + 임베딩 저장
+        self._collection = self._chroma_client.create_collection(
+            name=COLLECTION_NAME,
+        )
+
+        if chunks:
+            embeddings = self._get_embeddings(chunks, embedding_model)
+            self._collection.add(
+                ids=[f"chunk_{i}" for i in range(len(chunks))],
+                documents=chunks,
+                embeddings=embeddings,
+            )
+
+        # 4. 상태 저장
+        self._system_prompt = system_prompt
+        self._model = model
+        self._embedding_model = embedding_model
+        self._document_count = len(documents)
+        self._configured = True
+
+        return (len(documents), len(chunks))
+
+    def chat(self, query: str) -> ChatResponse:
+        """query에 대한 RAG 응답을 생성한다.
+
+        Args:
+            query: 사용자 질의.
+
+        Returns:
+            ChatResponse (answer, retrieved_contexts, model).
+        """
+        if not self._configured or self._collection is None:
+            raise RuntimeError("Agent가 설정되지 않았습니다.")
+
+        # 1. 검색 (빈 컬렉션이면 검색 스킵)
+        doc_count = self._collection.count()
+        if doc_count == 0:
+            retrieved_contexts: list[str] = []
+        else:
+            query_embedding = self._get_embeddings([query], self._embedding_model)[0]
+            results = self._collection.query(
+                query_embeddings=[query_embedding],
+                n_results=min(settings.top_k, doc_count),
+            )
+            retrieved_contexts = results["documents"][0] if results["documents"] else []
+
+        # 2. LLM 생성
+        context_text = "\n\n".join(retrieved_contexts)
+        messages = [
+            {"role": "system", "content": self._system_prompt},
+            {
+                "role": "user",
+                "content": (
+                    f"다음 컨텍스트를 참고하여 질문에 답하세요.\n\n" f"컨텍스트:\n{context_text}\n\n" f"질문: {query}"
+                ),
+            },
+        ]
+
+        response = self._openai.chat.completions.create(
+            model=self._model,
+            messages=messages,
+        )
+        answer = response.choices[0].message.content or ""
+
+        return ChatResponse(
+            answer=answer,
+            retrieved_contexts=retrieved_contexts,
+            model=self._model,
+        )
+
+    def update_system_prompt(self, system_prompt: str) -> dict:
+        """시스템 프롬프트만 변경한다. 문서/임베딩은 유지."""
+        self._system_prompt = system_prompt
+        # 컬렉션이 없으면 빈 컬렉션 생성 (chat 호출 가능하도록)
+        if self._collection is None:
+            import contextlib
+
+            with contextlib.suppress(Exception):
+                self._chroma_client.delete_collection(name=COLLECTION_NAME)
+            self._collection = self._chroma_client.create_collection(name=COLLECTION_NAME)
+        self._configured = True
+        return self.get_status()
+
+    def get_status(self) -> dict:
+        """현재 Agent 설정 상태를 반환한다."""
+        chunk_count = 0
+        if self._collection is not None:
+            chunk_count = self._collection.count()
+
+        return {
+            "configured": self._configured,
+            "system_prompt": self._system_prompt,
+            "model": self._model,
+            "embedding_model": self._embedding_model,
+            "document_count": self._document_count,
+            "chunk_count": chunk_count,
+            "top_k": settings.top_k,
+        }
+
+    def reset(self) -> None:
+        """ChromaDB 컬렉션 삭제 + 상태 초기화."""
+        import contextlib
+
+        with contextlib.suppress(Exception):
+            self._chroma_client.delete_collection(name=COLLECTION_NAME)
+        self._collection = None
+        self._configured = False
+        self._system_prompt = ""
+        self._model = "gpt-4o-mini"
+        self._embedding_model = "text-embedding-3-small"
+        self._document_count = 0
+
+    def _get_embeddings(self, texts: list[str], model: str) -> list[list[float]]:
+        """OpenAI 임베딩 API로 벡터를 생성한다.
+
+        Args:
+            texts: 임베딩할 텍스트 리스트.
+            model: 임베딩 모델명.
+
+        Returns:
+            벡터 리스트 (list[list[float]]).
+        """
+        response = self._openai.embeddings.create(
+            input=texts,
+            model=model,
+        )
+        return [item.embedding for item in response.data]

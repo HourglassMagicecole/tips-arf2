@@ -137,9 +137,13 @@ async def _async_pipeline_run_m1(task_self, pipeline_run_id, m1_config):
                 items=batch_items,
             )
 
+            # m1_config.items에서 seed_data_path 추출 (M2 Agent /configure에 필요)
+            seed_data_paths = [item.seed_data_path for item in batch_items if item.seed_data_path]
+
             result = {
                 "suite_id": str(batch_result.suite_id),
                 "artifact_path": batch_result.artifact_path,
+                "seed_data_paths": seed_data_paths,
             }
 
         # 상태: m1 완료
@@ -264,6 +268,18 @@ async def _async_pipeline_run_m2(task_self, m1_result, pipeline_run_id, m2_confi
         metric_names = m2_config.get("metric_names", ["context_precision", "answer_relevancy"])
         agent_endpoint = m2_config.get("agent_endpoint", "")
         experiment_id = m2_config.get("experiment_id", pipeline_run_id)
+
+        # --- Agent /configure 호출 (AC-6) ---
+        # auto_configure_agent 플래그가 True일 때만 /configure 호출.
+        # 일반 Agent 엔드포인트(사용자 직접 설정)에는 호출하지 않음.
+        auto_configure = m2_config.get("auto_configure_agent", False)
+        if agent_endpoint and auto_configure:
+            await _configure_test_agent(
+                agent_endpoint=agent_endpoint,
+                m1_result=m1_result,
+                m2_config=m2_config,
+                pipeline_run_id=pipeline_run_id,
+            )
 
         ragas_adapter = RAGASAdapter(storage_adapter=deps["storage_adapter"])
 
@@ -681,3 +697,95 @@ def build_retry_chain(
         )
 
 
+# ==============================================================================
+# _configure_test_agent: M2 실행 전 Agent /configure 호출 (AC-6)
+# ==============================================================================
+
+
+async def _configure_test_agent(
+    agent_endpoint: str,
+    m1_result: dict,
+    m2_config: dict,
+    pipeline_run_id: str,
+) -> dict:
+    """M2 실행 전 test-agent /configure API를 호출하여 Agent를 설정한다.
+
+    M1이 생성한 시드 문서의 S3 경로 + 시스템 프롬프트를 전달한다.
+
+    Args:
+        agent_endpoint: Agent 베이스 URL (예: "http://test-agent:8100").
+        m1_result: M1 실행 결과 dict (seed_data_paths 포함).
+        m2_config: M2 설정 dict (system_prompt, model 등).
+        pipeline_run_id: 파이프라인 실행 ID (로깅용).
+
+    Returns:
+        Agent /configure 응답 dict.
+
+    Raises:
+        PipelineError: Agent /configure 호출 실패 시.
+    """
+    import httpx
+
+    # M1 결과에서 시드 문서 S3 경로 직접 추출 (m1_config.items의 seed_data_path)
+    seed_data_paths = m1_result.get("seed_data_paths", [])
+
+    # m2_config에서 Agent 설정 파라미터 추출
+    system_prompt = m2_config.get(
+        "system_prompt",
+        "당신은 도움이 되는 AI 어시스턴트입니다. 주어진 컨텍스트를 기반으로 정확하게 답변하세요.",
+    )
+    model = m2_config.get("agent_model", "gpt-4o-mini")
+    embedding_model = m2_config.get("agent_embedding_model", "text-embedding-3-small")
+    chunk_size = m2_config.get("agent_chunk_size", 500)
+    chunk_overlap = m2_config.get("agent_chunk_overlap", 50)
+
+    configure_url = f"{agent_endpoint.rstrip('/')}/configure"
+    configure_payload = {
+        "system_prompt": system_prompt,
+        "s3_document_paths": seed_data_paths,
+        "model": model,
+        "embedding_model": embedding_model,
+        "chunk_size": chunk_size,
+        "chunk_overlap": chunk_overlap,
+    }
+
+    logger.info(
+        "pipeline_m2_configuring_agent",
+        pipeline_run_id=pipeline_run_id,
+        agent_endpoint=agent_endpoint,
+        seed_data_paths=seed_data_paths,
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(configure_url, json=configure_payload)
+            response.raise_for_status()
+            result = response.json()
+
+        logger.info(
+            "pipeline_m2_agent_configured",
+            pipeline_run_id=pipeline_run_id,
+            document_count=result.get("document_count"),
+            chunk_count=result.get("chunk_count"),
+        )
+        return result
+
+    except httpx.HTTPStatusError as e:
+        raise PipelineError(
+            message=f"Agent /configure 호출 실패 (HTTP {e.response.status_code}): {e.response.text}",
+            error_code="PIPELINE_AGENT_CONFIGURE_FAILED",
+            details={
+                "agent_endpoint": agent_endpoint,
+                "status_code": e.response.status_code,
+                "response_body": e.response.text,
+            },
+        ) from e
+    except httpx.RequestError as e:
+        raise PipelineError(
+            message=f"Agent /configure 연결 실패: {e}",
+            error_code="PIPELINE_AGENT_CONFIGURE_CONNECTION_ERROR",
+            details={
+                "agent_endpoint": agent_endpoint,
+                "original_error": str(e),
+            },
+        ) from e

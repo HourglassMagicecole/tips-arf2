@@ -518,9 +518,7 @@ class TestCreateQAData:
         assert qa_config_minimal.parse_config_path is None
         assert qa_config_minimal.chunk_config_path is None
 
-    def test_read_documents_and_upload(
-        self, autorag_adapter, mock_storage_adapter, tmp_path
-    ) -> None:
+    def test_read_documents_and_upload(self, autorag_adapter, mock_storage_adapter, tmp_path) -> None:
         """문서를 읽고 QA를 생성하여 S3에 업로드한다."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("AI 에이전트 신뢰성 평가 가이드입니다.")
@@ -550,9 +548,7 @@ class TestCreateQAData:
             autorag_adapter.create_qa_data(qa_config)
         assert exc_info.value.error_code == "NO_DOCUMENTS_FOUND"
 
-    def test_qa_generation_failure_raises_error(
-        self, autorag_adapter, tmp_path
-    ) -> None:
+    def test_qa_generation_failure_raises_error(self, autorag_adapter, tmp_path) -> None:
         """QA 생성이 빈 결과 → DataGenerationError."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("테스트 문서 내용입니다.")
@@ -568,9 +564,7 @@ class TestCreateQAData:
                 autorag_adapter.create_qa_data(qa_config_local)
             assert exc_info.value.error_code == "QA_GENERATION_EMPTY"
 
-    def test_general_exception_raises_data_generation_error(
-        self, autorag_adapter, tmp_path
-    ) -> None:
+    def test_general_exception_raises_data_generation_error(self, autorag_adapter, tmp_path) -> None:
         """일반 예외 → DataGenerationError (QA_CREATION)."""
         test_file = tmp_path / "doc.txt"
         test_file.write_text("테스트 문서.")
@@ -581,16 +575,12 @@ class TestCreateQAData:
             llm_config={"api_key": "k"},
         )
 
-        with patch.object(
-            autorag_adapter, "_read_documents", side_effect=OSError("disk error")
-        ):
+        with patch.object(autorag_adapter, "_read_documents", side_effect=OSError("disk error")):
             with pytest.raises(DataGenerationError) as exc_info:
                 autorag_adapter.create_qa_data(qa_config_local)
             assert "QA_CREATION" in exc_info.value.error_code
 
-    def test_pipeline_order(
-        self, autorag_adapter, mock_storage_adapter, tmp_path
-    ) -> None:
+    def test_pipeline_order(self, autorag_adapter, mock_storage_adapter, tmp_path) -> None:
         """파이프라인 순서: 읽기 → 청킹 → QA 생성."""
         call_order = []
         original_read = autorag_adapter._read_documents

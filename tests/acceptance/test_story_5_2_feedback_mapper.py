@@ -125,9 +125,7 @@ class TestAC1WeakPointMapping:
                 description="test",
             )
         ]
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base_num_questions)
         assert len(result) >= 1
         assert result[0].domain == "retrieval"
 
@@ -148,9 +146,7 @@ class TestAC1WeakPointMapping:
                 description="test",
             )
         ]
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base_num_questions)
         assert len(result) >= 1
         assert result[0].domain == "generation"
 
@@ -171,9 +167,7 @@ class TestAC1WeakPointMapping:
                 description="test desc",
             )
         ]
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base_num_questions)
         assert "context_precision" in result[0].domain_description
 
     def test_priority_high_doubles_num_questions(
@@ -194,9 +188,7 @@ class TestAC1WeakPointMapping:
             )
         ]
         # high priority WeakPoint (current_score가 매우 낮은 경우)
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base)
         # priority 판단은 구현 내부 로직에 따라 다를 수 있으나,
         # 명시적으로 priority가 high인 경우 2배
         assert len(result) >= 1
@@ -220,9 +212,7 @@ class TestAC1WeakPointMapping:
                 description="medium priority",
             )
         ]
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base)
         assert len(result) >= 1
         assert result[0].num_questions == base
 
@@ -243,9 +233,7 @@ class TestAC1WeakPointMapping:
                 description="low priority",
             )
         ]
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base)
         assert len(result) >= 1
         expected = max(int(base * 0.5), 5)
         assert result[0].num_questions == expected
@@ -267,9 +255,7 @@ class TestAC1WeakPointMapping:
                 description="low priority small base",
             )
         ]
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base)
         assert len(result) >= 1
         assert result[0].num_questions == 5
 
@@ -281,9 +267,7 @@ class TestAC1WeakPointMapping:
         base_num_questions: int,
     ):
         """빈 weak_points → 빈 리스트 반환."""
-        result = mapper.map_weak_points(
-            [], base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points([], base_template_id, base_seed_data_path, base_num_questions)
         assert result == []
 
     def test_result_has_correct_template_id(
@@ -295,9 +279,7 @@ class TestAC1WeakPointMapping:
         sample_weak_points: list[WeakPoint],
     ):
         """매핑 결과의 template_id가 전달된 값과 일치."""
-        result = mapper.map_weak_points(
-            sample_weak_points, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points(sample_weak_points, base_template_id, base_seed_data_path, base_num_questions)
         for req in result:
             assert req.template_id == base_template_id
 
@@ -310,9 +292,7 @@ class TestAC1WeakPointMapping:
         sample_weak_points: list[WeakPoint],
     ):
         """매핑 결과의 seed_data_path가 전달된 값과 일치."""
-        result = mapper.map_weak_points(
-            sample_weak_points, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points(sample_weak_points, base_template_id, base_seed_data_path, base_num_questions)
         for req in result:
             assert req.seed_data_path == base_seed_data_path
 
@@ -325,9 +305,7 @@ class TestAC1WeakPointMapping:
         sample_weak_points: list[WeakPoint],
     ):
         """WeakPoint 매핑 결과의 test_type은 TESTING."""
-        result = mapper.map_weak_points(
-            sample_weak_points, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points(sample_weak_points, base_template_id, base_seed_data_path, base_num_questions)
         for req in result:
             assert req.test_type == TestType.TESTING
 
@@ -348,9 +326,7 @@ class TestAC1WeakPointMapping:
                 description="test",
             )
         ]
-        result = mapper.map_weak_points(
-            weak_points, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_weak_points(weak_points, base_template_id, base_seed_data_path, base_num_questions)
         assert len(result) >= 1
         # domain_description에 area와 metric 정보가 모두 포함
         desc = result[0].domain_description
@@ -382,9 +358,7 @@ class TestAC2SuggestedTestCaseMapping:
                 priority="medium",
             )
         ]
-        result = mapper.map_suggestions(
-            suggestions, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base_num_questions)
         assert len(result) >= 1
         assert result[0].test_type == TestType.TESTING
 
@@ -404,9 +378,7 @@ class TestAC2SuggestedTestCaseMapping:
                 priority="medium",
             )
         ]
-        result = mapper.map_suggestions(
-            suggestions, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base_num_questions)
         assert len(result) >= 1
         assert result[0].test_type == TestType.TESTING
 
@@ -426,9 +398,7 @@ class TestAC2SuggestedTestCaseMapping:
                 priority="medium",
             )
         ]
-        result = mapper.map_suggestions(
-            suggestions, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base_num_questions)
         assert result[0].domain == "retrieval"
 
     def test_description_maps_to_domain_description(
@@ -448,9 +418,7 @@ class TestAC2SuggestedTestCaseMapping:
                 priority="medium",
             )
         ]
-        result = mapper.map_suggestions(
-            suggestions, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base_num_questions)
         assert desc_text in result[0].domain_description
 
     def test_suggestion_priority_high(
@@ -469,9 +437,7 @@ class TestAC2SuggestedTestCaseMapping:
                 priority="high",
             )
         ]
-        result = mapper.map_suggestions(
-            suggestions, base_template_id, base_seed_data_path, base
-        )
+        result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base)
         assert result[0].num_questions == base * 2
 
     def test_suggestion_priority_medium(
@@ -490,9 +456,7 @@ class TestAC2SuggestedTestCaseMapping:
                 priority="medium",
             )
         ]
-        result = mapper.map_suggestions(
-            suggestions, base_template_id, base_seed_data_path, base
-        )
+        result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base)
         assert result[0].num_questions == base
 
     def test_suggestion_priority_low(
@@ -511,9 +475,7 @@ class TestAC2SuggestedTestCaseMapping:
                 priority="low",
             )
         ]
-        result = mapper.map_suggestions(
-            suggestions, base_template_id, base_seed_data_path, base
-        )
+        result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base)
         assert result[0].num_questions == max(int(base * 0.5), 5)
 
     def test_empty_suggestions_returns_empty(
@@ -524,9 +486,7 @@ class TestAC2SuggestedTestCaseMapping:
         base_num_questions: int,
     ):
         """빈 suggested_testcases → 빈 리스트 반환."""
-        result = mapper.map_suggestions(
-            [], base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_suggestions([], base_template_id, base_seed_data_path, base_num_questions)
         assert result == []
 
     def test_result_template_and_seed_path(
@@ -538,9 +498,7 @@ class TestAC2SuggestedTestCaseMapping:
         sample_suggestions: list[SuggestedTestCase],
     ):
         """매핑 결과의 template_id와 seed_data_path가 전달값과 일치."""
-        result = mapper.map_suggestions(
-            sample_suggestions, base_template_id, base_seed_data_path, base_num_questions
-        )
+        result = mapper.map_suggestions(sample_suggestions, base_template_id, base_seed_data_path, base_num_questions)
         for req in result:
             assert req.template_id == base_template_id
             assert req.seed_data_path == base_seed_data_path
@@ -633,9 +591,7 @@ class TestAC1AC2MapAll:
         # 같은 area가 합산/중복 제거되었는지 검증
         retrieval_reqs = [r for r in result if r.domain == "retrieval"]
         # 중복 area는 하나로 합산되므로 1개 이하
-        assert len(retrieval_reqs) <= 1 or all(
-            r.domain == "retrieval" for r in retrieval_reqs
-        )
+        assert len(retrieval_reqs) <= 1 or all(r.domain == "retrieval" for r in retrieval_reqs)
 
     def test_map_all_no_duplicate_across_wp_and_suggestion(
         self,

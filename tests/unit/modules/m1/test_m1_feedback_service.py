@@ -95,7 +95,9 @@ def feedback_request():
             WeakPoint(area="retrieval", metric_name="ctx_prec", current_score=0.45, target_score=0.7, description="t"),
         ],
         suggested_testcases=[
-            SuggestedTestCase(test_type="generation_optimization", focus_area="generation", description="t", priority="medium"),
+            SuggestedTestCase(
+                test_type="generation_optimization", focus_area="generation", description="t", priority="medium"
+            ),
         ],
         experiment_id=uuid4(),
         template_id=uuid4(),
@@ -231,6 +233,7 @@ class TestGenerateFromFeedbackErrors:
     async def test_db_failure_raises(self, service, feedback_request, mock_session):
         """DB commit 실패 → DataGenerationError."""
         from sqlalchemy.exc import SQLAlchemyError
+
         service.generate_test_cases = AsyncMock(return_value=_make_gen_response())
         mock_session.commit = AsyncMock(side_effect=SQLAlchemyError("DB fail"))
         with pytest.raises(DataGenerationError):

@@ -9,7 +9,7 @@ Internal: MetricScores, TestCase, EvaluationResponse 실제 객체.
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, create_autospec
+from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 from uuid import uuid4
 
 import pytest
@@ -681,3 +681,237 @@ class TestRunEvaluationCustomMetrics:
 
         expected_f1 = 2 * 0.8 * 0.6 / (0.8 + 0.6)
         assert result.metric_scores.context_f1 == pytest.approx(expected_f1, abs=0.01)
+
+
+# ==============================================================================
+# evaluate_single_case
+# ==============================================================================
+
+
+class TestEvaluateSingleCase:
+    """evaluate_single_case() 테스트."""
+
+    @pytest.mark.asyncio
+    async def test_single_case_success(self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock) -> None:
+        """단건 평가 성공 — 첫 번째 TestCase."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85, context_recall=0.9),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"):
+            result = await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision", "context_recall"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        assert result.case_index == 0
+        assert result.testcase_id == str(sample_test_suite.test_cases[0].id)
+        assert result.query == sample_test_suite.test_cases[0].input.query
+        assert result.actual_response == "mocked agent response"
+        assert result.expected_response == sample_test_suite.test_cases[0].expected_output.response
+        assert result.metrics["context_precision"] == pytest.approx(0.85)
+        assert result.metrics["context_recall"] == pytest.approx(0.9)
+        assert result.pass_status is True
+        assert result.system_time_ms >= 0
+        assert result.llm_time_ms >= 0
+
+    @pytest.mark.asyncio
+    async def test_single_case_index_out_of_range(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
+        """case_index 범위 초과 -> EvaluationError(CASE_INDEX_OUT_OF_RANGE)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=999,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+        assert exc_info.value.error_code == "CASE_INDEX_OUT_OF_RANGE"
+
+    @pytest.mark.asyncio
+    async def test_single_case_suite_cached(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """같은 suite_id로 두 번 호출 시 S3 다운로드는 1회만."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"):
+            await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+            await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=1,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        # S3 download는 1회만 (캐시 활용)
+        assert storage.download.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_single_case_fail_status(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """메트릭 점수 < 0.5 -> pass_status=False."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.3),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"):
+            result = await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        assert result.pass_status is False
+
+    @pytest.mark.asyncio
+    async def test_single_case_ragas_failure(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
+        """RAGAS DataGenerationError -> EvaluationError(EVALUATION_FAILED)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.side_effect = DataGenerationError(
+            message="RAGAS error",
+            error_code="RAGAS_EVALUATION_FAILED",
+        )
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        with (
+            patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"),
+            pytest.raises(EvaluationError) as exc_info,
+        ):
+            await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+        assert exc_info.value.error_code == "EVALUATION_FAILED"
+
+    @pytest.mark.asyncio
+    async def test_single_case_agent_call_failure(self, mock_deps, sample_test_suite, mock_suite_record) -> None:
+        """Agent 호출 실패 -> EvaluationError(AGENT_CALL_FAILED)."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        with (
+            patch.object(
+                M2Evaluator,
+                "_call_agent",
+                new_callable=AsyncMock,
+                side_effect=EvaluationError(
+                    message="Agent 호출 실패: Connection refused",
+                    error_code="AGENT_CALL_FAILED",
+                    details={"agent_url": "http://test-agent:8100/chat"},
+                ),
+            ),
+            pytest.raises(EvaluationError) as exc_info,
+        ):
+            await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+        assert exc_info.value.error_code == "AGENT_CALL_FAILED"
+
+    @pytest.mark.asyncio
+    async def test_single_case_agent_response_passed_to_ragas(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """Agent 응답이 RAGAS에 actual_responses로 전달되는지 검증."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.75),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        agent_response = "실제 에이전트 응답입니다"
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value=agent_response):
+            await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        # RAGAS run_evaluation에 actual_responses가 전달되었는지 확인
+        ragas.run_evaluation.assert_called_once()
+        call_args = ragas.run_evaluation.call_args
+        # positional args: (cases, metrics, actual_responses)
+        assert call_args[0][2] == [agent_response]

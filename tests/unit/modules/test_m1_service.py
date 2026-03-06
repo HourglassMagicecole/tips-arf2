@@ -34,6 +34,7 @@ from modules.m1.schemas import (
     BatchResultResponse,
     GenerationRequest,
     GenerationResponse,
+    TransferTestCasesRequest,
 )
 from modules.m1.service import M1Service
 
@@ -1081,3 +1082,342 @@ class TestTransferToM2Compensation:
 
         # 정상 흐름에서는 delete 호출 없어야 함
         mock_storage_adapter.delete.assert_not_called()
+
+
+# ==============================================================================
+# _compose_system_prompt 테스트 (hotfix_m1-system-prompt AC-1)
+# ==============================================================================
+
+
+class TestComposeSystemPrompt:
+    """_compose_system_prompt() 조합 로직 검증."""
+
+    def test_normal_composition(self, m1_service, sample_template) -> None:
+        """domain + description + language='ko' → 정상 조합."""
+        from modules.m1.schemas import TemplateResponse
+
+        template = TemplateResponse.model_validate(sample_template, from_attributes=True)
+        request = GenerationRequest(
+            template_id=sample_template.id,
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            domain="의료",
+            domain_description="환자 진료 기록 기반 Q&A 시스템",
+            language="ko",
+        )
+        result = m1_service._compose_system_prompt(request, template)
+        assert "의료 분야의 역량진단 AI 어시스턴트" in result
+        assert "환자 진료 기록 기반 Q&A 시스템." in result
+        assert "주어진 문서를 기반으로 정확하게 답변하세요." in result
+        assert "한국어로 응답합니다." in result
+
+    def test_domain_none_uses_default(self, m1_service, sample_template) -> None:
+        """domain=None → '일반' 대체."""
+        from modules.m1.schemas import TemplateResponse
+
+        template = TemplateResponse.model_validate(sample_template, from_attributes=True)
+        request = GenerationRequest(
+            template_id=sample_template.id,
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            language="ko",
+        )
+        result = m1_service._compose_system_prompt(request, template)
+        assert "일반 분야의 역량진단 AI 어시스턴트" in result
+
+    def test_domain_description_none_omits_phrase(self, m1_service, sample_template) -> None:
+        """domain_description=None → 해당 문구 생략."""
+        from modules.m1.schemas import TemplateResponse
+
+        template = TemplateResponse.model_validate(sample_template, from_attributes=True)
+        request = GenerationRequest(
+            template_id=sample_template.id,
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            domain="금융",
+            language="ko",
+        )
+        result = m1_service._compose_system_prompt(request, template)
+        # domain_description 없으므로 두 번째 문장이 생략됨
+        assert "금융 분야의 역량진단 AI 어시스턴트입니다." in result
+        assert "주어진 문서를 기반으로 정확하게 답변하세요." in result
+        # "." 다음에 바로 "주어진"이 와야 함 (description 생략 확인)
+        parts = result.split(". ")
+        # 첫 문장: "당신은 금융 분야의..."
+        # 두 번째: "주어진 문서를..."
+        # 세 번째: "한국어로 응답합니다."
+        assert len(parts) == 3
+
+    def test_language_en_maps_to_english(self, m1_service, sample_template) -> None:
+        """language='en' → '영어' 매핑."""
+        from modules.m1.schemas import TemplateResponse
+
+        template = TemplateResponse.model_validate(sample_template, from_attributes=True)
+        request = GenerationRequest(
+            template_id=sample_template.id,
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            domain="기술",
+            language="en",
+        )
+        result = m1_service._compose_system_prompt(request, template)
+        assert "영어로 응답합니다." in result
+
+    def test_language_unknown_passthrough(self, m1_service, sample_template) -> None:
+        """알 수 없는 language → 원본 그대로 사용."""
+        from modules.m1.schemas import TemplateResponse
+
+        template = TemplateResponse.model_validate(sample_template, from_attributes=True)
+        request = GenerationRequest(
+            template_id=sample_template.id,
+            test_type=TestType.TESTING,
+            num_questions=10,
+            seed_data_path="datasets/test/seed.txt",
+            domain="기술",
+            language="ja",
+        )
+        result = m1_service._compose_system_prompt(request, template)
+        assert "ja로 응답합니다." in result
+
+
+# ==============================================================================
+# generate_test_cases system_prompt 포함 테스트 (hotfix AC-1)
+# ==============================================================================
+
+
+class TestGenerateTestCasesSystemPrompt:
+    """generate_test_cases() 반환 시 system_prompt 포함 확인."""
+
+    @pytest.mark.asyncio
+    async def test_response_contains_system_prompt(
+        self, m1_service, mock_db_session, sample_template, sample_request
+    ) -> None:
+        """GenerationResponse에 system_prompt가 포함된다."""
+        mock_db_session.get.return_value = sample_template
+        result = await m1_service.generate_test_cases(sample_request)
+        assert result.system_prompt is not None
+        assert "코딩교육 분야의 역량진단 AI 어시스턴트" in result.system_prompt
+
+
+# ==============================================================================
+# transfer_to_m2 system_prompt 저장 테스트 (hotfix AC-2)
+# ==============================================================================
+
+
+class TestTransferToM2SystemPrompt:
+    """transfer_to_m2() 호출 시 system_prompt DB 저장 확인."""
+
+    @pytest.fixture
+    def passed_tc(self):
+        """PASSED 상태 TestCase."""
+        from core.schemas.test_case import ValidationStatus
+
+        return TestCase(
+            input=TestCaseInput(query="PASSED 테스트", context=["컨텍스트"]),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
+            test_type=TestType.TESTING,
+            validation_status=ValidationStatus.PASSED,
+        )
+
+    @pytest.mark.asyncio
+    async def test_system_prompt_saved_to_db(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """system_prompt가 TransferTestCasesRequest에 있으면 TestSuiteRecord에 저장된다."""
+        from core.models.test_suite import TestSuiteRecord
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="시스템 프롬프트 테스트",
+            test_cases=[passed_tc],
+            system_prompt="당신은 의료 분야의 AI 어시스턴트입니다.",
+        )
+        await m1_service.transfer_to_m2(request)
+
+        record = mock_db_session.add.call_args[0][0]
+        assert isinstance(record, TestSuiteRecord)
+        assert record.system_prompt == "당신은 의료 분야의 AI 어시스턴트입니다."
+
+    @pytest.mark.asyncio
+    async def test_system_prompt_none_saved_to_db(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """system_prompt=None이면 TestSuiteRecord.system_prompt가 None이다."""
+        from core.models.test_suite import TestSuiteRecord
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="프롬프트 없음 테스트",
+            test_cases=[passed_tc],
+        )
+        await m1_service.transfer_to_m2(request)
+
+        record = mock_db_session.add.call_args[0][0]
+        assert isinstance(record, TestSuiteRecord)
+        assert record.system_prompt is None
+
+
+# ==============================================================================
+# process_batch system_prompt 저장 테스트 (hotfix AC-5)
+# ==============================================================================
+
+
+class TestProcessBatchSystemPrompt:
+    """process_batch() 호출 시 마지막 system_prompt가 TestSuiteRecord에 저장된다."""
+
+    @pytest.mark.asyncio
+    async def test_last_system_prompt_saved(
+        self, m1_service, mock_db_session, mock_autorag_adapter, sample_template
+    ) -> None:
+        """배치 실행 후 마지막 항목의 system_prompt가 DB에 저장된다."""
+        from core.models.test_suite import TestSuiteRecord
+
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path="datasets/seed0.txt",
+                domain="교육",
+                language="ko",
+            ),
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path="datasets/seed1.txt",
+                domain="금융",
+                language="en",
+            ),
+        ]
+        await m1_service.process_batch(uuid4(), "batch_prompt", items)
+
+        # DB에 저장된 record 확인
+        record = mock_db_session.add.call_args[0][0]
+        assert isinstance(record, TestSuiteRecord)
+        # 마지막 item의 system_prompt
+        assert record.system_prompt is not None
+        assert "금융 분야의 역량진단 AI 어시스턴트" in record.system_prompt
+        assert "영어로 응답합니다." in record.system_prompt
+
+
+# ==============================================================================
+# transfer_to_m2 source_document_path 저장 테스트 (hotfix_rag-document-path AC-3)
+# ==============================================================================
+
+
+class TestTransferToM2SourceDocumentPath:
+    """transfer_to_m2() 호출 시 source_document_path DB 저장 확인."""
+
+    @pytest.fixture
+    def passed_tc(self):
+        """PASSED 상태 TestCase."""
+        from core.schemas.test_case import ValidationStatus
+
+        return TestCase(
+            input=TestCaseInput(query="PASSED 테스트", context=["컨텍스트"]),
+            expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
+            test_type=TestType.TESTING,
+            validation_status=ValidationStatus.PASSED,
+        )
+
+    @pytest.mark.asyncio
+    async def test_source_document_path_saved_to_db(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """source_document_path가 TransferTestCasesRequest에 있으면 TestSuiteRecord에 저장된다."""
+        from core.models.test_suite import TestSuiteRecord
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="문서경로 테스트",
+            test_cases=[passed_tc],
+            source_document_path="datasets/exp1/corpus.parquet",
+        )
+        await m1_service.transfer_to_m2(request)
+
+        record = mock_db_session.add.call_args[0][0]
+        assert isinstance(record, TestSuiteRecord)
+        assert record.source_document_path == "datasets/exp1/corpus.parquet"
+
+    @pytest.mark.asyncio
+    async def test_source_document_path_none_saved_to_db(
+        self, m1_service, mock_db_session, mock_storage_adapter, passed_tc
+    ) -> None:
+        """source_document_path=None이면 TestSuiteRecord.source_document_path가 None이다."""
+        from core.models.test_suite import TestSuiteRecord
+
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        request = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="문서경로 없음 테스트",
+            test_cases=[passed_tc],
+        )
+        await m1_service.transfer_to_m2(request)
+
+        record = mock_db_session.add.call_args[0][0]
+        assert isinstance(record, TestSuiteRecord)
+        assert record.source_document_path is None
+
+
+# ==============================================================================
+# process_batch source_document_path 저장 테스트 (hotfix_rag-document-path AC-3)
+# ==============================================================================
+
+
+class TestProcessBatchSourceDocumentPath:
+    """process_batch() 호출 시 마지막 item의 seed_data_path가 source_document_path로 저장된다."""
+
+    @pytest.mark.asyncio
+    async def test_last_seed_data_path_saved(
+        self, m1_service, mock_db_session, mock_autorag_adapter, sample_template
+    ) -> None:
+        """배치 실행 후 마지막 성공 item의 seed_data_path가 DB에 저장된다."""
+        from core.models.test_suite import TestSuiteRecord
+
+        mock_db_session.get.return_value = sample_template
+        mock_db_session.add = MagicMock()
+        mock_db_session.commit = AsyncMock()
+
+        items = [
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path="datasets/seed_first.txt",
+                domain="교육",
+                language="ko",
+            ),
+            BatchItemRequest(
+                template_id=sample_template.id,
+                test_type=TestType.TESTING,
+                num_questions=5,
+                seed_data_path="datasets/seed_last.txt",
+                domain="금융",
+                language="en",
+            ),
+        ]
+        await m1_service.process_batch(uuid4(), "batch_doc_path", items)
+
+        record = mock_db_session.add.call_args[0][0]
+        assert isinstance(record, TestSuiteRecord)
+        assert record.source_document_path == "datasets/seed_last.txt"

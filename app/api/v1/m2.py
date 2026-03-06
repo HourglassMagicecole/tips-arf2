@@ -64,7 +64,10 @@ from modules.m2.schemas import (
     PrioritizeResponse,
     RedTeamRequest,
     RedTeamResponse,
+    SingleCaseEvaluationRequest,
+    SingleCaseEvaluationResponse,
     TaskStatusResponse,
+    TestCaseItem,
     TestConfigExportRequest,
     TestConfigImportRequest,
     TestConfigYAML,
@@ -107,6 +110,8 @@ async def list_suites(
             name=r.name,
             total_cases=r.total_cases,
             created_at=r.created_at,
+            system_prompt=r.system_prompt,
+            source_document_path=r.source_document_path,
         )
         for r in records
     ]
@@ -146,6 +151,41 @@ async def get_suite(
             total_cases=len(test_suite.test_cases),
             artifact_path=record.artifact_path if record else "",
         ),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/suites/{suite_id}/cases")
+async def get_suite_cases(
+    suite_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[list[TestCaseItem]]:
+    """TestSuite의 TestCase 목록을 반환한다.
+
+    전문가 평가 등에서 개별 케이스의 질문/기대응답을 조회할 때 사용한다.
+
+    Args:
+        suite_id: TestSuite UUID.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[list[TestCaseItem]].
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    test_suite = await service.load_test_suite(suite_id)
+    items = [
+        TestCaseItem(
+            id=str(tc.id),
+            query=tc.input.query,
+            expected_answer=tc.expected_output.response,
+        )
+        for tc in test_suite.test_cases
+    ]
+    return APIResponse(
+        status="success",
+        data=items,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
 
@@ -287,6 +327,47 @@ async def run_evaluation_sync(
     result = await evaluator.run_evaluation(
         suite_id=request.suite_id,
         metric_names=request.metric_names,
+    )
+    return APIResponse(
+        status="success",
+        data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/evaluate/case")
+async def evaluate_single_case(
+    request: SingleCaseEvaluationRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+    ragas_adapter: RAGASAdapter = Depends(get_ragas_adapter),  # noqa: B008
+    cost_tracker: LLMCostTracker = Depends(get_cost_tracker),  # noqa: B008
+) -> APIResponse[SingleCaseEvaluationResponse]:
+    """단건 TestCase를 평가한다.
+
+    프론트엔드에서 건별 루프로 호출하여 실시간 진행률을 표시한다.
+
+    Args:
+        request: 단건 평가 요청 (suite_id, case_index, metric_names).
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+        ragas_adapter: RAGAS 어댑터 (DI).
+        cost_tracker: LLM 비용 추적기 (DI).
+
+    Returns:
+        APIResponse[SingleCaseEvaluationResponse].
+    """
+    evaluator = M2Evaluator(
+        session=session,
+        storage_adapter=storage_adapter,
+        ragas_adapter=ragas_adapter,
+        cost_tracker=cost_tracker,
+    )
+    result = await evaluator.evaluate_single_case(
+        suite_id=request.suite_id,
+        case_index=request.case_index,
+        metric_names=request.metric_names,
+        agent_url=request.agent_url,
     )
     return APIResponse(
         status="success",

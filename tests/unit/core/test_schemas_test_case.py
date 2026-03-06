@@ -290,3 +290,85 @@ class TestTestSuite:
 
         with pytest.raises(ValidationError):
             TestSuite(name="Empty", test_cases=[])
+
+    def test_system_prompt_default_none(self) -> None:
+        """system_prompt 미지정 시 기본값 None."""
+        from core.schemas.test_case import (
+            TestCase,
+            TestCaseExpectedOutput,
+            TestCaseInput,
+            TestSuite,
+            TestType,
+        )
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        suite = TestSuite(name="S", test_cases=[tc])
+        assert suite.system_prompt is None
+
+    def test_system_prompt_with_value(self) -> None:
+        """system_prompt 명시 시 올바르게 저장."""
+        from core.schemas.test_case import (
+            TestCase,
+            TestCaseExpectedOutput,
+            TestCaseInput,
+            TestSuite,
+            TestType,
+        )
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        prompt = "당신은 의료 분야의 역량진단 AI 어시스턴트입니다."
+        suite = TestSuite(name="S", test_cases=[tc], system_prompt=prompt)
+        assert suite.system_prompt == prompt
+
+    def test_system_prompt_serialization(self) -> None:
+        """system_prompt가 JSON 직렬화/역직렬화에서 정상 처리."""
+        from core.schemas.test_case import (
+            TestCase,
+            TestCaseExpectedOutput,
+            TestCaseInput,
+            TestSuite,
+            TestType,
+        )
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        prompt = "테스트 프롬프트"
+        suite = TestSuite(name="S", test_cases=[tc], system_prompt=prompt)
+        json_str = suite.model_dump_json()
+        assert "system_prompt" in json_str
+        assert prompt in json_str
+
+        # 역직렬화
+        restored = TestSuite.model_validate_json(json_str)
+        assert restored.system_prompt == prompt
+
+    def test_system_prompt_none_serialization(self) -> None:
+        """system_prompt=None인 경우 JSON 직렬화에서 None 포함."""
+        from core.schemas.test_case import (
+            TestCase,
+            TestCaseExpectedOutput,
+            TestCaseInput,
+            TestSuite,
+            TestType,
+        )
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        suite = TestSuite(name="S", test_cases=[tc])
+        data = suite.model_dump()
+        assert "system_prompt" in data
+        assert data["system_prompt"] is None

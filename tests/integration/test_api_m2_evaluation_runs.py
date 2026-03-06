@@ -262,12 +262,16 @@ class TestListSuitesAPI:
         record1.name = "Suite A"
         record1.total_cases = 10
         record1.created_at = now
+        record1.system_prompt = None
+        record1.source_document_path = None
 
         record2 = MagicMock()
         record2.id = uuid4()
         record2.name = "Suite B"
         record2.total_cases = 5
         record2.created_at = now
+        record2.system_prompt = "테스트 프롬프트"
+        record2.source_document_path = "datasets/exp1/docs.pdf"
 
         mock_result = MagicMock()
         mock_result.scalars.return_value.all.return_value = [record1, record2]
@@ -280,7 +284,9 @@ class TestListSuitesAPI:
         assert body["status"] == "success"
         assert len(body["data"]) == 2
         assert body["data"][0]["name"] == "Suite A"
+        assert body["data"][0]["source_document_path"] is None
         assert body["data"][1]["total_cases"] == 5
+        assert body["data"][1]["source_document_path"] == "datasets/exp1/docs.pdf"
 
     def test_list_suites_empty(self, test_client, mock_db_session) -> None:
         """빈 목록 -> 200 + 빈 리스트."""

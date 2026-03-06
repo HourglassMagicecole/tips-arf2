@@ -5,12 +5,12 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | — |
-| Story | Hotfix: 벤치마크 후 M2 전달 validation_status 미동기화 |
+| Story | hotfix_expert-evaluation |
 | State | PROJECT_COMPLETE |
-| Mode | semi-auto |
-| Status | Hotfix benchmark-m2-sync 완료 (사용자 결정으로 TEA/CR 생략) |
-| Next Action | 대기 |
-| Updated | 2026-03-04 |
+| Mode | auto |
+| Status | hotfix_expert-evaluation 완료 — Lightweight |
+| Next Action | — |
+| Updated | 2026-03-05 |
 
 ---
 
@@ -475,3 +475,41 @@
 - [x] HOTFIX_TEST_REVIEW — 사용자 생략 — 2026-03-04
 - [x] HOTFIX_CODE_REVIEW — 사용자 생략 — 2026-03-04
 - [x] **Hotfix benchmark-m2-sync 완료** — 2026-03-04
+
+## Maintenance: Hotfix — Agent 연결 테스트 버튼 입력값 미인식
+
+- [x] BUG_TRIAGE — P1 분류 (Streamlit value+key 이중 키 안티패턴으로 입력값 리셋) — 2026-03-04
+- [x] HOTFIX_IMPL — 리더 직접 수정 (lightweight, 1파일 6줄), 린트 PASS, 관련 테스트 69건 PASS, 회귀 없음 — 2026-03-04
+- [x] **Hotfix agent-connection-btn 완료** — 2026-03-04
+
+## Maintenance: Hotfix — test-agent 상태 확인 UI (agent-status-ui)
+
+- [x] BUG_TRIAGE — P1 Enhancement, HOTFIX Full — 2026-03-04
+- [x] HOTFIX_STORY — SM 스토리 파일 생성 (AC 4건, Task 7건) — 2026-03-04
+- [x] HOTFIX_IMPL — Dev 구현 완료 (6파일 수정/추가) — 2026-03-04
+- [x] HOTFIX_TEST_REVIEW — 사용자 생략 — 2026-03-04
+- [x] HOTFIX_CODE_REVIEW — 사용자 생략 — 2026-03-04
+- [x] **Hotfix agent-status-ui 완료** — 2026-03-04
+
+## Maintenance: Hotfix — M2 페이지 간소화 (m2-simplify)
+
+- [x] BUG_TRIAGE — P1 Enhancement, HOTFIX Full (4+ 파일, 모듈 간 영향) — 2026-03-05
+- [x] HOTFIX_STORY — SM 스토리 파일 생성 (AC 6건, Task 5건) — 2026-03-05
+- [x] HOTFIX_IMPL — Dev 구현 (11파일, 4812 passed, 86.36% cov, ruff PASS) — 2026-03-05
+- [x] HOTFIX_TEST_REVIEW — TEA 검토 (78/100 B, Approve with Comments, SF 4건) — 2026-03-05
+- [x] HOTFIX_CODE_REVIEW v1 — Codex CR (H:1, M:3), 수용 2건 + 보류 1건 + 거부 1건 — 2026-03-05
+- [x] HOTFIX_CODE_REVIEW v1 수정 — 리더 직접 수정 (Issue 1: export/import roundtrip, Issue 2: URL 정규화), 4812 passed, 86.36% cov → 리더 Approved — 2026-03-05
+- [x] **Hotfix m2-simplify 완료** — 2026-03-05
+
+## Maintenance: Hotfix — M1 시스템 프롬프트 자동 조합 (m1-system-prompt)
+
+- [x] HOTFIX_STORY — SM 스토리 파일 생성 (AC 6건, Task 6건) — 2026-03-05
+- [x] HOTFIX_IMPL — Dev 구현 (12파일 수정, 4830 passed, 86.41% cov, ruff PASS, 회귀 0건) — 2026-03-05
+- [x] HOTFIX_TEST_REVIEW — TEA 88/100 B, Approve with Comments — 2026-03-05
+- [x] HOTFIX_CODE_REVIEW — Codex CR v1 Changes Requested (3건) → Fix 완료 Approved (4839 passed, 86.41%) — 2026-03-05
+
+## Maintenance: Hotfix — test-agent RAG 문서 자동 적용 (rag-document-path)
+
+- [x] BUG_TRIAGE — P1 Enhancement, Lightweight 경로 — 2026-03-05
+- [x] HOTFIX_IMPL — Dev 구현 (10파일 수정/신규, 테스트 13건 추가, 4866 passed, 86.24% cov, ruff PASS) — 2026-03-05
+- [x] **Hotfix rag-document-path 완료** — 2026-03-05

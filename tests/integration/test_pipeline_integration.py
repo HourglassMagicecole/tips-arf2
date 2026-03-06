@@ -1007,9 +1007,7 @@ class TestErrorPropagationIntegration:
             autospec=True,
         ) as mock_service_cls:
             mock_instance = mock_service_cls.return_value
-            mock_instance.trigger_pipeline = AsyncMock(
-                side_effect=RuntimeError("unexpected error")
-            )
+            mock_instance.trigger_pipeline = AsyncMock(side_effect=RuntimeError("unexpected error"))
 
             response = api_client.post(
                 "/api/v1/pipeline/trigger",

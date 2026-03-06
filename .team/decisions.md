@@ -1,5 +1,231 @@
 # 결정사항 기록
 
+## 2026-03-05
+
+### [HOTFIX_IMPL] hotfix_expert-evaluation Lightweight 구현 완료
+
+- **Agent**: Dev (Claude Opus 4.6)
+- **Result**: 1파일 수정, 1파일 신규 (테스트 11건), 보고서 1건
+- **Judgment**: 전문가 평가 UI + NFR-P04 Loss 비교 대시보드 구현. 프론트엔드만 변경, 백엔드 변경 없음.
+- **Metrics**: 4877 passed, 86.24% cov, ruff PASS, 회귀 0건
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_IMPL] hotfix_rag-document-path Lightweight 구현 완료
+
+- **Agent**: Dev (Claude Opus 4.6)
+- **Result**: 10파일 수정/신규, 테스트 13건 추가, 4866 passed, 86.24% cov
+- **Judgment**: Lightweight 경로 — DB 컬럼 추가 + 모듈 간 경로 연결 확인, 전체 흐름 검증 완료
+- **Metrics**: 4866 passed, 86.24% cov, ruff PASS, 회귀 0건
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_CODE_REVIEW] CR v1 Fix 완료 — Approved
+
+- **Reviewer**: Codex CLI (외부)
+- **CR v1 판정**: Changes Requested (3건 Accept)
+- **이슈 1 (High)**: `2_data_generation.py:794` — transfer_request에 system_prompt 추가 완료
+- **이슈 2 (Medium)**: `3_test_evaluation.py:126` — `_m2_prev_suite_id` session_state 가드 추가 완료
+- **이슈 3 (Medium)**: 9건 테스트 추가 (configure 가드 5건, transfer payload 3건, 인수테스트 1건)
+- **Fix 검증**: 4839 passed, 8 failed (기존), 86.41% 커버리지, ruff PASS
+- **리더 판단**: 3건 모두 수정 확인. Approved. Round 1/3 소진.
+
+### [HOTFIX_TEST_REVIEW] TEA 테스트 품질 검토 — Approve with Comments
+
+- **Agent**: TEA (Claude Opus 4.6)
+- **점수**: 88/100, B (Good)
+- **판정**: Approve with Comments (Critical 0건, SF 3건)
+- **SF 핵심**: SF-1 autospec 미사용(P2), SF-2 프론트엔드 /configure AppTest 부재(P2), SF-3 배치 테스트 단일 시나리오(P3)
+- **리더 판단**: PASS. SF 항목은 코드 리뷰에서 추가 검토. Next: HOTFIX_CODE_REVIEW
+
+### [HOTFIX_IMPL] hotfix_m1-system-prompt Dev 구현 완료
+
+- **Agent**: Dev (Claude Opus 4.6)
+- **산출물**: 12파일 수정 (core 모델/스키마 + M1 서비스/스키마 + M2 스키마/API/프론트엔드 + Alembic + 테스트 4파일)
+- **품질 검사**: ruff PASS, 4830 passed (8 failed 기존), 86.41% cov
+- **신규 테스트**: 18건
+- **AC 충족**: 6/6 (조합 로직, DB 저장, 스키마, /configure 호출, 배치 전파, 회귀 없음)
+- **Next**: HOTFIX_TEST_REVIEW (TEA)
+
+### [HOTFIX_STORY] hotfix_m1-system-prompt 스토리 생성 완료
+
+- **Agent**: SM (Claude Opus 4.6)
+- **산출물**: `_bmad-output/stories/hotfix_m1-system-prompt.md` (286줄, AC 6건, Task 6건)
+- **핵심 설계 결정**: (1) _compose_system_prompt() 메서드로 M1 입력값 자동 조합, (2) TestSuiteRecord에 system_prompt nullable 컬럼 추가, (3) M2 프론트엔드에서 test-agent /configure 직접 호출 (fatal_implications #9 해당 없음), (4) 배치 생성 시 마지막 항목의 system_prompt 사용
+- **변경 파일**: 확정 8파일 (core/models 1 + alembic 1 + core/schemas 1 + modules/m1 2 + frontend 1 + tests 2)
+- **Next**: HOTFIX_IMPL (Dev 구현)
+
+### [TRIAGE] M1 시스템 프롬프트 → test-agent 자동 동기화
+
+- **Type**: P1 Enhancement (≤1 story scope)
+- **Background**: M1 합성 데이터 생성 시 입력한 도메인/Agent유형 정보가 test-agent에 반영되지 않음. TestSuite마다 다른 시스템 프롬프트가 필요.
+- **브레인스토밍 결과** (`_bmad-output/brainstorming/brainstorming-session-2026-03-05.md`):
+  - 시스템 프롬프트 조합 공식: `"당신은 {도메인카테고리} 분야의 {Agent유형} AI 어시스턴트입니다. {도메인설명}. 주어진 문서를 기반으로 정확하게 답변하세요. {언어}로 응답합니다."`
+  - TestSuiteRecord DB에 system_prompt 컬럼 추가
+  - M1 서비스에서 자동 조합 → M2 전달 시 저장 → TestSuite 선택 시 즉시 /configure 적용
+  - fatal_implications 전부 PASS (test-agent는 DB/S3가 아닌 독립 HTTP 서비스)
+- **Route**: HOTFIX Full (DB 스키마 변경 + M1/M2 모듈 간 영향, 8+ 파일)
+- **Next**: HOTFIX_STORY (SM이 스토리 생성)
+
+### [TRIAGE] M2 페이지 간소화 — test-agent 자동 사용 + .env API Key
+
+- **Type**: P1 Enhancement (≤1 story scope)
+- **Background**: hotfix_agent-status-ui 완료 후 사용자 피드백. test-agent가 Docker 서비스로 고정되어 있어 수동 Agent URL 입력이 불필요. API Key도 .env에 저장된 것으로 충분.
+- **Scope**: (1) Agent 엔드포인트 수동 입력 섹션 제거, (2) core/config.py에 TEST_AGENT_URL 설정 추가, (3) .env에 환경변수 추가, (4) 고급 옵션/연결 테스트 간소화, (5) Agent 상태 자동 확인
+- **Route**: HOTFIX Full (core + frontend + .env + 테스트 = 4+ 파일, 모듈 간 영향)
+- **Next**: HOTFIX_STORY (SM이 스토리 생성)
+
+### [HOTFIX_STORY] hotfix_m2-simplify 스토리 생성 완료
+
+- **Agent**: SM (Claude Opus 4.6)
+- **산출물**: `_bmad-output/stories/hotfix_m2-simplify.md` (260줄, AC 6건, Task 5건)
+- **핵심 설계 결정**: (1) 환경변수 직접 읽기 방식 A 권장 (fatal_implications #9 해당 없음), (2) AgentEndpointConfig.api_key Optional 변경 검토, (3) RED팀 api_key는 Promptfoo CLI가 환경변수 상속으로 자동 해결
+- **변경 파일**: 확정 5파일 + 조건부 4파일 = 최대 9파일
+- **Next**: HOTFIX_IMPL (Dev 구현)
+
+### [HOTFIX_IMPL] hotfix_m2-simplify Dev 구현 완료
+
+- **Agent**: Dev (Claude Opus 4.6)
+- **산출물**: 11파일 수정 (core/config.py, .env, .env.example, frontend 1, schemas 1, 테스트 6)
+- **품질 검사**: ruff PASS, 4812 passed (8 failed 기존 벤치마크), 86.36% cov
+- **핵심 결정**: (1) 환경변수 직접 읽기 방식 A 채택, (2) AgentEndpointConfig.api_key Optional 변경, (3) RED팀 api_key는 Promptfoo 환경변수 상속으로 코드 변경 불필요
+- **AC 충족**: 6/6 (설정 추가, 입력 제거, 상태 자동화, RED팀 자동, 설정 간소화, 회귀 없음)
+- **판단**: 구현 양호. 기존 테스트 회귀 없음. Next: HOTFIX_TEST_REVIEW (TEA)
+
+### [HOTFIX_TEST_REVIEW] TEA 테스트 품질 검토 — Approve with Comments
+
+- **Agent**: TEA (Claude Opus 4.6)
+- **점수**: 78/100, B (Good)
+- **판정**: Approve with Comments (Critical 0건, SF 4건)
+- **SF 핵심**: SF-1 autospec 미사용(P2), SF-2 session_state 직접 주입(P2), SF-3 RED팀 전용 테스트 없음(P2), SF-4 fixture 정리(P3)
+- **리더 판단**: PASS. SF 항목은 코드 리뷰에서 추가 검토. Next: HOTFIX_CODE_REVIEW
+
+### [HOTFIX_CODE_REVIEW] Codex CR v1 → 리더 직접 수정 → Approved
+
+- **외부 리뷰**: Codex CLI → Changes Requested (4건)
+- **Issue 1 (High)**: api_key=None → mask_api_key() → "(자동)" → import 시 실제 키로 오인 **→ 수용, 수정 완료**
+  - `service.py` export: None 직접 보존 (mask 미적용)
+  - `service.py` import: `"(자동)"` 마스킹 패턴 인식 추가
+- **Issue 2 (Medium)**: TEST_AGENT_URL 경로 정규화 미처리 **→ 수용, 수정 완료**
+  - `3_test_evaluation.py`: `urlparse`로 scheme+host+port만 추출
+- **Issue 3 (Medium)**: AC 테스트가 AppTest 대신 로컬 dict 사용 **→ 보류** (테스트 품질, 코드 버그 아님)
+- **Issue 4 (Medium)**: 위젯 키 검사 오류 **→ 거부** (Codex 오해, 실제 키는 `m2_agent_url`)
+- **수정 후 검증**: lint PASS, 4812 passed (8 failed 기존), 86.36% cov — 회귀 없음
+- **리더 최종 판단**: **Approved**. Issue 1,2 수정으로 실질적 버그 해소. Issue 3은 향후 개선. Issue 4는 비이슈.
+
+### [TRIAGE] test-agent 상태 확인 UI — M2 테스트 실행 페이지
+
+- **Type**: P1 Enhancement (≤1 story scope)
+- **Background**: hotfix_test-agent로 RAG Agent 서비스 구축 완료. 그러나 M2 테스트 실행 페이지에서 Agent 연결 상태, 적용 프롬프트, 설정 정보를 확인할 수 없음.
+- **Scope**: test-agent `/status` 엔드포인트 추가 + Streamlit 테스트 실행 페이지에 Agent 상태 패널 추가
+- **Route**: HOTFIX Full (test-agent + frontend + 가능 app → 4+ 파일, 다중 모듈)
+- **Next**: HOTFIX_STORY (SM이 스토리 생성)
+
+### [HOTFIX_STORY] hotfix_agent-status-ui 스토리 생성 완료
+
+- **Agent**: SM
+- **산출물**: `_bmad-output/stories/hotfix_agent-status-ui.md` (324줄, AC 4건, Task 7건)
+- **핵심 판단**: Streamlit에서 test-agent `/status` 직접 HTTP 호출 허용 (DB/S3가 아닌 독립 HTTP 서비스, fatal_implications #9 해당 없음)
+- **변경 파일**: test-agent 4파일 + frontend 1파일 + 테스트 1파일 = 6파일
+- **Next**: HOTFIX_IMPL (Dev 구현)
+
+### [HOTFIX_IMPL] hotfix_agent-status-ui Dev 구현 완료
+
+- **Agent**: Dev (Claude Opus 4.6)
+- **산출물**: test-agent 4파일 수정 + frontend 1파일 수정 + AppTest 1파일 신규 = 6파일
+- **품질 검사**: ruff PASS, test-agent 9 passed, AppTest 3 passed, 커버리지 86.35%
+- **AC 충족**: 4/4 (status 엔드포인트, 상태 패널, 에러 처리, 직접 호출 판단)
+- **판단**: 구현 양호. 기존 테스트 회귀 없음. Next: HOTFIX_TEST_REVIEW (TEA)
+
+### [HOTFIX_CODE_REVIEW v3] 리더 Approved — CR 3/3 한도, 코드 정상 확인
+
+- **Reviewer**: Codex (gpt-5.3-codex)
+- **v1**: CR (H2, M3) → 4건 수용, 1건 보류
+- **v2**: CR (M2, L1) → 2건 수용, 1건 보류
+- **v3**: CR (M2) → 코드 수정 정상 확인, 잔여 2건 모두 테스트 품질 제안 (코드 버그 아님)
+- **리더 판정**: Approved. 테스트 품질 개선(AppTest 버튼 클릭 흐름, IPv6/isinstance 회귀 테스트)은 후속 작업으로 기록
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_CODE_REVIEW v1] Codex CR — 4건 수용, 1건 보류
+
+- **Reviewer**: Codex (gpt-5.3-codex)
+- **판정**: Changes Requested (H2, M3)
+- **수용 4건**: (1) _extract_base_url ValueError 방어, (2) JSONDecodeError 처리, (3) URL 변경 시 상태 초기화, (4) reset() 기본값 복원
+- **보류 1건**: AppTest session_state 직접 주입 (TEA SF P1-1과 동일, 후속 처리)
+- **Next**: HOTFIX_IMPL (Dev 수정)
+
+### [HOTFIX_TEST_REVIEW] TEA 테스트 품질 검토 — Approve with Comments
+
+- **Agent**: TEA
+- **점수**: 72/100, B (Acceptable)
+- **판정**: Approve with Comments (Critical 0건, SF 9건)
+- **P1 SF 핵심 3건**: (1) AppTest 성공 시나리오 session_state 직접 주입 → 버튼 클릭 트리거로 변경 권고, (2) 타임아웃 전용 테스트 누락, (3) `_extract_base_url()` 단위 테스트 없음
+- **리더 판단**: PASS. SF 항목은 코드 리뷰에서 추가 검토. Next: HOTFIX_CODE_REVIEW
+
+## 2026-03-04
+
+### [TRIAGE] M2 평가용 RAG 기반 테스트 Agent 서비스 구축
+
+- **Type**: P1 Enhancement (≤1 story scope)
+- **Background**: M2 테스트 자동화 모듈이 실제 AI Agent 엔드포인트를 필요로 하지만, 현재 테스트 대상 Agent가 없음. 브레인스토밍 세션(2026-03-04)에서 설계 완료.
+- **Scope**: test-agent/ 디렉토리에 FastAPI RAG Agent 구현 (3 엔드포인트: /configure, /chat, /health) + Docker 서비스 추가 + 파이프라인 연동
+- **Route**: HOTFIX Full path (새 컴포넌트, 3+ 파일, 모듈 간 영향)
+- **Brainstorming**: `_bmad-output/brainstorming/brainstorming-session-2026-03-04.md`
+- **Next**: HOTFIX_STORY (SM이 스토리 생성)
+
+### [HOTFIX_STORY] hotfix_test-agent 스토리 생성 완료
+
+- **Agent**: SM
+- **산출물**: `_bmad-output/stories/hotfix_test-agent.md` (489줄, AC 6건, Task 10건)
+- **스토리 요약**: test-agent/ FastAPI RAG Agent (3 엔드포인트) + Docker 서비스 + 파이프라인 연동
+- **판단**: 스토리 완성도 양호. AC가 구체적이고 테스트 가능. RAGAS retrieved_contexts 호환성 명시. Next: HOTFIX_IMPL (Dev 구현)
+
+### [HOTFIX_IMPL] hotfix_test-agent Dev 구현 완료
+
+- **Agent**: Dev (Claude Opus 4.6)
+- **산출물**: test-agent/ 12파일 + docker-compose.yml 수정 + pipeline_tasks.py 수정 + 통합 테스트 1파일
+- **품질 검사**: ruff PASS, 4800 passed, 86.34% cov, test-agent 6 passed
+- **기존 회귀**: 없음 (8건 기존 실패는 BenchmarkResult 관련, 별도 이슈)
+- **판단**: 구현 완성도 양호. AC 6건 전부 충족. 코드 검증 결과 스토리 명세와 일치. Next: HOTFIX_TEST_REVIEW (TEA)
+
+### [HOTFIX_CODE_REVIEW v2] Codex Approved — hotfix_test-agent 완료
+
+- **Reviewer**: Codex (gpt-5.3-codex)
+- **판정**: Approved (이슈 0건)
+- **검증**: v1 이슈 4건 수정 확인 + pytest 11 passed (통합 5 + 단위 6)
+- **잔여 리스크**: Docker compose 실기동 검증 미수행 (수동 확인 필요)
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_CODE_REVIEW v1] Codex CR — 4건 수용, 1건 거부, 1건 보류
+
+- **Reviewer**: Codex (gpt-5.3-codex)
+- **판정**: Changes Requested
+- **수용 이슈 (수정 대상)**:
+  - 이슈 1 (H): pipeline_tasks.py — seed_data_path 경로 유추 로직 수정. m1_result.artifact_path가 아닌 M1 입력의 seed_data_path 또는 m2_config 경유 필요
+  - 이슈 2 (H): pipeline_tasks.py — agent_endpoint 무조건 /configure 호출 → test-agent URL 판별 가드 추가
+  - 이슈 3 (H): Dockerfile — curl 미설치로 healthcheck 실패. python healthcheck 또는 curl 설치 필요
+  - 이슈 4 (M): 통합 테스트 데이터 경로 규약 수정 (이슈 1 연동)
+- **거부**: 이슈 5 (M) — frontend 변경은 이전 hotfix(agent-connection-btn) 범위
+- **보류**: 이슈 6 (L) — AC-3 테스트 강화 (비블로킹)
+- **Next**: HOTFIX_IMPL (Dev 수정)
+
+### [HOTFIX_TEST_REVIEW] hotfix_test-agent TEA 리뷰 완료
+
+- **Agent**: TEA (Claude Opus 4.6)
+- **점수**: 82/100 (B+)
+- **판정**: Approve with Comments
+- **Must Fix**: 0건
+- **Should Fix**: SF-1 (AC-3 재설정 검증 강화), SF-2 (AC-1 정확값 검증), SF-3 (autospec=True)
+- **Nice to Have**: 3건
+- **산출물**: `.team/reports/tea/hotfix_test-agent_review.md`
+- **판단**: PASS — TEA Approve with Comments. SF 3건은 비블로킹. Next: HOTFIX_CODE_REVIEW
+
+### [HOTFIX] Agent 연결 테스트 버튼 입력값 미인식
+
+- **Severity**: P1 (core functionality broken)
+- **Root Cause**: `st.text_input(value=session["m2_agent_url"], key="m2_agent_url_input")` — `value`와 `key`가 서로 다른 session_state 키를 참조하여 rerun 시 `value=""`가 우선 적용, 사용자 입력이 리셋됨
+- **Fix**: 위젯 `key`를 session_state 키와 통일 (`m2_agent_url_input` → `m2_agent_url`), `value` 파라미터 제거. API Key도 동일 패턴 수정
+- **Judgment**: Lightweight 핫픽스 (1파일, 6줄 변경, 단일 모듈). 린트 PASS, 관련 테스트 69건 PASS, 회귀 없음
+- **Next**: PROJECT_COMPLETE
+
 ## 2026-02-27
 
 ### 프로젝트 시작

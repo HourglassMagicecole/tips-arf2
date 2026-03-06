@@ -208,6 +208,30 @@ class TestSettingsEnvOverride:
         assert "http://localhost:8501" in s.cors_origins
 
 
+class TestSettingsTestAgentUrl:
+    """test_agent_url 기본값 검증."""
+
+    def test_test_agent_url_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """test_agent_url 기본값은 'http://test-agent:8100'이다."""
+        monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
+        monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
+        monkeypatch.setenv("S3_SECRET_KEY", "testsecret")
+        monkeypatch.delenv("TEST_AGENT_URL", raising=False)
+
+        s = Settings()
+        assert s.test_agent_url == "http://test-agent:8100"
+
+    def test_test_agent_url_env_override(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """TEST_AGENT_URL 환경변수로 오버라이드할 수 있다."""
+        monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
+        monkeypatch.setenv("S3_ACCESS_KEY", "testkey")
+        monkeypatch.setenv("S3_SECRET_KEY", "testsecret")
+        monkeypatch.setenv("TEST_AGENT_URL", "http://custom-agent:9999")
+
+        s = Settings()
+        assert s.test_agent_url == "http://custom-agent:9999"
+
+
 class TestSettingsModelConfig:
     """model_config 검증."""
 

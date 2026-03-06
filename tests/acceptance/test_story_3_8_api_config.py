@@ -238,14 +238,16 @@ class TestAPIImportErrors:
         from app.main import app
         from core.exceptions import EvaluationError
 
-        bad_yaml = yaml.dump({
-            "agent_endpoint": {
-                "url": "http://agent:8080",
-                "api_key": "sk-test",
-            },
-            "metric_names": ["bad_metric"],
-            "name": "Bad",
-        })
+        bad_yaml = yaml.dump(
+            {
+                "agent_endpoint": {
+                    "url": "http://agent:8080",
+                    "api_key": "sk-test",
+                },
+                "metric_names": ["bad_metric"],
+                "name": "Bad",
+            }
+        )
 
         with patch("app.api.v1.m2.M2Service") as mock_svc_cls:
             mock_svc = AsyncMock()

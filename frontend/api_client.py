@@ -169,6 +169,10 @@ class M2ApiClient(_BaseApiClient):
         """POST /api/v1/m2/evaluate — 평가 실행."""
         return self._request("POST", "/api/v1/m2/evaluate", json=request)
 
+    def evaluate_single_case(self, request: dict) -> dict:
+        """POST /api/v1/m2/evaluate/case — 단건 평가."""
+        return self._request("POST", "/api/v1/m2/evaluate/case", json=request)
+
     def run_redteam(self, request: dict) -> dict:
         """POST /api/v1/m2/redteam — RED팀 테스트 실행."""
         return self._request("POST", "/api/v1/m2/redteam", json=request)

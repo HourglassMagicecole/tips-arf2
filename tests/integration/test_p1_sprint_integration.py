@@ -349,10 +349,7 @@ class TestM3ConfigToPipelineConfigIntegration:
 
         builder = PipelineConfigBuilder()
         for node in nodes:
-            module_configs = [
-                ModuleConfig(module_type=m.module_type, parameters=m.parameters)
-                for m in node.modules
-            ]
+            module_configs = [ModuleConfig(module_type=m.module_type, parameters=m.parameters) for m in node.modules]
             builder.add_node(node.node_type, module_configs)
 
         builder.set_metrics(valid_metrics)
@@ -415,17 +412,17 @@ class TestM3ConfigRoundtripChain:
     @pytest.mark.asyncio
     async def test_import_invalid_metrics_raises_error(self, m3_service: M3Service):
         """유효하지 않은 메트릭 이름은 OptimizationError(INVALID_METRIC_NAMES)를 발생시킨다."""
-        yaml_content = yaml.dump({
-            "nodes": [
-                {"node_type": "query_expansion", "modules": [{"module_type": "hyde", "parameters": {}}]}
-            ],
-            "metrics": ["nonexistent_metric_xyz"],
-            "project_dir": "/opt/autorag",
-            "qa_data_path": "qa.parquet",
-            "corpus_data_path": "corpus.parquet",
-            "name": "invalid-metrics-test",
-            "version": "1.0",
-        })
+        yaml_content = yaml.dump(
+            {
+                "nodes": [{"node_type": "query_expansion", "modules": [{"module_type": "hyde", "parameters": {}}]}],
+                "metrics": ["nonexistent_metric_xyz"],
+                "project_dir": "/opt/autorag",
+                "qa_data_path": "qa.parquet",
+                "corpus_data_path": "corpus.parquet",
+                "name": "invalid-metrics-test",
+                "version": "1.0",
+            }
+        )
         import_request = OptConfigImportRequest(yaml_content=yaml_content)
         with pytest.raises(OptimizationError) as exc_info:
             await m3_service.import_config(import_request)
@@ -627,9 +624,7 @@ class TestM1TemplateCrudToGenerateIntegration:
     async def test_feedback_generation_with_template_id(self, m1_service: M1Service):
         """FeedbackGenerationRequest에 template_id를 전달하여 생성이 정상 실행된다."""
         template_id = uuid4()
-        m1_service.generate_test_cases = AsyncMock(
-            return_value=_make_gen_response([_make_test_case()])
-        )
+        m1_service.generate_test_cases = AsyncMock(return_value=_make_gen_response([_make_test_case()]))
 
         request = FeedbackGenerationRequest(
             optimization_run_id=uuid4(),
@@ -723,9 +718,7 @@ class TestM3ProgressMonitoringIntegration:
             state="PROGRESS",
             current_trial=celery_meta["current_trial"],
             total_trials=celery_meta["total_trials"],
-            trial_metrics=[
-                TrialProgressEntry(**t) for t in celery_meta["trial_metrics"]
-            ],
+            trial_metrics=[TrialProgressEntry(**t) for t in celery_meta["trial_metrics"]],
             optimization_run_id=celery_meta["optimization_run_id"],
             step=celery_meta["step"],
         )
@@ -815,9 +808,7 @@ class TestCrossModuleConfigConsistency:
         assert len(m2_yaml) > 0
         assert len(m3_yaml) > 0
 
-    def test_m2_m3_export_response_pattern_consistent(
-        self, m2_service: M2Service, m3_service: M3Service
-    ):
+    def test_m2_m3_export_response_pattern_consistent(self, m2_service: M2Service, m3_service: M3Service):
         """M2와 M3의 export 응답이 동일한 패턴(yaml_content + name)을 따른다."""
         m2_request = TestConfigExportRequest(
             metric_names=[AVAILABLE_METRICS[0].name],
@@ -884,9 +875,7 @@ class TestFeedbackTransferToCeleryTaskIntegration:
                 )
 
     @pytest.mark.asyncio
-    async def test_transfer_feedback_saves_to_s3_first(
-        self, m3_service: M3Service, mock_storage
-    ):
+    async def test_transfer_feedback_saves_to_s3_first(self, m3_service: M3Service, mock_storage):
         """M3Service.transfer_feedback이 S3 저장을 먼저 수행한다."""
         request = TransferFeedbackRequest(
             optimization_run_id=uuid4(),
@@ -922,9 +911,7 @@ class TestM2ConfigStorageIntegration:
     """M2 YAML 설정 S3 저장 → 로딩 체인 검증."""
 
     @pytest.mark.asyncio
-    async def test_save_config_uploads_to_s3(
-        self, m2_service: M2Service, mock_storage
-    ):
+    async def test_save_config_uploads_to_s3(self, m2_service: M2Service, mock_storage):
         """save_config가 S3에 YAML을 업로드한다."""
         config = TestConfigYAML(
             agent_endpoint=AgentEndpointConfig(
@@ -943,9 +930,7 @@ class TestM2ConfigStorageIntegration:
         mock_storage.upload.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_load_config_downloads_from_s3(
-        self, m2_service: M2Service, mock_storage
-    ):
+    async def test_load_config_downloads_from_s3(self, m2_service: M2Service, mock_storage):
         """load_config가 S3에서 YAML을 다운로드하고 파싱한다."""
         config_data = TestConfigYAML(
             agent_endpoint=AgentEndpointConfig(
@@ -980,9 +965,7 @@ class TestM3ConfigStorageIntegration:
     """M3 YAML 설정 S3 저장 → 로딩 체인 검증."""
 
     @pytest.mark.asyncio
-    async def test_save_config_uploads_to_s3(
-        self, m3_service: M3Service, mock_storage
-    ):
+    async def test_save_config_uploads_to_s3(self, m3_service: M3Service, mock_storage):
         """save_config가 S3에 YAML을 업로드한다."""
         config = OptimizationConfigYAML(
             nodes=_make_node_selections(),
@@ -1000,9 +983,7 @@ class TestM3ConfigStorageIntegration:
         mock_storage.upload.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_load_config_downloads_from_s3(
-        self, m3_service: M3Service, mock_storage
-    ):
+    async def test_load_config_downloads_from_s3(self, m3_service: M3Service, mock_storage):
         """load_config가 S3에서 YAML을 다운로드하고 파싱한다."""
         config_data = OptimizationConfigYAML(
             nodes=_make_node_selections(),
@@ -1026,9 +1007,7 @@ class TestM3ConfigStorageIntegration:
         mock_storage.download.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_load_nonexistent_config_raises_error(
-        self, m3_service: M3Service, mock_storage
-    ):
+    async def test_load_nonexistent_config_raises_error(self, m3_service: M3Service, mock_storage):
         """존재하지 않는 config_id는 OptimizationError(CONFIG_NOT_FOUND)."""
         from core.exceptions import StorageError
 

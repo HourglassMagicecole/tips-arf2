@@ -62,9 +62,9 @@ class TestLLMCostRecordColumns:
         """pipeline_run_id가 pipeline_runs.id FK를 갖는지 검증 (TD-5)."""
         col = LLMCostRecord.__table__.columns["pipeline_run_id"]
         fk_targets = {fk.target_fullname for fk in col.foreign_keys}
-        assert "pipeline_runs.id" in fk_targets, (
-            f"pipeline_run_id FK target should be pipeline_runs.id, got {fk_targets}"
-        )
+        assert (
+            "pipeline_runs.id" in fk_targets
+        ), f"pipeline_run_id FK target should be pipeline_runs.id, got {fk_targets}"
 
     def test_module_type_string(self) -> None:
         """module 컬럼 타입이 String인지 검증."""

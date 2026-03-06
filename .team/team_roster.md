@@ -265,3 +265,13 @@
 - TEA: Step 2.5 테스트 품질 검토 (90/100 A-, Approve with Comments) → 해제
 - Dev: Step 4 이슈 5건 수정 (H-1,H-2,M-1,M-2,M-3, 4765 passed, 87.91% cov) → 해제
 - **Story 5.3 완료** — 4765 passed, 71/71 인수, 87.91% cov, CR v1→수정→Approved
+
+### Maintenance — hotfix_test-agent (2026-03-04)
+- SM: 스토리 생성 (AC 6건, Task 10건) → 해제
+- Dev: 구현 (12파일, 4800 passed, 86.34% cov) + CR v1 수정 (4건) → 해제
+
+### Maintenance — hotfix_agent-status-ui (2026-03-05)
+- SM: 스토리 생성 (AC 4건, Task 7건) → 해제
+- Dev: 구현 (6파일, test-agent 9+AppTest 3 PASS) + CR v1 수정 (4건) + CR v2 수정 (2건) → 해제
+- TEA: 테스트 품질 검토 (72/100 B, Approve with Comments) → 해제
+- CR: Codex v1→v2→v3, 리더 Approved (잔여 이슈: 테스트 품질 제안만, 코드 버그 없음)

@@ -334,17 +334,18 @@ class TestScenario36InvalidUrl:
                 api_key="sk-test-key",
             )
 
-    def test_empty_api_key_rejected_by_schema(self):
+    def test_empty_api_key_accepted_by_schema(self):
         """[P1] Given api_key가 빈 문자열일 때
         When AgentEndpointConfig 생성하면
-        Then Pydantic ValidationError 발생 (min_length=1 위반).
-        """
-        from pydantic import ValidationError
+        Then 성공한다 (api_key는 Optional, 빈 문자열도 유효).
 
+        Note: hotfix_m2-simplify에서 api_key를 Optional로 변경.
+        test-agent가 인증 불필요하므로 api_key 없이 동작 가능.
+        """
         from modules.m2.schemas import AgentEndpointConfig
 
-        with pytest.raises(ValidationError):
-            AgentEndpointConfig(
-                url="https://agent.example.com/api",
-                api_key="",
-            )
+        config = AgentEndpointConfig(
+            url="https://agent.example.com/api",
+            api_key="",
+        )
+        assert config.api_key == ""

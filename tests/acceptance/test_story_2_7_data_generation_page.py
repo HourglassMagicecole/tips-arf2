@@ -330,6 +330,26 @@ class TestAC3TransferToM2:
         content = page_file.read_text()
         assert "session_state" in content, "Page must use st.session_state for state management"
 
+    def test_transfer_request_includes_system_prompt(self) -> None:
+        """[P0] M2 전달 payload에 system_prompt가 포함되어야 한다.
+
+        Given 2_data_generation.py가 존재할 때
+        When transfer_request 구성 코드를 확인하면
+        Then system_prompt 필드가 generation_result에서 추출되어 포함된다.
+        """
+        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
+        content = page_file.read_text()
+
+        # transfer_request dict에 system_prompt 키가 존재하는지 확인
+        assert (
+            '"system_prompt"' in content or "'system_prompt'" in content
+        ), "transfer_request must include system_prompt field from generation_result"
+
+        # generation_result에서 system_prompt를 가져오는 패턴 확인
+        assert (
+            "generation_result" in content and "system_prompt" in content
+        ), "system_prompt must be extracted from generation_result in session_state"
+
     def test_page_calls_validate_test_cases(self) -> None:
         """[P0] 페이지가 validate_test_cases를 호출하여 품질 검증을 수행한다.
 

@@ -169,9 +169,7 @@ async def update_pipeline_result_metadata(
     from core.models.pipeline_run import PipelineRunRecord
 
     async with session_factory() as session:
-        stmt = select(PipelineRunRecord).where(
-            PipelineRunRecord.id == UUID(pipeline_run_id)
-        )
+        stmt = select(PipelineRunRecord).where(PipelineRunRecord.id == UUID(pipeline_run_id))
         result = await session.execute(stmt)
         record = result.scalar_one_or_none()
         if record is None:

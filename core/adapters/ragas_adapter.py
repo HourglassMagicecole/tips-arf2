@@ -104,11 +104,16 @@ class RAGASAdapter:
             except ImportError:
                 self._logger.warning("ragas library not installed")
 
-    def testcases_to_dataset(self, cases: list[TestCase]) -> object:
+    def testcases_to_dataset(
+        self,
+        cases: list[TestCase],
+        actual_responses: list[str] | None = None,
+    ) -> object:
         """TestCase 리스트를 RAGAS EvaluationDataset으로 변환한다.
 
         Args:
             cases: 변환할 TestCase 리스트
+            actual_responses: Agent의 실제 응답 리스트. None이면 expected_output.response를 사용 (폴백).
 
         Returns:
             EvaluationDataset 객체
@@ -119,12 +124,17 @@ class RAGASAdapter:
         self._ensure_imports()
         try:
             samples = []
-            for tc in cases:
+            for i, tc in enumerate(cases):
+                response = (
+                    actual_responses[i]
+                    if actual_responses and i < len(actual_responses)
+                    else tc.expected_output.response
+                )
                 sample = SingleTurnSample(
                     user_input=tc.input.query,
                     retrieved_contexts=tc.input.context,
                     reference=tc.expected_output.response,
-                    response=tc.expected_output.response,
+                    response=response,
                 )
                 samples.append(sample)
 
@@ -249,12 +259,14 @@ class RAGASAdapter:
         self,
         cases: list[TestCase],
         metrics: list[str] | None = None,
+        actual_responses: list[str] | None = None,
     ) -> list[MetricScores]:
         """TestCase 리스트에 대해 RAGAS 평가를 실행한다.
 
         Args:
             cases: 평가할 TestCase 리스트
             metrics: 사용할 메트릭 이름 목록. None이면 기본 세트.
+            actual_responses: Agent의 실제 응답 리스트. None이면 expected_output 사용 (폴백).
 
         Returns:
             MetricScores 리스트
@@ -264,7 +276,7 @@ class RAGASAdapter:
         """
         self._ensure_imports()
         try:
-            dataset = self.testcases_to_dataset(cases)
+            dataset = self.testcases_to_dataset(cases, actual_responses=actual_responses)
             metric_instances = self._get_metrics(metrics)
 
             # RAGAS v0.4.3 호환: embeddings가 필요한 메트릭에

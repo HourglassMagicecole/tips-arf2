@@ -37,9 +37,7 @@ def integration_client(test_settings: Settings, _mock_db):
 class TestRetryApiIntegration:
     """POST /api/v1/pipeline/{id}/retry 통합 검증."""
 
-    def test_retry_endpoint_returns_200_with_api_response_format(
-        self, integration_client: TestClient
-    ):
+    def test_retry_endpoint_returns_200_with_api_response_format(self, integration_client: TestClient):
         """정상 재실행 시 200 + APIResponse[PipelineRetryResponse] 형식 반환."""
         failed_id = uuid4()
         new_run_id = uuid4()
@@ -60,9 +58,7 @@ class TestRetryApiIntegration:
                 )
             )
 
-            response = integration_client.post(
-                f"/api/v1/pipeline/{failed_id}/retry"
-            )
+            response = integration_client.post(f"/api/v1/pipeline/{failed_id}/retry")
 
         assert response.status_code == 200
         body = response.json()
@@ -74,9 +70,7 @@ class TestRetryApiIntegration:
         assert "metadata" in body
         assert "requested_at" in body["metadata"]
 
-    def test_retry_not_found_returns_error(
-        self, integration_client: TestClient
-    ):
+    def test_retry_not_found_returns_error(self, integration_client: TestClient):
         """존재하지 않는 run_id -> PipelineError(PIPELINE_NOT_FOUND) -> 에러 응답."""
         missing_id = uuid4()
 
@@ -92,15 +86,11 @@ class TestRetryApiIntegration:
                 )
             )
 
-            response = integration_client.post(
-                f"/api/v1/pipeline/{missing_id}/retry"
-            )
+            response = integration_client.post(f"/api/v1/pipeline/{missing_id}/retry")
 
         assert response.status_code != 200
 
-    def test_retry_not_retryable_returns_error(
-        self, integration_client: TestClient
-    ):
+    def test_retry_not_retryable_returns_error(self, integration_client: TestClient):
         """running 상태 run -> PipelineError(PIPELINE_NOT_RETRYABLE) -> 에러 응답."""
         running_id = uuid4()
 
@@ -116,15 +106,11 @@ class TestRetryApiIntegration:
                 )
             )
 
-            response = integration_client.post(
-                f"/api/v1/pipeline/{running_id}/retry"
-            )
+            response = integration_client.post(f"/api/v1/pipeline/{running_id}/retry")
 
         assert response.status_code != 200
 
-    def test_retry_with_config_override_passes_to_service(
-        self, integration_client: TestClient
-    ):
+    def test_retry_with_config_override_passes_to_service(self, integration_client: TestClient):
         """config_override가 서비스에 전달된다."""
         failed_id = uuid4()
 
@@ -154,9 +140,7 @@ class TestRetryApiIntegration:
         # 서비스에 retry_pipeline이 호출되었는지 확인
         mock_instance.retry_pipeline.assert_called_once()
 
-    def test_status_endpoint_includes_retry_fields(
-        self, integration_client: TestClient
-    ):
+    def test_status_endpoint_includes_retry_fields(self, integration_client: TestClient):
         """GET /api/v1/pipeline/status/{id} 응답에 retry 관련 필드 포함."""
         run_id = uuid4()
 
@@ -183,9 +167,7 @@ class TestRetryApiIntegration:
                 )
             )
 
-            response = integration_client.get(
-                f"/api/v1/pipeline/status/{run_id}"
-            )
+            response = integration_client.get(f"/api/v1/pipeline/status/{run_id}")
 
         assert response.status_code == 200
         body = response.json()

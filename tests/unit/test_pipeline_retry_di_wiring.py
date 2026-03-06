@@ -25,10 +25,7 @@ class TestRetryEndpointRegistration:
 
         # 모든 라우트 경로에서 retry 확인
         route_paths = [route.path for route in app.routes]
-        matching = [
-            p for p in route_paths
-            if "pipeline" in p and "retry" in p
-        ]
+        matching = [p for p in route_paths if "pipeline" in p and "retry" in p]
         assert len(matching) > 0, f"retry 라우트가 등록되지 않음. 등록된 라우트: {route_paths}"
 
     def test_retry_endpoint_accepts_post_method(self, test_settings):

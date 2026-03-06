@@ -401,9 +401,7 @@ class TestCreateTemplate:
     @pytest.mark.asyncio
     async def test_db_error_raises_data_generation_error(self, mock_session) -> None:
         """DB commit 실패 시 DataGenerationError가 발생한다."""
-        mock_session.commit = AsyncMock(
-            side_effect=OperationalError("connection refused", {}, None)
-        )
+        mock_session.commit = AsyncMock(side_effect=OperationalError("connection refused", {}, None))
 
         request = TemplateCreateRequest(
             name="테스트",
@@ -491,9 +489,7 @@ class TestUpdateTemplate:
     async def test_db_error_on_commit(self, mock_session, sample_custom_template) -> None:
         """commit 실패 시 DataGenerationError가 발생한다."""
         mock_session.get = AsyncMock(return_value=sample_custom_template)
-        mock_session.commit = AsyncMock(
-            side_effect=OperationalError("connection refused", {}, None)
-        )
+        mock_session.commit = AsyncMock(side_effect=OperationalError("connection refused", {}, None))
 
         request = TemplateUpdateRequest(name="수정")
 
@@ -551,9 +547,7 @@ class TestDeleteTemplate:
         """commit 실패 시 DataGenerationError가 발생한다."""
         mock_session.get = AsyncMock(return_value=sample_custom_template)
         mock_session.delete = AsyncMock()
-        mock_session.commit = AsyncMock(
-            side_effect=OperationalError("connection refused", {}, None)
-        )
+        mock_session.commit = AsyncMock(side_effect=OperationalError("connection refused", {}, None))
 
         service = TemplateService(mock_session)
 

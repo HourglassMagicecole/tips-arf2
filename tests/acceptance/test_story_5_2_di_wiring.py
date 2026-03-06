@@ -50,13 +50,9 @@ class TestAC5ModuleBoundary:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
-                        assert not alias.name.startswith(
-                            "modules.m3"
-                        ), f"modules.m3 직접 import 금지: {alias.name}"
+                        assert not alias.name.startswith("modules.m3"), f"modules.m3 직접 import 금지: {alias.name}"
                 elif isinstance(node, ast.ImportFrom) and node.module:
-                    assert not node.module.startswith(
-                        "modules.m3"
-                    ), f"modules.m3 직접 import 금지: {node.module}"
+                    assert not node.module.startswith("modules.m3"), f"modules.m3 직접 import 금지: {node.module}"
 
     def test_m1_service_no_m3_import(self):
         """modules/m1/service.py에서 modules/m3/ 직접 import 없음."""
@@ -67,13 +63,9 @@ class TestAC5ModuleBoundary:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    assert not alias.name.startswith(
-                        "modules.m3"
-                    ), f"modules.m3 직접 import 금지: {alias.name}"
+                    assert not alias.name.startswith("modules.m3"), f"modules.m3 직접 import 금지: {alias.name}"
             elif isinstance(node, ast.ImportFrom) and node.module:
-                assert not node.module.startswith(
-                    "modules.m3"
-                ), f"modules.m3 직접 import 금지: {node.module}"
+                assert not node.module.startswith("modules.m3"), f"modules.m3 직접 import 금지: {node.module}"
 
     def test_m1_schemas_no_m3_import(self):
         """modules/m1/schemas.py에서 modules/m3/ 직접 import 없음."""
@@ -84,13 +76,9 @@ class TestAC5ModuleBoundary:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    assert not alias.name.startswith(
-                        "modules.m3"
-                    ), f"modules.m3 직접 import 금지: {alias.name}"
+                    assert not alias.name.startswith("modules.m3"), f"modules.m3 직접 import 금지: {alias.name}"
             elif isinstance(node, ast.ImportFrom) and node.module:
-                assert not node.module.startswith(
-                    "modules.m3"
-                ), f"modules.m3 직접 import 금지: {node.module}"
+                assert not node.module.startswith("modules.m3"), f"modules.m3 직접 import 금지: {node.module}"
 
 
 # ==============================================================================

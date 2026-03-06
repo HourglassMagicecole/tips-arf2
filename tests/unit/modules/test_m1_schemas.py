@@ -326,6 +326,114 @@ class TestGenerationResponse:
         )
         assert resp.estimated_cost_usd == 0.05
 
+    def test_system_prompt_default_none(self) -> None:
+        """system_prompt 미지정 시 기본값 None."""
+        resp = GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.1,
+        )
+        assert resp.system_prompt is None
+
+    def test_system_prompt_with_value(self) -> None:
+        """system_prompt 명시 시 올바르게 저장."""
+        prompt = "당신은 의료 분야의 AI 어시스턴트입니다."
+        resp = GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.1,
+            system_prompt=prompt,
+        )
+        assert resp.system_prompt == prompt
+
+    def test_system_prompt_serialization(self) -> None:
+        """system_prompt가 model_dump에 포함된다."""
+        prompt = "테스트 프롬프트"
+        resp = GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.1,
+            system_prompt=prompt,
+        )
+        data = resp.model_dump()
+        assert data["system_prompt"] == prompt
+
+
+class TestTransferTestCasesRequestSystemPrompt:
+    """TransferTestCasesRequest.system_prompt 필드 검증."""
+
+    def test_system_prompt_default_none(self) -> None:
+        """system_prompt 미지정 시 기본값 None."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        req = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="테스트",
+            test_cases=[tc],
+        )
+        assert req.system_prompt is None
+
+    def test_system_prompt_with_value(self) -> None:
+        """system_prompt 명시 시 올바르게 저장."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        prompt = "시스템 프롬프트 테스트"
+        req = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="테스트",
+            test_cases=[tc],
+            system_prompt=prompt,
+        )
+        assert req.system_prompt == prompt
+
+
+class TestTransferTestCasesRequestSourceDocumentPath:
+    """TransferTestCasesRequest.source_document_path 필드 검증 (hotfix_rag-document-path)."""
+
+    def test_source_document_path_default_none(self) -> None:
+        """source_document_path 미지정 시 기본값 None."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        req = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="테스트",
+            test_cases=[tc],
+        )
+        assert req.source_document_path is None
+
+    def test_source_document_path_with_value(self) -> None:
+        """source_document_path 명시 시 올바르게 저장."""
+        from modules.m1.schemas import TransferTestCasesRequest
+
+        tc = TestCase(
+            input=TestCaseInput(query="Q"),
+            expected_output=TestCaseExpectedOutput(response="A"),
+            test_type=TestType.TESTING,
+        )
+        path = "datasets/exp1/corpus.parquet"
+        req = TransferTestCasesRequest(
+            experiment_id=uuid4(),
+            suite_name="테스트",
+            test_cases=[tc],
+            source_document_path=path,
+        )
+        assert req.source_document_path == path
+
 
 class TestValidationResult:
     """ValidationResult Pydantic 모델 검증."""

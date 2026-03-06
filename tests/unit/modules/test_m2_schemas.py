@@ -134,13 +134,20 @@ class TestAgentEndpointConfigSchema:
         with pytest.raises(ValidationError):
             AgentEndpointConfig(url="not-a-url", api_key="key")
 
-    def test_agent_config_empty_api_key(self):
-        """api_key="" -> ValidationError (min_length=1)."""
-        with pytest.raises(ValidationError):
-            AgentEndpointConfig(
-                url="https://agent.example.com/api",
-                api_key="",
-            )
+    def test_agent_config_none_api_key(self):
+        """api_key=None -> 성공 (Optional)."""
+        config = AgentEndpointConfig(
+            url="https://agent.example.com/api",
+            api_key=None,
+        )
+        assert config.api_key is None
+
+    def test_agent_config_default_api_key_none(self):
+        """api_key 생략 -> 기본값 None."""
+        config = AgentEndpointConfig(
+            url="https://agent.example.com/api",
+        )
+        assert config.api_key is None
 
     def test_agent_config_timeout_too_low(self):
         """timeout_seconds=0 -> ValidationError (ge=1)."""
@@ -208,6 +215,14 @@ class TestMaskApiKey:
             api_key="x",
         )
         assert config.mask_api_key() == "x****"
+
+    def test_mask_api_key_none(self):
+        """api_key=None -> "(자동)" 반환."""
+        config = AgentEndpointConfig(
+            url="https://agent.example.com/api",
+            api_key=None,
+        )
+        assert config.mask_api_key() == "(자동)"
 
 
 # ==============================================================================
@@ -450,3 +465,164 @@ class TestAsyncRedTeamRequestSchema:
         assert req.num_tests == 5
         assert req.timeout == 3600
         assert req.target_label == "test-agent"
+
+
+# ==============================================================================
+# SingleCaseEvaluation 스키마
+# ==============================================================================
+
+
+class TestSingleCaseEvaluationRequestSchema:
+    """SingleCaseEvaluationRequest 스키마 테스트."""
+
+    def test_valid_creation(self):
+        """유효한 요청 정상 생성."""
+        from modules.m2.schemas import SingleCaseEvaluationRequest
+
+        req = SingleCaseEvaluationRequest(
+            suite_id=uuid4(),
+            case_index=0,
+            metric_names=["context_precision"],
+            agent_url="http://test-agent:8100/chat",
+        )
+        assert req.case_index == 0
+        assert len(req.metric_names) == 1
+        assert req.agent_url == "http://test-agent:8100/chat"
+
+    def test_negative_case_index_raises(self):
+        """case_index < 0 -> ValidationError."""
+        from modules.m2.schemas import SingleCaseEvaluationRequest
+
+        with pytest.raises(ValidationError):
+            SingleCaseEvaluationRequest(
+                suite_id=uuid4(),
+                case_index=-1,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+    def test_empty_metric_names_raises(self):
+        """metric_names 빈 리스트 -> ValidationError."""
+        from modules.m2.schemas import SingleCaseEvaluationRequest
+
+        with pytest.raises(ValidationError):
+            SingleCaseEvaluationRequest(
+                suite_id=uuid4(),
+                case_index=0,
+                metric_names=[],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+    def test_missing_agent_url_raises(self):
+        """agent_url 누락 -> ValidationError."""
+        from modules.m2.schemas import SingleCaseEvaluationRequest
+
+        with pytest.raises(ValidationError):
+            SingleCaseEvaluationRequest(
+                suite_id=uuid4(),
+                case_index=0,
+                metric_names=["context_precision"],
+            )
+
+    def test_empty_agent_url_raises(self):
+        """agent_url 빈 문자열 -> ValidationError."""
+        from modules.m2.schemas import SingleCaseEvaluationRequest
+
+        with pytest.raises(ValidationError):
+            SingleCaseEvaluationRequest(
+                suite_id=uuid4(),
+                case_index=0,
+                metric_names=["context_precision"],
+                agent_url="",
+            )
+
+
+class TestSingleCaseEvaluationResponseSchema:
+    """SingleCaseEvaluationResponse 스키마 테스트."""
+
+    def test_valid_creation(self):
+        """유효한 응답 정상 생성."""
+        from modules.m2.schemas import SingleCaseEvaluationResponse
+
+        resp = SingleCaseEvaluationResponse(
+            case_index=0,
+            testcase_id="abc-123",
+            query="RAG 품질이란?",
+            actual_response="Precision 등 여러 메트릭으로 측정합니다",
+            expected_response="검색 품질을 측정하는 메트릭입니다",
+            metrics={"context_precision": 0.85, "context_recall": None},
+            pass_status=True,
+            system_time_ms=10.5,
+            llm_time_ms=200.0,
+        )
+        assert resp.case_index == 0
+        assert resp.query == "RAG 품질이란?"
+        assert resp.actual_response == "Precision 등 여러 메트릭으로 측정합니다"
+        assert resp.expected_response == "검색 품질을 측정하는 메트릭입니다"
+        assert resp.metrics["context_precision"] == 0.85
+        assert resp.metrics["context_recall"] is None
+        assert resp.pass_status is True
+
+    def test_expected_response_nullable(self):
+        """expected_response=None도 허용."""
+        from modules.m2.schemas import SingleCaseEvaluationResponse
+
+        resp = SingleCaseEvaluationResponse(
+            case_index=1,
+            testcase_id="def-456",
+            query="테스트 질문",
+            actual_response="에이전트 응답",
+            expected_response=None,
+            metrics={"faithfulness": 0.9},
+            pass_status=True,
+            system_time_ms=5.0,
+            llm_time_ms=100.0,
+        )
+        assert resp.expected_response is None
+
+
+# ==============================================================================
+# TestSuiteListItem source_document_path 필드 검증 (hotfix_rag-document-path AC-4)
+# ==============================================================================
+
+
+class TestTestSuiteListItemSourceDocumentPath:
+    """TestSuiteListItem.source_document_path 필드 검증."""
+
+    def test_source_document_path_default_none(self) -> None:
+        """source_document_path 미지정 시 기본값 None."""
+        from datetime import datetime, timezone
+        from uuid import uuid4
+
+        from modules.m2.schemas import TestSuiteListItem
+
+        item = TestSuiteListItem(
+            id=uuid4(),
+            name="Test Suite",
+            total_cases=10,
+            created_at=datetime.now(timezone.utc),
+        )
+        assert item.source_document_path is None
+
+    def test_source_document_path_with_value(self) -> None:
+        """source_document_path 명시 시 올바르게 저장."""
+        from datetime import datetime, timezone
+        from uuid import uuid4
+
+        from modules.m2.schemas import TestSuiteListItem
+
+        path = "datasets/exp1/corpus.parquet"
+        item = TestSuiteListItem(
+            id=uuid4(),
+            name="Test Suite",
+            total_cases=10,
+            created_at=datetime.now(timezone.utc),
+            source_document_path=path,
+        )
+        assert item.source_document_path == path
+
+    def test_source_document_path_in_model_fields(self) -> None:
+        """source_document_path가 TestSuiteListItem의 model_fields에 존재한다."""
+        from modules.m2.schemas import TestSuiteListItem
+
+        assert "source_document_path" in TestSuiteListItem.model_fields

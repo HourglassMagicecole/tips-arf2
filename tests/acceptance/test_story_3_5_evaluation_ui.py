@@ -112,8 +112,11 @@ class TestAC1SessionState:
     def test_session_state_required_keys_defined(self) -> None:
         """[P0] 필수 session_state 키가 _SESSION_DEFAULTS에 정의된다.
 
-        필수 키: m2_agent_url, m2_agent_api_key, m2_selected_suite_id,
-                 m2_selected_metrics, m2_evaluation_result, m2_redteam_result.
+        필수 키: m2_selected_suite_id, m2_selected_metrics,
+                 m2_evaluation_result, m2_redteam_result.
+
+        Note: hotfix_m2-simplify에서 m2_agent_url, m2_agent_api_key 제거됨.
+        test-agent URL은 환경변수에서 자동 로드.
         """
         page_path = PROJECT_ROOT / "frontend" / "pages" / "3_test_evaluation.py"
         if not page_path.exists():
@@ -121,8 +124,6 @@ class TestAC1SessionState:
         content = page_path.read_text()
 
         required_keys = [
-            "m2_agent_url",
-            "m2_agent_api_key",
             "m2_selected_suite_id",
             "m2_selected_metrics",
             "m2_evaluation_result",

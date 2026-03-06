@@ -126,6 +126,33 @@ services:
       timeout: 5s
       retries: 5
 
+  # =========================
+  # Test Agent (M2 평가 대상)
+  # =========================
+  test-agent:
+    build:
+      context: ./test-agent
+      dockerfile: Dockerfile
+    ports:
+      - "8100:8100"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - S3_ENDPOINT_URL=http://minio:9000
+      - S3_ACCESS_KEY=minioadmin
+      - S3_SECRET_KEY=minioadmin
+      - S3_BUCKET=tips-arf2
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    depends_on:
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
   redis_data:

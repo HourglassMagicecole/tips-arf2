@@ -220,9 +220,7 @@ class TestAC4CustomTemplateRetrieval:
     """AC-4: TemplateService._get_template 또는 get_template이 커스텀 템플릿을 정상 조회하는지 검증."""
 
     @pytest.mark.asyncio
-    async def test_get_template_returns_custom_template(
-        self, mock_db_session, custom_template
-    ) -> None:
+    async def test_get_template_returns_custom_template(self, mock_db_session, custom_template) -> None:
         """AC-4: get_template이 커스텀 템플릿(is_default=False)을 정상 반환한다."""
         from modules.m1.templates import TemplateService
 

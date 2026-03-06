@@ -152,9 +152,7 @@ class TestAC5RetryChainM2Partial:
             # m2.s()에 m1_artifacts가 첫 인자로 전달되었는지 확인
             mock_m2.s.assert_called_once()
             call_args = mock_m2.s.call_args[0]
-            assert call_args[0] == m1_artifacts, (
-                f"M2 첫 인자로 m1_artifacts 전달 필요, got {call_args[0]}"
-            )
+            assert call_args[0] == m1_artifacts, f"M2 첫 인자로 m1_artifacts 전달 필요, got {call_args[0]}"
 
 
 # ==============================================================================
@@ -226,9 +224,7 @@ class TestAC5RetryChainM3Partial:
 
             mock_m3.s.assert_called_once()
             call_args = mock_m3.s.call_args[0]
-            assert call_args[0] == m2_artifacts, (
-                f"M3 첫 인자로 m2_artifacts 전달 필요, got {call_args[0]}"
-            )
+            assert call_args[0] == m2_artifacts, f"M3 첫 인자로 m2_artifacts 전달 필요, got {call_args[0]}"
 
 
 # ==============================================================================

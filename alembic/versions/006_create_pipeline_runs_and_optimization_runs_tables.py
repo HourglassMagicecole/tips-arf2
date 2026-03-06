@@ -41,15 +41,9 @@ def upgrade() -> None:
         sa.Column("m1_task_id", sa.String(255), nullable=True),
         sa.Column("m2_task_id", sa.String(255), nullable=True),
         sa.Column("m3_task_id", sa.String(255), nullable=True),
-        sa.Column(
-            "m1_progress", sa.Integer(), nullable=False, server_default="0"
-        ),
-        sa.Column(
-            "m2_progress", sa.Integer(), nullable=False, server_default="0"
-        ),
-        sa.Column(
-            "m3_progress", sa.Integer(), nullable=False, server_default="0"
-        ),
+        sa.Column("m1_progress", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("m2_progress", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("m3_progress", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("config", JSONB, nullable=True),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
@@ -104,9 +98,7 @@ def upgrade() -> None:
             nullable=False,
             server_default="pending",
         ),
-        sa.Column(
-            "total_trials", sa.Integer(), nullable=False, server_default="0"
-        ),
+        sa.Column("total_trials", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("best_trial_id", sa.Integer(), nullable=True),
         sa.Column("improvement_rate", sa.Float(), nullable=True),
         sa.Column("best_config", JSONB, nullable=True),
@@ -150,7 +142,5 @@ def downgrade() -> None:
         table_name="optimization_runs",
     )
     op.drop_table("optimization_runs")
-    op.drop_index(
-        "ix_pipeline_runs_experiment_id", table_name="pipeline_runs"
-    )
+    op.drop_index("ix_pipeline_runs_experiment_id", table_name="pipeline_runs")
     op.drop_table("pipeline_runs")
