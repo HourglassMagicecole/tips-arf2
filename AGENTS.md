@@ -9,10 +9,14 @@
 ## 핵심 개발 원칙
 
 <critical_rules>
-MANDATORY: Before every code change:
+MANDATORY: For every code change:
 1. Announce the change plan and wait for approval
-2. `ruff check .` — lint check must pass
-3. `pytest --cov=app --cov=core --cov=modules --cov-report=term-missing` — tests + coverage 80% minimum
+2. During implementation, run lightweight verification scoped to the change when possible
+   - Examples: changed-file `ruff check`, related unit/acceptance tests, targeted manual verification
+3. Before commit, run the full quality gate:
+   - `black .`
+   - `ruff check .`
+   - `pytest --cov=app --cov=core --cov=modules --cov-report=term-missing`
 4. Confirm no existing test regressions and explicitly report results
 ※ See `<fatal_implications>` below for prohibited actions
 
@@ -71,7 +75,16 @@ AI Agent의 신뢰성을 체계적으로 평가하고 최적화하기 위한 통
 
 1. 구현 전: `_bmad-output/project-context.md` 읽기
 2. 구현 시: 아래 `<patterns>` 코드 템플릿 기반
-3. 커밋 전 필수 검사:
+3. 작업 중 권장 경량 검사:
+   ```bash
+   # 변경 파일 또는 관련 디렉토리만 빠르게 검사
+   ruff check path/to/changed_file.py
+
+   # 관련 테스트만 우선 실행
+   pytest tests/unit/path/to/test_file.py -v
+   pytest tests/acceptance/path/to/test_file.py -v
+   ```
+4. 커밋 전 필수 검사:
    ```bash
    black .
    ruff check .
@@ -89,6 +102,7 @@ AI Agent의 신뢰성을 체계적으로 평가하고 최적화하기 위한 통
 <critical_notes>
 **필수 테스트 접근법:**
 - TDD: red → green → refactor (이 순서를 반드시 지킨다)
+- 작업 중에는 변경 범위 기준의 경량 검증을 우선할 수 있으나, 커밋 전에는 전체 품질 게이트를 반드시 통과해야 한다
 - Mock은 외부 서비스(LLM API, AutoRAG, RAGAS, Promptfoo, S3)에만 허용. 내부 모듈 간은 실제 객체 사용
 - DI 배선 검증 테스트 필수: 의존성 주입이 올바르게 연결되는지 확인하는 테스트 포함
 - 어댑터 변환 정확성 테스트 필수: 내부 스키마 ↔ 외부 형식 변환이 정확한지 확인
@@ -316,6 +330,16 @@ ruff check . --fix
 
 # 테스트 + 커버리지
 pytest --cov=app --cov=core --cov=modules --cov-report=term-missing
+```
+
+### 작업 중 경량 검사 (권장)
+```bash
+# 변경 파일 빠른 린트
+ruff check path/to/changed_file.py
+
+# 관련 테스트만 우선 실행
+pytest tests/unit/path/to/test_file.py -v
+pytest tests/acceptance/path/to/test_file.py -v
 
 # 특정 모듈 테스트
 pytest tests/unit/modules/test_m1_service.py -v
