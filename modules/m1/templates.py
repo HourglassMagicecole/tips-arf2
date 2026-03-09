@@ -1,10 +1,6 @@
 """TemplateService — 템플릿 관리 비즈니스 로직.
 
 Agent 유형별 기본 템플릿 조회를 제공한다.
-category 필드 값은 TestType Enum과 1:1 대응한다:
-  "testing" ↔ TestType.TESTING
-  "training" ↔ TestType.TRAINING
-  "security" ↔ TestType.SECURITY
 """
 
 from datetime import datetime, timezone
@@ -17,17 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import DataGenerationError
 from core.models.template import Template
-from core.schemas.test_case import TestType
 from modules.m1.schemas import TemplateCreateRequest, TemplateDeleteResponse, TemplateResponse, TemplateUpdateRequest
 
 logger = structlog.get_logger(__name__)
-
-# category ↔ TestType 매핑 상수 (검증 및 참조용)
-CATEGORY_TESTTYPE_MAP: dict[str, TestType] = {
-    "testing": TestType.TESTING,
-    "training": TestType.TRAINING,
-    "security": TestType.SECURITY,
-}
 
 
 class TemplateService:
@@ -127,7 +115,7 @@ class TemplateService:
         is_default=False를 강제 설정한다.
 
         Args:
-            request: 생성 요청 (name, agent_type, category, prompt_template, parameters).
+            request: 생성 요청 (agent_type, parameters).
 
         Returns:
             TemplateResponse.
@@ -138,10 +126,7 @@ class TemplateService:
         now = datetime.now(timezone.utc)
         template = Template(
             id=uuid4(),
-            name=request.name,
             agent_type=request.agent_type,
-            category=request.category,
-            prompt_template=request.prompt_template,
             parameters=request.parameters,
             is_default=False,
             created_at=now,
@@ -156,14 +141,14 @@ class TemplateService:
             raise DataGenerationError(
                 message=f"템플릿 생성 실패: {e}",
                 error_code="TEMPLATE_CREATE_FAILED",
-                details={"original_error": str(e), "name": request.name},
+                details={"original_error": str(e), "agent_type": request.agent_type},
             ) from e
 
         response = TemplateResponse.model_validate(template)
         self._logger.info(
             "template_created",
             template_id=str(response.id),
-            name=request.name,
+            agent_type=request.agent_type,
         )
         return response
 
@@ -175,7 +160,7 @@ class TemplateService:
 
         Args:
             template_id: 수정할 템플릿 ID.
-            request: 수정 요청 (name, agent_type, category, prompt_template, parameters 중 1개 이상).
+            request: 수정 요청 (agent_type, parameters 중 1개 이상).
 
         Returns:
             TemplateResponse.
@@ -207,14 +192,8 @@ class TemplateService:
             )
 
         # None이 아닌 필드만 업데이트
-        if request.name is not None:
-            template.name = request.name
         if request.agent_type is not None:
             template.agent_type = request.agent_type
-        if request.category is not None:
-            template.category = request.category
-        if request.prompt_template is not None:
-            template.prompt_template = request.prompt_template
         if request.parameters is not None:
             template.parameters = request.parameters
 
@@ -292,39 +271,3 @@ class TemplateService:
             message=f"템플릿이 삭제되었습니다: {template_id}",
             deleted_id=template_id,
         )
-
-    async def get_templates_by_category(self, category: str) -> list[TemplateResponse]:
-        """카테고리별 템플릿 목록을 반환한다.
-
-        유효하지 않은 카테고리도 빈 리스트로 정상 반환한다 (에러 아님).
-
-        Args:
-            category: 카테고리 필터 ("testing", "training", "security").
-
-        Returns:
-            TemplateResponse 리스트.
-
-        Raises:
-            DataGenerationError: DB 조회 실패 시.
-        """
-        stmt = select(Template).where(Template.category == category)
-
-        try:
-            result = await self._session.execute(stmt)
-        except SQLAlchemyError as e:
-            raise DataGenerationError(
-                message=f"카테고리별 템플릿 조회 실패: {e}",
-                error_code="TEMPLATE_CATEGORY_LIST_FAILED",
-                details={"original_error": str(e), "category": category},
-            ) from e
-
-        templates = result.scalars().all()
-
-        response = [TemplateResponse.model_validate(t) for t in templates]
-
-        self._logger.info(
-            "templates_by_category_listed",
-            category=category,
-            count=len(response),
-        )
-        return response

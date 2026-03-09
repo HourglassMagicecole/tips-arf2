@@ -56,7 +56,6 @@ from core.schemas.test_case import (
     TestCaseInput,
     TestCaseMetadata,
     TestSuite,
-    TestType,
     ValidationStatus,
 )
 from modules.m2.custom_metrics import CustomMetrics
@@ -88,7 +87,6 @@ def _make_test_case(
     context: list[str] | None = None,
     response: str = "RAG는 검색 증강 생성입니다.",
     retrieval_gt: list[str] | None = None,
-    test_type: TestType = TestType.TESTING,
     domain: str = "general",
 ) -> TestCase:
     """테스트용 TestCase 팩토리."""
@@ -102,7 +100,6 @@ def _make_test_case(
             response=response,
             retrieval_gt=retrieval_gt or ["doc1"],
         ),
-        test_type=test_type,
         metadata=TestCaseMetadata(domain=domain),
         validation_status=ValidationStatus.PASSED,
     )
@@ -299,9 +296,8 @@ class TestM2ServiceOrchestration:
         assert isinstance(summary, TestSuiteSummary)
         assert summary.total_cases == 3
         assert summary.name == "테스트 스위트"
-        # type_distribution 검증
-        assert "testing" in summary.type_distribution
-        assert summary.type_distribution["testing"] == 3
+        # type_distribution은 TestType 제거로 빈 딕셔너리
+        assert summary.type_distribution == {}
 
     @pytest.mark.asyncio
     async def test_upload_test_suite_s3_then_db(
@@ -747,7 +743,6 @@ class TestCustomMetricsIntegration:
             id=uuid4(),
             input=TestCaseInput(query="질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         ndcg = CustomMetrics.compute_ndcg(tc)
         assert ndcg is None
@@ -891,7 +886,7 @@ class TestSchemaConversionIntegrity:
             suite_id=uuid4(),
             name="테스트",
             total_cases=10,
-            type_distribution={"testing": 7, "security": 3},
+            type_distribution={"testing": 7, "training": 3},
             domain_distribution={"general": 10},
             status_distribution={"PASSED": 8, "PENDING": 2},
             created_at=datetime.now(timezone.utc),

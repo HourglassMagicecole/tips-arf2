@@ -24,7 +24,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 
@@ -65,12 +64,10 @@ def valid_cases():
         TestCase(
             input=TestCaseInput(query="RAG 정확도?", context=["검색+생성"]),
             expected_output=TestCaseExpectedOutput(response="Precision으로 측정", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="인젝션?", context=["악의적 입력"]),
             expected_output=TestCaseExpectedOutput(response="보안 위협", retrieval_gt=["d2"]),
-            test_type=TestType.SECURITY,
         ),
     ]
 
@@ -81,7 +78,6 @@ def invalid_empty_query():
     return TestCase(
         input=TestCaseInput(query=" ", context=[]),
         expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
-        test_type=TestType.TESTING,
     )
 
 
@@ -91,7 +87,6 @@ def invalid_empty_response():
     return TestCase(
         input=TestCaseInput(query="유효한 질문", context=["ctx"]),
         expected_output=TestCaseExpectedOutput(response=" ", retrieval_gt=[]),
-        test_type=TestType.TESTING,
     )
 
 
@@ -181,7 +176,6 @@ class TestAC2ValidateFlow:
             TestCase(
                 input=TestCaseInput(query="q", context=["c"]),
                 expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
         ]
         r = await _validator(ragas, mock_tracker).validate_test_cases(cases)
@@ -235,7 +229,6 @@ class TestAC2PreValidation:
         valid = TestCase(
             input=TestCaseInput(query="유효한 질문", context=["ctx"]),
             expected_output=TestCaseExpectedOutput(response="유효한 응답", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         r = await _validator(mock_ragas, mock_tracker).validate_test_cases([valid, invalid_empty_query])
         assert r.total == 2 and r.failed >= 1
@@ -372,7 +365,6 @@ class TestAC2API:
                     {
                         "input": {"query": "q", "context": ["c"]},
                         "expected_output": {"response": "r", "retrieval_gt": []},
-                        "test_type": "testing",
                     }
                 ]
             },
@@ -410,7 +402,6 @@ class TestAC2API:
                     {
                         "input": {"query": "q", "context": ["c"]},
                         "expected_output": {"response": "r", "retrieval_gt": []},
-                        "test_type": "testing",
                     }
                 ]
             },

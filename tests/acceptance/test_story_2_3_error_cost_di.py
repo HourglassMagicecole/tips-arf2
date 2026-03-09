@@ -40,7 +40,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -69,7 +68,6 @@ def mock_autorag_adapter():
                 response="기대 응답 1",
                 retrieval_gt=["doc_1"],
             ),
-            test_type=TestType.TESTING,
         ),
     ]
     return adapter
@@ -98,10 +96,7 @@ def sample_template():
     now = datetime.now(timezone.utc)
     template = Template(
         id=uuid4(),
-        name="역량진단 - 기능 검증",
         agent_type="역량진단",
-        category="testing",
-        prompt_template="당신은 역량진단 AI Agent를 테스트하는 전문가입니다.",
         parameters={
             "default_qa_count": 50,
             "difficulty_distribution": {"easy": 0.3, "medium": 0.5, "hard": 0.2},
@@ -120,7 +115,6 @@ def _make_generation_request(template_id, **kwargs):
 
     defaults = {
         "template_id": template_id,
-        "test_type": "testing",
         "num_questions": 10,
         "seed_data_path": "datasets/test/seed.txt",
     }
@@ -283,7 +277,6 @@ class TestAC3ErrorHandling:
             "/api/v1/m1/generate",
             json={
                 "template_id": str(uuid4()),
-                "test_type": "testing",
                 "num_questions": 10,
                 "seed_data_path": "datasets/test/seed.txt",
             },

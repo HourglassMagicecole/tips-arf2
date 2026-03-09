@@ -7,7 +7,6 @@ fatal_implications #9: DB/S3 직접 접근 금지. 모든 통신은 api_client �
 import csv
 import io
 import json
-import time
 
 import pandas as pd
 import streamlit as st
@@ -116,30 +115,20 @@ else:
         st.session_state["uploaded_file_key"] = None
 
 # ==============================================================================
-# 커스텀 템플릿 관리 (Story 2.8: AC-6)
+# Agent 유형 관리 (Story 2.8: AC-6)
 # ==============================================================================
 
-# session_state 초기화 (커스텀 템플릿 관리용)
+# session_state 초기화 (Agent 유형 관리용)
 if "editing_template_id" not in st.session_state:
     st.session_state["editing_template_id"] = None
 if "confirm_delete_id" not in st.session_state:
     st.session_state["confirm_delete_id"] = None
 
-with st.expander("커스텀 템플릿 관리"):
-    # --- 새 템플릿 생성 폼 ---
-    st.subheader("새 템플릿 생성")
+with st.expander("Agent 유형 관리"):
+    # --- 새 Agent 유형 생성 폼 ---
+    st.subheader("새 Agent 유형 생성")
     with st.form("create_template_form"):
-        new_tmpl_name = st.text_input("템플릿 이름", key="new_tmpl_name")
         new_tmpl_agent_type = st.text_input("Agent 유형", key="new_tmpl_agent_type")
-        new_tmpl_category = st.selectbox(
-            "카테고리",
-            options=["testing", "training", "security"],
-            key="new_tmpl_category",
-        )
-        new_tmpl_prompt_template = st.text_area(
-            "프롬프트 템플릿 (prompt_template)",
-            key="new_tmpl_prompt_template",
-        )
         new_tmpl_parameters = st.text_area(
             "파라미터 (JSON 형식, 선택사항)",
             key="new_tmpl_parameters",
@@ -148,12 +137,8 @@ with st.expander("커스텀 템플릿 관리"):
         create_submitted = st.form_submit_button("생성")
 
     if create_submitted:
-        if not new_tmpl_name:
-            st.warning("템플릿 이름을 입력해주세요")
-        elif not new_tmpl_agent_type:
+        if not new_tmpl_agent_type:
             st.warning("Agent 유형을 입력해주세요")
-        elif not new_tmpl_prompt_template:
-            st.warning("프롬프트 템플릿을 입력해주세요")
         else:
             params = None
             if new_tmpl_parameters:
@@ -166,43 +151,38 @@ with st.expander("커스텀 템플릿 관리"):
             if params != "INVALID":
                 try:
                     create_req = {
-                        "name": new_tmpl_name,
                         "agent_type": new_tmpl_agent_type,
-                        "category": new_tmpl_category,
-                        "prompt_template": new_tmpl_prompt_template,
                     }
                     if params is not None:
                         create_req["parameters"] = params
                     result = client.create_template(create_req)
-                    st.success(f"템플릿 '{new_tmpl_name}' 생성 완료!")
+                    st.success(f"Agent 유형 '{new_tmpl_agent_type}' 생성 완료!")
                     st.rerun()
                 except ApiClientError as e:
-                    st.error(f"템플릿 생성 실패: {e.message}")
+                    st.error(f"Agent 유형 생성 실패: {e.message}")
 
     st.divider()
 
-    # --- 기존 템플릿 목록 표시 ---
-    st.subheader("기존 템플릿 목록")
+    # --- 기존 Agent 유형 목록 표시 ---
+    st.subheader("기존 Agent 유형 목록")
     all_templates_for_mgmt = []
     try:
         all_tmpl_response = client.list_templates()
         if all_tmpl_response.get("data"):
             all_templates_for_mgmt = all_tmpl_response["data"].get("templates", [])
     except ApiClientError as e:
-        st.error(f"템플릿 목록 로드 실패: {e.message}")
+        st.error(f"Agent 유형 목록 로드 실패: {e.message}")
 
     for tmpl in all_templates_for_mgmt:
         tmpl_id = tmpl.get("id", "")
-        tmpl_name = tmpl.get("name", "Unknown")
+        tmpl_agent_type = tmpl.get("agent_type", "Unknown")
         tmpl_is_default = tmpl.get("is_default", False)
-        tmpl_agent_type = tmpl.get("agent_type", "")
-        tmpl_category = tmpl.get("category", "")
 
         with st.container():
             col_info, col_actions = st.columns([3, 1])
             with col_info:
                 badge = "[기본]" if tmpl_is_default else "[커스텀]"
-                st.markdown(f"**{badge} {tmpl_name}** — {tmpl_agent_type} / {tmpl_category}")
+                st.markdown(f"**{badge} {tmpl_agent_type}**")
             with col_actions:
                 if not tmpl_is_default:
                     btn_col1, btn_col2 = st.columns(2)
@@ -218,23 +198,7 @@ with st.expander("커스텀 템플릿 관리"):
             # 수정 폼 (인라인)
             if st.session_state.get("editing_template_id") == tmpl_id:
                 with st.form(f"edit_form_{tmpl_id}"):
-                    edit_name = st.text_input("이름", value=tmpl_name, key=f"edit_name_{tmpl_id}")
                     edit_agent_type = st.text_input("Agent 유형", value=tmpl_agent_type, key=f"edit_agent_{tmpl_id}")
-                    edit_category = st.selectbox(
-                        "카테고리",
-                        options=["testing", "training", "security"],
-                        index=(
-                            ["testing", "training", "security"].index(tmpl_category)
-                            if tmpl_category in ["testing", "training", "security"]
-                            else 0
-                        ),
-                        key=f"edit_cat_{tmpl_id}",
-                    )
-                    edit_prompt = st.text_area(
-                        "프롬프트 템플릿",
-                        value=tmpl.get("prompt_template", ""),
-                        key=f"edit_prompt_{tmpl_id}",
-                    )
                     edit_params = st.text_area(
                         "파라미터 (JSON)",
                         value=(
@@ -255,14 +219,8 @@ with st.expander("커스텀 템플릿 관리"):
                     st.rerun()
                 if save_btn:
                     update_req = {}
-                    if edit_name != tmpl_name:
-                        update_req["name"] = edit_name
                     if edit_agent_type != tmpl_agent_type:
                         update_req["agent_type"] = edit_agent_type
-                    if edit_category != tmpl_category:
-                        update_req["category"] = edit_category
-                    if edit_prompt != tmpl.get("prompt_template", ""):
-                        update_req["prompt_template"] = edit_prompt
                     if edit_params:
                         try:
                             update_req["parameters"] = json.loads(edit_params)
@@ -276,21 +234,21 @@ with st.expander("커스텀 템플릿 관리"):
                         else:
                             try:
                                 client.update_template(tmpl_id, update_req)
-                                st.success("템플릿 수정 완료!")
+                                st.success("Agent 유형 수정 완료!")
                                 st.session_state["editing_template_id"] = None
                                 st.rerun()
                             except ApiClientError as e:
-                                st.error(f"템플릿 수정 실패: {e.message}")
+                                st.error(f"Agent 유형 수정 실패: {e.message}")
 
             # 삭제 확인
             if st.session_state.get("confirm_delete_id") == tmpl_id:
-                st.warning(f"정말로 '{tmpl_name}' 템플릿을 삭제하시겠습니까?")
+                st.warning(f"정말로 '{tmpl_agent_type}' Agent 유형을 삭제하시겠습니까?")
                 confirm_col1, confirm_col2 = st.columns(2)
                 with confirm_col1:
                     if st.button("확인 삭제", key=f"confirm_del_{tmpl_id}"):
                         try:
                             client.delete_template(tmpl_id)
-                            st.success(f"'{tmpl_name}' 삭제 완료!")
+                            st.success(f"'{tmpl_agent_type}' 삭제 완료!")
                             st.session_state["confirm_delete_id"] = None
                             st.rerun()
                         except ApiClientError as e:
@@ -332,45 +290,22 @@ with st.form("generation_form"):
         placeholder="예: 역량진단_testing_v1",
     )
 
-    # Agent 유형 필터
-    agent_type = st.selectbox(
-        "Agent 유형",
-        options=["전체", "역량진단", "상담", "학습멘토"],
-        index=0,
-    )
-
-    # 템플릿 선택
-    # agent_type으로 필터링
-    if agent_type and agent_type != "전체":
-        filtered_templates = [t for t in templates if t.get("agent_type") == agent_type]
-    else:
-        filtered_templates = templates
-
-    template_names = [t.get("name", "Unknown") for t in filtered_templates]
-    template_ids = [t.get("id", "") for t in filtered_templates]
-
-    if template_names:
-        # 이슈 5: session_state["selected_template"] 활용
-        default_idx = 0
-        saved_tmpl = st.session_state.get("selected_template")
-        if saved_tmpl and saved_tmpl in template_ids:
-            default_idx = template_ids.index(saved_tmpl)
-        selected_tmpl_idx = st.selectbox(
-            "템플릿",
-            options=range(len(template_names)),
-            format_func=lambda i: template_names[i],
-            index=default_idx,
+    # Agent 유형 선택 (templates에서 동적 추출)
+    agent_types = sorted({t.get("agent_type", "") for t in templates})
+    if agent_types:
+        agent_type = st.selectbox(
+            "Agent 유형",
+            options=agent_types,
+            index=0,
         )
-    else:
-        st.info("사용 가능한 템플릿이 없습니다.")
-        selected_tmpl_idx = None
 
-    # 테스트 타입 (소문자 enum 값)
-    test_types = st.multiselect(
-        "테스트 타입",
-        options=["testing", "training", "security"],
-        default=["testing"],
-    )
+        # template_id 자동 매칭
+        matched = [t for t in templates if t.get("agent_type") == agent_type]
+        template_id = matched[0]["id"] if matched else None
+    else:
+        st.info("사용 가능한 Agent 유형이 없습니다. Agent 유형을 먼저 등록해주세요.")
+        agent_type = None
+        template_id = None
 
     # 시드 데이터 텍스트 입력
     seed_text = st.text_area(
@@ -381,7 +316,7 @@ with st.form("generation_form"):
     # 도메인 조건
     domain_category = st.selectbox(
         "도메인 카테고리",
-        options=["", "금융", "의료", "교육", "기술", "기타"],
+        options=["", "금융", "의료", "교육", "기술", "심리", "기타"],
         index=0,
     )
     domain_description = st.text_area(
@@ -394,7 +329,7 @@ with st.form("generation_form"):
         "생성할 질문 수",
         min_value=1,
         max_value=1000,
-        value=50,
+        value=10,
         step=10,
     )
 
@@ -405,7 +340,9 @@ with st.form("generation_form"):
     hard = st.slider("어려운 난이도 비율", 0.0, 1.0, 0.2, 0.05)
 
     # 언어
-    language = st.selectbox("언어", options=["ko", "en"], index=0)
+    lang_options = {"한국어": "ko", "영어": "en"}
+    lang_display = st.selectbox("언어", options=list(lang_options.keys()), index=0)
+    language = lang_options[lang_display]
 
     # 제출 버튼
     submitted = st.form_submit_button("생성 시작")
@@ -419,10 +356,8 @@ if submitted:
         st.warning("TestSuite 이름을 입력해주세요")
     elif selected_exp_idx == 0:
         st.warning("실험을 선택해주세요")
-    elif not test_types:
-        st.warning("테스트 타입을 하나 이상 선택해주세요")
-    elif selected_tmpl_idx is None:
-        st.warning("사용 가능한 템플릿이 없습니다. 템플릿을 먼저 등록해주세요.")
+    elif template_id is None:
+        st.warning("사용 가능한 Agent 유형이 없습니다. Agent 유형을 먼저 등록해주세요.")
     else:
         # 난이도 분포 합계 검증
         total_difficulty = easy + medium + hard
@@ -433,8 +368,8 @@ if submitted:
             experiment_id = experiment_ids[selected_exp_idx]
             st.session_state["experiment_id"] = experiment_id
             st.session_state["suite_name"] = suite_name
-            # 이슈 5: 선택한 템플릿 ID를 session_state에 저장
-            st.session_state["selected_template"] = template_ids[selected_tmpl_idx]
+            # 선택한 템플릿 ID를 session_state에 저장
+            st.session_state["selected_template"] = template_id
 
             # 시드 데이터 경로 확보
             seed_data_path = st.session_state.get("seed_data_path")
@@ -455,7 +390,6 @@ if submitted:
                 seed_data_path = None
 
             if seed_data_path:
-                template_id = template_ids[selected_tmpl_idx]
                 difficulty_distribution = {
                     "easy": round(easy, 2),
                     "medium": round(medium, 2),
@@ -463,74 +397,21 @@ if submitted:
                 }
 
                 try:
-                    if len(test_types) == 1:
-                        # 단건 생성
-                        request = {
-                            "template_id": template_id,
-                            "test_type": test_types[0],
-                            "num_questions": num_questions,
-                            "difficulty_distribution": difficulty_distribution,
-                            "domain": domain_category if domain_category else None,
-                            "domain_description": domain_description if domain_description else None,
-                            "seed_data_path": seed_data_path,
-                            "language": language,
-                        }
-                        with st.spinner("테스트케이스 생성 중..."):
-                            gen_result = client.generate_test_cases(request)
-                        if gen_result.get("data"):
-                            st.session_state["generation_result"] = gen_result["data"]
-                            st.success("생성 완료!")
-                    else:
-                        # 배치 생성 (테스트 타입 2개 이상)
-                        items = []
-                        for tt in test_types:
-                            items.append(
-                                {
-                                    "template_id": template_id,
-                                    "test_type": tt,
-                                    "num_questions": num_questions,
-                                    "difficulty_distribution": difficulty_distribution,
-                                    "domain": domain_category if domain_category else None,
-                                    "domain_description": domain_description if domain_description else None,
-                                    "seed_data_path": seed_data_path,
-                                    "language": language,
-                                }
-                            )
-                        batch_request = {
-                            "experiment_id": experiment_id,
-                            "suite_name": suite_name,
-                            "items": items,
-                        }
-                        batch_response = client.start_batch_generation(batch_request)
-                        task_id = batch_response.get("data", {}).get("task_id")
-
-                        if task_id:
-                            st.session_state["batch_task_id"] = task_id
-                            progress_bar = st.progress(0, text="배치 생성 준비 중...")
-                            while True:
-                                progress = client.get_batch_progress(task_id)
-                                progress_data = progress.get("data", {})
-                                percent = progress_data.get("progress_percent", 0.0)
-                                status = progress_data.get("status", "PENDING")
-                                progress_bar.progress(
-                                    min(percent / 100.0, 1.0),
-                                    text=f"진행률: {percent}%",
-                                )
-                                if status == "SUCCESS":
-                                    batch_result = progress_data.get("result") or {}
-                                    # BatchResultResponse에는 test_cases가 없으므로
-                                    # 배치 결과를 generation_result에 저장할 때
-                                    # test_cases 빈 배열을 명시하여 결과 섹션에서 분기
-                                    if "test_cases" not in batch_result:
-                                        batch_result["test_cases"] = []
-                                    st.session_state["generation_result"] = batch_result
-                                    st.success("배치 생성 완료!")
-                                    break
-                                elif status == "FAILURE":
-                                    error_msg = progress_data.get("error", "알 수 없는 오류")
-                                    st.error(f"배치 생성 실패: {error_msg}")
-                                    break
-                                time.sleep(2)
+                    # 단건 생성
+                    request = {
+                        "template_id": template_id,
+                        "num_questions": num_questions,
+                        "difficulty_distribution": difficulty_distribution,
+                        "domain": domain_category if domain_category else None,
+                        "domain_description": domain_description if domain_description else None,
+                        "seed_data_path": seed_data_path,
+                        "language": language,
+                    }
+                    with st.spinner("테스트케이스 생성 중..."):
+                        gen_result = client.generate_test_cases(request)
+                    if gen_result.get("data"):
+                        st.session_state["generation_result"] = gen_result["data"]
+                        st.success("생성 완료!")
                 except ApiClientError as e:
                     st.error(f"생성 실패: {e.message}")
 
@@ -597,7 +478,6 @@ if gen_data:
                 {
                     "질문": str(tc.get("input", {}).get("query", "")),
                     "답변": str(tc.get("expected_output", {}).get("response", "")),
-                    "타입": tc.get("test_type", ""),
                     "난이도": (
                         tc.get("metadata", {}).get("difficulty", "-") if isinstance(tc.get("metadata"), dict) else "-"
                     ),
@@ -617,7 +497,6 @@ if gen_data:
             column_config={
                 "질문": st.column_config.TextColumn(width="large"),
                 "답변": st.column_config.TextColumn(width="large"),
-                "타입": st.column_config.TextColumn(width="small"),
                 "난이도": st.column_config.TextColumn(width="small"),
                 "골드 레이블": st.column_config.SelectboxColumn(
                     "골드 레이블",
@@ -626,7 +505,7 @@ if gen_data:
                     width="small",
                 ),
             },
-            disabled=["질문", "답변", "타입", "난이도"],
+            disabled=["질문", "답변", "난이도"],
             key="test_cases_editor",
         )
         # 골드 레이블 편집 결과를 session_state에 저장

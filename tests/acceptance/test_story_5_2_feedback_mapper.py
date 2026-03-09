@@ -8,7 +8,7 @@ Tests verify:
   - WeakPoint area → GenerationRequest domain 매핑
   - WeakPoint metric_name → domain_description 반영
   - priority별 num_questions 조정 (high: 2x, medium: 1x, low: max(0.5x, 5))
-  - SuggestedTestCase test_type → TestType 매핑
+  - SuggestedTestCase → GenerationRequest 매핑
   - SuggestedTestCase focus_area/description → domain/domain_description 매핑
   - 빈 리스트 입력 시 빈 결과 반환
   - 중복 area 합산 처리
@@ -24,7 +24,6 @@ from uuid import uuid4
 import pytest
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
-from core.schemas.test_case import TestType
 
 # --- 아직 구현되지 않은 import (RED 상태) ---
 from modules.m1.feedback_mapper import FeedbackMapper
@@ -296,19 +295,6 @@ class TestAC1WeakPointMapping:
         for req in result:
             assert req.seed_data_path == base_seed_data_path
 
-    def test_result_test_type_is_testing(
-        self,
-        mapper: FeedbackMapper,
-        base_template_id,
-        base_seed_data_path: str,
-        base_num_questions: int,
-        sample_weak_points: list[WeakPoint],
-    ):
-        """WeakPoint 매핑 결과의 test_type은 TESTING."""
-        result = mapper.map_weak_points(sample_weak_points, base_template_id, base_seed_data_path, base_num_questions)
-        for req in result:
-            assert req.test_type == TestType.TESTING
-
     def test_metadata_contains_weak_point_area(
         self,
         mapper: FeedbackMapper,
@@ -342,14 +328,14 @@ class TestAC1WeakPointMapping:
 class TestAC2SuggestedTestCaseMapping:
     """AC-2: SuggestedTestCase → GenerationRequest 매핑 검증."""
 
-    def test_retrieval_optimization_maps_to_testing(
+    def test_retrieval_optimization_maps_to_generation_request(
         self,
         mapper: FeedbackMapper,
         base_template_id,
         base_seed_data_path: str,
         base_num_questions: int,
     ):
-        """test_type 'retrieval_optimization' → TestType.TESTING."""
+        """test_type 'retrieval_optimization' SuggestedTestCase maps to GenerationRequest."""
         suggestions = [
             SuggestedTestCase(
                 test_type="retrieval_optimization",
@@ -360,16 +346,16 @@ class TestAC2SuggestedTestCaseMapping:
         ]
         result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base_num_questions)
         assert len(result) >= 1
-        assert result[0].test_type == TestType.TESTING
+        assert result[0].domain == "retrieval"
 
-    def test_generation_optimization_maps_to_testing(
+    def test_generation_optimization_maps_to_generation_request(
         self,
         mapper: FeedbackMapper,
         base_template_id,
         base_seed_data_path: str,
         base_num_questions: int,
     ):
-        """test_type 'generation_optimization' → TestType.TESTING."""
+        """test_type 'generation_optimization' SuggestedTestCase maps to GenerationRequest."""
         suggestions = [
             SuggestedTestCase(
                 test_type="generation_optimization",
@@ -380,7 +366,7 @@ class TestAC2SuggestedTestCaseMapping:
         ]
         result = mapper.map_suggestions(suggestions, base_template_id, base_seed_data_path, base_num_questions)
         assert len(result) >= 1
-        assert result[0].test_type == TestType.TESTING
+        assert result[0].domain == "generation"
 
     def test_focus_area_maps_to_domain(
         self,

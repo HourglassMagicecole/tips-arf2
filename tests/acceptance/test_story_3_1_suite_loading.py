@@ -23,7 +23,6 @@ from core.schemas.test_case import (
     TestCaseInput,
     TestCaseMetadata,
     TestSuite,
-    TestType,
     ValidationStatus,
 )
 
@@ -39,28 +38,24 @@ def sample_test_cases():
         TestCase(
             input=TestCaseInput(query="교육 질문1", context=["교육 문서1"]),
             expected_output=TestCaseExpectedOutput(response="교육 응답1", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
             metadata=TestCaseMetadata(domain="교육"),
         ),
         TestCase(
             input=TestCaseInput(query="교육 질문2", context=["교육 문서2"]),
             expected_output=TestCaseExpectedOutput(response="교육 응답2", retrieval_gt=["doc2"]),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
             metadata=TestCaseMetadata(domain="교육"),
         ),
         TestCase(
             input=TestCaseInput(query="금융 질문", context=["금융 문서"]),
             expected_output=TestCaseExpectedOutput(response="금융 응답"),
-            test_type=TestType.SECURITY,
             validation_status=ValidationStatus.FAILED,
             metadata=TestCaseMetadata(domain="금융"),
         ),
         TestCase(
             input=TestCaseInput(query="기본 질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="기본 응답"),
-            test_type=TestType.TRAINING,
             validation_status=ValidationStatus.PENDING,
         ),
     ]
@@ -172,7 +167,6 @@ class TestScenario11NormalLoading:
         result = await svc.load_test_suite(mock_suite_record.id)
 
         assert result.test_cases[0].input.query == "교육 질문1"
-        assert result.test_cases[2].test_type == TestType.SECURITY
 
 
 # ==============================================================================
@@ -206,9 +200,9 @@ class TestScenario12SuiteSummary:
     async def test_summary_type_distribution(
         self, mock_db_session, mock_storage_adapter, sample_test_suite, mock_suite_record
     ):
-        """[P0] Given testing 2건, security 1건, training 1건
+        """[P0] Given TestType이 제거된 상태에서
         When get_suite_summary 호출하면
-        Then type_distribution이 정확하다.
+        Then type_distribution은 빈 딕셔너리이다.
         """
         mock_db_session.get = AsyncMock(return_value=mock_suite_record)
         mock_storage_adapter.download.return_value = sample_test_suite.model_dump_json().encode()
@@ -216,9 +210,7 @@ class TestScenario12SuiteSummary:
         svc = _m2_svc(mock_db_session, mock_storage_adapter)
         summary = await svc.get_suite_summary(mock_suite_record.id)
 
-        assert summary.type_distribution["testing"] == 2
-        assert summary.type_distribution["security"] == 1
-        assert summary.type_distribution["training"] == 1
+        assert summary.type_distribution == {}
 
     @pytest.mark.asyncio
     async def test_summary_domain_distribution(

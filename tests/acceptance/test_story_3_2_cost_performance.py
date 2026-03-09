@@ -31,7 +31,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestSuite,
-    TestType,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -55,7 +54,6 @@ def sample_test_suite():
         TestCase(
             input=TestCaseInput(query="비용 추적 테스트", context=["비용 추적은 필수"]),
             expected_output=TestCaseExpectedOutput(response="LLMCostTracker 사용", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
     ]
     return TestSuite(name="cost-test-suite", test_cases=cases)

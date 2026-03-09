@@ -21,7 +21,6 @@ from core.schemas.test_case import (
     TestCaseInput,
     TestCaseMetadata,
     TestSuite,
-    TestType,
     ValidationStatus,
 )
 
@@ -39,14 +38,12 @@ def valid_test_suite():
             TestCase(
                 input=TestCaseInput(query="테스트 질문1", context=["문서1"]),
                 expected_output=TestCaseExpectedOutput(response="기대 응답1", retrieval_gt=["doc1"]),
-                test_type=TestType.TESTING,
                 validation_status=ValidationStatus.PASSED,
                 metadata=TestCaseMetadata(domain="교육"),
             ),
             TestCase(
                 input=TestCaseInput(query="테스트 질문2", context=["문서2"]),
                 expected_output=TestCaseExpectedOutput(response="기대 응답2"),
-                test_type=TestType.SECURITY,
                 validation_status=ValidationStatus.PENDING,
             ),
         ],
@@ -218,7 +215,6 @@ class TestScenario23MissingFields:
             TestCase(
                 input=TestCaseInput(context=["문서"]),  # query 누락
                 expected_output=TestCaseExpectedOutput(response="응답"),
-                test_type=TestType.TESTING,
             )
 
     def test_upload_request_requires_suite_name(self):
@@ -236,7 +232,6 @@ class TestScenario23MissingFields:
                 TestCase(
                     input=TestCaseInput(query="q", context=["c"]),
                     expected_output=TestCaseExpectedOutput(response="r"),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )

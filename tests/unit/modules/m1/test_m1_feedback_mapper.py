@@ -14,7 +14,6 @@ from uuid import uuid4
 import pytest
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
-from core.schemas.test_case import TestType
 from modules.m1.feedback_mapper import FeedbackMapper
 from modules.m1.schemas import FeedbackGenerationRequest
 
@@ -45,7 +44,6 @@ class TestMapWeakPoints:
         result = mapper.map_weak_points(wps, template_id, seed_path, 20)
         assert len(result) == 1
         assert result[0].domain == "retrieval"
-        assert result[0].test_type == TestType.TESTING
 
     def test_generation_area(self, mapper, template_id, seed_path):
         """generation WeakPoint → domain='generation'."""
@@ -104,25 +102,23 @@ class TestMapSuggestions:
     """SuggestedTestCase → GenerationRequest 매핑."""
 
     def test_retrieval_optimization(self, mapper, template_id, seed_path):
-        """retrieval_optimization → TestType.TESTING, domain=focus_area."""
+        """retrieval_optimization → domain=focus_area."""
         stcs = [
             SuggestedTestCase(
                 test_type="retrieval_optimization", focus_area="retrieval", description="test", priority="medium"
             )
         ]
         result = mapper.map_suggestions(stcs, template_id, seed_path, 20)
-        assert result[0].test_type == TestType.TESTING
         assert result[0].domain == "retrieval"
 
     def test_generation_optimization(self, mapper, template_id, seed_path):
-        """generation_optimization → TestType.TESTING."""
+        """generation_optimization → domain='generation'."""
         stcs = [
             SuggestedTestCase(
                 test_type="generation_optimization", focus_area="generation", description="test", priority="medium"
             )
         ]
         result = mapper.map_suggestions(stcs, template_id, seed_path, 20)
-        assert result[0].test_type == TestType.TESTING
         assert result[0].domain == "generation"
 
     def test_description_in_domain_description(self, mapper, template_id, seed_path):

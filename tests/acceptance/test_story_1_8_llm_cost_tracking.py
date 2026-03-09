@@ -568,7 +568,7 @@ class TestAC6MeasurePerformanceDecorator:
     """AC-6: measure_performance decorator supporting sync/async functions.
 
     Given: Performance instrumentation utility is implemented
-    When: @measure_performance(operation="op", category="system") is applied
+    When: @measure_performance(operation="op") is applied
     Then: Function execution time is automatically measured and logged
     And: Both sync and async functions are supported
     And: category parameter distinguishes "system" vs "llm"
@@ -590,14 +590,14 @@ class TestAC6MeasurePerformanceDecorator:
         """AC-6: measure_performance(operation=...) returns a decorator (callable)."""
         from core.middleware.performance import measure_performance
 
-        decorator = measure_performance(operation="test_op", category="system")
+        decorator = measure_performance(operation="test_op")
         assert callable(decorator), "measure_performance must return a callable decorator"
 
     def test_ac6_decorator_wraps_sync_function(self) -> None:
         """AC-6: measure_performance decorator can wrap a sync function."""
         from core.middleware.performance import measure_performance
 
-        @measure_performance(operation="sync_test", category="system")
+        @measure_performance(operation="sync_test")
         def sample_sync() -> str:
             return "sync_result"
 
@@ -607,7 +607,7 @@ class TestAC6MeasurePerformanceDecorator:
         """AC-6: measure_performance decorator can wrap an async function."""
         from core.middleware.performance import measure_performance
 
-        @measure_performance(operation="async_test", category="llm")
+        @measure_performance(operation="async_test")
         async def sample_async() -> str:
             return "async_result"
 

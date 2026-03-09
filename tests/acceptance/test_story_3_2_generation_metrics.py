@@ -28,7 +28,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestSuite,
-    TestType,
 )
 
 
@@ -50,7 +49,6 @@ def sample_test_suite():
         TestCase(
             input=TestCaseInput(query="LLM 평가 방법?", context=["LLM은 대규모 언어 모델"]),
             expected_output=TestCaseExpectedOutput(response="Faithfulness 등", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
     ]
     return TestSuite(name="generation-test-suite", test_cases=cases)

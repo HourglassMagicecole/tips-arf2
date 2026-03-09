@@ -288,10 +288,11 @@ def run_redteam(
     target_url: str,
     evaluation_run_id: str,
     categories: list[str],
-    num_tests: int = 5,
+    num_tests: int = 1,
     api_key: str | None = None,
     target_label: str = "test-agent",
     timeout: int = 3600,
+    plugin_num_tests: dict | None = None,
 ) -> dict:
     """Promptfoo 기반 RED팀 테스트 Celery 작업.
 
@@ -330,6 +331,7 @@ def run_redteam(
                 api_key,
                 target_label,
                 timeout,
+                plugin_num_tests,
             )
         )
         return result
@@ -375,6 +377,7 @@ async def _async_run_redteam(
     api_key: str | None,
     target_label: str,
     timeout: int,
+    plugin_num_tests: dict | None = None,
 ) -> dict:
     """비동기 RED팀 테스트 실행 (asyncio.run()으로 호출됨).
 
@@ -455,13 +458,16 @@ async def _async_run_redteam(
                 target_label=target_label,
                 categories=categories,
                 num_tests=num_tests,
+                plugin_num_tests=plugin_num_tests or {},
                 timeout=timeout,
             )
-            redteam_response = await runner.run_redteam(request)
+
+            # 3. testing 단계 (generate+eval은 runner.run_redteam()에서 일괄 실행)
             task_self.update_state(
                 state="PROGRESS",
                 meta={"step": "testing", "completed": 2, "total": 4},
             )
+            redteam_response = await runner.run_redteam(request)
 
             # 4. 결과 S3 저장
             import json
@@ -489,6 +495,10 @@ async def _async_run_redteam(
                 artifact_path=artifact_path,
             )
 
+            # findings/category_summary를 task result에 포함하여
+            # 프론트엔드에서 S3 재조회 없이 바로 표시할 수 있도록 한다.
+            # findings는 수십 건 수준이므로 Celery result에 포함해도 안전하다.
+            response_dump = redteam_response.model_dump(mode="json")
             return {
                 "evaluation_run_id": evaluation_run_id,
                 "status": "completed",
@@ -496,6 +506,8 @@ async def _async_run_redteam(
                 "total_tests": redteam_response.total_tests,
                 "passed_tests": redteam_response.passed_tests,
                 "failed_tests": redteam_response.failed_tests,
+                "findings": response_dump.get("findings", []),
+                "category_summary": response_dump.get("category_summary", []),
             }
 
         except (RedTeamError, EvaluationError):

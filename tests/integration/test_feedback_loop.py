@@ -32,7 +32,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestCaseMetadata,
-    TestType,
 )
 from modules.m1.feedback_mapper import FeedbackMapper
 from modules.m1.schemas import FeedbackGenerationRequest, FeedbackGenerationResponse, GenerationResponse
@@ -50,7 +49,6 @@ def _make_test_case() -> TestCase:
     """테스트용 유효한 TestCase 생성."""
     return TestCase(
         id=uuid4(),
-        test_type=TestType.TESTING,
         input=TestCaseInput(query="test question", context=["ctx1"]),
         expected_output=TestCaseExpectedOutput(response="expected answer"),
         metadata=TestCaseMetadata(),

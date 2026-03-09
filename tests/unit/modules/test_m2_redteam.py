@@ -520,3 +520,73 @@ class TestPluginConstants:
         """ALL_PLUGINS = SECURITY + REDTEAM."""
         assert set(ALL_PLUGINS) == set(SECURITY_PLUGINS + REDTEAM_PLUGINS)
         assert len(ALL_PLUGINS) == 10
+
+
+# ==============================================================================
+# Hotfix: plugin_num_tests 지원 (AC-3)
+# ==============================================================================
+
+
+class TestPluginNumTestsSupport:
+    """plugin_num_tests 지원 테스트."""
+
+    @pytest.mark.asyncio
+    async def test_run_redteam_passes_plugin_num_tests_to_adapter(
+        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
+    ) -> None:
+        """plugin_num_tests가 create_redteam_config에 전달됨."""
+        mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
+        mock_promptfoo.run_redteam.return_value = []
+
+        request = RedTeamRequest(
+            target_url="http://localhost:8000/api",
+            categories=["pii"],
+            plugin_num_tests={"pii:direct": 10, "pii:session": 5},
+        )
+
+        await runner.run_redteam(request)
+
+        call_kwargs = mock_promptfoo.create_redteam_config.call_args
+        assert call_kwargs.kwargs.get("plugin_num_tests") == {"pii:direct": 10, "pii:session": 5}
+
+    @pytest.mark.asyncio
+    async def test_run_redteam_plugin_num_tests_selects_plugins(
+        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
+    ) -> None:
+        """plugin_num_tests가 비어있지 않으면 해당 키의 플러그인만 선택됨."""
+        mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
+        mock_promptfoo.run_redteam.return_value = []
+
+        request = RedTeamRequest(
+            target_url="http://localhost:8000/api",
+            categories=["pii"],  # categories는 있지만 plugin_num_tests로 오버라이드
+            plugin_num_tests={"pii:direct": 10},
+        )
+
+        await runner.run_redteam(request)
+
+        call_kwargs = mock_promptfoo.create_redteam_config.call_args
+        plugins = call_kwargs.kwargs.get("plugins") or call_kwargs[1].get("plugins")
+        assert plugins == ["pii:direct"]
+
+    @pytest.mark.asyncio
+    async def test_run_redteam_empty_plugin_num_tests_falls_back_to_categories(
+        self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock
+    ) -> None:
+        """plugin_num_tests가 빈 dict이면 기존 카테고리 기반 선택."""
+        mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
+        mock_promptfoo.run_redteam.return_value = []
+
+        request = RedTeamRequest(
+            target_url="http://localhost:8000/api",
+            categories=["pii"],
+            plugin_num_tests={},
+        )
+
+        await runner.run_redteam(request)
+
+        call_kwargs = mock_promptfoo.create_redteam_config.call_args
+        plugins = call_kwargs.kwargs.get("plugins") or call_kwargs[1].get("plugins")
+        assert "pii:direct" in plugins
+        assert "pii:session" in plugins
+        assert "pii:social" in plugins

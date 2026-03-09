@@ -98,9 +98,8 @@ class M1Service:
         5. AutoRAG Data Creation 실행
         6. Parquet → TestCase 변환
         7. 도메인 메타데이터 적용
-        8. 테스트 타입 적용
-        9. LLM 비용 추적
-        10. GenerationResponse 반환
+        8. LLM 비용 추적
+        9. GenerationResponse 반환
 
         Args:
             request: 생성 요청.
@@ -144,10 +143,6 @@ class M1Service:
 
                     # 7. 도메인 메타데이터 적용
                     test_cases = self._apply_domain_metadata(test_cases, request, template)
-
-                    # 8. 테스트 타입 적용
-                    for tc in test_cases:
-                        tc.test_type = request.test_type
 
                 # 시스템 시간 = 전체 시간 - LLM 호출 시간
                 system_time = total_timer.elapsed - llm_timer.elapsed
@@ -671,7 +666,6 @@ class M1Service:
                         # BatchItemRequest → GenerationRequest 변환
                         gen_request = GenerationRequest(
                             template_id=item.template_id,
-                            test_type=item.test_type,
                             num_questions=item.num_questions,
                             difficulty_distribution=item.difficulty_distribution,
                             domain=item.domain,

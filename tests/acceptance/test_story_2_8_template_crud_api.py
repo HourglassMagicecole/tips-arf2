@@ -48,10 +48,7 @@ class TestAC1CreateTemplateAPI:
         Then status=success이고 data에 TemplateResponse가 포함된다.
         """
         payload = {
-            "name": "API 생성 템플릿",
             "agent_type": "테스트Agent",
-            "category": "testing",
-            "prompt_template": "API로 생성된 프롬프트입니다.",
             "parameters": {"key": "value"},
         }
         response = client.post("/api/v1/m1/templates", json=payload)
@@ -61,56 +58,10 @@ class TestAC1CreateTemplateAPI:
         assert "id" in body["data"]
         assert body["data"]["is_default"] is False
 
-    def test_create_template_missing_name_returns_error(self, client) -> None:
-        """AC-1: name이 누락된 경우 에러(400 또는 422)가 반환된다.
-
-        Given name이 빈 문자열인 요청이 주어졌을 때
-        When POST /api/v1/m1/templates를 호출하면
-        Then 400 또는 422 에러가 발생한다.
-        """
-        payload = {
-            "name": "",
-            "agent_type": "Agent",
-            "category": "testing",
-            "prompt_template": "프롬프트",
-        }
-        response = client.post("/api/v1/m1/templates", json=payload)
-        assert response.status_code in (400, 422)
-
     def test_create_template_missing_agent_type_returns_error(self, client) -> None:
         """AC-1: agent_type이 빈 문자열인 경우 에러가 반환된다."""
         payload = {
-            "name": "유효한 이름",
             "agent_type": "",
-            "category": "testing",
-            "prompt_template": "프롬프트",
-        }
-        response = client.post("/api/v1/m1/templates", json=payload)
-        assert response.status_code in (400, 422)
-
-    def test_create_template_invalid_category_returns_422(self, client) -> None:
-        """AC-1: category가 유효 값이 아닌 경우 HTTP 422가 반환된다.
-
-        Given category가 "invalid_category"인 요청이 주어졌을 때
-        When POST /api/v1/m1/templates를 호출하면
-        Then Pydantic validation 에러(HTTP 422)가 발생한다.
-        """
-        payload = {
-            "name": "유효한 이름",
-            "agent_type": "Agent",
-            "category": "invalid_category",
-            "prompt_template": "프롬프트",
-        }
-        response = client.post("/api/v1/m1/templates", json=payload)
-        assert response.status_code == 422
-
-    def test_create_template_missing_prompt_template_returns_error(self, client) -> None:
-        """AC-1: prompt_template이 빈 문자열인 경우 에러가 반환된다."""
-        payload = {
-            "name": "유효한 이름",
-            "agent_type": "Agent",
-            "category": "testing",
-            "prompt_template": "",
         }
         response = client.post("/api/v1/m1/templates", json=payload)
         assert response.status_code in (400, 422)
@@ -133,7 +84,7 @@ class TestAC2UpdateTemplateAPI:
         Then 404 또는 405가 아닌 응답을 받는다.
         """
         fake_id = str(uuid4())
-        response = client.put(f"/api/v1/m1/templates/{fake_id}", json={"name": "수정"})
+        response = client.put(f"/api/v1/m1/templates/{fake_id}", json={"parameters": {"test": True}})
         assert response.status_code not in (404, 405), "PUT /api/v1/m1/templates/{id} endpoint must exist"
 
     def test_update_default_template_returns_400(self, client) -> None:
@@ -152,7 +103,7 @@ class TestAC2UpdateTemplateAPI:
                 default_id = default_templates[0]["id"]
                 response = client.put(
                     f"/api/v1/m1/templates/{default_id}",
-                    json={"name": "수정 시도"},
+                    json={"parameters": {"test": True}},
                 )
                 assert response.status_code == 400
                 body = response.json()
@@ -164,7 +115,7 @@ class TestAC2UpdateTemplateAPI:
     def test_update_nonexistent_template_returns_400(self, client) -> None:
         """AC-2: 존재하지 않는 template_id로 수정 시 400 에러 반환."""
         fake_id = str(uuid4())
-        response = client.put(f"/api/v1/m1/templates/{fake_id}", json={"name": "없는 템플릿"})
+        response = client.put(f"/api/v1/m1/templates/{fake_id}", json={"parameters": {"test": True}})
         assert response.status_code == 400
         body = response.json()
         assert body.get("error", {}).get("code") == "TEMPLATE_NOT_FOUND"

@@ -735,7 +735,7 @@ class TestAC4AC5RedTeamSchemas:
             categories=["pii"],
         )
         assert req.target_label == "test-agent"
-        assert req.num_tests == 5
+        assert req.num_tests == 1  # 기본값 5→1로 변경 (hotfix: plugin_num_tests)
         assert req.timeout == 3600
 
     def test_redteam_request_empty_categories_rejected(self) -> None:

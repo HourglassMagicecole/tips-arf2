@@ -17,7 +17,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 from modules.m2.custom_metrics import CustomMetrics
 
@@ -133,7 +132,6 @@ class TestComputeNDCG:
                 context=["doc1 관련", "doc2 관련", "무관"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1", "doc2"]),
-            test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
         assert result is not None
@@ -147,7 +145,6 @@ class TestComputeNDCG:
                 context=["무관1", "무관2", "doc1 관련"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
         assert result is not None
@@ -162,7 +159,6 @@ class TestComputeNDCG:
                 context=["무관1", "무관2"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["없는문서"]),
-            test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
         assert result is not None
@@ -173,7 +169,6 @@ class TestComputeNDCG:
         tc = TestCase(
             input=TestCaseInput(query="테스트", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
         assert result is None
@@ -183,7 +178,6 @@ class TestComputeNDCG:
         tc = TestCase(
             input=TestCaseInput(query="테스트", context=[]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
         assert result == 0.0
@@ -193,7 +187,6 @@ class TestComputeNDCG:
         tc = TestCase(
             input=TestCaseInput(query="테스트", context=["doc1 관련"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
         assert result is not None
@@ -212,7 +205,6 @@ class TestComputeNDCG:
         tc = TestCase(
             input=TestCaseInput(query="테스트", context=context),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=retrieval_gt),
-            test_type=TestType.TESTING,
         )
         result = CustomMetrics.compute_ndcg(tc)
         assert result is not None
@@ -233,7 +225,6 @@ class TestComputeAll:
             TestCase(
                 input=TestCaseInput(query="q", context=["doc1 관련"]),
                 expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
-                test_type=TestType.TESTING,
             ),
         ]
         ragas_scores = [MetricScores(context_precision=0.8, context_recall=0.6)]
@@ -250,7 +241,6 @@ class TestComputeAll:
             TestCase(
                 input=TestCaseInput(query="q", context=["doc1"]),
                 expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
-                test_type=TestType.TESTING,
             ),
         ]
         ragas_scores = [
@@ -275,12 +265,10 @@ class TestComputeAll:
             TestCase(
                 input=TestCaseInput(query="q1", context=["c1"]),
                 expected_output=TestCaseExpectedOutput(response="r1", retrieval_gt=["d1"]),
-                test_type=TestType.TESTING,
             ),
             TestCase(
                 input=TestCaseInput(query="q2", context=["c2"]),
                 expected_output=TestCaseExpectedOutput(response="r2", retrieval_gt=["d2"]),
-                test_type=TestType.TESTING,
             ),
         ]
         ragas_scores = [MetricScores(context_precision=0.8)]
@@ -318,7 +306,6 @@ class TestBenchmarkAccuracy:
         tc = TestCase(
             input=TestCaseInput(query="q", context=["doc1 관련 문서", "무관"]),
             expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
 
         ndcg_val = CustomMetrics.compute_ndcg(tc)
@@ -335,7 +322,6 @@ class TestBenchmarkAccuracy:
             TestCase(
                 input=TestCaseInput(query=f"q{i}", context=[f"doc{i} 내용", "무관"]),
                 expected_output=TestCaseExpectedOutput(response=f"r{i}", retrieval_gt=[f"doc{i}"]),
-                test_type=TestType.TESTING,
             )
             for i in range(len(samples))
         ]

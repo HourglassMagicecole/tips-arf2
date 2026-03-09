@@ -26,37 +26,25 @@ class TestTemplateModel:
     def test_template_instance_creation(self) -> None:
         """모든 필수 필드로 인스턴스를 생성할 수 있다."""
         template = Template(
-            name="역량진단 - 기능 검증",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="테스트 프롬프트 내용",
             parameters={"default_qa_count": 50},
             is_default=True,
         )
-        assert template.name == "역량진단 - 기능 검증"
         assert template.agent_type == "역량진단"
-        assert template.category == "testing"
-        assert template.prompt_template == "테스트 프롬프트 내용"
         assert template.parameters == {"default_qa_count": 50}
         assert template.is_default is True
 
     def test_template_default_is_default_false(self) -> None:
         """is_default 미지정 시 기본값 False."""
         template = Template(
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
         )
         assert template.is_default is False
 
     def test_template_parameters_nullable(self) -> None:
         """parameters는 None 허용."""
         template = Template(
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
             parameters=None,
         )
         assert template.parameters is None
@@ -64,14 +52,19 @@ class TestTemplateModel:
     def test_template_repr(self) -> None:
         """__repr__이 Template과 agent_type을 포함한다."""
         template = Template(
-            name="역량진단 - 기능 검증",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
         )
         repr_str = repr(template)
         assert "Template" in repr_str
         assert "역량진단" in repr_str
+
+    def test_template_repr_no_name(self) -> None:
+        """__repr__에 name이 포함되지 않는다."""
+        template = Template(
+            agent_type="역량진단",
+        )
+        repr_str = repr(template)
+        assert "name=" not in repr_str
 
     def test_template_has_id_field(self) -> None:
         """TimestampMixin에서 상속한 id 필드가 존재한다."""
@@ -85,20 +78,19 @@ class TestTemplateModel:
         """TimestampMixin에서 상속한 updated_at 필드가 존재한다."""
         assert "updated_at" in Template.__table__.columns
 
-    def test_template_name_max_length(self) -> None:
-        """name 컬럼의 최대 길이가 255이다."""
-        col = Template.__table__.columns["name"]
-        assert col.type.length == 255
+    def test_template_no_name_column(self) -> None:
+        """name 컬럼이 존재하지 않는다."""
+        assert "name" not in Template.__table__.columns
 
     def test_template_agent_type_max_length(self) -> None:
         """agent_type 컬럼의 최대 길이가 100이다."""
         col = Template.__table__.columns["agent_type"]
         assert col.type.length == 100
 
-    def test_template_category_max_length(self) -> None:
-        """category 컬럼의 최대 길이가 100이다."""
-        col = Template.__table__.columns["category"]
-        assert col.type.length == 100
+    def test_template_agent_type_unique(self) -> None:
+        """agent_type 컬럼에 unique 제약이 있다."""
+        col = Template.__table__.columns["agent_type"]
+        assert col.unique is True
 
     def test_template_exported_from_models_init(self) -> None:
         """core.models에서 Template이 re-export된다."""

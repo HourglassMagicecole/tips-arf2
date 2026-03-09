@@ -113,6 +113,7 @@ class PromptfooAdapter:
         strategies: list[str] | None = None,
         num_tests: int = 5,
         api_key: str | None = None,
+        plugin_num_tests: dict[str, int] | None = None,
     ) -> str:
         """RED팀 설정 YAML 파일을 생성한다.
 
@@ -121,8 +122,9 @@ class PromptfooAdapter:
             target_label: 테스트 대상 Agent 레이블.
             plugins: Promptfoo 플러그인 ID 목록.
             strategies: Promptfoo 전략 목록 (기본: ["jailbreak-templates", "prompt-injection"]).
-            num_tests: 플러그인당 테스트 수 (기본: 5).
+            num_tests: 플러그인당 테스트 수 (기본: 5). plugin_num_tests에 없는 플러그인의 폴백.
             api_key: Agent API 키 (선택). 지정 시 Authorization Bearer 헤더를 targets에 추가.
+            plugin_num_tests: 플러그인별 테스트 수 dict. None이면 기존 방식 유지.
 
         Returns:
             생성된 YAML 파일 절대 경로.
@@ -146,10 +148,18 @@ class PromptfooAdapter:
             },
         }
 
+        # plugin_num_tests가 있으면 각 플러그인을 {id, numTests} 형태로 생성
+        if plugin_num_tests:
+            plugins_config: list[str | dict] = [
+                {"id": p, "numTests": plugin_num_tests.get(p, num_tests)} for p in plugins
+            ]
+        else:
+            plugins_config = plugins
+
         config = {
             "targets": [target],
             "redteam": {
-                "plugins": plugins,
+                "plugins": plugins_config,
                 "strategies": strategies or self._DEFAULT_STRATEGIES,
                 "numTests": num_tests,
             },

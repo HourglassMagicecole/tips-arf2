@@ -14,7 +14,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestSuite,
-    TestType,
 )
 from modules.m2.schemas import (
     AgentConnectionResult,
@@ -75,7 +74,6 @@ def _make_valid_test_suite():
             TestCase(
                 input=TestCaseInput(query="q", context=["c"]),
                 expected_output=TestCaseExpectedOutput(response="r"),
-                test_type=TestType.TESTING,
             ),
         ],
     )
@@ -453,7 +451,7 @@ class TestAsyncRedTeamRequestSchema:
             )
 
     def test_defaults(self):
-        """기본값: num_tests=5, timeout=3600, target_label='test-agent'."""
+        """기본값: num_tests=1, timeout=3600, target_label='test-agent'."""
         from modules.m2.schemas import AsyncRedTeamRequest
 
         req = AsyncRedTeamRequest(
@@ -462,7 +460,7 @@ class TestAsyncRedTeamRequestSchema:
             target_url="http://agent:8080/predict",
             categories=["pii"],
         )
-        assert req.num_tests == 5
+        assert req.num_tests == 1
         assert req.timeout == 3600
         assert req.target_label == "test-agent"
 
@@ -640,3 +638,203 @@ class TestTestSuiteListItemSourceDocumentPath:
         from modules.m2.schemas import TestSuiteListItem
 
         assert "source_document_path" in TestSuiteListItem.model_fields
+
+
+# ==============================================================================
+# Hotfix: RedTeamRequest plugin_num_tests 필드 (AC-1)
+# ==============================================================================
+
+
+class TestRedTeamRequestPluginNumTests:
+    """RedTeamRequest.plugin_num_tests 필드 검증."""
+
+    def test_plugin_num_tests_default_empty_dict(self) -> None:
+        """plugin_num_tests 미지정 시 빈 dict."""
+        from modules.m2.schemas import RedTeamRequest
+
+        req = RedTeamRequest(
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+        )
+        assert req.plugin_num_tests == {}
+
+    def test_plugin_num_tests_with_values(self) -> None:
+        """plugin_num_tests 명시 시 올바르게 저장."""
+        from modules.m2.schemas import RedTeamRequest
+
+        req = RedTeamRequest(
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+            plugin_num_tests={"pii:direct": 10, "pii:session": 5},
+        )
+        assert req.plugin_num_tests == {"pii:direct": 10, "pii:session": 5}
+
+    def test_num_tests_default_changed_to_1(self) -> None:
+        """num_tests 기본값이 1로 변경됨."""
+        from modules.m2.schemas import RedTeamRequest
+
+        req = RedTeamRequest(
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+        )
+        assert req.num_tests == 1
+
+    def test_num_tests_fallback_when_plugin_num_tests_empty(self) -> None:
+        """plugin_num_tests가 빈 dict일 때 num_tests가 폴백으로 사용됨."""
+        from modules.m2.schemas import RedTeamRequest
+
+        req = RedTeamRequest(
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+            num_tests=3,
+            plugin_num_tests={},
+        )
+        assert req.num_tests == 3
+        assert req.plugin_num_tests == {}
+
+
+class TestAsyncRedTeamRequestPluginNumTests:
+    """AsyncRedTeamRequest.plugin_num_tests 필드 검증."""
+
+    def test_plugin_num_tests_default_empty_dict(self) -> None:
+        """plugin_num_tests 미지정 시 빈 dict."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        req = AsyncRedTeamRequest(
+            experiment_id=uuid4(),
+            suite_id=uuid4(),
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+        )
+        assert req.plugin_num_tests == {}
+
+    def test_plugin_num_tests_with_values(self) -> None:
+        """plugin_num_tests 명시 시 올바르게 저장."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        req = AsyncRedTeamRequest(
+            experiment_id=uuid4(),
+            suite_id=uuid4(),
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+            plugin_num_tests={"pii:direct": 10},
+        )
+        assert req.plugin_num_tests == {"pii:direct": 10}
+
+    def test_num_tests_default_changed_to_1(self) -> None:
+        """num_tests 기본값이 1로 변경됨."""
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        req = AsyncRedTeamRequest(
+            experiment_id=uuid4(),
+            suite_id=uuid4(),
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+        )
+        assert req.num_tests == 1
+
+
+# ==============================================================================
+# CR v1 이슈 3: plugin_num_tests 입력 검증 (VALID_PLUGIN_IDS, 값 범위)
+# ==============================================================================
+
+
+class TestRedTeamRequestPluginValidation:
+    """RedTeamRequest.plugin_num_tests 유효성 검증 테스트."""
+
+    def test_invalid_plugin_id_rejected(self) -> None:
+        """유효하지 않은 플러그인 ID는 거부된다."""
+        import pytest
+
+        from modules.m2.schemas import RedTeamRequest
+
+        with pytest.raises(ValueError, match="유효하지 않은 플러그인 ID"):
+            RedTeamRequest(
+                target_url="http://agent:8080/chat",
+                categories=["pii"],
+                plugin_num_tests={"invalid_plugin": 5},
+            )
+
+    def test_value_below_range_rejected(self) -> None:
+        """값이 1 미만이면 거부된다."""
+        import pytest
+
+        from modules.m2.schemas import RedTeamRequest
+
+        with pytest.raises(ValueError, match="1~100 범위"):
+            RedTeamRequest(
+                target_url="http://agent:8080/chat",
+                categories=["pii"],
+                plugin_num_tests={"pii:direct": 0},
+            )
+
+    def test_value_above_range_rejected(self) -> None:
+        """값이 100 초과이면 거부된다."""
+        import pytest
+
+        from modules.m2.schemas import RedTeamRequest
+
+        with pytest.raises(ValueError, match="1~100 범위"):
+            RedTeamRequest(
+                target_url="http://agent:8080/chat",
+                categories=["pii"],
+                plugin_num_tests={"pii:direct": 101},
+            )
+
+    def test_valid_plugin_ids_accepted(self) -> None:
+        """모든 유효 플러그인 ID가 수용된다."""
+        from modules.m2.schemas import VALID_PLUGIN_IDS, RedTeamRequest
+
+        pnt = dict.fromkeys(VALID_PLUGIN_IDS, 1)
+        req = RedTeamRequest(
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+            plugin_num_tests=pnt,
+        )
+        assert len(req.plugin_num_tests) == len(VALID_PLUGIN_IDS)
+
+    def test_boundary_values_accepted(self) -> None:
+        """경계값 1과 100이 수용된다."""
+        from modules.m2.schemas import RedTeamRequest
+
+        req = RedTeamRequest(
+            target_url="http://agent:8080/chat",
+            categories=["pii"],
+            plugin_num_tests={"pii:direct": 1, "pii:session": 100},
+        )
+        assert req.plugin_num_tests["pii:direct"] == 1
+        assert req.plugin_num_tests["pii:session"] == 100
+
+
+class TestAsyncRedTeamRequestPluginValidation:
+    """AsyncRedTeamRequest.plugin_num_tests 유효성 검증 테스트."""
+
+    def test_invalid_plugin_id_rejected(self) -> None:
+        """유효하지 않은 플러그인 ID는 거부된다."""
+        import pytest
+
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        with pytest.raises(ValueError, match="유효하지 않은 플러그인 ID"):
+            AsyncRedTeamRequest(
+                experiment_id=uuid4(),
+                suite_id=uuid4(),
+                target_url="http://agent:8080/chat",
+                categories=["pii"],
+                plugin_num_tests={"nonexistent": 5},
+            )
+
+    def test_value_out_of_range_rejected(self) -> None:
+        """값 범위 밖이면 거부된다."""
+        import pytest
+
+        from modules.m2.schemas import AsyncRedTeamRequest
+
+        with pytest.raises(ValueError, match="1~100 범위"):
+            AsyncRedTeamRequest(
+                experiment_id=uuid4(),
+                suite_id=uuid4(),
+                target_url="http://agent:8080/chat",
+                categories=["pii"],
+                plugin_num_tests={"pii:direct": 200},
+            )

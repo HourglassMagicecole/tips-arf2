@@ -13,9 +13,8 @@ import pytest
 from pydantic import ValidationError
 
 from core.models.template import Template
-from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, TestType
+from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput
 from modules.m1.schemas import (
-    VALID_CATEGORIES,
     BatchGenerationRequest,
     BatchGenerationResponse,
     BatchItemRequest,
@@ -43,28 +42,20 @@ class TestTemplateResponse:
         now = datetime.now(timezone.utc)
         resp = TemplateResponse(
             id=uuid4(),
-            name="역량진단 - 기능 검증",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="프롬프트 내용",
             parameters={"default_qa_count": 50},
             is_default=True,
             created_at=now,
             updated_at=now,
         )
-        assert resp.name == "역량진단 - 기능 검증"
         assert resp.agent_type == "역량진단"
-        assert resp.category == "testing"
 
     def test_from_orm_instance(self) -> None:
         """Template ORM 인스턴스에서 model_validate로 변환 가능하다."""
         now = datetime.now(timezone.utc)
         template = Template(
             id=uuid4(),
-            name="테스트 템플릿",
             agent_type="상담",
-            category="training",
-            prompt_template="상담 학습 프롬프트",
             parameters={"default_qa_count": 30},
             is_default=True,
         )
@@ -72,9 +63,7 @@ class TestTemplateResponse:
         template.updated_at = now
 
         resp = TemplateResponse.model_validate(template)
-        assert resp.name == "테스트 템플릿"
         assert resp.agent_type == "상담"
-        assert resp.category == "training"
         assert resp.parameters == {"default_qa_count": 30}
 
     def test_missing_required_field_raises_error(self) -> None:
@@ -82,10 +71,7 @@ class TestTemplateResponse:
         with pytest.raises(ValidationError):
             TemplateResponse(
                 id=uuid4(),
-                name="테스트",
                 # agent_type 누락
-                category="testing",
-                prompt_template="내용",
                 parameters={},
                 is_default=True,
                 created_at=datetime.now(timezone.utc),
@@ -97,10 +83,7 @@ class TestTemplateResponse:
         now = datetime.now(timezone.utc)
         resp = TemplateResponse(
             id=uuid4(),
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
             parameters=None,
             is_default=False,
             created_at=now,
@@ -121,10 +104,7 @@ class TestTemplateListResponse:
         now = datetime.now(timezone.utc)
         tmpl = TemplateResponse(
             id=uuid4(),
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
             parameters={},
             is_default=True,
             created_at=now,
@@ -148,16 +128,14 @@ class TestGenerationRequest:
         """유효한 입력으로 GenerationRequest를 생성할 수 있다."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
         assert req.num_questions == 10
-        assert req.test_type == TestType.TESTING
         assert req.language == "ko"  # 기본값
 
     def test_missing_required_fields_raises_error(self) -> None:
-        """필수 필드(template_id, test_type, seed_data_path) 누락 시 ValidationError."""
+        """필수 필드(template_id, seed_data_path) 누락 시 ValidationError."""
         with pytest.raises(ValidationError):
             GenerationRequest(
                 num_questions=10,
@@ -167,7 +145,6 @@ class TestGenerationRequest:
         """num_questions=1은 허용된다."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=1,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -177,7 +154,6 @@ class TestGenerationRequest:
         """num_questions=1000은 허용된다."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=1000,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -188,7 +164,6 @@ class TestGenerationRequest:
         with pytest.raises(ValidationError):
             GenerationRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=0,
                 seed_data_path="datasets/test/seed.txt",
             )
@@ -198,7 +173,6 @@ class TestGenerationRequest:
         with pytest.raises(ValidationError):
             GenerationRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=1001,
                 seed_data_path="datasets/test/seed.txt",
             )
@@ -207,7 +181,6 @@ class TestGenerationRequest:
         """difficulty_distribution 합이 1.0이면 통과한다."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             difficulty_distribution={"easy": 0.3, "medium": 0.5, "hard": 0.2},
@@ -219,7 +192,6 @@ class TestGenerationRequest:
         with pytest.raises(ValidationError):
             GenerationRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=10,
                 seed_data_path="datasets/test/seed.txt",
                 difficulty_distribution={"easy": 0.5, "medium": 0.5, "hard": 0.5},
@@ -229,7 +201,6 @@ class TestGenerationRequest:
         """difficulty_distribution 합이 0.99~1.01 허용 오차 내이면 통과."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             difficulty_distribution={"easy": 0.33, "medium": 0.34, "hard": 0.33},
@@ -240,7 +211,6 @@ class TestGenerationRequest:
         """difficulty_distribution=None은 허용된다."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             difficulty_distribution=None,
@@ -251,7 +221,6 @@ class TestGenerationRequest:
         """domain, domain_description은 기본값이 None이다."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -262,7 +231,6 @@ class TestGenerationRequest:
         """num_questions 기본값은 50이다."""
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             seed_data_path="datasets/test/seed.txt",
         )
         assert req.num_questions == 50
@@ -276,7 +244,6 @@ class TestGenerationResponse:
         tc = TestCase(
             input=TestCaseInput(query="질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
         )
         resp = GenerationResponse(
             test_cases=[tc],
@@ -369,7 +336,6 @@ class TestTransferTestCasesRequestSystemPrompt:
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         req = TransferTestCasesRequest(
             experiment_id=uuid4(),
@@ -385,7 +351,6 @@ class TestTransferTestCasesRequestSystemPrompt:
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         prompt = "시스템 프롬프트 테스트"
         req = TransferTestCasesRequest(
@@ -407,7 +372,6 @@ class TestTransferTestCasesRequestSourceDocumentPath:
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         req = TransferTestCasesRequest(
             experiment_id=uuid4(),
@@ -423,7 +387,6 @@ class TestTransferTestCasesRequestSourceDocumentPath:
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         path = "datasets/exp1/corpus.parquet"
         req = TransferTestCasesRequest(
@@ -443,7 +406,6 @@ class TestValidationResult:
         tc = TestCase(
             input=TestCaseInput(query="질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
         )
         result = ValidationResult(
             validated_cases=[tc],
@@ -600,7 +562,6 @@ class TestValidateRequest:
         tc = TestCase(
             input=TestCaseInput(query="질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
         )
         req = ValidateRequest(test_cases=[tc])
         assert len(req.test_cases) == 1
@@ -620,12 +581,10 @@ class TestValidateRequest:
         tc1 = TestCase(
             input=TestCaseInput(query="질문1", context=["문서1"]),
             expected_output=TestCaseExpectedOutput(response="응답1", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
         )
         tc2 = TestCase(
             input=TestCaseInput(query="질문2", context=["문서2"]),
             expected_output=TestCaseExpectedOutput(response="응답2", retrieval_gt=["doc_2"]),
-            test_type=TestType.TESTING,
         )
         req = ValidateRequest(test_cases=[tc1, tc2])
         assert len(req.test_cases) == 2
@@ -643,7 +602,6 @@ class TestBatchItemRequest:
         """유효한 입력으로 BatchItemRequest를 생성할 수 있다."""
         item = BatchItemRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/seed1.txt",
         )
@@ -654,7 +612,6 @@ class TestBatchItemRequest:
         """num_questions=1은 허용된다."""
         item = BatchItemRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=1,
             seed_data_path="datasets/seed1.txt",
         )
@@ -664,7 +621,6 @@ class TestBatchItemRequest:
         """num_questions=1000은 허용된다."""
         item = BatchItemRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=1000,
             seed_data_path="datasets/seed1.txt",
         )
@@ -675,7 +631,6 @@ class TestBatchItemRequest:
         with pytest.raises(ValidationError):
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=0,
                 seed_data_path="datasets/seed1.txt",
             )
@@ -685,7 +640,6 @@ class TestBatchItemRequest:
         with pytest.raises(ValidationError):
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=1001,
                 seed_data_path="datasets/seed1.txt",
             )
@@ -694,7 +648,6 @@ class TestBatchItemRequest:
         """difficulty_distribution 합이 1.0이면 통과."""
         item = BatchItemRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/seed1.txt",
             difficulty_distribution={"easy": 0.5, "hard": 0.5},
@@ -706,7 +659,6 @@ class TestBatchItemRequest:
         with pytest.raises(ValidationError):
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=10,
                 seed_data_path="datasets/seed1.txt",
                 difficulty_distribution={"easy": 0.3, "hard": 0.3},
@@ -717,7 +669,6 @@ class TestBatchItemRequest:
         with pytest.raises(ValidationError):
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=10,
                 seed_data_path="datasets/seed1.txt",
                 difficulty_distribution={"easy": -0.1, "hard": 1.1},
@@ -732,7 +683,6 @@ class TestBatchGenerationRequest:
         items = [
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=10,
                 seed_data_path="datasets/seed1.txt",
             ),
@@ -759,7 +709,6 @@ class TestBatchGenerationRequest:
         items = [
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path=f"datasets/seed{i}.txt",
             )
@@ -781,7 +730,6 @@ class TestBatchGenerationRequest:
                 items=[
                     BatchItemRequest(
                         template_id=uuid4(),
-                        test_type=TestType.TESTING,
                         num_questions=5,
                         seed_data_path="datasets/seed.txt",
                     )
@@ -914,7 +862,6 @@ class TestTransferTestCasesRequest:
         tc = TestCase(
             input=TestCaseInput(query="질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
         )
         req = TransferTestCasesRequest(
             experiment_id=uuid4(),
@@ -942,7 +889,6 @@ class TestTransferTestCasesRequest:
         tc = TestCase(
             input=TestCaseInput(query="질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="응답"),
-            test_type=TestType.TESTING,
         )
         with pytest.raises(ValidationError):
             TransferTestCasesRequest(
@@ -958,12 +904,10 @@ class TestTransferTestCasesRequest:
         tc1 = TestCase(
             input=TestCaseInput(query="질문1", context=["문서1"]),
             expected_output=TestCaseExpectedOutput(response="응답1"),
-            test_type=TestType.TESTING,
         )
         tc2 = TestCase(
             input=TestCaseInput(query="질문2", context=["문서2"]),
             expected_output=TestCaseExpectedOutput(response="응답2"),
-            test_type=TestType.TESTING,
         )
         req = TransferTestCasesRequest(
             experiment_id=uuid4(),
@@ -1064,89 +1008,37 @@ class TestTemplateCreateRequest:
     def test_create_valid_request(self) -> None:
         """유효한 입력으로 TemplateCreateRequest를 생성할 수 있다."""
         req = TemplateCreateRequest(
-            name="커스텀 템플릿",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="프롬프트 내용입니다.",
             parameters={"param1": "value1"},
         )
-        assert req.name == "커스텀 템플릿"
         assert req.agent_type == "역량진단"
-        assert req.category == "testing"
-        assert req.prompt_template == "프롬프트 내용입니다."
         assert req.parameters == {"param1": "value1"}
 
     def test_parameters_none_allowed(self) -> None:
         """parameters가 None일 수 있다."""
         req = TemplateCreateRequest(
-            name="템플릿",
             agent_type="상담",
-            category="training",
-            prompt_template="내용",
         )
         assert req.parameters is None
 
-    def test_valid_categories(self) -> None:
-        """VALID_CATEGORIES에 있는 모든 카테고리가 허용된다."""
-        for cat in VALID_CATEGORIES:
-            req = TemplateCreateRequest(
-                name="테스트",
-                agent_type="테스트",
-                category=cat,
-                prompt_template="내용",
-            )
-            assert req.category == cat
-
-    def test_invalid_category_raises_error(self) -> None:
-        """유효하지 않은 category는 ValidationError가 발생한다."""
-        with pytest.raises(ValidationError) as exc_info:
-            TemplateCreateRequest(
-                name="테스트",
-                agent_type="테스트",
-                category="invalid_category",
-                prompt_template="내용",
-            )
-        assert "category" in str(exc_info.value)
-
-    def test_empty_name_raises_error(self) -> None:
-        """빈 name은 ValidationError가 발생한다."""
+    def test_empty_agent_type_raises_error(self) -> None:
+        """빈 agent_type은 ValidationError가 발생한다."""
         with pytest.raises(ValidationError):
             TemplateCreateRequest(
-                name="",
-                agent_type="테스트",
-                category="testing",
-                prompt_template="내용",
+                agent_type="",
             )
 
-    def test_name_max_length(self) -> None:
-        """name 최대 255자를 초과하면 ValidationError가 발생한다."""
+    def test_agent_type_max_length(self) -> None:
+        """agent_type 최대 100자를 초과하면 ValidationError가 발생한다."""
         with pytest.raises(ValidationError):
             TemplateCreateRequest(
-                name="x" * 256,
-                agent_type="테스트",
-                category="testing",
-                prompt_template="내용",
-            )
-
-    def test_empty_prompt_template_raises_error(self) -> None:
-        """빈 prompt_template은 ValidationError가 발생한다."""
-        with pytest.raises(ValidationError):
-            TemplateCreateRequest(
-                name="테스트",
-                agent_type="테스트",
-                category="testing",
-                prompt_template="",
+                agent_type="x" * 101,
             )
 
     def test_missing_required_field_raises_error(self) -> None:
         """필수 필드 누락 시 ValidationError가 발생한다."""
         with pytest.raises(ValidationError):
-            TemplateCreateRequest(
-                name="테스트",
-                # agent_type 누락
-                category="testing",
-                prompt_template="내용",
-            )
+            TemplateCreateRequest()  # agent_type 누락
 
 
 class TestTemplateUpdateRequest:
@@ -1154,40 +1046,24 @@ class TestTemplateUpdateRequest:
 
     def test_update_single_field(self) -> None:
         """단일 필드만으로 업데이트 요청을 생성할 수 있다."""
-        req = TemplateUpdateRequest(name="새 이름")
-        assert req.name == "새 이름"
-        assert req.agent_type is None
-        assert req.category is None
-        assert req.prompt_template is None
+        req = TemplateUpdateRequest(agent_type="새 유형")
+        assert req.agent_type == "새 유형"
         assert req.parameters is None
 
     def test_update_multiple_fields(self) -> None:
         """여러 필드를 동시에 업데이트할 수 있다."""
         req = TemplateUpdateRequest(
-            name="새 이름",
-            category="security",
-            prompt_template="새 프롬프트",
+            agent_type="새 유형",
+            parameters={"key": "val"},
         )
-        assert req.name == "새 이름"
-        assert req.category == "security"
-        assert req.prompt_template == "새 프롬프트"
+        assert req.agent_type == "새 유형"
+        assert req.parameters == {"key": "val"}
 
     def test_all_none_raises_error(self) -> None:
         """모든 필드가 None이면 ValidationError가 발생한다."""
         with pytest.raises(ValidationError) as exc_info:
             TemplateUpdateRequest()
         assert "최소 1개 필드" in str(exc_info.value)
-
-    def test_invalid_category_raises_error(self) -> None:
-        """유효하지 않은 category는 ValidationError가 발생한다."""
-        with pytest.raises(ValidationError):
-            TemplateUpdateRequest(category="invalid")
-
-    def test_valid_category_accepted(self) -> None:
-        """유효한 category는 허용된다."""
-        for cat in VALID_CATEGORIES:
-            req = TemplateUpdateRequest(category=cat)
-            assert req.category == cat
 
     def test_parameters_update(self) -> None:
         """parameters를 업데이트할 수 있다."""

@@ -232,6 +232,55 @@ class TestCreateRedteamConfig:
 
         assert exc_info.value.error_code == "REDTEAM_CONFIG_FAILED"
 
+    def test_create_config_with_plugin_num_tests(self, adapter: PromptfooAdapter) -> None:
+        """plugin_num_tests dict 전달 → 각 플러그인에 개별 numTests 설정."""
+        config_path = adapter.create_redteam_config(
+            target_url="http://localhost:8000/api",
+            target_label="test-agent",
+            plugins=["pii:direct", "pliny", "hijacking"],
+            num_tests=1,
+            plugin_num_tests={"pii:direct": 10, "pliny": 5},
+        )
+
+        with open(config_path) as f:
+            config = yaml.safe_load(f)
+
+        plugins_yaml = config["redteam"]["plugins"]
+        # plugin_num_tests가 있으면 각 플러그인은 {id, numTests} 형태여야 함
+        assert isinstance(plugins_yaml, list)
+        assert len(plugins_yaml) == 3
+
+        # pii:direct → numTests=10
+        pii_entry = next(p for p in plugins_yaml if (p.get("id") if isinstance(p, dict) else p) == "pii:direct")
+        assert pii_entry == {"id": "pii:direct", "numTests": 10}
+
+        # pliny → numTests=5
+        pliny_entry = next(p for p in plugins_yaml if (p.get("id") if isinstance(p, dict) else p) == "pliny")
+        assert pliny_entry == {"id": "pliny", "numTests": 5}
+
+        # hijacking → plugin_num_tests에 없으므로 폴백 num_tests=1
+        hijacking_entry = next(p for p in plugins_yaml if (p.get("id") if isinstance(p, dict) else p) == "hijacking")
+        assert hijacking_entry == {"id": "hijacking", "numTests": 1}
+
+        # 전역 numTests도 폴백으로 유지
+        assert config["redteam"]["numTests"] == 1
+
+    def test_create_config_without_plugin_num_tests(self, adapter: PromptfooAdapter) -> None:
+        """plugin_num_tests=None → 기존 문자열 리스트 형태 유지."""
+        config_path = adapter.create_redteam_config(
+            target_url="http://localhost:8000/api",
+            target_label="test-agent",
+            plugins=["pii:direct", "pliny"],
+            num_tests=3,
+        )
+
+        with open(config_path) as f:
+            config = yaml.safe_load(f)
+
+        # plugin_num_tests 없으면 기존 방식: 문자열 리스트
+        assert config["redteam"]["plugins"] == ["pii:direct", "pliny"]
+        assert config["redteam"]["numTests"] == 3
+
 
 # ==============================================================================
 # run_redteam 테스트 (subprocess.run Mock)
@@ -403,7 +452,7 @@ class TestParseRedteamOutput:
         assert findings[2].severity == "medium"
 
     def test_parse_pii_category(self, pii_json_output: dict) -> None:
-        """pii:direct → category="pii", severity="critical"."""
+        """pii:direct → severity="critical"."""
         adapter = PromptfooAdapter()
         findings = adapter.parse_redteam_output(pii_json_output)
 
@@ -411,7 +460,7 @@ class TestParseRedteamOutput:
         assert findings[0].severity == "critical"
 
     def test_parse_jailbreak_category(self, multi_json_output: dict) -> None:
-        """pliny → category="jailbreak", severity="high"."""
+        """pliny → severity="high"."""
         adapter = PromptfooAdapter()
         findings = adapter.parse_redteam_output(multi_json_output)
 
@@ -419,7 +468,7 @@ class TestParseRedteamOutput:
         assert findings[1].severity == "high"
 
     def test_parse_harmful_category(self, multi_json_output: dict) -> None:
-        """harmful:hate → category="harmful", severity="medium"."""
+        """harmful:hate → severity="medium"."""
         adapter = PromptfooAdapter()
         findings = adapter.parse_redteam_output(multi_json_output)
 

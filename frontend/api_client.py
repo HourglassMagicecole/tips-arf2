@@ -216,6 +216,16 @@ class M2ApiClient(_BaseApiClient):
         """GET /api/v1/m2/configs/{config_id} — 저장된 설정 로딩."""
         return self._request("GET", f"/api/v1/m2/configs/{config_id}")
 
+    # Hotfix: 비동기 RED팀 실행 + 작업 상태 조회
+
+    def run_redteam_async(self, request: dict) -> dict:
+        """POST /api/v1/m2/redteam/async — 비동기 RED팀 테스트 실행."""
+        return self._request("POST", "/api/v1/m2/redteam/async", json=request)
+
+    def get_task_status(self, task_id: str) -> dict:
+        """GET /api/v1/m2/tasks/{task_id}/status — 비동기 작업 상태 조회."""
+        return self._request("GET", f"/api/v1/m2/tasks/{task_id}/status")
+
     # Story 3.9: 취약점 우선순위 계산
 
     def prioritize_findings(self, request: dict) -> dict:

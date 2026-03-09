@@ -17,7 +17,6 @@ from core.schemas.test_case import (
     TestCaseInput,
     TestCaseMetadata,
     TestSuite,
-    TestType,
     ValidationStatus,
 )
 from modules.m2.schemas import (
@@ -61,21 +60,18 @@ def sample_test_suite():
             TestCase(
                 input=TestCaseInput(query="질문1", context=["문서1"]),
                 expected_output=TestCaseExpectedOutput(response="응답1"),
-                test_type=TestType.TESTING,
                 validation_status=ValidationStatus.PASSED,
                 metadata=TestCaseMetadata(domain="교육"),
             ),
             TestCase(
                 input=TestCaseInput(query="질문2", context=["문서2"]),
                 expected_output=TestCaseExpectedOutput(response="응답2"),
-                test_type=TestType.TESTING,
                 validation_status=ValidationStatus.PASSED,
                 metadata=TestCaseMetadata(domain="교육"),
             ),
             TestCase(
                 input=TestCaseInput(query="질문3", context=["문서3"]),
                 expected_output=TestCaseExpectedOutput(response="응답3"),
-                test_type=TestType.SECURITY,
                 validation_status=ValidationStatus.FAILED,
                 metadata=TestCaseMetadata(domain="금융"),
             ),
@@ -210,7 +206,7 @@ class TestGetSuiteSummary:
         summary = await svc.get_suite_summary(mock_suite_record.id)
 
         assert summary.total_cases == 3
-        assert summary.type_distribution == {"testing": 2, "security": 1}
+        assert summary.type_distribution == {}
         assert summary.domain_distribution == {"교육": 2, "금융": 1}
         assert summary.status_distribution == {"PASSED": 2, "FAILED": 1}
 
@@ -223,7 +219,6 @@ class TestGetSuiteSummary:
                 TestCase(
                     input=TestCaseInput(query="q", context=["c"]),
                     expected_output=TestCaseExpectedOutput(response="r"),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -253,7 +248,6 @@ class TestUploadTestSuite:
                 TestCase(
                     input=TestCaseInput(query="q", context=["c"]),
                     expected_output=TestCaseExpectedOutput(response="r"),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -283,7 +277,6 @@ class TestUploadTestSuite:
                 TestCase(
                     input=TestCaseInput(query="q", context=["c"]),
                     expected_output=TestCaseExpectedOutput(response="r"),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -308,7 +301,6 @@ class TestUploadTestSuite:
                 TestCase(
                     input=TestCaseInput(query="q", context=["c"]),
                     expected_output=TestCaseExpectedOutput(response="r"),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -336,7 +328,6 @@ class TestUploadTestSuite:
                 TestCase(
                     input=TestCaseInput(query="q", context=["c"]),
                     expected_output=TestCaseExpectedOutput(response="r"),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )

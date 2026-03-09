@@ -1,6 +1,6 @@
 """Unit tests for core.schemas.__init__.py exports.
 
-Verifies that all 20 schema names (2 existing + 18 new) are exported.
+Verifies that all 19 schema names (2 existing + 17 new) are exported.
 No Mocks — all tests use real imports.
 """
 
@@ -8,10 +8,10 @@ No Mocks — all tests use real imports.
 class TestSchemasExport:
     """core/schemas/__init__.py export 검증."""
 
-    def test_all_contains_20_names(self) -> None:
+    def test_all_contains_19_names(self) -> None:
         import core.schemas
 
-        assert len(core.schemas.__all__) >= 20
+        assert len(core.schemas.__all__) >= 19
 
     def test_existing_schemas_exported(self) -> None:
         from core.schemas import APIResponse, ErrorDetail
@@ -26,14 +26,12 @@ class TestSchemasExport:
             TestCaseInput,
             TestCaseMetadata,
             TestSuite,
-            TestType,
             ValidationStatus,
         )
 
         assert all(
             cls is not None
             for cls in [
-                TestType,
                 ValidationStatus,
                 TestCaseInput,
                 TestCaseExpectedOutput,
@@ -74,7 +72,6 @@ class TestSchemasExport:
         expected_names = {
             "APIResponse",
             "ErrorDetail",
-            "TestType",
             "ValidationStatus",
             "TestCaseInput",
             "TestCaseExpectedOutput",

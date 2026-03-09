@@ -5,11 +5,11 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | — |
-| Story | hotfix_hide-empty-security-column |
-| State | PROJECT_COMPLETE |
+| Story | hotfix_redteam-plugin-progress |
+| State | HOTFIX_DONE |
 | Mode | auto |
-| Status | Security 빈 컬럼 제거 hotfix 완료 |
-| Next Action | — |
+| Status | HOTFIX_CODE_REVIEW v4 Approved (동기 fallback 제거) |
+| Next Action | 커밋 대기 |
 | Updated | 2026-03-09 |
 
 ---
@@ -532,3 +532,13 @@
 - [x] BUG_TRIAGE — P1 Enhancement, Lightweight 경로 — 2026-03-09
 - [x] HOTFIX_IMPL — security_metrics 비어있으면 컬럼 미표시 + AppTest 1건 추가, 전체 게이트 PASS (4898 passed, 86.21% cov) — 2026-03-09
 - [x] **Hotfix hide-empty-security-column 완료** — 2026-03-09
+
+## Maintenance: Hotfix — M1 security 카테고리 제거 (remove-security-category)
+
+- [x] BUG_TRIAGE — P1 Enhancement, Full 경로 — 2026-03-09
+- [x] HOTFIX_STORY — SM 스토리 생성 (AC 5건, Task 6건) — 2026-03-09
+- [x] HOTFIX_IMPL — Dev 구현 (소스 5파일 + 테스트 ~23파일, 4894 passed, 86.20% cov) — 2026-03-09
+- [x] HOTFIX_TEST_REVIEW — TEA 91/100 A+ Approve — 2026-03-09
+- [x] HOTFIX_CODE_REVIEW — v1 CR(H:1,M:1,L:1 docstring) → v2 수정 → Approved — 2026-03-09
+- [x] HOTFIX_IMPL (보완) — DB 시드 정리 함수 추가 (remove_security_templates), 테스트 3건, 4897 passed — 2026-03-09
+- [x] **Hotfix remove-security-category 완료** — 2026-03-09

@@ -1,6 +1,6 @@
 """Unit tests for core.schemas.test_case module.
 
-Tests for TestType, ValidationStatus, TestCaseInput, TestCaseExpectedOutput,
+Tests for ValidationStatus, TestCaseInput, TestCaseExpectedOutput,
 TestCaseMetadata, TestCase, TestSuite.
 No Mocks — all tests use real Pydantic model instances.
 """
@@ -10,35 +10,6 @@ from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
-
-
-class TestTestTypeEnum:
-    """TestType enum tests."""
-
-    def test_testing_value(self) -> None:
-        from core.schemas.test_case import TestType
-
-        assert TestType.TESTING == "testing"
-
-    def test_training_value(self) -> None:
-        from core.schemas.test_case import TestType
-
-        assert TestType.TRAINING == "training"
-
-    def test_security_value(self) -> None:
-        from core.schemas.test_case import TestType
-
-        assert TestType.SECURITY == "security"
-
-    def test_is_str_instance(self) -> None:
-        from core.schemas.test_case import TestType
-
-        assert isinstance(TestType.TESTING, str)
-
-    def test_has_exactly_three_members(self) -> None:
-        from core.schemas.test_case import TestType
-
-        assert len(TestType) == 3
 
 
 class TestValidationStatusEnum:
@@ -173,32 +144,27 @@ class TestTestCase:
             TestCase,
             TestCaseExpectedOutput,
             TestCaseInput,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         assert isinstance(tc.id, UUID)
         assert tc.input.query == "Q"
         assert tc.expected_output.response == "A"
-        assert tc.test_type == TestType.TESTING
 
     def test_default_validation_status_is_pending(self) -> None:
         from core.schemas.test_case import (
             TestCase,
             TestCaseExpectedOutput,
             TestCaseInput,
-            TestType,
             ValidationStatus,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         assert tc.validation_status == ValidationStatus.PENDING
 
@@ -207,35 +173,30 @@ class TestTestCase:
             TestCase,
             TestCaseExpectedOutput,
             TestCaseInput,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         assert isinstance(tc.metadata.created_at, datetime)
 
     def test_fr_m1_006_fields_exist(self) -> None:
-        """FR-M1-006: id, input.query, input.context, expected_output, test_type, metadata, validation_status."""
+        """FR-M1-006: id, input.query, input.context, expected_output, metadata, validation_status."""
         from core.schemas.test_case import (
             TestCase,
             TestCaseExpectedOutput,
             TestCaseInput,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         assert hasattr(tc, "id")
         assert hasattr(tc.input, "query")
         assert hasattr(tc.input, "context")
         assert hasattr(tc, "expected_output")
-        assert hasattr(tc, "test_type")
         assert hasattr(tc, "metadata")
         assert hasattr(tc, "validation_status")
 
@@ -255,13 +216,11 @@ class TestTestSuite:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         suite = TestSuite(name="Suite 1", test_cases=[tc])
         assert isinstance(suite.id, UUID)
@@ -274,13 +233,11 @@ class TestTestSuite:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         suite = TestSuite(name="S", test_cases=[tc])
         assert isinstance(suite.created_at, datetime)
@@ -298,13 +255,11 @@ class TestTestSuite:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         suite = TestSuite(name="S", test_cases=[tc])
         assert suite.system_prompt is None
@@ -316,13 +271,11 @@ class TestTestSuite:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         prompt = "당신은 의료 분야의 역량진단 AI 어시스턴트입니다."
         suite = TestSuite(name="S", test_cases=[tc], system_prompt=prompt)
@@ -335,13 +288,11 @@ class TestTestSuite:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         prompt = "테스트 프롬프트"
         suite = TestSuite(name="S", test_cases=[tc], system_prompt=prompt)
@@ -360,13 +311,11 @@ class TestTestSuite:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q"),
             expected_output=TestCaseExpectedOutput(response="A"),
-            test_type=TestType.TESTING,
         )
         suite = TestSuite(name="S", test_cases=[tc])
         data = suite.model_dump()

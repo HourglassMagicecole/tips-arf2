@@ -15,7 +15,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 
@@ -32,7 +31,6 @@ def sample_test_cases():
                 response="RAG 시스템의 정확도는 Context Precision 등의 메트릭으로 측정합니다.",
                 retrieval_gt=["doc_1"],
             ),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(
@@ -43,7 +41,6 @@ def sample_test_cases():
                 response="프롬프트 인젝션은 LLM에 악의적인 입력을 전달하여 의도하지 않은 동작을 유발합니다.",
                 retrieval_gt=["doc_2"],
             ),
-            test_type=TestType.SECURITY,
         ),
     ]
 

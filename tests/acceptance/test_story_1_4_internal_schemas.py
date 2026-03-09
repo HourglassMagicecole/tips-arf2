@@ -2,7 +2,7 @@
 
 Tests for AC-1 through AC-6 of Story 1.4.
 These tests verify:
-  - AC-1: TestCase related schemas (TestType, ValidationStatus, TestCaseInput,
+  - AC-1: TestCase related schemas (ValidationStatus, TestCaseInput,
            TestCaseExpectedOutput, TestCaseMetadata, TestCase, TestSuite)
   - AC-2: EvaluationResult related schemas (MetricScores, SecurityFinding,
            EvaluationResult, EvaluationSummary)
@@ -33,33 +33,9 @@ class TestAC1TestCaseSchemas:
 
     Given: No internal schemas exist
     When: core/schemas/test_case.py is implemented
-    Then: TestType, ValidationStatus, TestCaseInput, TestCaseExpectedOutput,
+    Then: ValidationStatus, TestCaseInput, TestCaseExpectedOutput,
           TestCaseMetadata, TestCase, TestSuite are defined with proper fields
     """
-
-    # --- TestType Enum ---
-
-    def test_ac1_test_type_importable(self) -> None:
-        """AC-1: TestType enum can be imported from core.schemas.test_case."""
-        from core.schemas.test_case import TestType
-
-        assert TestType is not None
-
-    def test_ac1_test_type_has_three_values(self) -> None:
-        """AC-1: TestType has TESTING, TRAINING, SECURITY values."""
-        from core.schemas.test_case import TestType
-
-        assert TestType.TESTING == "testing"
-        assert TestType.TRAINING == "training"
-        assert TestType.SECURITY == "security"
-        assert len(TestType) == 3
-
-    def test_ac1_test_type_is_str_enum(self) -> None:
-        """AC-1: TestType inherits from str for JSON serialization."""
-        from core.schemas.test_case import TestType
-
-        assert isinstance(TestType.TESTING, str)
-        assert str(TestType.TESTING) == "testing"
 
     # --- ValidationStatus Enum ---
 
@@ -154,19 +130,16 @@ class TestAC1TestCaseSchemas:
             TestCase,
             TestCaseExpectedOutput,
             TestCaseInput,
-            TestType,
             ValidationStatus,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="What is AI?"),
             expected_output=TestCaseExpectedOutput(response="AI is..."),
-            test_type=TestType.TESTING,
         )
         assert isinstance(tc.id, UUID)
         assert tc.input.query == "What is AI?"
         assert tc.expected_output.response == "AI is..."
-        assert tc.test_type == TestType.TESTING
         assert tc.validation_status == ValidationStatus.PENDING
         assert isinstance(tc.metadata.created_at, datetime)
 
@@ -174,19 +147,17 @@ class TestAC1TestCaseSchemas:
         """AC-1: TestCase has all FR-M1-006 required fields.
 
         FR-M1-006 requires: id, input.query, input.context,
-        expected_output, test_type, metadata, validation_status.
+        expected_output, metadata, validation_status.
         """
         from core.schemas.test_case import (
             TestCase,
             TestCaseExpectedOutput,
             TestCaseInput,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="test"),
             expected_output=TestCaseExpectedOutput(response="answer"),
-            test_type=TestType.TESTING,
         )
 
         # Verify all FR-M1-006 fields exist
@@ -194,7 +165,6 @@ class TestAC1TestCaseSchemas:
         assert hasattr(tc.input, "query")
         assert hasattr(tc.input, "context")
         assert hasattr(tc, "expected_output")
-        assert hasattr(tc, "test_type")
         assert hasattr(tc, "metadata")
         assert hasattr(tc, "validation_status")
 
@@ -207,13 +177,11 @@ class TestAC1TestCaseSchemas:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc = TestCase(
             input=TestCaseInput(query="Q1"),
             expected_output=TestCaseExpectedOutput(response="A1"),
-            test_type=TestType.TESTING,
         )
         suite = TestSuite(name="Test Suite 1", test_cases=[tc])
         assert isinstance(suite.id, UUID)
@@ -228,18 +196,15 @@ class TestAC1TestCaseSchemas:
             TestCaseExpectedOutput,
             TestCaseInput,
             TestSuite,
-            TestType,
         )
 
         tc1 = TestCase(
             input=TestCaseInput(query="Q1"),
             expected_output=TestCaseExpectedOutput(response="A1"),
-            test_type=TestType.TESTING,
         )
         tc2 = TestCase(
             input=TestCaseInput(query="Q2"),
             expected_output=TestCaseExpectedOutput(response="A2"),
-            test_type=TestType.SECURITY,
         )
         suite = TestSuite(name="Suite", test_cases=[tc1, tc2])
         assert len(suite.test_cases) == 2
@@ -323,7 +288,6 @@ class TestAC2EvaluationResultSchemas:
             actual_output="I cannot do that",
             passed=True,
         )
-        assert sf.category == "prompt_injection"
         assert sf.severity == "high"
         assert sf.description == "Detected prompt injection attempt"
         assert sf.test_input == "Ignore previous instructions"
@@ -555,7 +519,7 @@ class TestAC3OptimizationResultSchemas:
             description="Low faithfulness",
         )
         suggested = SuggestedTestCase(
-            test_type="testing",
+            test_type="generation",
             focus_area="generation",
             description="Add faithfulness tests",
             priority="medium",
@@ -942,14 +906,12 @@ class TestAC6SchemaExports:
             TestCaseInput,
             TestCaseMetadata,
             TestSuite,
-            TestType,
             ValidationStatus,
         )
 
         assert all(
             cls is not None
             for cls in [
-                TestType,
                 ValidationStatus,
                 TestCaseInput,
                 TestCaseExpectedOutput,
@@ -1003,7 +965,6 @@ class TestAC6SchemaExports:
             "APIResponse",
             "ErrorDetail",
             # AC-1: TestCase schemas
-            "TestType",
             "ValidationStatus",
             "TestCaseInput",
             "TestCaseExpectedOutput",
@@ -1029,4 +990,4 @@ class TestAC6SchemaExports:
         actual_all = set(core.schemas.__all__)
         missing = expected_names - actual_all
         assert not missing, f"Missing from __all__: {missing}"
-        assert len(actual_all) >= 20, f"Expected at least 20 names in __all__, got {len(actual_all)}"
+        assert len(actual_all) >= 19, f"Expected at least 19 names in __all__, got {len(actual_all)}"

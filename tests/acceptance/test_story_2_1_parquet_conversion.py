@@ -14,7 +14,7 @@ Tests verify:
   - AC-2: S3 업로드 실패 시 DataGenerationError
   - AC-3: Parquet → TestCase 리스트 변환
   - AC-3: retrieval_gt 2D→1D 평탄화, generation_gt list→str 추출
-  - AC-3: 기본 TestType, ValidationStatus 설정
+  - AC-3: 기본 ValidationStatus 설정
   - AC-3: 라운드트립 변환 검증
   - AC-3: 잘못된 Parquet 형식 에러 처리
   - AC-6: qa.parquet 컬럼 스키마 호환성 (qid, query, retrieval_gt, generation_gt)
@@ -22,7 +22,7 @@ Tests verify:
 All tests are in RED phase - they will fail until Story 2.1 is implemented.
 Mock usage: StorageAdapter (external service) is mocked.
            pandas Parquet I/O is real (allowed per rules).
-Internal modules (TestCase, TestCaseInput, TestCaseExpectedOutput, TestType,
+Internal modules (TestCase, TestCaseInput, TestCaseExpectedOutput,
                   ValidationStatus, DataGenerationError) use real objects.
 """
 
@@ -38,7 +38,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 
@@ -81,7 +80,6 @@ def sample_test_cases() -> list[TestCase]:
                 response="기대 응답 1",
                 retrieval_gt=["doc_1", "doc_2"],
             ),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(
@@ -92,7 +90,6 @@ def sample_test_cases() -> list[TestCase]:
                 response="기대 응답 2",
                 retrieval_gt=["doc_3"],
             ),
-            test_type=TestType.TRAINING,
         ),
     ]
 
@@ -109,7 +106,6 @@ def single_test_case() -> TestCase:
             response="단일 응답",
             retrieval_gt=["doc_a"],
         ),
-        test_type=TestType.TESTING,
     )
 
 
@@ -454,14 +450,6 @@ class TestAC3ParquetToTestcases:
 
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
         assert result[0].expected_output.response == "첫 번째 응답"
-
-    def test_ac3_default_test_type_is_testing(self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter) -> None:
-        """AC-3: 변환된 TestCase의 test_type이 TestType.TESTING이다."""
-        mock_storage_adapter.download.return_value = qa_parquet_bytes
-
-        result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
-        for tc in result:
-            assert tc.test_type == TestType.TESTING
 
     def test_ac3_default_validation_status_is_pending(
         self, autorag_adapter, qa_parquet_bytes, mock_storage_adapter

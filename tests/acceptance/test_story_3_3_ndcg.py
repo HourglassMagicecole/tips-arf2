@@ -21,7 +21,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 # ==============================================================================
@@ -47,7 +46,6 @@ class TestAC2NDCGCalculation:
                 context=["doc1 관련 내용", "doc2 관련 내용", "무관한 문서"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1", "doc2"]),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -70,7 +68,6 @@ class TestAC2NDCGCalculation:
                 context=["무관한1", "무관한2", "doc1 관련 내용"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -93,7 +90,6 @@ class TestAC2NDCGCalculation:
                 context=["무관한 문서1", "무관한 문서2"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["존재하지않는문서"]),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -114,7 +110,6 @@ class TestAC2NDCGCalculation:
                 context=["doc1 관련 내용입니다"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -135,7 +130,6 @@ class TestAC2NDCGCalculation:
                 context=["doc1 관련 내용", "무관한 문서"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1", "doc2"]),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -166,7 +160,6 @@ class TestAC2NDCGEdgeCases:
                 context=["문서1", "문서2"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -186,7 +179,6 @@ class TestAC2NDCGEdgeCases:
                 context=[],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -219,7 +211,6 @@ class TestAC2NDCGRange:
         test_case = TestCase(
             input=TestCaseInput(query="범위 테스트", context=context),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=retrieval_gt),
-            test_type=TestType.TESTING,
         )
 
         result = CustomMetrics.compute_ndcg(test_case)
@@ -245,7 +236,6 @@ class TestAC2ComputeAllNDCG:
             TestCase(
                 input=TestCaseInput(query="NDCG 테스트", context=["doc1 관련 내용"]),
                 expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-                test_type=TestType.TESTING,
             ),
         ]
         ragas_scores = [MetricScores(context_precision=0.8, context_recall=0.6)]
@@ -264,7 +254,6 @@ class TestAC2ComputeAllNDCG:
             TestCase(
                 input=TestCaseInput(query="질문", context=["문서"]),
                 expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             ),
         ]
         ragas_scores = [MetricScores()]
@@ -281,7 +270,6 @@ class TestAC2ComputeAllNDCG:
             TestCase(
                 input=TestCaseInput(query="복합 테스트", context=["doc1 관련 내용"]),
                 expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-                test_type=TestType.TESTING,
             ),
         ]
         ragas_scores = [MetricScores(context_precision=0.8, context_recall=0.6)]

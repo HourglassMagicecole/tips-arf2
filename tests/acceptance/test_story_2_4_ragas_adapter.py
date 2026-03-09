@@ -22,7 +22,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -35,12 +34,10 @@ def sample_test_cases():
         TestCase(
             input=TestCaseInput(query="RAG 정확도 측정법?", context=["RAG는 검색+생성 아키텍처"]),
             expected_output=TestCaseExpectedOutput(response="Precision 등으로 측정", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="프롬프트 인젝션?", context=["악의적 입력으로 LLM 조작"]),
             expected_output=TestCaseExpectedOutput(response="LLM에 악의적 입력 전달", retrieval_gt=["d2"]),
-            test_type=TestType.SECURITY,
         ),
     ]
 
@@ -255,7 +252,6 @@ class TestAC1ErrorHandling:
                     TestCase(
                         input=TestCaseInput(query="q", context=["c"]),
                         expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-                        test_type=TestType.TESTING,
                     ),
                 ]
             )

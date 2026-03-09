@@ -3,11 +3,13 @@
 templates 테이블을 정의한다. Agent 유형별 기본 템플릿과
 커스텀 템플릿을 저장한다 (ADR-002).
 
+agent_type이 유일한 사람이 읽을 수 있는 식별자이다 (unique 제약).
+
 데이터 보존 정책: templates 테이블 데이터는 무기한 보존한다.
 자동 삭제 로직이나 TTL을 구현하지 않는다 (ADR-008).
 """
 
-from sqlalchemy import JSON, Boolean, String, Text
+from sqlalchemy import JSON, Boolean, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.models.base import Base, TimestampMixin
@@ -20,10 +22,7 @@ class Template(TimestampMixin, Base):
 
     Attributes:
         id: UUID 기본 키 (TimestampMixin 상속).
-        name: 템플릿 이름 (필수, 최대 255자).
-        agent_type: Agent 유형 (필수, 최대 100자). 예: "역량진단", "상담", "학습멘토".
-        category: 카테고리 (필수, 최대 100자). 예: "testing", "training", "security".
-        prompt_template: 프롬프트 템플릿 내용 (필수).
+        agent_type: Agent 유형 (필수, 최대 100자, unique). 예: "역량진단", "상담", "학습멘토".
         parameters: 기본 파라미터 (JSONB). nullable.
         is_default: 기본 제공 템플릿 여부. 기본값 False.
         created_at: 생성 시각 (TimestampMixin 상속).
@@ -32,10 +31,7 @@ class Template(TimestampMixin, Base):
 
     __tablename__ = "templates"
 
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    agent_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    category: Mapped[str] = mapped_column(String(100), nullable=False)
-    prompt_template: Mapped[str] = mapped_column(Text, nullable=False)
+    agent_type: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     parameters: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -51,7 +47,4 @@ class Template(TimestampMixin, Base):
 
     def __repr__(self) -> str:
         """디버깅용 문자열 표현."""
-        return (
-            f"<Template(id={self.id!r}, name={self.name!r}, "
-            f"agent_type={self.agent_type!r}, category={self.category!r})>"
-        )
+        return f"<Template(id={self.id!r}, agent_type={self.agent_type!r})>"

@@ -13,7 +13,6 @@ from __future__ import annotations
 from uuid import UUID
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
-from core.schemas.test_case import TestType
 from modules.m1.schemas import FeedbackGenerationRequest, GenerationRequest
 
 
@@ -94,7 +93,6 @@ class FeedbackMapper:
             results.append(
                 GenerationRequest(
                     template_id=template_id,
-                    test_type=TestType.TESTING,
                     num_questions=num_q,
                     domain=wp.area,
                     domain_description=domain_desc,
@@ -134,7 +132,6 @@ class FeedbackMapper:
             results.append(
                 GenerationRequest(
                     template_id=template_id,
-                    test_type=TestType.TESTING,
                     num_questions=num_q,
                     domain=stc.focus_area,
                     domain_description=domain_desc,
@@ -190,7 +187,6 @@ class FeedbackMapper:
                 new_desc = f"{existing.domain_description}\n{req.domain_description}"
                 merged[domain_key] = GenerationRequest(
                     template_id=existing.template_id,
-                    test_type=existing.test_type,
                     num_questions=min(new_num, 1000),  # GenerationRequest 상한 준수
                     domain=existing.domain,
                     domain_description=new_desc,

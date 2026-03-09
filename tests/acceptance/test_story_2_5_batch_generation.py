@@ -17,8 +17,6 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from core.schemas.test_case import TestType
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
@@ -67,7 +65,6 @@ class TestAC1BatchSchemas:
 
         item = BatchItemRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/seed1.txt",
         )
@@ -81,7 +78,6 @@ class TestAC1BatchSchemas:
         with pytest.raises(ValidationError):
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=10,
                 seed_data_path="datasets/seed1.txt",
                 difficulty_distribution={"easy": 0.3, "hard": 0.3},
@@ -93,7 +89,6 @@ class TestAC1BatchSchemas:
 
         item = BatchItemRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/seed1.txt",
             difficulty_distribution={"easy": 0.5, "hard": 0.5},
@@ -118,7 +113,6 @@ class TestAC1BatchSchemas:
         items = [
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path=f"datasets/seed{i}.txt",
             )
@@ -138,7 +132,6 @@ class TestAC1BatchSchemas:
         items = [
             BatchItemRequest(
                 template_id=uuid4(),
-                test_type=TestType.TESTING,
                 num_questions=10,
                 seed_data_path="datasets/seed1.txt",
             ),

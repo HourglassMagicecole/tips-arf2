@@ -37,7 +37,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -66,7 +65,6 @@ def mock_autorag_adapter():
                 response="기대 응답 1",
                 retrieval_gt=["doc_1"],
             ),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="테스트 질문 2", context=["문서 내용 2"]),
@@ -74,7 +72,6 @@ def mock_autorag_adapter():
                 response="기대 응답 2",
                 retrieval_gt=["doc_2"],
             ),
-            test_type=TestType.TESTING,
         ),
     ]
     return adapter
@@ -103,10 +100,7 @@ def sample_template():
     now = datetime.now(timezone.utc)
     template = Template(
         id=uuid4(),
-        name="역량진단 - 기능 검증",
         agent_type="역량진단",
-        category="testing",
-        prompt_template="당신은 역량진단 AI Agent를 테스트하는 전문가입니다.",
         parameters={
             "default_qa_count": 50,
             "difficulty_distribution": {"easy": 0.3, "medium": 0.5, "hard": 0.2},
@@ -125,7 +119,6 @@ def _make_generation_request(template_id, **kwargs):
 
     defaults = {
         "template_id": template_id,
-        "test_type": "testing",
         "num_questions": 10,
         "seed_data_path": "datasets/test/seed.txt",
     }
@@ -246,7 +239,7 @@ class TestAC1GenerateTestCases:
         mock_storage_adapter,
         sample_template,
     ) -> None:
-        """[P0] 생성된 각 TestCase가 TestCase 스키마를 준수한다 (id, input, expected_output, test_type, metadata)."""
+        """[P0] 생성된 각 TestCase가 TestCase 스키마를 준수한다 (id, input, expected_output, metadata)."""
         service = _make_m1_service(
             mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter, sample_template
         )
@@ -259,28 +252,7 @@ class TestAC1GenerateTestCases:
             assert tc.id is not None
             assert tc.input is not None
             assert tc.expected_output is not None
-            assert tc.test_type is not None
             assert tc.metadata is not None
-
-    @pytest.mark.asyncio
-    async def test_ac1_test_type_overridden_from_request(
-        self,
-        mock_db_session,
-        mock_autorag_adapter,
-        mock_cost_tracker,
-        mock_storage_adapter,
-        sample_template,
-    ) -> None:
-        """[P0] 반환된 TestCase의 test_type이 request.test_type과 일치한다."""
-        service = _make_m1_service(
-            mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter, sample_template
-        )
-        request = _make_generation_request(sample_template.id, test_type="training")
-
-        result = await service.generate_test_cases(request)
-
-        for tc in result.test_cases:
-            assert tc.test_type == TestType.TRAINING
 
 
 @pytest.mark.acceptance
@@ -454,10 +426,7 @@ class TestAC1APIEndpoint:
         now = datetime.now(timezone.utc)
         template = Template(
             id=uuid4(),
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="프롬프트",
             parameters={"language": "ko"},
             is_default=True,
         )
@@ -471,7 +440,6 @@ class TestAC1APIEndpoint:
             TestCase(
                 input=TestCaseInput(query="q1", context=["c1"]),
                 expected_output=TestCaseExpectedOutput(response="r1", retrieval_gt=["d1"]),
-                test_type=TestType.TESTING,
             ),
         ]
         mock_tracker = AsyncMock(spec=LLMCostTracker)
@@ -494,7 +462,6 @@ class TestAC1APIEndpoint:
             "/api/v1/m1/generate",
             json={
                 "template_id": str(template.id),
-                "test_type": "testing",
                 "num_questions": 10,
                 "seed_data_path": "datasets/test/seed.txt",
             },
@@ -544,7 +511,6 @@ class TestAC1APIEndpoint:
             "/api/v1/m1/generate",
             json={
                 "template_id": str(uuid4()),
-                "test_type": "testing",
                 "num_questions": 9999,
                 "seed_data_path": "datasets/test/seed.txt",
             },
@@ -725,12 +691,11 @@ class TestAC1GenerationSchemas:
         assert GenerationResponse is not None
 
     def test_ac1_generation_request_required_fields(self) -> None:
-        """[P0] GenerationRequest에 필수 필드(template_id, test_type, seed_data_path)가 있다."""
+        """[P0] GenerationRequest에 필수 필드(template_id, seed_data_path)가 있다."""
         from modules.m1.schemas import GenerationRequest
 
         fields = GenerationRequest.model_fields
         assert "template_id" in fields
-        assert "test_type" in fields
         assert "seed_data_path" in fields
 
     def test_ac1_generation_request_num_questions_range(self) -> None:
@@ -741,7 +706,6 @@ class TestAC1GenerationSchemas:
         with pytest.raises(ValidationError):
             GenerationRequest(
                 template_id=uuid4(),
-                test_type="testing",
                 num_questions=1001,
                 seed_data_path="test.txt",
             )
@@ -750,7 +714,6 @@ class TestAC1GenerationSchemas:
         with pytest.raises(ValidationError):
             GenerationRequest(
                 template_id=uuid4(),
-                test_type="testing",
                 num_questions=0,
                 seed_data_path="test.txt",
             )
@@ -763,7 +726,6 @@ class TestAC1GenerationSchemas:
         with pytest.raises(ValidationError):
             GenerationRequest(
                 template_id=uuid4(),
-                test_type="testing",
                 seed_data_path="test.txt",
                 difficulty_distribution={"easy": 0.3, "hard": 0.3},
             )
@@ -771,7 +733,6 @@ class TestAC1GenerationSchemas:
         # 합이 1.0인 경우 (정상)
         req = GenerationRequest(
             template_id=uuid4(),
-            test_type="testing",
             seed_data_path="test.txt",
             difficulty_distribution={"easy": 0.5, "hard": 0.5},
         )

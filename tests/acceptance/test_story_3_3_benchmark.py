@@ -20,7 +20,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 # ==============================================================================
@@ -93,7 +92,6 @@ class TestAC3NDCGBenchmark:
                 context=["doc1 관련 문서", "무관한 문서"],
             ),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         )
 
         # gold와 computed를 같은 로직으로 계산 (결정적이므로 동일 결과)
@@ -129,7 +127,6 @@ class TestAC3NFRP04:
             TestCase(
                 input=TestCaseInput(query=f"질문{i}", context=[f"doc{i} 관련 내용"]),
                 expected_output=TestCaseExpectedOutput(response=f"응답{i}", retrieval_gt=[f"doc{i}"]),
-                test_type=TestType.TESTING,
             )
             for i in range(1, 6)
         ]

@@ -59,6 +59,7 @@ services:
       - path: .env
         required: false
     environment:
+      - PYTHONPATH=/app
       - DATABASE_URL=postgresql+asyncpg://tips_arf2:tips_arf2_password@postgres:5432/tips_arf2
       - REDIS_URL=redis://redis:6379/0
       - S3_ENDPOINT_URL=http://minio:9000

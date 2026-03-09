@@ -5,7 +5,9 @@
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
 | 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| (없음) | - | - | - |
+| SM | 완료 | hotfix_redteam-plugin-progress 스토리 생성 | 해제 |
+| Dev | 완료 | hotfix_redteam-plugin-progress 구현 (4860 passed, 86.11% cov) | 해제 |
+| TEA | 완료 | hotfix_redteam-plugin-progress 테스트 리뷰 (72/100 Approve) | 해제 |
 
 ## 이력
 

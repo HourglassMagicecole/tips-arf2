@@ -7,7 +7,7 @@ Tests verify:
   - AC-3: 시드 데이터 정의에 최소 9개 템플릿 (3 유형 × 3 카테고리)
   - AC-3: 각 템플릿 필수 필드 존재
   - AC-3: is_default=True
-  - AC-3: prompt_template 타입별 차별화
+  - AC-3: agent_type 타입별 차별화
   - AC-3: parameters 기본값 포함
   - AC-5: GET /api/v1/m1/templates 정상 응답 (APIResponse)
   - AC-5: agent_type 쿼리 파라미터 필터링
@@ -70,11 +70,11 @@ class TestAC3SeedDataDefinition:
         )
 
     def test_ac3_seed_data_minimum_count(self) -> None:
-        """[P0] Given 시드 데이터, When 수량 확인, Then 최소 9개 (3 유형 × 3 카테고리)."""
+        """[P0] Given 시드 데이터, When 수량 확인, Then 최소 3개 (3 유형)."""
         import scripts.seed_templates as seed_module
 
         seed_data = _get_seed_data(seed_module)
-        assert len(seed_data) >= 9, f"Seed data must have at least 9 templates, got {len(seed_data)}"
+        assert len(seed_data) >= 3, f"Seed data must have at least 3 templates, got {len(seed_data)}"
 
     def test_ac3_seed_data_three_agent_types(self) -> None:
         """[P0] Given 시드 데이터, When agent_type 확인, Then 3개 유형 이상."""
@@ -94,38 +94,34 @@ class TestAC3SeedDataDefinition:
         assert "상담" in agent_types, "Must include '상담' agent type"
         assert "학습멘토" in agent_types, "Must include '학습멘토' agent type"
 
-    def test_ac3_seed_data_three_categories_per_type(self) -> None:
-        """[P0] Given 시드 데이터, When 카테고리 확인, Then 각 유형별 3개 카테고리."""
+    def test_ac3_seed_data_each_type_has_entry(self) -> None:
+        """[P0] Given 시드 데이터, When 유형별 확인, Then 각 유형에 항목이 존재."""
         import scripts.seed_templates as seed_module
 
         seed_data = _get_seed_data(seed_module)
         agent_types = {_get_field(t, "agent_type") for t in seed_data}
 
         for agent_type in agent_types:
-            categories = {_get_field(t, "category") for t in seed_data if _get_field(t, "agent_type") == agent_type}
-            assert {"testing", "training", "security"}.issubset(categories), (
-                f"Agent type '{agent_type}' must have testing/training/security " f"categories, got {categories}"
-            )
+            entries = [t for t in seed_data if _get_field(t, "agent_type") == agent_type]
+            assert len(entries) >= 1, f"Agent type '{agent_type}' must have at least 1 template"
 
-    def test_ac3_seed_data_has_name_field(self) -> None:
-        """[P0] Given 시드 데이터, When 필드 확인, Then 모든 항목에 name 존재."""
+    def test_ac3_seed_data_has_no_name_field(self) -> None:
+        """[P0] Given 시드 데이터, When 필드 확인, Then name 필드가 없다."""
         import scripts.seed_templates as seed_module
 
         seed_data = _get_seed_data(seed_module)
         for i, t in enumerate(seed_data):
             name = _get_field(t, "name")
-            assert name is not None and len(str(name)) > 0, f"Seed template {i} must have non-empty 'name'"
+            assert name is None, f"Seed template {i} should not have 'name' field"
 
-    def test_ac3_seed_data_has_prompt_template(self) -> None:
-        """[P0] Given 시드 데이터, When 필드 확인, Then prompt_template 비어있지 않음."""
+    def test_ac3_seed_data_no_prompt_template(self) -> None:
+        """[P0] Given 시드 데이터, When 필드 확인, Then prompt_template 필드가 없다."""
         import scripts.seed_templates as seed_module
 
         seed_data = _get_seed_data(seed_module)
         for i, t in enumerate(seed_data):
             prompt = _get_field(t, "prompt_template")
-            assert (
-                prompt is not None and len(str(prompt)) > 0
-            ), f"Seed template {i} must have non-empty 'prompt_template'"
+            assert prompt is None, f"Seed template {i} should not have 'prompt_template' field"
 
     def test_ac3_seed_data_is_default_true(self) -> None:
         """[P0] Given 시드 데이터, When is_default 확인, Then 모든 항목 True."""
@@ -164,24 +160,13 @@ class TestAC3SeedDataDefinition:
             params = _get_field(t, "parameters")
             assert "language" in params, f"Seed template {i} parameters must include 'language'"
 
-    def test_ac3_seed_data_prompt_template_differentiated(self) -> None:
-        """[P1] Given 같은 유형의 다른 카테고리 템플릿, When 비교, Then 차별화."""
+    def test_ac3_seed_data_agent_types_differentiated(self) -> None:
+        """[P1] Given 시드 데이터, When agent_type 비교, Then 각 유형이 고유하다."""
         import scripts.seed_templates as seed_module
 
         seed_data = _get_seed_data(seed_module)
-        # 역량진단의 testing vs security 비교
-        testing_prompts = [
-            _get_field(t, "prompt_template")
-            for t in seed_data
-            if _get_field(t, "agent_type") == "역량진단" and _get_field(t, "category") == "testing"
-        ]
-        security_prompts = [
-            _get_field(t, "prompt_template")
-            for t in seed_data
-            if _get_field(t, "agent_type") == "역량진단" and _get_field(t, "category") == "security"
-        ]
-        if testing_prompts and security_prompts:
-            assert testing_prompts[0] != security_prompts[0], "testing and security prompt_templates must be different"
+        agent_types = [_get_field(t, "agent_type") for t in seed_data]
+        assert len(agent_types) == len(set(agent_types)), "Each agent_type must be unique"
 
 
 # ==============================================================================
@@ -273,10 +258,7 @@ class TestAC5TemplatesAPIListEndpoint:
             tmpl = data["data"]["templates"][0]
             required_fields = [
                 "id",
-                "name",
                 "agent_type",
-                "category",
-                "prompt_template",
                 "parameters",
                 "is_default",
             ]
@@ -364,10 +346,7 @@ def _make_single_template():
     now = datetime.now(timezone.utc)
     template = Template(
         id=uuid4(),
-        name="역량진단 - 기능 검증",
         agent_type="역량진단",
-        category="testing",
-        prompt_template="역량진단 기능 검증 프롬프트",
         parameters={"default_qa_count": 50, "language": "ko"},
         is_default=True,
     )
@@ -384,19 +363,13 @@ def _make_templates_list():
     templates = [
         Template(
             id=uuid4(),
-            name="역량진단 - 기능 검증",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="역량진단 기능 검증 프롬프트",
             parameters={"default_qa_count": 50, "language": "ko"},
             is_default=True,
         ),
         Template(
             id=uuid4(),
-            name="상담 - 학습 데이터",
             agent_type="상담",
-            category="training",
-            prompt_template="상담 학습 데이터 프롬프트",
             parameters={"default_qa_count": 30, "language": "ko"},
             is_default=True,
         ),

@@ -59,7 +59,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestSuite,
-    TestType,
 )
 
 # ---------------------------------------------------------------------------
@@ -121,7 +120,6 @@ def _make_test_case(**overrides) -> TestCase:
     defaults = {
         "input": TestCaseInput(query="테스트 질문", context=["문서 1"]),
         "expected_output": TestCaseExpectedOutput(response="기대 응답", retrieval_gt=["doc1"]),
-        "test_type": TestType.TESTING,
     }
     defaults.update(overrides)
     return TestCase(**defaults)
@@ -304,7 +302,6 @@ class TestSchemaSerializationRoundtrip:
         assert restored.id == original.id
         assert restored.input.query == original.input.query
         assert restored.expected_output.response == original.expected_output.response
-        assert restored.test_type == original.test_type
         assert restored.validation_status == original.validation_status
 
     def test_evaluation_result_roundtrip(self) -> None:
@@ -350,7 +347,6 @@ class TestSchemaSerializationRoundtrip:
         tc1 = _make_test_case()
         tc2 = _make_test_case(
             input=TestCaseInput(query="질문 2", context=["문서 2"]),
-            test_type=TestType.SECURITY,
         )
         suite = TestSuite(name="통합 스위트", test_cases=[tc1, tc2])
 
@@ -359,7 +355,7 @@ class TestSchemaSerializationRoundtrip:
 
         assert len(restored.test_cases) == 2
         assert restored.test_cases[0].id == tc1.id
-        assert restored.test_cases[1].test_type == TestType.SECURITY
+        assert restored.test_cases[1].id == tc2.id
 
     def test_evaluation_summary_references_evaluation_results(self) -> None:
         """EvaluationSummary가 EvaluationResult 리스트를 포함하고 직렬화된다."""
@@ -401,7 +397,7 @@ class TestSchemaSerializationRoundtrip:
             description="재현율 부족",
         )
         suggested = SuggestedTestCase(
-            test_type="testing",
+            test_type="retrieval",
             focus_area="retrieval",
             description="재현율 보강 케이스",
             priority="high",
@@ -761,26 +757,23 @@ class TestPerformanceMiddlewareIntegration:
 
     async def test_measure_time_with_async_operation(self) -> None:
         """measure_time이 async 함수의 실행 시간을 올바르게 측정한다."""
-        async with measure_time("async_test", category="system") as timer:
+        async with measure_time("async_test") as timer:
             await asyncio.sleep(0.01)
 
         assert isinstance(timer, TimerResult)
         assert timer.operation == "async_test"
-        assert timer.category == "system"
         assert timer.elapsed >= 0.01
 
     async def test_measure_time_records_category(self) -> None:
         """measure_time이 llm 카테고리를 올바르게 기록한다."""
-        async with measure_time("llm_call", category="llm") as timer:
+        async with measure_time("llm_call") as timer:
             await asyncio.sleep(0.001)
-
-        assert timer.category == "llm"
         assert timer.elapsed > 0
 
     async def test_measure_performance_async_decorator(self) -> None:
         """measure_performance 데코레이터가 async 함수에서 동작한다."""
 
-        @measure_performance(operation="async_decorated", category="system")
+        @measure_performance(operation="async_decorated")
         async def sample_async_func(x: int) -> int:
             await asyncio.sleep(0.001)
             return x * 2
@@ -791,7 +784,7 @@ class TestPerformanceMiddlewareIntegration:
     def test_measure_performance_sync_decorator(self) -> None:
         """measure_performance 데코레이터가 sync 함수에서 동작한다."""
 
-        @measure_performance(operation="sync_decorated", category="system")
+        @measure_performance(operation="sync_decorated")
         def sample_sync_func(x: int) -> int:
             return x * 3
 

@@ -69,10 +69,7 @@ def custom_template():
     """커스텀 Template ORM 인스턴스 (is_default=False)."""
     template = Template(
         id=uuid4(),
-        name="커스텀 데이터 생성용 템플릿",
         agent_type="커스텀Agent",
-        category="testing",
-        prompt_template="커스텀 프롬프트: {domain} 기반 질문을 생성하세요.",
         parameters={"custom_key": "custom_value", "default_qa_count": 30},
         is_default=False,
     )
@@ -113,7 +110,6 @@ class TestAC4CustomTemplateGeneration:
 
         request = GenerationRequest(
             template_id=custom_template.id,
-            test_type="testing",
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -142,9 +138,9 @@ class TestAC4CustomTemplateGeneration:
         mock_storage_adapter,
         custom_template,
     ) -> None:
-        """AC-4: 커스텀 템플릿의 prompt_template과 parameters가 생성 설정에 반영된다.
+        """AC-4: 커스텀 템플릿의 agent_type과 parameters가 생성 설정에 반영된다.
 
-        Given 커스텀 템플릿이 prompt_template과 parameters를 가질 때
+        Given 커스텀 템플릿이 agent_type과 parameters를 가질 때
         When generate_test_cases를 호출하면
         Then 해당 값들이 AutoRAG 파이프라인 실행 설정에 반영된다.
         """
@@ -155,7 +151,6 @@ class TestAC4CustomTemplateGeneration:
 
         request = GenerationRequest(
             template_id=custom_template.id,
-            test_type="testing",
             num_questions=5,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -195,7 +190,6 @@ class TestAC4CustomTemplateGeneration:
 
         request = GenerationRequest(
             template_id=custom_template.id,
-            test_type="testing",
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -231,5 +225,4 @@ class TestAC4CustomTemplateRetrieval:
 
         assert result.id == custom_template.id
         assert result.is_default is False
-        assert result.prompt_template == custom_template.prompt_template
         assert result.parameters == custom_template.parameters

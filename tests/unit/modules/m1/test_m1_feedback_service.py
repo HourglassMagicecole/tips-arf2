@@ -18,7 +18,7 @@ from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import DataGenerationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
-from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, TestCaseMetadata, TestType
+from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, TestCaseMetadata
 from modules.m1.schemas import FeedbackGenerationRequest, FeedbackGenerationResponse, GenerationResponse
 from modules.m1.service import M1Service
 
@@ -80,7 +80,6 @@ def _make_test_case() -> TestCase:
     """헬퍼: 유효한 TestCase를 생성."""
     return TestCase(
         id=uuid4(),
-        test_type=TestType.TESTING,
         input=TestCaseInput(query="test question", context=["ctx1"]),
         expected_output=TestCaseExpectedOutput(response="expected answer"),
         metadata=TestCaseMetadata(),

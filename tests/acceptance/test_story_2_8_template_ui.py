@@ -1,8 +1,8 @@
-"""Story 2.8 인수 테스트 (파일 4/4) — AC-6: Streamlit UI 커스텀 템플릿 관리.
+"""Story 2.8 인수 테스트 (파일 4/4) — AC-6: Streamlit UI Agent 유형 관리.
 
-AC-6: Streamlit M1 합성데이터 생성 페이지에서 커스텀 템플릿 관리 UI 검증.
-      - 새 템플릿 생성 폼 (name, agent_type, category, prompt_template, parameters)
-      - 커스텀 템플릿 목록 + 수정/삭제 버튼
+AC-6: Streamlit M1 합성데이터 생성 페이지에서 Agent 유형 관리 UI 검증.
+      - 새 Agent 유형 생성 폼 (agent_type, parameters)
+      - Agent 유형 목록 + 수정/삭제 버튼
       - 기본 템플릿 수정/삭제 비활성화
       - api_client를 통한 통신 (DB/S3 직접 접근 금지)
 
@@ -30,20 +30,18 @@ class TestAC6TemplateManagementSection:
     """AC-6: 커스텀 템플릿 관리 섹션 존재 및 구조 검증."""
 
     def test_page_has_template_management_section(self) -> None:
-        """[P0] 데이터 생성 페이지에 커스텀 템플릿 관리 섹션이 존재한다.
+        """[P0] 데이터 생성 페이지에 Agent 유형 관리 섹션이 존재한다.
 
         Given 2_data_generation.py가 존재할 때
         When 파일 내용을 확인하면
-        Then "커스텀 템플릿" 또는 "template_management" 관련 참조가 있다.
+        Then "Agent 유형 관리" 또는 "template_management" 관련 참조가 있다.
         """
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
         has_section = (
-            "커스텀 템플릿" in content
-            or "custom_template" in content.lower()
-            or "template_management" in content.lower()
+            "Agent 유형 관리" in content or "agent_type" in content.lower() or "template_management" in content.lower()
         )
-        assert has_section, "Page must have custom template management section"
+        assert has_section, "Page must have Agent type management section"
 
     def test_page_has_template_create_form(self) -> None:
         """[P0] 새 템플릿 생성 폼이 존재한다.
@@ -68,44 +66,26 @@ class TestAC6TemplateManagementSection:
 class TestAC6CreateFormFields:
     """AC-6: 생성 폼에 필요한 입력 필드가 모두 존재하는지 검증."""
 
-    def test_page_has_name_input(self) -> None:
-        """[P0] 템플릿 이름(name) 입력 필드가 존재한다."""
-        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        content = page_file.read_text()
-        # name 입력 관련 참조 확인
-        has_name = "template_name" in content.lower() or "name" in content.lower()  # 이미 존재하므로 더 구체적으로 확인
-        # "이름" 라벨이 있는 text_input 또는 name 변수 사용
-        has_name_input = "이름" in content or "template_name" in content
-        assert has_name and has_name_input, "Page must have template name input field"
-
     def test_page_has_agent_type_input(self) -> None:
-        """[P0] Agent 유형(agent_type) 입력 필드가 존재한다."""
+        """[P0] Agent 유형(agent_type) 입력 필드가 존재한다 (생성 폼)."""
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        # 커스텀 템플릿 생성 시 agent_type 입력
+        has_agent_type = "agent_type" in content and "text_input" in content
+        assert has_agent_type, "Page must have agent_type input field in create form"
+
+    def test_page_has_agent_type_in_create_form(self) -> None:
+        """[P0] Agent 유형(agent_type) 입력이 생성 폼에 존재한다."""
+        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
+        content = page_file.read_text()
+        # Agent 유형 생성 시 agent_type 입력
         has_agent_type_in_create = "agent_type" in content and ("text_input" in content or "selectbox" in content)
-        assert has_agent_type_in_create, "Page must have agent_type input for custom template creation"
+        assert has_agent_type_in_create, "Page must have agent_type input for Agent type creation"
 
-    def test_page_has_category_selectbox(self) -> None:
-        """[P0] 카테고리(category) 선택 필드가 존재한다 (testing/training/security).
-
-        Given 2_data_generation.py가 존재할 때
-        When 파일 내용을 확인하면
-        Then category 선택을 위한 selectbox 또는 radio가 있고
-        And testing, training, security 옵션이 포함되어 있다.
-        """
+    def test_page_has_no_prompt_template_textarea(self) -> None:
+        """[P0] 프롬프트 템플릿(prompt_template) 입력 필드가 제거되었다."""
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
-        has_category = "category" in content.lower()
-        has_options = "testing" in content and "training" in content and "security" in content
-        assert has_category and has_options, "Page must have category selection with testing/training/security options"
-
-    def test_page_has_prompt_template_textarea(self) -> None:
-        """[P0] 프롬프트 템플릿(prompt_template) 입력 필드(text_area)가 존재한다."""
-        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        content = page_file.read_text()
-        has_prompt_area = "prompt_template" in content.lower() or "프롬프트" in content
-        assert has_prompt_area, "Page must have prompt_template text_area for custom template"
+        assert "prompt_template" not in content, "Page must NOT have prompt_template references (removed)"
 
     def test_page_has_parameters_input(self) -> None:
         """[P0] 파라미터(parameters) 입력 필드(text_area, JSON)가 존재한다."""
@@ -220,10 +200,7 @@ class TestAC6ApiClientCRUD:
             api = M1ApiClient()
         api.create_template(
             {
-                "name": "test",
                 "agent_type": "Agent",
-                "category": "testing",
-                "prompt_template": "prompt",
             }
         )
 
@@ -244,7 +221,7 @@ class TestAC6ApiClientCRUD:
 
         with patch("frontend.api_client.httpx.Client", return_value=mock_client):
             api = M1ApiClient()
-        api.update_template("abc-123", {"name": "updated"})
+        api.update_template("abc-123", {"agent_type": "updated"})
 
         mock_client.put.assert_called_once()
         call_args = mock_client.put.call_args

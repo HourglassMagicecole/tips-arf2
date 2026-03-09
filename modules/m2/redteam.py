@@ -213,7 +213,7 @@ class M2RedTeamRunner:
         """RED팀 테스트를 실행한다.
 
         Args:
-            request: RED팀 테스트 요청 (target_url, categories, num_tests 등).
+            request: RED팀 테스트 요청 (target_url, categories, num_tests, plugin_num_tests 등).
 
         Returns:
             RedTeamResponse (findings, category_summary, 시간/비용 정보).
@@ -225,8 +225,11 @@ class M2RedTeamRunner:
         """
         start_time = time.monotonic()
 
-        # 1. 카테고리로 플러그인 선택
-        plugins = self._select_plugins(request.categories)
+        # 1. 플러그인 선택: plugin_num_tests가 있으면 해당 키 우선, 없으면 카테고리 기반
+        if request.plugin_num_tests:
+            plugins = list(request.plugin_num_tests.keys())
+        else:
+            plugins = self._select_plugins(request.categories)
 
         # 2. 설정 YAML 생성
         try:
@@ -236,6 +239,7 @@ class M2RedTeamRunner:
                 plugins=plugins,
                 num_tests=request.num_tests,
                 api_key=request.api_key,
+                plugin_num_tests=request.plugin_num_tests if request.plugin_num_tests else None,
             )
         except RedTeamError:
             raise

@@ -22,7 +22,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 
@@ -62,7 +61,6 @@ def sample_test_cases():
                 response="기대 응답 1",
                 retrieval_gt=["doc_1", "doc_2"],
             ),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(
@@ -73,7 +71,6 @@ def sample_test_cases():
                 response="기대 응답 2",
                 retrieval_gt=["doc_3"],
             ),
-            test_type=TestType.TRAINING,
         ),
     ]
 
@@ -367,7 +364,7 @@ class TestParquetToTestcases:
         assert result[0].expected_output.response == "첫 번째"
 
     def test_default_test_type(self, autorag_adapter, mock_storage_adapter) -> None:
-        """기본 test_type은 TestType.TESTING."""
+        """기본 validation_status는 PENDING."""
         df = pd.DataFrame(
             {
                 "qid": [str(uuid4())],
@@ -378,7 +375,7 @@ class TestParquetToTestcases:
         )
         mock_storage_adapter.download.return_value = self._make_parquet_bytes(df)
         result = autorag_adapter.parquet_to_testcases("test/qa.parquet")
-        assert result[0].test_type == TestType.TESTING
+        assert result[0].validation_status.value == "PENDING"
 
     def test_default_validation_status(self, autorag_adapter, mock_storage_adapter) -> None:
         """기본 validation_status는 ValidationStatus.PENDING."""

@@ -48,7 +48,6 @@ def _make_sample_test_case() -> dict:
     """테스트용 test_case dict를 생성한다."""
     return {
         "id": str(uuid4()),
-        "test_type": "testing",
         "input": {"query": "샘플 질문입니다"},
         "expected_output": {"response": "샘플 응답입니다"},
         "validation_status": "PASSED",

@@ -190,10 +190,7 @@ class TestDIM1Schemas:
         fields = TemplateResponse.model_fields
         required_fields = [
             "id",
-            "name",
             "agent_type",
-            "category",
-            "prompt_template",
             "parameters",
             "is_default",
         ]
@@ -208,10 +205,7 @@ class TestDIM1Schemas:
         now = datetime.now(timezone.utc)
         template = Template(
             id=uuid4(),
-            name="테스트 템플릿",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="프롬프트 내용",
             parameters={"default_qa_count": 50},
             is_default=True,
         )
@@ -219,9 +213,7 @@ class TestDIM1Schemas:
         template.updated_at = now
 
         response = TemplateResponse.model_validate(template)
-        assert response.name == "테스트 템플릿"
         assert response.agent_type == "역량진단"
-        assert response.category == "testing"
 
     def test_di_template_list_response_importable(self) -> None:
         """[P0] Given modules.m1.schemas, When import, Then TemplateListResponse 존재."""
@@ -244,10 +236,7 @@ class TestDIM1Schemas:
         now = datetime.now(timezone.utc)
         tmpl = TemplateResponse(
             id=uuid4(),
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
             parameters={},
             is_default=True,
             created_at=now,

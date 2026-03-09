@@ -20,7 +20,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 
@@ -57,7 +56,6 @@ def _cases(n: int) -> list[TestCase]:
         TestCase(
             input=TestCaseInput(query=f"질문 {i}", context=[f"ctx {i}"]),
             expected_output=TestCaseExpectedOutput(response=f"응답 {i}", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         for i in range(n)
     ]

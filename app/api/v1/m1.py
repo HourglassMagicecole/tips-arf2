@@ -114,7 +114,7 @@ async def create_template(
     """커스텀 템플릿을 생성한다.
 
     Args:
-        request: 생성 요청 (name, agent_type, category, prompt_template, parameters).
+        request: 생성 요청 (agent_type, parameters).
         session: DB 세션 (DI 주입).
 
     Returns:
@@ -194,7 +194,7 @@ async def generate_test_cases(
     """합성 테스트케이스를 생성한다.
 
     Args:
-        request: 생성 요청 (template_id, test_type, num_questions 등).
+        request: 생성 요청 (template_id, num_questions 등).
         session: DB 세션 (DI 주입).
         autorag_adapter: AutoRAG 어댑터 (DI 주입).
         cost_tracker: LLM 비용 추적기 (DI 주입).

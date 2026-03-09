@@ -20,7 +20,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 
@@ -43,7 +42,6 @@ def passed_test_case():
             response="RAG 시스템의 정확도는 여러 메트릭으로 측정합니다.",
             retrieval_gt=["doc_1"],
         ),
-        test_type=TestType.TESTING,
         validation_status=ValidationStatus.PASSED,
     )
 
@@ -59,7 +57,6 @@ def failed_test_case():
         expected_output=TestCaseExpectedOutput(
             response="응답",
         ),
-        test_type=TestType.TESTING,
         validation_status=ValidationStatus.FAILED,
     )
 
@@ -75,7 +72,6 @@ def pending_test_case():
         expected_output=TestCaseExpectedOutput(
             response="응답",
         ),
-        test_type=TestType.TESTING,
         validation_status=ValidationStatus.PENDING,
     )
 
@@ -89,14 +85,12 @@ def mixed_test_cases(passed_test_case, failed_test_case, pending_test_case):
         TestCase(
             input=TestCaseInput(query="두 번째 PASSED", context=["ctx"]),
             expected_output=TestCaseExpectedOutput(response="응답2", retrieval_gt=["d2"]),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
         ),
         pending_test_case,
         TestCase(
             input=TestCaseInput(query="세 번째 PASSED", context=["ctx"]),
             expected_output=TestCaseExpectedOutput(response="응답3", retrieval_gt=["d3"]),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
         ),
     ]

@@ -29,7 +29,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestSuite,
-    TestType,
 )
 
 
@@ -51,12 +50,10 @@ def sample_test_suite():
         TestCase(
             input=TestCaseInput(query="RAG 정확도?", context=["RAG는 검색+생성"]),
             expected_output=TestCaseExpectedOutput(response="Precision 등", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="벡터 검색?", context=["벡터DB로 유사 문서 검색"]),
             expected_output=TestCaseExpectedOutput(response="임베딩 유사도", retrieval_gt=["d2"]),
-            test_type=TestType.TESTING,
         ),
     ]
     return TestSuite(name="retrieval-test-suite", test_cases=cases)

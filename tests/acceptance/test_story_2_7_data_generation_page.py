@@ -63,25 +63,6 @@ class TestAC1PageAndFormStructure:
         has_template_ref = "template" in content.lower() or "selectbox" in content
         assert has_template_ref, "Page must have template selection widget"
 
-    def test_page_has_test_type_selection(self) -> None:
-        """[P0] 페이지에 테스트 타입 선택(testing/training/security)이 존재한다."""
-        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        content = page_file.read_text()
-        assert "test_type" in content or "multiselect" in content, "Page must have test type selection"
-
-    def test_page_test_type_uses_lowercase_values(self) -> None:
-        """[P0] 테스트 타입이 소문자 enum 값(testing, training, security)을 사용한다.
-
-        Given 2_data_generation.py가 존재할 때
-        When 파일 내용을 확인하면
-        Then 소문자 "testing", "training", "security" 문자열이 있다.
-        """
-        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        content = page_file.read_text()
-        lowercase_types = ['"testing"', '"training"', '"security"']
-        found_any = any(t in content for t in lowercase_types)
-        assert found_any, "Page must use lowercase test type values: testing, training, security"
-
 
 @pytest.mark.acceptance
 class TestAC1ExperimentSelection:
@@ -211,17 +192,6 @@ class TestAC2GenerationExecution:
         content = page_file.read_text()
         assert "generate_test_cases" in content, "Page must call generate_test_cases for single-type generation"
 
-    def test_page_calls_batch_for_multi_type(self) -> None:
-        """[P0] 테스트 타입 2개 이상 선택 시 start_batch_generation을 호출한다.
-
-        Given 2_data_generation.py가 존재할 때
-        When 파일 내용을 확인하면
-        Then start_batch_generation 호출이 있다 (배치 생성).
-        """
-        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        content = page_file.read_text()
-        assert "start_batch_generation" in content, "Page must call start_batch_generation for multi-type batch"
-
 
 @pytest.mark.acceptance
 class TestAC2ProgressDisplay:
@@ -232,23 +202,6 @@ class TestAC2ProgressDisplay:
         page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
         content = page_file.read_text()
         assert "spinner" in content, "Page must use st.spinner for single generation"
-
-    def test_page_has_progress_bar_for_batch(self) -> None:
-        """[P0] 배치 생성 시 st.progress 바를 사용한다."""
-        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        content = page_file.read_text()
-        assert "progress" in content, "Page must use st.progress for batch generation"
-
-    def test_page_polls_batch_progress(self) -> None:
-        """[P0] 배치 생성 시 get_batch_progress로 진행률을 polling한다.
-
-        Given 2_data_generation.py가 존재할 때
-        When 파일 내용을 확인하면
-        Then get_batch_progress 호출이 있다.
-        """
-        page_file = PROJECT_ROOT / "frontend" / "pages" / "2_data_generation.py"
-        content = page_file.read_text()
-        assert "get_batch_progress" in content, "Page must poll batch progress via get_batch_progress"
 
 
 # ==============================================================================

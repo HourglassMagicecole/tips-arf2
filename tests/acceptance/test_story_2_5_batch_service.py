@@ -18,7 +18,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 # ==============================================================================
@@ -47,12 +46,10 @@ def mock_autorag_adapter():
         TestCase(
             input=TestCaseInput(query="질문 1", context=["문서 1"]),
             expected_output=TestCaseExpectedOutput(response="응답 1", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="질문 2", context=["문서 2"]),
             expected_output=TestCaseExpectedOutput(response="응답 2", retrieval_gt=["d2"]),
-            test_type=TestType.TESTING,
         ),
     ]
     return a
@@ -88,10 +85,7 @@ def _tmpl(t_id=None):
     now = datetime.now(timezone.utc)
     t = Template(
         id=t_id,
-        name="t",
         agent_type="역량진단",
-        category="testing",
-        prompt_template="p",
         parameters={"language": "ko"},
         is_default=True,
     )
@@ -126,8 +120,7 @@ class TestAC1ProcessBatchFlow:
         ts = {t.id: t for t in [_tmpl() for _ in range(3)]}
         svc = _svc(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter, ts)
         items = [
-            BatchItemRequest(template_id=tid, test_type=TestType.TESTING, num_questions=5, seed_data_path=f"s{i}.txt")
-            for i, tid in enumerate(ts)
+            BatchItemRequest(template_id=tid, num_questions=5, seed_data_path=f"s{i}.txt") for i, tid in enumerate(ts)
         ]
         result = await svc.process_batch(uuid4(), "batch", items)
         assert isinstance(result, BatchResultResponse)
@@ -153,8 +146,7 @@ class TestAC1ProcessBatchFlow:
         mock_autorag_adapter.create_qa_data.side_effect = fx
         svc = _svc(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter, ts)
         items = [
-            BatchItemRequest(template_id=tid, test_type=TestType.TESTING, num_questions=5, seed_data_path=f"s{i}.txt")
-            for i, tid in enumerate(ts)
+            BatchItemRequest(template_id=tid, num_questions=5, seed_data_path=f"s{i}.txt") for i, tid in enumerate(ts)
         ]
         result = await svc.process_batch(uuid4(), "partial", items)
         assert isinstance(result, BatchResultResponse)
@@ -170,10 +162,7 @@ class TestAC1ProcessBatchFlow:
         t = _tmpl()
         mock_db_session.get.return_value = t
         svc = _svc(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter)
-        items = [
-            BatchItemRequest(template_id=t.id, test_type=TestType.TESTING, num_questions=5, seed_data_path=f"s{i}.txt")
-            for i in range(2)
-        ]
+        items = [BatchItemRequest(template_id=t.id, num_questions=5, seed_data_path=f"s{i}.txt") for i in range(2)]
         cb = MagicMock()
         await svc.process_batch(uuid4(), "cb", items, progress_callback=cb)
         assert cb.call_count == 2
@@ -196,9 +185,7 @@ class TestAC3StorageAndPerformance:
         t = _tmpl()
         mock_db_session.get.return_value = t
         svc = _svc(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter)
-        items = [
-            BatchItemRequest(template_id=t.id, test_type=TestType.TESTING, num_questions=5, seed_data_path="s.txt")
-        ]
+        items = [BatchItemRequest(template_id=t.id, num_questions=5, seed_data_path="s.txt")]
         await svc.process_batch(uuid4(), "s3", items)
         mock_storage_adapter.upload.assert_called()
         args = mock_storage_adapter.upload.call_args[0]
@@ -215,9 +202,7 @@ class TestAC3StorageAndPerformance:
         t = _tmpl()
         mock_db_session.get.return_value = t
         svc = _svc(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter)
-        items = [
-            BatchItemRequest(template_id=t.id, test_type=TestType.TESTING, num_questions=5, seed_data_path="s.txt")
-        ]
+        items = [BatchItemRequest(template_id=t.id, num_questions=5, seed_data_path="s.txt")]
         r = await svc.process_batch(uuid4(), "perf", items)
         assert isinstance(r, BatchResultResponse)
         assert isinstance(r.generation_time_seconds, float) and r.generation_time_seconds >= 0
@@ -231,9 +216,7 @@ class TestAC3StorageAndPerformance:
         t = _tmpl()
         mock_db_session.get.return_value = t
         svc = _svc(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter)
-        items = [
-            BatchItemRequest(template_id=t.id, test_type=TestType.TESTING, num_questions=5, seed_data_path="s.txt")
-        ]
+        items = [BatchItemRequest(template_id=t.id, num_questions=5, seed_data_path="s.txt")]
         r = await svc.process_batch(uuid4(), "art", items)
         assert r.artifact_path and "test-suites/" in r.artifact_path
 
@@ -245,9 +228,7 @@ class TestAC3StorageAndPerformance:
         t = _tmpl()
         mock_db_session.get.return_value = t
         svc = _svc(mock_db_session, mock_autorag_adapter, mock_cost_tracker, mock_storage_adapter)
-        items = [
-            BatchItemRequest(template_id=t.id, test_type=TestType.TESTING, num_questions=5, seed_data_path="s.txt")
-        ]
+        items = [BatchItemRequest(template_id=t.id, num_questions=5, seed_data_path="s.txt")]
         await svc.process_batch(uuid4(), "db", items)
         mock_db_session.add.assert_called()
         mock_db_session.commit.assert_called()

@@ -15,7 +15,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 
@@ -64,12 +63,10 @@ def valid_cases():
         TestCase(
             input=TestCaseInput(query="RAG 정확도?", context=["검색+생성"]),
             expected_output=TestCaseExpectedOutput(response="Precision으로 측정", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="인젝션?", context=["악의적 입력"]),
             expected_output=TestCaseExpectedOutput(response="보안 위협", retrieval_gt=["d2"]),
-            test_type=TestType.SECURITY,
         ),
     ]
 
@@ -80,7 +77,6 @@ def invalid_empty_query():
     return TestCase(
         input=TestCaseInput(query=" ", context=[]),
         expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
-        test_type=TestType.TESTING,
     )
 
 
@@ -90,7 +86,6 @@ def invalid_empty_response():
     return TestCase(
         input=TestCaseInput(query="유효한 질문", context=["ctx"]),
         expected_output=TestCaseExpectedOutput(response=" ", retrieval_gt=[]),
-        test_type=TestType.TESTING,
     )
 
 
@@ -133,7 +128,6 @@ class TestValidateTestCases:
             TestCase(
                 input=TestCaseInput(query="q", context=["c"]),
                 expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
         ]
         result = await _make_validator(ragas, mock_cost_tracker).validate_test_cases(cases)
@@ -188,7 +182,6 @@ class TestPreValidation:
         valid = TestCase(
             input=TestCaseInput(query="유효한 질문", context=["ctx"]),
             expected_output=TestCaseExpectedOutput(response="유효한 응답", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         result = await _make_validator(mock_ragas_adapter, mock_cost_tracker).validate_test_cases(
             [valid, invalid_empty_query]
@@ -206,12 +199,10 @@ class TestPreValidation:
         invalid_case = TestCase(
             input=TestCaseInput(query=" ", context=[]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         valid_case = TestCase(
             input=TestCaseInput(query="유효한 질문", context=["ctx"]),
             expected_output=TestCaseExpectedOutput(response="유효한 응답", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         original_order = [invalid_case, valid_case]
         result = await _make_validator(ragas, mock_cost_tracker).validate_test_cases(original_order)
@@ -233,17 +224,14 @@ class TestPreValidation:
         inv = TestCase(
             input=TestCaseInput(query=" ", context=[]),
             expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         v1 = TestCase(
             input=TestCaseInput(query="q1", context=["c"]),
             expected_output=TestCaseExpectedOutput(response="r1", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         v2 = TestCase(
             input=TestCaseInput(query="q2", context=["c"]),
             expected_output=TestCaseExpectedOutput(response="r2", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         original_order = [v1, inv, v2]
         result = await _make_validator(ragas, mock_cost_tracker).validate_test_cases(original_order)
@@ -274,12 +262,10 @@ class TestCostTracking:
             TestCase(
                 input=TestCaseInput(query=" ", context=[]),
                 expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             ),
             TestCase(
                 input=TestCaseInput(query="q", context=[]),
                 expected_output=TestCaseExpectedOutput(response=" ", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             ),
         ]
         result = await _make_validator(mock_ragas_adapter, mock_cost_tracker).validate_test_cases(all_invalid)
@@ -346,7 +332,6 @@ class TestEdgeCases:
             TestCase(
                 input=TestCaseInput(query=f"q{i}", context=[f"c{i}"]),
                 expected_output=TestCaseExpectedOutput(response=f"r{i}", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
             for i in range(2)
         ]
@@ -365,7 +350,6 @@ class TestEdgeCases:
             TestCase(
                 input=TestCaseInput(query="q", context=["c"]),
                 expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
         ]
         with pytest.raises(DataGenerationError, match="매핑 실패") as exc_info:
@@ -393,7 +377,6 @@ class TestBenchmarkAccuracy:
             TestCase(
                 input=TestCaseInput(query=f"질문 {i}", context=[f"ctx {i}"]),
                 expected_output=TestCaseExpectedOutput(response=f"응답 {i}", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
             for i in range(5)
         ]
@@ -415,7 +398,6 @@ class TestBenchmarkAccuracy:
             TestCase(
                 input=TestCaseInput(query=f"질문 {i}", context=[f"ctx {i}"]),
                 expected_output=TestCaseExpectedOutput(response=f"응답 {i}", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
             for i in range(5)
         ]
@@ -435,7 +417,6 @@ class TestBenchmarkAccuracy:
             TestCase(
                 input=TestCaseInput(query="q", context=["c"]),
                 expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
         ]
         with pytest.raises(ValueError):
@@ -452,7 +433,6 @@ class TestBenchmarkAccuracy:
             TestCase(
                 input=TestCaseInput(query=f"q{i}", context=[f"c{i}"]),
                 expected_output=TestCaseExpectedOutput(response=f"r{i}", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
             for i in range(3)
         ]
@@ -473,7 +453,6 @@ class TestBenchmarkAccuracy:
             TestCase(
                 input=TestCaseInput(query=f"q{i}", context=[f"c{i}"]),
                 expected_output=TestCaseExpectedOutput(response=f"r{i}", retrieval_gt=[]),
-                test_type=TestType.TESTING,
             )
             for i in range(3)
         ]
@@ -494,12 +473,10 @@ class TestBenchmarkAccuracy:
         invalid_case = TestCase(
             input=TestCaseInput(query=" ", context=[]),
             expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         valid_case = TestCase(
             input=TestCaseInput(query="q", context=["c"]),
             expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=[]),
-            test_type=TestType.TESTING,
         )
         # gold_labels: FAILED(invalid), PASSED(valid) — 순서 일치해야 F1 높음
         gold_labels = [ValidationStatus.FAILED, ValidationStatus.PASSED]

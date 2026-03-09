@@ -152,8 +152,6 @@ class M2Service:
         status_counter: Counter[str] = Counter()
 
         for tc in test_suite.test_cases:
-            type_counter[tc.test_type.value] += 1
-
             domain = "unknown"
             if tc.metadata and tc.metadata.domain:
                 domain = tc.metadata.domain

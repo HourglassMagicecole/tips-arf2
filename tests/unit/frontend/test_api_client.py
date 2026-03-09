@@ -129,7 +129,7 @@ class TestM1ApiClientMethods:
     def test_generate_test_cases(self, api_client, mock_httpx_client) -> None:
         expected = {"status": "success", "data": {"test_cases": [], "total_generated": 0}}
         mock_httpx_client.post.return_value = _make_ok_response(expected)
-        req = {"template_id": "t1", "test_type": "testing", "num_questions": 10}
+        req = {"template_id": "t1", "num_questions": 10}
         result = api_client.generate_test_cases(req)
         mock_httpx_client.post.assert_called_once_with("/api/v1/m1/generate", json=req)
         assert result["status"] == "success"

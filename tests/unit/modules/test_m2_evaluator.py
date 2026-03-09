@@ -26,7 +26,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestSuite,
-    TestType,
 )
 from modules.m2.evaluator import M2Evaluator
 from modules.m2.schemas import MetricCategory
@@ -54,17 +53,14 @@ def sample_test_suite():
         TestCase(
             input=TestCaseInput(query="RAG 품질?", context=["RAG는 검색+생성"]),
             expected_output=TestCaseExpectedOutput(response="Precision 등", retrieval_gt=["d1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="벡터 검색?", context=["벡터DB로 유사 문서"]),
             expected_output=TestCaseExpectedOutput(response="임베딩 유사도", retrieval_gt=["d2"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="LLM 평가?", context=["LLM 대규모 언어 모델"]),
             expected_output=TestCaseExpectedOutput(response="Faithfulness", retrieval_gt=["d3"]),
-            test_type=TestType.TESTING,
         ),
     ]
     return TestSuite(name="evaluator-test-suite", test_cases=cases)
@@ -509,7 +505,6 @@ def sample_test_suite_with_retrieval_gt():
                 context=["doc1 관련 내용입니다", "무관한 문서"],
             ),
             expected_output=TestCaseExpectedOutput(response="Precision 등", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(
@@ -517,7 +512,6 @@ def sample_test_suite_with_retrieval_gt():
                 context=["doc2 관련 벡터 검색", "doc3 관련 문서", "무관한 내용"],
             ),
             expected_output=TestCaseExpectedOutput(response="임베딩 유사도", retrieval_gt=["doc2", "doc3"]),
-            test_type=TestType.TESTING,
         ),
     ]
     return TestSuite(name="custom-metric-test-suite", test_cases=cases)
@@ -658,7 +652,6 @@ class TestRunEvaluationCustomMetrics:
                 TestCase(
                     input=TestCaseInput(query="q", context=["doc1 관련"]),
                     expected_output=TestCaseExpectedOutput(response="r", retrieval_gt=["doc1"]),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )

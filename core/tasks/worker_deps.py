@@ -69,7 +69,7 @@ def init_m2_worker_deps():
     from core.adapters.ragas_adapter import RAGASAdapter
 
     common = _init_common_deps()
-    ragas_adapter = RAGASAdapter(storage_adapter=common["storage_adapter"])
+    ragas_adapter = RAGASAdapter()
     promptfoo_adapter = PromptfooAdapter()
     return (
         common["session_factory"],

@@ -15,14 +15,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
-from core.schemas.test_case import TestCase, TestType, ValidationStatus
-
-# =============================================================================
-# 커스텀 템플릿 CRUD 관련 상수
-# =============================================================================
-
-VALID_CATEGORIES = ("testing", "training", "security")
-
+from core.schemas.test_case import TestCase, ValidationStatus
 
 # =============================================================================
 # 커스텀 템플릿 CRUD 스키마 (Story 2.8)
@@ -33,26 +26,12 @@ class TemplateCreateRequest(BaseModel):
     """커스텀 템플릿 생성 요청 스키마.
 
     Args:
-        name: 템플릿 이름 (필수, 1~255자).
-        agent_type: Agent 유형 (필수, 1~100자).
-        category: 카테고리 (필수, testing/training/security 중 하나).
-        prompt_template: 프롬프트 템플릿 내용 (필수, 1자 이상).
+        agent_type: Agent 유형 (필수, 1~100자). 유일한 식별자.
         parameters: 기본 파라미터 (선택, JSON dict).
     """
 
-    name: str = Field(..., min_length=1, max_length=255)
     agent_type: str = Field(..., min_length=1, max_length=100)
-    category: str
-    prompt_template: str = Field(..., min_length=1)
     parameters: dict | None = None
-
-    @field_validator("category")
-    @classmethod
-    def validate_category(cls, v: str) -> str:
-        """category가 유효한 값인지 검증한다."""
-        if v not in VALID_CATEGORIES:
-            raise ValueError(f"category는 {VALID_CATEGORIES} 중 하나여야 합니다: {v}")
-        return v
 
 
 class TemplateUpdateRequest(BaseModel):
@@ -61,31 +40,17 @@ class TemplateUpdateRequest(BaseModel):
     최소 1개 필드가 설정되어야 한다.
 
     Args:
-        name: 템플릿 이름 (선택).
         agent_type: Agent 유형 (선택).
-        category: 카테고리 (선택, 설정 시 유효 값 검증).
-        prompt_template: 프롬프트 템플릿 내용 (선택).
         parameters: 기본 파라미터 (선택).
     """
 
-    name: str | None = None
     agent_type: str | None = None
-    category: str | None = None
-    prompt_template: str | None = None
     parameters: dict | None = None
-
-    @field_validator("category")
-    @classmethod
-    def validate_category(cls, v: str | None) -> str | None:
-        """category가 설정된 경우 유효한 값인지 검증한다."""
-        if v is not None and v not in VALID_CATEGORIES:
-            raise ValueError(f"category는 {VALID_CATEGORIES} 중 하나여야 합니다: {v}")
-        return v
 
     @model_validator(mode="after")
     def at_least_one_field(self) -> "TemplateUpdateRequest":
         """최소 1개 필드가 설정되어야 한다."""
-        fields = [self.name, self.agent_type, self.category, self.prompt_template, self.parameters]
+        fields = [self.agent_type, self.parameters]
         if all(f is None for f in fields):
             raise ValueError("최소 1개 필드를 설정해야 합니다")
         return self
@@ -112,10 +77,7 @@ class TemplateResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    name: str
     agent_type: str
-    category: str
-    prompt_template: str
     parameters: dict | None
     is_default: bool
     created_at: datetime
@@ -134,7 +96,6 @@ class GenerationRequest(BaseModel):
 
     Args:
         template_id: 사용할 템플릿 ID.
-        test_type: 테스트 타입 (testing/training/security).
         num_questions: 생성할 질문 수 (1~1000, 기본값 50).
         difficulty_distribution: 난이도 분포 (합이 1.0, 허용 오차 0.01).
         domain: 도메인 카테고리 (선택).
@@ -144,7 +105,6 @@ class GenerationRequest(BaseModel):
     """
 
     template_id: UUID
-    test_type: TestType
     num_questions: int = Field(default=50, ge=1, le=1000)
     difficulty_distribution: dict[str, float] | None = None
     domain: str | None = None
@@ -316,7 +276,6 @@ class BatchItemRequest(BaseModel):
 
     Args:
         template_id: 사용할 템플릿 ID.
-        test_type: 테스트 타입 (testing/training/security).
         num_questions: 생성할 질문 수 (1~1000, 기본값 50).
         difficulty_distribution: 난이도 분포 (합이 1.0, 허용 오차 0.01).
         domain: 도메인 카테고리 (선택).
@@ -326,7 +285,6 @@ class BatchItemRequest(BaseModel):
     """
 
     template_id: UUID
-    test_type: TestType
     num_questions: int = Field(default=50, ge=1, le=1000)
     difficulty_distribution: dict[str, float] | None = None
     domain: str | None = None

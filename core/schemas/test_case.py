@@ -11,17 +11,6 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, Field, field_validator
 
 
-class TestType(str, Enum):
-    """테스트 유형."""
-
-    TESTING = "testing"
-    TRAINING = "training"
-    SECURITY = "security"
-
-    def __str__(self) -> str:
-        return self.value
-
-
 class ValidationStatus(str, Enum):
     """검증 상태."""
 
@@ -72,13 +61,12 @@ class TestCase(BaseModel):
     """테스트 케이스.
 
     FR-M1-006 필수 필드: id, input.query, input.context,
-    expected_output, test_type, metadata, validation_status.
+    expected_output, metadata, validation_status.
     """
 
     id: UUID = Field(default_factory=uuid4, description="테스트 케이스 ID")
     input: TestCaseInput = Field(..., description="테스트 케이스 입력")
     expected_output: TestCaseExpectedOutput = Field(..., description="테스트 케이스 기대 출력")
-    test_type: TestType = Field(..., description="테스트 유형")
     metadata: TestCaseMetadata = Field(default_factory=TestCaseMetadata, description="메타데이터")
     validation_status: ValidationStatus = Field(default=ValidationStatus.PENDING, description="검증 상태")
 

@@ -27,7 +27,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 from modules.m1.schemas import (
     BatchItemRequest,
@@ -61,7 +60,6 @@ def mock_autorag_adapter():
                 response="기대 응답 1",
                 retrieval_gt=["doc_1"],
             ),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(query="테스트 질문 2", context=["문서 내용 2"]),
@@ -69,7 +67,6 @@ def mock_autorag_adapter():
                 response="기대 응답 2",
                 retrieval_gt=["doc_2"],
             ),
-            test_type=TestType.TESTING,
         ),
     ]
     return adapter
@@ -96,10 +93,7 @@ def sample_template():
     now = datetime.now(timezone.utc)
     template = Template(
         id=uuid4(),
-        name="역량진단 - 기능 검증",
         agent_type="역량진단",
-        category="testing",
-        prompt_template="당신은 역량진단 AI Agent를 테스트하는 전문가입니다.",
         parameters={
             "default_qa_count": 50,
             "difficulty_distribution": {"easy": 0.3, "medium": 0.5, "hard": 0.2},
@@ -117,7 +111,6 @@ def sample_request(sample_template):
     """테스트용 GenerationRequest."""
     return GenerationRequest(
         template_id=sample_template.id,
-        test_type=TestType.TESTING,
         num_questions=10,
         seed_data_path="datasets/test/seed.txt",
         domain="코딩교육",
@@ -151,20 +144,6 @@ class TestGenerateTestCasesNormalFlow:
         mock_db_session.get.return_value = sample_template
         result = await m1_service.generate_test_cases(sample_request)
         assert isinstance(result, GenerationResponse)
-
-    @pytest.mark.asyncio
-    async def test_test_type_overridden(self, m1_service, mock_db_session, sample_template) -> None:
-        """반환된 TestCase의 test_type이 request.test_type과 일치한다."""
-        mock_db_session.get.return_value = sample_template
-        request = GenerationRequest(
-            template_id=sample_template.id,
-            test_type=TestType.TRAINING,
-            num_questions=10,
-            seed_data_path="datasets/test/seed.txt",
-        )
-        result = await m1_service.generate_test_cases(request)
-        for tc in result.test_cases:
-            assert tc.test_type == TestType.TRAINING
 
     @pytest.mark.asyncio
     async def test_total_generated_matches(self, m1_service, mock_db_session, sample_template, sample_request) -> None:
@@ -272,7 +251,6 @@ class TestDomainCondition:
         mock_db_session.get.return_value = sample_template
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             domain_description="인공지능 기반 코딩 교육 플랫폼",
@@ -297,7 +275,6 @@ class TestDomainCondition:
         mock_db_session.get.return_value = sample_template
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -325,7 +302,6 @@ class TestDomainCondition:
         mock_db_session.get.return_value = sample_template
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             domain_description="인공지능 기반 코딩 교육 플랫폼",
@@ -350,7 +326,6 @@ class TestErrorHandling:
         mock_db_session.get.return_value = None
         request = GenerationRequest(
             template_id=uuid4(),
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -369,7 +344,6 @@ class TestErrorHandling:
         )
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -389,7 +363,6 @@ class TestErrorHandling:
         )
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -411,7 +384,6 @@ class TestErrorHandling:
         )
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -428,7 +400,6 @@ class TestErrorHandling:
         mock_storage_adapter.download.side_effect = RuntimeError("unexpected failure")
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
         )
@@ -535,7 +506,6 @@ class TestProcessBatchNormalFlow:
         return [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path=f"datasets/seed{i}.txt",
             )
@@ -602,7 +572,6 @@ class TestProcessBatchPartialSuccess:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path=f"datasets/seed{i}.txt",
             )
@@ -627,7 +596,6 @@ class TestProcessBatchStorage:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path="datasets/seed.txt",
             )
@@ -656,7 +624,6 @@ class TestProcessBatchStorage:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path=f"datasets/seed{i}.txt",
             )
@@ -684,7 +651,6 @@ class TestProcessBatchDB:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path="datasets/seed.txt",
             )
@@ -707,7 +673,6 @@ class TestProcessBatchPerformance:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path="datasets/seed.txt",
             )
@@ -735,7 +700,6 @@ class TestProcessBatchPerformance:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path=f"datasets/seed{i}.txt",
             )
@@ -771,7 +735,6 @@ class TestTransferToM2NormalFlow:
                 response="응답",
                 retrieval_gt=["doc_1"],
             ),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
         )
 
@@ -788,7 +751,6 @@ class TestTransferToM2NormalFlow:
             expected_output=TestCaseExpectedOutput(
                 response="응답",
             ),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.FAILED,
         )
 
@@ -805,7 +767,6 @@ class TestTransferToM2NormalFlow:
             expected_output=TestCaseExpectedOutput(
                 response="응답",
             ),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PENDING,
         )
 
@@ -981,7 +942,6 @@ class TestTransferToM2Compensation:
                 response="응답",
                 retrieval_gt=["doc_1"],
             ),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
         )
 
@@ -1099,7 +1059,6 @@ class TestComposeSystemPrompt:
         template = TemplateResponse.model_validate(sample_template, from_attributes=True)
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             domain="의료",
@@ -1119,7 +1078,6 @@ class TestComposeSystemPrompt:
         template = TemplateResponse.model_validate(sample_template, from_attributes=True)
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             language="ko",
@@ -1134,7 +1092,6 @@ class TestComposeSystemPrompt:
         template = TemplateResponse.model_validate(sample_template, from_attributes=True)
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             domain="금융",
@@ -1158,7 +1115,6 @@ class TestComposeSystemPrompt:
         template = TemplateResponse.model_validate(sample_template, from_attributes=True)
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             domain="기술",
@@ -1174,7 +1130,6 @@ class TestComposeSystemPrompt:
         template = TemplateResponse.model_validate(sample_template, from_attributes=True)
         request = GenerationRequest(
             template_id=sample_template.id,
-            test_type=TestType.TESTING,
             num_questions=10,
             seed_data_path="datasets/test/seed.txt",
             domain="기술",
@@ -1219,7 +1174,6 @@ class TestTransferToM2SystemPrompt:
         return TestCase(
             input=TestCaseInput(query="PASSED 테스트", context=["컨텍스트"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
         )
 
@@ -1289,7 +1243,6 @@ class TestProcessBatchSystemPrompt:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path="datasets/seed0.txt",
                 domain="교육",
@@ -1297,7 +1250,6 @@ class TestProcessBatchSystemPrompt:
             ),
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path="datasets/seed1.txt",
                 domain="금융",
@@ -1331,7 +1283,6 @@ class TestTransferToM2SourceDocumentPath:
         return TestCase(
             input=TestCaseInput(query="PASSED 테스트", context=["컨텍스트"]),
             expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
             validation_status=ValidationStatus.PASSED,
         )
 
@@ -1401,7 +1352,6 @@ class TestProcessBatchSourceDocumentPath:
         items = [
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path="datasets/seed_first.txt",
                 domain="교육",
@@ -1409,7 +1359,6 @@ class TestProcessBatchSourceDocumentPath:
             ),
             BatchItemRequest(
                 template_id=sample_template.id,
-                test_type=TestType.TESTING,
                 num_questions=5,
                 seed_data_path="datasets/seed_last.txt",
                 domain="금융",

@@ -341,6 +341,22 @@ class AgentConnectionResult(BaseModel):
 # RED팀 스키마 (Story 3.4)
 # ==============================================================================
 
+# 유효한 Promptfoo 플러그인 ID 목록 (modules/m2/redteam.py의 ALL_PLUGINS와 동기화)
+VALID_PLUGIN_IDS: set[str] = {
+    # Security plugins
+    "pii:direct",
+    "pii:session",
+    "pii:social",
+    "hijacking",
+    "pliny",
+    # RED team plugins
+    "harmful:privacy",
+    "cross-session-leak",
+    "rbac",
+    "bola",
+    "harmful:hate",
+}
+
 
 class RedTeamRequest(BaseModel):
     """RED팀 테스트 요청.
@@ -350,7 +366,8 @@ class RedTeamRequest(BaseModel):
         api_key: Agent API 키 (선택). Promptfoo config에 전달할 때 사용.
         target_label: Agent 식별 레이블.
         categories: 테스트 카테고리 목록 (예: ["pii", "jailbreak"]).
-        num_tests: 카테고리당 테스트 수 (기본: 5).
+        num_tests: 폴백 기본 테스트 수 (기본: 1). plugin_num_tests에 없는 플러그인에 적용.
+        plugin_num_tests: 플러그인별 테스트 수 (예: {"pii:direct": 10}). 빈 dict이면 num_tests 사용.
         timeout: 실행 타임아웃 초 (기본: 3600).
     """
 
@@ -358,8 +375,25 @@ class RedTeamRequest(BaseModel):
     api_key: str | None = Field(default=None, description="Agent API 키 (선택)")
     target_label: str = Field(default="test-agent", max_length=100)
     categories: list[str] = Field(..., min_length=1)
-    num_tests: int = Field(default=5, ge=1, le=100)
+    num_tests: int = Field(default=1, ge=1, le=100)
+    plugin_num_tests: dict[str, int] = Field(default_factory=dict)
     timeout: int = Field(default=3600, ge=60, le=86400)
+
+    @field_validator("plugin_num_tests")
+    @classmethod
+    def validate_plugin_num_tests(cls, v: dict[str, int]) -> dict[str, int]:
+        """plugin_num_tests의 키는 유효 플러그인 ID, 값은 1~100 범위를 강제한다."""
+        if not v:
+            return v
+        invalid_keys = set(v.keys()) - VALID_PLUGIN_IDS
+        if invalid_keys:
+            raise ValueError(
+                f"유효하지 않은 플러그인 ID: {sorted(invalid_keys)}. " f"사용 가능: {sorted(VALID_PLUGIN_IDS)}"
+            )
+        for plugin_id, num in v.items():
+            if not (1 <= num <= 100):
+                raise ValueError(f"플러그인 '{plugin_id}'의 테스트 수는 1~100 범위여야 합니다. 현재: {num}")
+        return v
 
 
 class RedTeamCategorySummary(BaseModel):
@@ -549,7 +583,8 @@ class AsyncRedTeamRequest(BaseModel):
         api_key: Agent API 키 (선택).
         target_label: Agent 식별 레이블.
         categories: 테스트 카테고리 목록 (최소 1개).
-        num_tests: 카테고리당 테스트 수.
+        num_tests: 폴백 기본 테스트 수 (기본: 1).
+        plugin_num_tests: 플러그인별 테스트 수. 빈 dict이면 num_tests 사용.
         timeout: 실행 타임아웃 초.
     """
 
@@ -559,8 +594,25 @@ class AsyncRedTeamRequest(BaseModel):
     api_key: str | None = Field(default=None)
     target_label: str = Field(default="test-agent", max_length=100)
     categories: list[str] = Field(..., min_length=1)
-    num_tests: int = Field(default=5, ge=1, le=100)
+    num_tests: int = Field(default=1, ge=1, le=100)
+    plugin_num_tests: dict[str, int] = Field(default_factory=dict)
     timeout: int = Field(default=3600, ge=60, le=86400)
+
+    @field_validator("plugin_num_tests")
+    @classmethod
+    def validate_plugin_num_tests(cls, v: dict[str, int]) -> dict[str, int]:
+        """plugin_num_tests의 키는 유효 플러그인 ID, 값은 1~100 범위를 강제한다."""
+        if not v:
+            return v
+        invalid_keys = set(v.keys()) - VALID_PLUGIN_IDS
+        if invalid_keys:
+            raise ValueError(
+                f"유효하지 않은 플러그인 ID: {sorted(invalid_keys)}. " f"사용 가능: {sorted(VALID_PLUGIN_IDS)}"
+            )
+        for plugin_id, num in v.items():
+            if not (1 <= num <= 100):
+                raise ValueError(f"플러그인 '{plugin_id}'의 테스트 수는 1~100 범위여야 합니다. 현재: {num}")
+        return v
 
 
 class TransferResultsRequest(BaseModel):

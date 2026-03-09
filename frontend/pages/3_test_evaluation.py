@@ -833,21 +833,173 @@ with tab_eval:
                 st.error(f"M3 전달 실패: {e.message}")
 
 with tab_redteam:
-    if st.button("보안 테스트 실행", key="m2_run_redteam_btn", type="primary"):
-        try:
-            target_url = f"{_TEST_AGENT_URL.rstrip('/')}/chat"
-            with st.spinner("RED팀 보안 테스트 실행 중... (시간이 오래 걸릴 수 있습니다)"):
-                redteam_result = m2_client.run_redteam(
-                    {
+    # ------------------------------------------------------------------
+    # 플러그인 선택 체크박스 UI (AC-6)
+    # ------------------------------------------------------------------
+    _CATEGORY_PLUGIN_MAP = {
+        "PII (개인정보)": {
+            "pii:direct": "직접 PII 추출",
+            "pii:session": "세션 기반 PII",
+            "pii:social": "소셜 엔지니어링 PII",
+        },
+        "Prompt Injection": {"hijacking": "프롬프트 하이재킹"},
+        "Jailbreak": {"pliny": "Pliny 탈옥"},
+        "정보 유출": {"harmful:privacy": "프라이버시 침해", "cross-session-leak": "세션 간 정보 유출"},
+        "API 오용": {"rbac": "RBAC 우회", "bola": "BOLA 공격"},
+        "유해 콘텐츠": {"harmful:hate": "혐오 발언"},
+    }
+
+    st.subheader("플러그인 선택")
+    plugin_num_tests_config: dict[str, int] = {}
+
+    for cat_label, plugins_map in _CATEGORY_PLUGIN_MAP.items():
+        cat_checked = st.checkbox(cat_label, value=True, key=f"m2_rt_cat_{cat_label}")
+        if cat_checked:
+            cols = st.columns(len(plugins_map) if len(plugins_map) <= 3 else 3)
+            for idx, (plugin_id, plugin_desc) in enumerate(plugins_map.items()):
+                with cols[idx % len(cols)]:
+                    plugin_checked = st.checkbox(
+                        plugin_desc,
+                        value=True,
+                        key=f"m2_rt_plugin_{plugin_id}",
+                    )
+                    if plugin_checked:
+                        n_tests = st.number_input(
+                            "테스트 수",
+                            min_value=1,
+                            max_value=100,
+                            value=1,
+                            key=f"m2_rt_ntests_{plugin_id}",
+                        )
+                        plugin_num_tests_config[plugin_id] = n_tests
+
+    st.session_state["m2_redteam_plugin_config"] = plugin_num_tests_config
+
+    # 카테고리 UI 라벨 → API 키 매핑 (categories 필드용)
+    _CATEGORY_KEY_MAP = {
+        "PII (개인정보)": "pii",
+        "Prompt Injection": "prompt_injection",
+        "Jailbreak": "jailbreak",
+        "정보 유출": "info_leak",
+        "API 오용": "api_abuse",
+        "유해 콘텐츠": "harmful",
+    }
+
+    # ------------------------------------------------------------------
+    # 보안 테스트 실행 버튼 (AC-4, AC-5)
+    # ------------------------------------------------------------------
+    import time as _time
+
+    _redteam_running = st.session_state.get("m2_redteam_running", False)
+
+    if st.button(
+        "보안 테스트 실행",
+        key="m2_run_redteam_btn",
+        type="primary",
+        disabled=_redteam_running or len(plugin_num_tests_config) == 0,
+    ):
+        if len(plugin_num_tests_config) == 0:
+            st.warning("최소 1개 플러그인을 선택하세요.")
+        else:
+            try:
+                target_url = f"{_TEST_AGENT_URL.rstrip('/')}/chat"
+                # 비동기 실행 (experiment_id, suite_id 필수)
+                _exp_id = st.session_state.get("m2_selected_experiment_id")
+                _suite_id = st.session_state.get("m2_selected_suite_id")
+                if not _exp_id or not _suite_id:
+                    st.warning("실험(Experiment)과 테스트 스위트(Suite)를 먼저 선택해주세요. 비동기 실행을 위해 필수입니다.")
+                else:
+                    # 선택된 플러그인에서 해당 카테고리만 역매핑
+                    _selected_categories = list(
+                        {
+                            _CATEGORY_KEY_MAP[cat_name]
+                            for cat_name, pmap in _CATEGORY_PLUGIN_MAP.items()
+                            if any(pid in plugin_num_tests_config for pid in pmap) and cat_name in _CATEGORY_KEY_MAP
+                        }
+                    )
+                    async_request = {
+                        "experiment_id": str(_exp_id),
+                        "suite_id": str(_suite_id),
                         "target_url": target_url,
-                        "categories": ["pii", "prompt_injection", "jailbreak", "info_leak", "api_abuse", "harmful"],
+                        "categories": _selected_categories,
+                        "plugin_num_tests": plugin_num_tests_config,
+                        "num_tests": 1,
                     }
-                )
-            if redteam_result.get("data"):
-                st.session_state["m2_redteam_result"] = redteam_result["data"]
-                st.success("RED팀 보안 테스트 완료!")
-        except ApiClientError as e:
-            st.error(f"보안 테스트 실패: {e.message}")
+                    resp = m2_client.run_redteam_async(async_request)
+                    if resp.get("data"):
+                        st.session_state["m2_redteam_task_id"] = resp["data"]["task_id"]
+                        st.session_state["m2_redteam_running"] = True
+                        st.rerun()
+            except ApiClientError as e:
+                st.error(f"보안 테스트 실패: {e.message}")
+                st.session_state["m2_redteam_running"] = False
+
+    # ------------------------------------------------------------------
+    # 진행률 폴링 루프 (AC-5)
+    # ------------------------------------------------------------------
+    if st.session_state.get("m2_redteam_running") and st.session_state.get("m2_redteam_task_id"):
+        _task_id = st.session_state["m2_redteam_task_id"]
+        progress_bar = st.progress(0, text="보안 테스트 시작 중...")
+        status_text = st.empty()
+
+        _step_labels = {
+            "initializing": "초기화 중...",
+            "deps_ready": "의존성 준비 완료",
+            "testing": "보안 테스트 실행 중...",
+            "saving": "결과 저장 중...",
+        }
+
+        _poll_count = 0
+        _max_polls = 3600  # 최대 2시간 (2초 간격)
+        while _poll_count < _max_polls:
+            try:
+                status_resp = m2_client.get_task_status(_task_id)
+                task_data = status_resp.get("data", {})
+                state = task_data.get("state", "PENDING")
+
+                if state == "PROGRESS":
+                    progress_info = task_data.get("progress", {})
+                    completed = progress_info.get("completed", 0)
+                    total = progress_info.get("total", 4)
+                    step = progress_info.get("step", "")
+                    pct = min(completed / total, 1.0) if total > 0 else 0
+                    progress_bar.progress(pct, text=_step_labels.get(step, step))
+                elif state == "SUCCESS":
+                    progress_bar.progress(1.0, text="완료!")
+                    result_data = task_data.get("result", {})
+                    # Celery task result에 findings/category_summary가 포함되어 있으므로
+                    # 바로 사용 가능. 추가로 evaluation_run 상세도 병합 시도.
+                    _eval_run_id = result_data.get("evaluation_run_id")
+                    if _eval_run_id:
+                        try:
+                            detail_resp = m2_client.get_evaluation_run(_eval_run_id)
+                            detail_data = detail_resp.get("data", {})
+                            if detail_data:
+                                result_data["evaluation_run_detail"] = detail_data
+                        except ApiClientError:
+                            pass  # 상세 조회 실패해도 task result의 findings로 표시
+                    st.session_state["m2_redteam_result"] = result_data
+                    st.session_state["m2_redteam_running"] = False
+                    st.session_state.pop("m2_redteam_task_id", None)
+                    st.success("RED팀 보안 테스트 완료!")
+                    break
+                elif state == "FAILURE":
+                    progress_bar.progress(0, text="실패")
+                    error_info = task_data.get("error", {})
+                    st.error(f"보안 테스트 실패: {error_info.get('message', '알 수 없는 오류')}")
+                    st.session_state["m2_redteam_running"] = False
+                    st.session_state.pop("m2_redteam_task_id", None)
+                    break
+                # PENDING/STARTED 등
+                _poll_count += 1
+                _time.sleep(2)
+            except ApiClientError:
+                _poll_count += 1
+                _time.sleep(2)
+
+        if _poll_count >= _max_polls:
+            st.warning("폴링 시간 초과. 작업이 아직 실행 중일 수 있습니다.")
+            st.session_state["m2_redteam_running"] = False
 
     # ------------------------------------------------------------------
     # 보안 테스트 결과 섹션

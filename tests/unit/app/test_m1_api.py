@@ -37,7 +37,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
 )
 
 
@@ -61,19 +60,13 @@ def sample_templates():
     templates = [
         Template(
             id=uuid4(),
-            name="역량진단 - 기능 검증",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="역량진단 기능 검증 프롬프트",
             parameters={"default_qa_count": 50, "language": "ko"},
             is_default=True,
         ),
         Template(
             id=uuid4(),
-            name="상담 - 학습 데이터",
             agent_type="상담",
-            category="training",
-            prompt_template="상담 학습 데이터 프롬프트",
             parameters={"default_qa_count": 30, "language": "ko"},
             is_default=True,
         ),
@@ -185,10 +178,7 @@ class TestListTemplatesAPI:
             tmpl = data["data"]["templates"][0]
             for field in [
                 "id",
-                "name",
                 "agent_type",
-                "category",
-                "prompt_template",
                 "parameters",
                 "is_default",
             ]:
@@ -250,7 +240,6 @@ def _make_client_for_generate(test_settings, template_or_none, autorag_return=No
         TestCase(
             input=TestCaseInput(query="테스트 질문", context=["문서"]),
             expected_output=TestCaseExpectedOutput(response="기대 응답", retrieval_gt=["doc_1"]),
-            test_type=TestType.TESTING,
         ),
     ]
 
@@ -284,7 +273,6 @@ class TestGenerateAPI:
             "/api/v1/m1/generate",
             json={
                 "template_id": str(template.id),
-                "test_type": "testing",
                 "num_questions": 10,
                 "seed_data_path": "datasets/test/seed.txt",
             },
@@ -299,7 +287,6 @@ class TestGenerateAPI:
             "/api/v1/m1/generate",
             json={
                 "template_id": str(template.id),
-                "test_type": "testing",
                 "num_questions": 10,
                 "seed_data_path": "datasets/test/seed.txt",
             },
@@ -318,7 +305,6 @@ class TestGenerateAPI:
             "/api/v1/m1/generate",
             json={
                 "template_id": str(template.id),
-                "test_type": "testing",
                 "num_questions": 9999,
                 "seed_data_path": "datasets/test/seed.txt",
             },
@@ -332,7 +318,6 @@ class TestGenerateAPI:
             "/api/v1/m1/generate",
             json={
                 "template_id": str(uuid4()),
-                "test_type": "testing",
                 "num_questions": 10,
                 "seed_data_path": "datasets/test/seed.txt",
             },
@@ -444,7 +429,6 @@ class TestValidateAPI:
                     {
                         "input": {"query": "q", "context": ["c"]},
                         "expected_output": {"response": "r", "retrieval_gt": []},
-                        "test_type": "testing",
                     }
                 ]
             },
@@ -476,7 +460,6 @@ class TestValidateAPI:
                     {
                         "input": {"query": "q", "context": ["c"]},
                         "expected_output": {"response": "r", "retrieval_gt": []},
-                        "test_type": "testing",
                     }
                 ]
             },
@@ -515,7 +498,6 @@ def _batch_request_json(experiment_id, num_items=1):
     items = [
         {
             "template_id": str(uuid4()),
-            "test_type": "testing",
             "num_questions": 10,
             "seed_data_path": f"datasets/test/seed_{i}.txt",
         }

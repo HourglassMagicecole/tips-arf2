@@ -91,13 +91,12 @@ class TestAC1AlembicMigration:
         assert "id" in content, "Migration must define 'id' column"
         assert "Uuid" in content or "UUID" in content, "id column must be UUID type"
 
-    def test_ac1_migration_has_name_column(self) -> None:
-        """[P0] Given 마이그레이션 파일, When 컬럼 확인, Then name VARCHAR(255) 존재."""
+    def test_ac1_migration_has_agent_type_in_migration(self) -> None:
+        """[P0] Given 마이그레이션 파일, When 컬럼 확인, Then agent_type 컬럼이 존재."""
         versions_dir = PROJECT_ROOT / "alembic" / "versions"
         migration_files = list(versions_dir.glob("003_*"))
         content = migration_files[0].read_text()
-        assert "name" in content, "Migration must define 'name' column"
-        assert "255" in content, "name column should be VARCHAR(255)"
+        assert "agent_type" in content, "Migration must define 'agent_type' column"
 
     def test_ac1_migration_has_agent_type_column(self) -> None:
         """[P0] Given 마이그레이션 파일, When 컬럼 확인, Then agent_type VARCHAR(100) 존재."""
@@ -112,13 +111,6 @@ class TestAC1AlembicMigration:
         migration_files = list(versions_dir.glob("003_*"))
         content = migration_files[0].read_text()
         assert "category" in content, "Migration must define 'category' column"
-
-    def test_ac1_migration_has_prompt_template_column(self) -> None:
-        """[P0] Given 마이그레이션 파일, When 컬럼 확인, Then prompt_template TEXT 존재."""
-        versions_dir = PROJECT_ROOT / "alembic" / "versions"
-        migration_files = list(versions_dir.glob("003_*"))
-        content = migration_files[0].read_text()
-        assert "prompt_template" in content, "Migration must define 'prompt_template' column"
 
     def test_ac1_migration_has_parameters_json_column(self) -> None:
         """[P0] Given 마이그레이션 파일, When 컬럼 확인, Then parameters JSON(B) 존재."""
@@ -208,11 +200,11 @@ class TestAC2TemplateORMModel:
 
         assert Template.__tablename__ == "templates"
 
-    def test_ac2_template_has_name_field(self) -> None:
-        """[P0] Given Template 클래스, When 필드 확인, Then name 필드 존재."""
+    def test_ac2_template_no_name_field(self) -> None:
+        """[P0] Given Template 클래스, When 필드 확인, Then name 필드가 제거되었다."""
         from core.models.template import Template
 
-        assert "name" in Template.__table__.columns
+        assert "name" not in Template.__table__.columns
 
     def test_ac2_template_has_agent_type_field(self) -> None:
         """[P0] Given Template 클래스, When 필드 확인, Then agent_type 필드 존재."""
@@ -220,17 +212,17 @@ class TestAC2TemplateORMModel:
 
         assert "agent_type" in Template.__table__.columns
 
-    def test_ac2_template_has_category_field(self) -> None:
-        """[P0] Given Template 클래스, When 필드 확인, Then category 필드 존재."""
+    def test_ac2_template_no_category_field(self) -> None:
+        """[P0] Given Template 클래스, When 필드 확인, Then category 필드가 제거되었다."""
         from core.models.template import Template
 
-        assert "category" in Template.__table__.columns
+        assert "category" not in Template.__table__.columns
 
-    def test_ac2_template_has_prompt_template_field(self) -> None:
-        """[P0] Given Template 클래스, When 필드 확인, Then prompt_template 필드 존재."""
+    def test_ac2_template_no_prompt_template_field(self) -> None:
+        """[P0] Given Template 클래스, When 필드 확인, Then prompt_template 필드가 없다."""
         from core.models.template import Template
 
-        assert "prompt_template" in Template.__table__.columns
+        assert "prompt_template" not in Template.__table__.columns
 
     def test_ac2_template_has_parameters_field(self) -> None:
         """[P0] Given Template 클래스, When 필드 확인, Then parameters 필드 존재."""
@@ -267,17 +259,11 @@ class TestAC2TemplateORMModel:
         from core.models.template import Template
 
         template = Template(
-            name="역량진단 - 기능 검증",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="테스트 프롬프트 템플릿 내용",
             parameters={"default_qa_count": 50},
             is_default=True,
         )
-        assert template.name == "역량진단 - 기능 검증"
         assert template.agent_type == "역량진단"
-        assert template.category == "testing"
-        assert template.prompt_template == "테스트 프롬프트 템플릿 내용"
         assert template.parameters == {"default_qa_count": 50}
         assert template.is_default is True
 
@@ -286,10 +272,7 @@ class TestAC2TemplateORMModel:
         from core.models.template import Template
 
         template = Template(
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
         )
         assert template.is_default is False
 
@@ -298,10 +281,7 @@ class TestAC2TemplateORMModel:
         from core.models.template import Template
 
         template = Template(
-            name="테스트",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
             parameters=None,
         )
         assert template.parameters is None
@@ -311,10 +291,7 @@ class TestAC2TemplateORMModel:
         from core.models.template import Template
 
         template = Template(
-            name="역량진단 - 기능 검증",
             agent_type="역량진단",
-            category="testing",
-            prompt_template="내용",
         )
         repr_str = repr(template)
         assert "Template" in repr_str
@@ -333,12 +310,11 @@ class TestAC2TemplateORMModel:
         assert hasattr(core.models, "__all__")
         assert "Template" in core.models.__all__
 
-    def test_ac2_template_name_max_length_255(self) -> None:
-        """[P2] Given Template.name 컬럼, When 길이 확인, Then 최대 255."""
+    def test_ac2_template_no_name_column(self) -> None:
+        """[P2] Given Template 테이블, When 컬럼 확인, Then name 컬럼이 없다."""
         from core.models.template import Template
 
-        col = Template.__table__.columns["name"]
-        assert col.type.length == 255
+        assert "name" not in Template.__table__.columns
 
     def test_ac2_template_agent_type_max_length_100(self) -> None:
         """[P2] Given Template.agent_type 컬럼, When 길이 확인, Then 최대 100."""
@@ -347,9 +323,8 @@ class TestAC2TemplateORMModel:
         col = Template.__table__.columns["agent_type"]
         assert col.type.length == 100
 
-    def test_ac2_template_category_max_length_100(self) -> None:
-        """[P2] Given Template.category 컬럼, When 길이 확인, Then 최대 100."""
+    def test_ac2_template_category_removed(self) -> None:
+        """[P2] Given Template 클래스, When category 확인, Then 컬럼이 존재하지 않는다."""
         from core.models.template import Template
 
-        col = Template.__table__.columns["category"]
-        assert col.type.length == 100
+        assert "category" not in Template.__table__.columns

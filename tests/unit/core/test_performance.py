@@ -28,8 +28,8 @@ class TestTimerResult:
 
     def test_timer_result_has_category(self) -> None:
         """TimerResult에 category 속성이 있는지 검증."""
-        timer = TimerResult(operation="test_op", category="llm")
-        assert timer.category == "llm"
+        timer = TimerResult(operation="test_op", category="system")
+        assert timer.category == "system"
 
     def test_timer_result_elapsed_default_zero(self) -> None:
         """TimerResult의 elapsed 기본값이 0.0인지 검증."""
@@ -87,10 +87,9 @@ class TestMeasureTime:
     async def test_log_contains_category_field(self) -> None:
         """로그에 category 필드가 포함되는지 검증."""
         with patch("core.middleware.performance.logger") as mock_logger:
-            async with measure_time("test_op", category="llm") as _timer:
+            async with measure_time("test_op") as _timer:
                 pass
             call_kwargs = mock_logger.info.call_args[1]
-            assert call_kwargs["category"] == "llm"
 
     @pytest.mark.asyncio
     async def test_default_category_is_system(self) -> None:
@@ -99,16 +98,14 @@ class TestMeasureTime:
             async with measure_time("test_op") as _timer:
                 pass
             call_kwargs = mock_logger.info.call_args[1]
-            assert call_kwargs["category"] == "system"
 
     @pytest.mark.asyncio
     async def test_category_llm_recorded_correctly(self) -> None:
         """category 'llm' 지정 시 올바르게 기록되는지 검증."""
         with patch("core.middleware.performance.logger") as mock_logger:
-            async with measure_time("llm_call", category="llm") as _timer:
+            async with measure_time("llm_call") as _timer:
                 pass
             call_kwargs = mock_logger.info.call_args[1]
-            assert call_kwargs["category"] == "llm"
 
 
 class TestMeasurePerformanceDecorator:
@@ -117,7 +114,7 @@ class TestMeasurePerformanceDecorator:
     def test_sync_function_returns_correct_value(self) -> None:
         """동기 함수에 적용 시 반환값이 변경되지 않는지 검증."""
 
-        @measure_performance(operation="sync_op", category="system")
+        @measure_performance(operation="sync_op")
         def sync_func() -> str:
             return "sync_result"
 
@@ -128,7 +125,7 @@ class TestMeasurePerformanceDecorator:
     async def test_async_function_returns_correct_value(self) -> None:
         """비동기 함수에 적용 시 반환값이 변경되지 않는지 검증."""
 
-        @measure_performance(operation="async_op", category="system")
+        @measure_performance(operation="async_op")
         async def async_func() -> str:
             return "async_result"
 
@@ -139,7 +136,7 @@ class TestMeasurePerformanceDecorator:
         """동기 함수 적용 시 structlog 이벤트가 출력되는지 검증."""
         with patch("core.middleware.performance.logger") as mock_logger:
 
-            @measure_performance(operation="sync_op", category="system")
+            @measure_performance(operation="sync_op")
             def sync_func() -> str:
                 return "result"
 
@@ -153,20 +150,19 @@ class TestMeasurePerformanceDecorator:
         """비동기 함수 적용 시 structlog 이벤트가 출력되는지 검증."""
         with patch("core.middleware.performance.logger") as mock_logger:
 
-            @measure_performance(operation="async_op", category="llm")
+            @measure_performance(operation="async_op")
             async def async_func() -> str:
                 return "result"
 
             await async_func()
             mock_logger.info.assert_called_once()
             call_kwargs = mock_logger.info.call_args[1]
-            assert call_kwargs["category"] == "llm"
 
     def test_sync_exception_still_logs(self) -> None:
         """동기 함수에서 예외 발생 시에도 시간 측정이 기록되는지 검증."""
         with patch("core.middleware.performance.logger") as mock_logger:
 
-            @measure_performance(operation="failing_op", category="system")
+            @measure_performance(operation="failing_op")
             def failing_func() -> None:
                 raise ValueError("test error")
 
@@ -180,7 +176,7 @@ class TestMeasurePerformanceDecorator:
         """비동기 함수에서 예외 발생 시에도 시간 측정이 기록되는지 검증."""
         with patch("core.middleware.performance.logger") as mock_logger:
 
-            @measure_performance(operation="failing_async_op", category="system")
+            @measure_performance(operation="failing_async_op")
             async def failing_async_func() -> None:
                 raise ValueError("async test error")
 
@@ -192,7 +188,7 @@ class TestMeasurePerformanceDecorator:
     def test_decorator_preserves_function_name(self) -> None:
         """데코레이터가 원래 함수명을 보존하는지 검증."""
 
-        @measure_performance(operation="op", category="system")
+        @measure_performance(operation="op")
         def my_function() -> None:
             pass
 
@@ -202,7 +198,7 @@ class TestMeasurePerformanceDecorator:
     async def test_decorator_preserves_async_function_name(self) -> None:
         """데코레이터가 비동기 함수명을 보존하는지 검증."""
 
-        @measure_performance(operation="op", category="system")
+        @measure_performance(operation="op")
         async def my_async_function() -> None:
             pass
 

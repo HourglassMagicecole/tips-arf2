@@ -23,7 +23,6 @@ from core.schemas.test_case import (
     TestCaseInput,
     TestCaseMetadata,
     TestSuite,
-    TestType,
     ValidationStatus,
 )
 
@@ -32,7 +31,6 @@ __all__ = [
     "APIResponse",
     "ErrorDetail",
     # test_case.py
-    "TestType",
     "ValidationStatus",
     "TestCaseInput",
     "TestCaseExpectedOutput",

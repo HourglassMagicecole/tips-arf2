@@ -41,10 +41,7 @@ def sample_custom_template():
     """테스트용 커스텀 Template ORM 인스턴스 (is_default=False)."""
     template = Template(
         id=uuid4(),
-        name="나의 커스텀 템플릿",
         agent_type="커스텀Agent",
-        category="testing",
-        prompt_template="커스텀 프롬프트 내용입니다.",
         parameters={"custom_param": "value"},
         is_default=False,
     )
@@ -58,10 +55,7 @@ def sample_default_template():
     """테스트용 기본 Template ORM 인스턴스 (is_default=True)."""
     template = Template(
         id=uuid4(),
-        name="기본 역량진단 템플릿",
         agent_type="역량진단",
-        category="testing",
-        prompt_template="기본 프롬프트 내용입니다.",
         parameters={"default_qa_count": 50},
         is_default=True,
     )
@@ -111,10 +105,7 @@ class TestAC1CreateTemplateService:
         from modules.m1.templates import TemplateService
 
         request = TemplateCreateRequest(
-            name="새 커스텀 템플릿",
             agent_type="커스텀Agent",
-            category="testing",
-            prompt_template="테스트 프롬프트입니다.",
             parameters={"param1": "value1"},
         )
 
@@ -141,10 +132,7 @@ class TestAC1CreateTemplateService:
         from modules.m1.templates import TemplateService
 
         request = TemplateCreateRequest(
-            name="테스트 템플릿",
             agent_type="커스텀Agent",
-            category="training",
-            prompt_template="프롬프트 내용",
         )
 
         mock_db_session.commit = AsyncMock()
@@ -162,10 +150,7 @@ class TestAC1CreateTemplateService:
         from modules.m1.templates import TemplateService
 
         request = TemplateCreateRequest(
-            name="ID 확인 템플릿",
             agent_type="테스트Agent",
-            category="security",
-            prompt_template="보안 프롬프트",
         )
 
         mock_db_session.commit = AsyncMock()
@@ -186,10 +171,7 @@ class TestAC1CreateTemplateService:
         from modules.m1.templates import TemplateService
 
         request = TemplateCreateRequest(
-            name="DB 에러 템플릿",
             agent_type="Agent",
-            category="testing",
-            prompt_template="프롬프트",
         )
 
         mock_db_session.commit = AsyncMock(side_effect=SQLAlchemyError("DB commit failed"))
@@ -246,7 +228,7 @@ class TestAC2UpdateTemplateService:
         mock_db_session.commit = AsyncMock()
         mock_db_session.refresh = AsyncMock()
 
-        request = TemplateUpdateRequest(name="수정된 이름")
+        request = TemplateUpdateRequest(parameters={"updated": True})
 
         service = TemplateService(mock_db_session)
         result = await service.update_template(sample_custom_template.id, request)
@@ -254,7 +236,7 @@ class TestAC2UpdateTemplateService:
         from modules.m1.schemas import TemplateResponse
 
         assert isinstance(result, TemplateResponse)
-        assert result.name == "수정된 이름"
+        assert result.parameters == {"updated": True}
 
     @pytest.mark.asyncio
     async def test_update_default_template_raises_immutable_error(
@@ -271,7 +253,7 @@ class TestAC2UpdateTemplateService:
 
         mock_db_session.get = AsyncMock(return_value=sample_default_template)
 
-        request = TemplateUpdateRequest(name="수정 시도")
+        request = TemplateUpdateRequest(parameters={"test": True})
 
         service = TemplateService(mock_db_session)
         with pytest.raises(DataGenerationError) as exc_info:
@@ -292,7 +274,7 @@ class TestAC2UpdateTemplateService:
 
         mock_db_session.get = AsyncMock(return_value=None)
 
-        request = TemplateUpdateRequest(name="없는 템플릿 수정")
+        request = TemplateUpdateRequest(parameters={"test": True})
         fake_id = uuid4()
 
         service = TemplateService(mock_db_session)
@@ -312,18 +294,18 @@ class TestAC2UpdateTemplateService:
         from modules.m1.schemas import TemplateUpdateRequest
         from modules.m1.templates import TemplateService
 
-        original_category = sample_custom_template.category
+        original_agent_type = sample_custom_template.agent_type
         mock_db_session.get = AsyncMock(return_value=sample_custom_template)
         mock_db_session.commit = AsyncMock()
         mock_db_session.refresh = AsyncMock()
 
-        request = TemplateUpdateRequest(name="부분 수정된 이름")
+        request = TemplateUpdateRequest(parameters={"partial": "update"})
 
         service = TemplateService(mock_db_session)
         result = await service.update_template(sample_custom_template.id, request)
 
-        assert result.name == "부분 수정된 이름"
-        assert result.category == original_category
+        assert result.parameters == {"partial": "update"}
+        assert result.agent_type == original_agent_type
 
 
 # ==============================================================================

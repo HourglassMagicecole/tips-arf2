@@ -30,7 +30,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestSuite,
-    TestType,
 )
 
 
@@ -55,7 +54,6 @@ def sample_test_suite_with_retrieval_gt():
                 context=["doc1 관련 내용입니다", "무관한 문서"],
             ),
             expected_output=TestCaseExpectedOutput(response="Precision과 Recall로 평가", retrieval_gt=["doc1"]),
-            test_type=TestType.TESTING,
         ),
         TestCase(
             input=TestCaseInput(
@@ -63,7 +61,6 @@ def sample_test_suite_with_retrieval_gt():
                 context=["doc2 관련 벡터 검색", "doc3 관련 문서", "무관한 내용"],
             ),
             expected_output=TestCaseExpectedOutput(response="임베딩 유사도 기반", retrieval_gt=["doc2", "doc3"]),
-            test_type=TestType.TESTING,
         ),
     ]
     return TestSuite(name="custom-metric-test-suite", test_cases=cases)
@@ -312,7 +309,6 @@ class TestAC4RunEvaluationMixed:
                 TestCase(
                     input=TestCaseInput(query="질문", context=["doc1 관련 내용"]),
                     expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )

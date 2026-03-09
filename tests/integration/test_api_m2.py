@@ -22,7 +22,6 @@ from core.schemas.test_case import (
     TestCaseInput,
     TestCaseMetadata,
     TestSuite,
-    TestType,
     ValidationStatus,
 )
 
@@ -60,14 +59,12 @@ def sample_suite():
             TestCase(
                 input=TestCaseInput(query="질문1", context=["문서1"]),
                 expected_output=TestCaseExpectedOutput(response="응답1"),
-                test_type=TestType.TESTING,
                 validation_status=ValidationStatus.PASSED,
                 metadata=TestCaseMetadata(domain="교육"),
             ),
             TestCase(
                 input=TestCaseInput(query="질문2", context=["문서2"]),
                 expected_output=TestCaseExpectedOutput(response="응답2"),
-                test_type=TestType.SECURITY,
                 validation_status=ValidationStatus.FAILED,
                 metadata=TestCaseMetadata(domain="금융"),
             ),
@@ -362,7 +359,6 @@ class TestRunEvaluationAPI:
                 TestCase(
                     input=TestCaseInput(query="질문", context=["문서"]),
                     expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["d1"]),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -400,12 +396,10 @@ class TestRunEvaluationAPI:
                 TestCase(
                     input=TestCaseInput(query="질문1", context=["문서1"]),
                     expected_output=TestCaseExpectedOutput(response="응답1", retrieval_gt=["d1"]),
-                    test_type=TestType.TESTING,
                 ),
                 TestCase(
                     input=TestCaseInput(query="질문2", context=["문서2"]),
                     expected_output=TestCaseExpectedOutput(response="응답2", retrieval_gt=["d2"]),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -496,7 +490,6 @@ class TestRunEvaluationCustomMetricsAPI:
                 TestCase(
                     input=TestCaseInput(query="질문", context=["doc1 관련 내용", "무관 문서"]),
                     expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -530,7 +523,6 @@ class TestRunEvaluationCustomMetricsAPI:
                 TestCase(
                     input=TestCaseInput(query="질문", context=["doc1 관련 내용"]),
                     expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )
@@ -567,7 +559,6 @@ class TestRunEvaluationCustomMetricsAPI:
                 TestCase(
                     input=TestCaseInput(query="질문", context=["doc1 관련"]),
                     expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc1"]),
-                    test_type=TestType.TESTING,
                 ),
             ],
         )

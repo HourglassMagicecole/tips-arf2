@@ -695,6 +695,7 @@ async def run_redteam_async(
                 "api_key": request.api_key,
                 "target_label": request.target_label,
                 "timeout": request.timeout,
+                "plugin_num_tests": request.plugin_num_tests if request.plugin_num_tests else None,
             },
             queue="evaluation",
         )

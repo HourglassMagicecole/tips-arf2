@@ -163,7 +163,7 @@ class TestAC4ApiClientMethods:
         }
         mock_httpx_client.post.return_value = _make_ok_response(expected)
 
-        request = {"template_id": "abc", "test_type": "testing", "num_questions": 10}
+        request = {"template_id": "abc", "num_questions": 10}
         result = api_client.generate_test_cases(request)
 
         mock_httpx_client.post.assert_called_once()

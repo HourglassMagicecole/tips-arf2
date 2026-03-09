@@ -42,7 +42,6 @@ from core.schemas.test_case import (
     TestCaseExpectedOutput,
     TestCaseInput,
     TestCaseMetadata,
-    TestType,
     ValidationStatus,
 )
 
@@ -719,7 +718,6 @@ class AutoRAGAdapter:
                         response=response,
                         retrieval_gt=retrieval_gt,
                     ),
-                    test_type=TestType.TESTING,
                     validation_status=ValidationStatus.PENDING,
                     metadata=TestCaseMetadata(**tc_metadata_kwargs) if tc_metadata_kwargs else TestCaseMetadata(),
                 )

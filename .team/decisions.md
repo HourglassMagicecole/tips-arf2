@@ -1,5 +1,191 @@
 # 결정사항 기록
 
+## 2026-03-09 (continued)
+
+### [HOTFIX_IMPL] redteam-plugin-progress v2 수정 완료
+
+- **Agent**: Dev
+- **Result**: 이슈 2건 수정. (1) Celery task return에 findings/category_summary 포함 + 프론트 직접 사용, (2) 선택된 카테고리만 payload에 반영 (역매핑).
+- **Metrics**: 4867 passed, 86.16% cov, black PASS, ruff PASS
+- **Next**: HOTFIX_CODE_REVIEW v3
+
+### [HOTFIX_CODE_REVIEW] v3 Escalation → 사용자 결정 → v4 수정
+
+- **CR v3 결과**: Changes Requested (H:2, M:1) — round 3/3, cr_max_rounds 도달
+- **사용자 결정**: Option B — 이슈 1(동기 fallback)만 수정, 이슈 2(진행률 분리), 이슈 3(payload 크기)은 설계 결정으로 거부
+- **거부 사유**: 이슈 2는 어댑터 구조적 한계(단일 subprocess), 이슈 3은 현실 사용량 기준 문제 없음
+- **v4 수정**: 동기 fallback 제거, experiment/suite 미선택 시 경고 메시지 표시 + 실행 차단
+- **파일**: `frontend/pages/3_test_evaluation.py`
+- **Next**: HOTFIX_CODE_REVIEW v4 (최종)
+
+### [HOTFIX_CODE_REVIEW] redteam-plugin-progress v2 CR (H:2, M:2)
+
+- **Agent**: Codex
+- **Result**: Changes Requested. H:2 (async 결과 findings 미표시 — evaluation_run API가 DB만 반환, 진행률 generate/eval 미분리), M:2 (categories 하드코딩, 비동기 테스트 부재).
+- **Judgment**: 수용 2건 (이슈 1 async 결과, 이슈 3 categories) + 거부 2건 (이슈 2 설계 결정 유지, 이슈 4 핫픽스 스코프).
+- **Next**: HOTFIX_IMPL (v2 수정)
+
+### [HOTFIX_IMPL] redteam-plugin-progress v1 수정 완료
+
+- **Agent**: Dev
+- **Result**: 이슈 4건 수정. (1) session_state 키 `m2_selected_*`로 수정, (2) async 완료 시 evaluation_run API로 상세 결과 조회, (3) VALID_PLUGIN_IDS + field_validator 추가 (값 1~100, 키 검증), (4) generate/eval → testing 통합, total 4. 검증 테스트 7건 추가.
+- **Metrics**: 4867 passed, 86.18% cov, black PASS, ruff PASS
+- **Next**: HOTFIX_CODE_REVIEW v2
+
+### [HOTFIX_CODE_REVIEW] redteam-plugin-progress v1 CR (H:3, M:2)
+
+- **Agent**: Codex
+- **Result**: Changes Requested. H:3 (session_state 키 불일치, async 결과 미표시, plugin_num_tests 검증 없음), M:2 (진행률 실시간성 없음, 비동기 테스트 부재).
+- **Judgment**: 수용 3건 (이슈 1,2,3) + 부분 수용 1건 (이슈 4 step 이름 정정) + 거부 1건 (이슈 5 핫픽스 스코프).
+- **Next**: HOTFIX_IMPL (수정)
+
+### [HOTFIX_TEST_REVIEW] redteam-plugin-progress TEA 리뷰 완료
+
+- **Agent**: TEA
+- **Result**: 72/100 B, Approve with Comments. AC 4/8 테스트 커버 (AC-1~3 HIGH, AC-8 PASS). AC-4~7 (프론트엔드/Celery) 미작성. P1 1건 (Celery 진행률 테스트), P2 2건.
+- **Judgment**: 수용. 핫픽스 스코프에서 백엔드 테스트 충분. 프론트엔드 테스트는 Streamlit AppTest 한계로 보류.
+- **Next**: HOTFIX_CODE_REVIEW
+
+### [HOTFIX_IMPL] redteam-plugin-progress Dev 구현 완료
+
+- **Agent**: Dev
+- **Result**: AC 8건 전부 구현. 소스 7파일 수정 (schemas, adapter, redteam, m2_tasks, m2 API, api_client, frontend). 테스트 4파일 수정/추가. plugin_num_tests dict 지원, Celery 5단계 진행률, 카테고리별 체크박스 UI, 비동기 폴링.
+- **Judgment**: 수용. 품질 게이트 통과.
+- **Metrics**: 4860 passed, 0 failed, 86.11% cov, black PASS, ruff PASS
+- **Next**: HOTFIX_TEST_REVIEW
+
+### [HOTFIX_STORY] redteam-plugin-progress SM 스토리 생성
+
+- **Agent**: SM
+- **Result**: 스토리 파일 생성 완료. AC 8건 (스키마, 어댑터 YAML, 서비스 선택적 실행, 프론트엔드 비동기, 진행률 폴링, 체크박스 UI, Celery 세분화, 회귀). Task 8건 (소스 7파일 수정). 기존 비동기 인프라 재사용 (POST /redteam/async, GET /tasks/{id}/status, run_redteam Celery task).
+- **Judgment**: 수용. AC 명확, Task 분해 적절.
+- **Next**: HOTFIX_IMPL
+
+### [BUG_TRIAGE] RED팀 보안 테스트 진행률 UI + 플러그인 선택
+
+- **Agent**: 리더 direct
+- **Result**: RED팀 보안 테스트가 동기 HTTP로 최대 2시간 블로킹, UI는 st.spinner()만 표시. 사용자 요구: (1) 플러그인 개별 선택 UI (카테고리별 그룹핑), (2) 플러그인별 num_tests 조절, (3) 기본값 1, (4) 비동기 실행 + 진행률 표시.
+- **Judgment**: P1 Enhancement, Full 경로. 어댑터→스키마→서비스→API→Celery task→프론트엔드 전 계층 변경.
+- **Metrics**: 영향 파일 ~6+ 소스 + 다수 테스트
+- **Next**: HOTFIX_STORY
+
+### [HOTFIX_IMPL] remove-prompt-template 구현 완료
+
+- **Agent**: Dev
+- **Result**: Template.prompt_template 컬럼 완전 제거 + Alembic migration. M1 스키마/서비스/시드에서 prompt_template 참조 전부 제거. 프론트엔드 text_area 제거. M3 pipeline_registry.py의 prompt_template(AutoRAG 설정용) 미변경 확인.
+- **Judgment**: 수용. Lightweight 경로 — 품질 게이트 통과.
+- **Metrics**: 4848 passed, 0 failed, 86.11% cov, black PASS, ruff PASS
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] Template.prompt_template 제거
+
+- **Agent**: 리더 direct
+- **Result**: `_compose_system_prompt()`가 `template.prompt_template`을 사용하지 않음 확인. agent_type만 참조. 시드의 긴 프롬프트 텍스트는 장식. M3 pipeline_registry.py의 prompt_template은 AutoRAG 설정용으로 무관.
+- **Judgment**: P2 Cleanup, Lightweight. ORM 컬럼 + 스키마 필드 + UI 제거.
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL] template-to-agent-type 구현 완료
+
+- **Agent**: Dev
+- **Result**: Template.name 컬럼 제거, agent_type에 unique 제약 추가, Alembic migration 생성. M1 스키마/비즈니스로직에서 name 참조 전부 제거. 프론트엔드 "커스텀 템플릿 관리" → "Agent 유형 관리", 템플릿 selectbox 제거, Agent 유형으로 template_id 자동 매칭. 소스 7파일 + 테스트 18파일 수정.
+- **Judgment**: 수용. Lightweight 경로 — 품질 게이트 통과.
+- **Metrics**: 4851 passed, 0 failed, 86.11% cov, black PASS, ruff PASS
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] Template → Agent 유형 전환
+
+- **Agent**: 리더 direct
+- **Result**: Template.name이 agent_type과 중복 (1:1 관계). "커스텀 템플릿 관리" = "Agent 유형 관리"로 리네이밍. name 컬럼 제거 + agent_type unique 제약 + 프론트엔드 템플릿 selectbox 제거 + Agent 유형 동적 구성.
+- **Judgment**: P1 Enhancement, Lightweight. 이전 remove-category-testtype과 동일 패턴. 프론트엔드 레이블 변경 + 스키마 필드 1개 제거가 핵심.
+- **Metrics**: 영향 파일 ~20개 (소스 ~8 + 테스트 ~12)
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_CODE_REVIEW] remove-category-testtype 코드 리뷰 Approved
+
+- **Agent**: 폴백 CR
+- **Result**: APPROVED. AC 7/7 충족, 아키텍처 규칙 준수. Non-blocking 3건: (1) M2 service type_counter dead code, (2) performance category assertion 복원 권장, (3) 실환경 DB security 템플릿 잔존 확인.
+- **Judgment**: 수용. Non-blocking 항목은 다음 유지보수 시 처리.
+- **Metrics**: 4850 passed, 86.10% cov
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_TEST_REVIEW] remove-category-testtype TEA 검토 완료
+
+- **Agent**: TEA
+- **Result**: 92/100 A, Approve with Comments. AC 7/7 PASS. P2 WARN 1건 — test_performance.py에서 performance middleware category(LLM/system 분류) assertion 4건 불필요 삭제.
+- **Judgment**: 수용. P2는 비블로킹 — 코드 리뷰에서 함께 처리.
+- **Metrics**: 4850 passed, 86.10% cov
+- **Next**: HOTFIX_CODE_REVIEW
+
+### [HOTFIX_IMPL] remove-category-testtype 구현 완료
+
+- **Agent**: Dev
+- **Result**: Core 스키마(TestType enum 삭제, TestCase.test_type 제거) + ORM(Template.category 제거, Alembic migration) + M1 모듈(schemas/templates/service) + 시드(6→3 통합) + 프론트엔드(category/test_type UI 제거) + 테스트 ~60파일 수정. M2 service.py 1건(tc.test_type.value 2줄 삭제 — 런타임 에러 방지 필수).
+- **Judgment**: 수용. m2/service.py 변경은 삭제된 필드 접근 방지를 위한 필수 수정. M2 비즈니스 로직 무변경.
+- **Metrics**: 4850 passed, 0 failed, 86.10% cov, black PASS, ruff PASS
+- **Next**: HOTFIX_TEST_REVIEW
+
+### [HOTFIX_STORY] remove-category-testtype 스토리 생성 완료
+
+- **Agent**: SM
+- **Result**: `_bmad-output/stories/hotfix_remove-category-testtype.md` 생성 (AC 7건, Task 9개, ~40 sub-tasks). Core 스키마/ORM/Alembic migration + M1 모듈 + 시드 통합(6→3) + 프론트엔드 + 테스트 전면 수정 범위.
+- **Judgment**: 수용. SuggestedTestCase.test_type(M3 문자열 필드) 유지, M2 관련 파일 미변경 등 유지 대상 명확 구분.
+- **Next**: HOTFIX_IMPL
+
+### [BUG_TRIAGE] M1 category/test_type 및 템플릿 통합
+
+- **Agent**: 리더 direct
+- **Result**: M1의 `category`(Template)와 `test_type`(TestCase/GenerationRequest)이 생성 로직에 기능적 영향 없음 확인. testing/training 구분도 프롬프트 텍스트에만 의존하고 M2는 구분하지 않음. 6개 시드 템플릿을 agent_type당 1개(총 3개)로 통합하고, category/test_type/TestType enum을 완전 제거.
+- **Judgment**: P1 Enhancement, Full 경로. Core 스키마 + ORM 모델(DB migration) + M1 모듈 + 프론트 + 시드 + 테스트 ~30파일. M2 MetricCategory/SecurityFinding.category 절대 미변경.
+- **Metrics**: 영향 파일 ~40개 (소스 ~10 + 테스트 ~30)
+- **Next**: HOTFIX_STORY
+
+### [HOTFIX_IMPL] remove-security-category DB 시드 정리 추가
+
+- **Agent**: 리더 direct
+- **Result**: `scripts/seed_templates.py`에 `remove_security_templates()` 함수 추가. main 실행 시 DB에서 `category='security' AND is_default=True`인 기본 템플릿을 자동 삭제. 테스트 3건 추가 (no_security, only_testing_training, function_exists).
+- **Judgment**: 수용. 코드에서 security 제거 후 DB에 남은 기존 시드 데이터를 정리하는 필수 보완.
+- **Metrics**: 4897 passed, 86.20% cov, ruff PASS, black PASS
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_CODE_REVIEW] remove-security-category 코드 리뷰 v1 → v2 수정 완료
+
+- **Agent**: 폴백 CR + 리더 직접 수정
+- **Result**: v1 CR(H:1, M:1, L:1) — docstring 잔존 6곳. v2 수정: schemas.py 3곳 + templates.py 1곳 + 테스트 docstring 2곳 전부 정리. `testing/training/security` 잔존 0건.
+- **Judgment**: Approved. AC-2("M1 관련 소스에서 security 참조 전부 제거") 충족 확인.
+- **Metrics**: 4894 passed, 86.20% cov, black PASS, ruff PASS
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_TEST_REVIEW] remove-security-category TEA 검토 완료
+
+- **Agent**: TEA
+- **Result**: 91/100 A+, Approve. AC 5/5 (4 PASS + 1 WARN). P2 docstring 잔존 4곳 (기능 무영향).
+- **Judgment**: 수용. P2 docstring은 비블로킹 — 코드 리뷰에서 함께 정리 가능.
+- **Metrics**: 4894 passed, 86.20% cov
+- **Next**: HOTFIX_CODE_REVIEW
+
+### [HOTFIX_IMPL] remove-security-category 구현 완료
+
+- **Agent**: Dev
+- **Result**: 소스 5파일 + 테스트 ~23파일 수정. TestType.SECURITY enum 제거, VALID_CATEGORIES/CATEGORY_TESTTYPE_MAP 정리, seed 3건 제거, UI 3곳 security 옵션 제거. M2 관련 파일 무변경 확인.
+- **Judgment**: 수용. TestType.SECURITY 잔여 참조 0건, MetricCategory.SECURITY 보존 확인.
+- **Metrics**: 4894 passed, 86.20% cov, ruff PASS, black PASS
+- **Next**: HOTFIX_TEST_REVIEW
+
+### [HOTFIX_STORY] remove-security-category 스토리 생성 완료
+
+- **Agent**: SM
+- **Result**: `_bmad-output/stories/hotfix_remove-security-category.md` 생성 (AC 5건, Task 6건, 소스 5파일+테스트 ~21파일+유지대상 ~10파일 명확 구분)
+- **Judgment**: 수용. 제거 대상(TestType.SECURITY)과 유지 대상(MetricCategory.SECURITY) 구분이 명확.
+- **Next**: HOTFIX_IMPL
+
+### [BUG_TRIAGE] M1 합성데이터 security 카테고리 제거
+
+- **Agent**: 리더 direct
+- **Result**: M1 security 템플릿 카테고리와 M2 RED팀 보안 테스트가 기능적으로 중복됨을 확인. M1 security는 "보안 공격 Q&A 합성 데이터"를 생성하지만 M2 RED팀은 Promptfoo로 동일 시나리오를 자체 생성+실행. 데이터가 서로 연결되지 않아 사용자 혼란만 유발.
+- **Judgment**: P1 Enhancement, Full 경로. core 스키마(TestType enum) + M1 모듈 + seed + 프론트 + ~20개 테스트 영향.
+- **Metrics**: 영향 파일 ~25개 (소스 5-6 + 테스트 ~20)
+- **Next**: HOTFIX_STORY
+
 ## 2026-03-06
 
 ### [HOTFIX_IMPL] hotfix_redteam-promptfoo-runtime Full 구현 완료

@@ -46,7 +46,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 from modules.m1.schemas import (
@@ -158,7 +157,6 @@ def mock_cost_tracker() -> AsyncMock:
 def _make_test_case(
     query: str = "테스트 질문",
     response: str = "기대 응답",
-    test_type: TestType = TestType.TESTING,
     validation_status: ValidationStatus = ValidationStatus.PENDING,
     **overrides,
 ) -> TestCase:
@@ -166,7 +164,6 @@ def _make_test_case(
     defaults = {
         "input": TestCaseInput(query=query, context=["문서 1"]),
         "expected_output": TestCaseExpectedOutput(response=response, retrieval_gt=["doc1"]),
-        "test_type": test_type,
         "validation_status": validation_status,
     }
     defaults.update(overrides)
@@ -178,10 +175,7 @@ def _make_template_response(**overrides) -> TemplateResponse:
     now = datetime.now(timezone.utc)
     defaults = {
         "id": uuid4(),
-        "name": "기본 템플릿",
         "agent_type": "역량진단",
-        "category": "testing",
-        "prompt_template": "테스트 프롬프트 {query}",
         "parameters": {"llm_config": {"provider": "openai", "model": "gpt-4o-mini"}},
         "is_default": True,
         "created_at": now,
@@ -223,7 +217,6 @@ class TestM1ServiceOrchestration:
             with patch.object(service, "_get_template", return_value=template):
                 request = GenerationRequest(
                     template_id=template_id,
-                    test_type=TestType.TESTING,
                     num_questions=3,
                     seed_data_path="datasets/test/seed.txt",
                 )
@@ -257,7 +250,6 @@ class TestM1ServiceOrchestration:
             with patch.object(service, "_get_template", return_value=template):
                 request = GenerationRequest(
                     template_id=template_id,
-                    test_type=TestType.TRAINING,
                     num_questions=3,
                     seed_data_path="datasets/test/seed.txt",
                     domain="교육",
@@ -267,7 +259,6 @@ class TestM1ServiceOrchestration:
         for tc in result.test_cases:
             assert tc.metadata.domain == "교육"
             assert tc.metadata.agent_type == "학습멘토"
-            assert tc.test_type == TestType.TRAINING
 
     async def test_generate_response_pydantic_serialization(
         self,
@@ -290,7 +281,6 @@ class TestM1ServiceOrchestration:
             with patch.object(service, "_get_template", return_value=template):
                 request = GenerationRequest(
                     template_id=template_id,
-                    test_type=TestType.TESTING,
                     num_questions=3,
                     seed_data_path="datasets/test/seed.txt",
                 )
@@ -324,7 +314,6 @@ class TestM1ServiceOrchestration:
             with patch.object(service, "_get_template", return_value=template):
                 request = GenerationRequest(
                     template_id=template_id,
-                    test_type=TestType.TESTING,
                     num_questions=5,
                     seed_data_path="datasets/test/seed.txt",
                 )
@@ -515,13 +504,11 @@ class TestBatchGenerationIntegration:
         items = [
             BatchItemRequest(
                 template_id=template_id,
-                test_type=TestType.TESTING,
                 num_questions=3,
                 seed_data_path="datasets/test/seed.txt",
             ),
             BatchItemRequest(
                 template_id=template_id,
-                test_type=TestType.TRAINING,
                 num_questions=3,
                 seed_data_path="datasets/test/seed2.txt",
             ),
@@ -570,13 +557,11 @@ class TestBatchGenerationIntegration:
         items = [
             BatchItemRequest(
                 template_id=template_id,
-                test_type=TestType.TESTING,
                 num_questions=3,
                 seed_data_path="datasets/test/seed.txt",
             ),
             BatchItemRequest(
                 template_id=template_id,
-                test_type=TestType.TESTING,
                 num_questions=3,
                 seed_data_path="datasets/test/seed2.txt",
             ),
@@ -633,7 +618,6 @@ class TestBatchGenerationIntegration:
         items = [
             BatchItemRequest(
                 template_id=template_id,
-                test_type=TestType.TESTING,
                 num_questions=3,
                 seed_data_path="datasets/test/seed.txt",
             ),
@@ -681,7 +665,6 @@ class TestBatchGenerationIntegration:
         items = [
             BatchItemRequest(
                 template_id=template_id,
-                test_type=TestType.TESTING,
                 num_questions=3,
                 seed_data_path=f"datasets/test/seed{i}.txt",
             )
@@ -1031,7 +1014,6 @@ class TestAPILayerIntegration:
                 "/api/v1/m1/generate",
                 json={
                     "template_id": str(template_id),
-                    "test_type": "testing",
                     "num_questions": 3,
                     "seed_data_path": "datasets/test/seed.txt",
                 },
@@ -1333,17 +1315,14 @@ class TestTemplateCRUDApiIntegration:
         response = crud_client.post(
             "/api/v1/m1/templates",
             json={
-                "name": "통합 테스트 템플릿",
                 "agent_type": "통합테스트",
-                "category": "testing",
-                "prompt_template": "테스트 프롬프트 내용",
                 "parameters": {"key": "value"},
             },
         )
         assert response.status_code == 200
         body = response.json()
         assert body["status"] == "success"
-        assert body["data"]["name"] == "통합 테스트 템플릿"
+        assert body["data"]["agent_type"] == "통합테스트"
         assert body["data"]["is_default"] is False
         assert body["data"]["id"] is not None
 
@@ -1353,10 +1332,7 @@ class TestTemplateCRUDApiIntegration:
         create_resp = crud_client.post(
             "/api/v1/m1/templates",
             json={
-                "name": "조회 테스트",
-                "agent_type": "테스트",
-                "category": "training",
-                "prompt_template": "내용",
+                "agent_type": "조회테스트",
             },
         )
         assert create_resp.status_code == 200
@@ -1365,7 +1341,7 @@ class TestTemplateCRUDApiIntegration:
         # 조회
         get_resp = crud_client.get(f"/api/v1/m1/templates/{template_id}")
         assert get_resp.status_code == 200
-        assert get_resp.json()["data"]["name"] == "조회 테스트"
+        assert get_resp.json()["data"]["agent_type"] == "조회테스트"
 
     def test_create_and_update_template_api(self, crud_client: TestClient) -> None:
         """POST 후 PUT으로 수정할 수 있다."""
@@ -1373,10 +1349,7 @@ class TestTemplateCRUDApiIntegration:
         create_resp = crud_client.post(
             "/api/v1/m1/templates",
             json={
-                "name": "수정 전",
-                "agent_type": "테스트",
-                "category": "testing",
-                "prompt_template": "원본 내용",
+                "agent_type": "수정테스트",
             },
         )
         template_id = create_resp.json()["data"]["id"]
@@ -1384,12 +1357,12 @@ class TestTemplateCRUDApiIntegration:
         # 수정
         update_resp = crud_client.put(
             f"/api/v1/m1/templates/{template_id}",
-            json={"name": "수정 후"},
+            json={"parameters": {"updated": True}},
         )
         assert update_resp.status_code == 200
-        assert update_resp.json()["data"]["name"] == "수정 후"
+        assert update_resp.json()["data"]["parameters"] == {"updated": True}
         # 다른 필드 유지
-        assert update_resp.json()["data"]["category"] == "testing"
+        assert update_resp.json()["data"]["agent_type"] == "수정테스트"
 
     def test_create_and_delete_template_api(self, crud_client: TestClient) -> None:
         """POST 후 DELETE로 삭제할 수 있다."""
@@ -1397,10 +1370,7 @@ class TestTemplateCRUDApiIntegration:
         create_resp = crud_client.post(
             "/api/v1/m1/templates",
             json={
-                "name": "삭제 대상",
-                "agent_type": "테스트",
-                "category": "security",
-                "prompt_template": "내용",
+                "agent_type": "삭제대상",
             },
         )
         template_id = create_resp.json()["data"]["id"]
@@ -1414,25 +1384,22 @@ class TestTemplateCRUDApiIntegration:
         get_resp = crud_client.get(f"/api/v1/m1/templates/{template_id}")
         assert get_resp.status_code == 400
 
-    def test_invalid_category_returns_422(self, crud_client: TestClient) -> None:
-        """유효하지 않은 category로 생성 시 422 반환."""
+    def test_create_template_without_category_succeeds(self, crud_client: TestClient) -> None:
+        """category 필드 없이 템플릿 생성이 정상 동작한다."""
         response = crud_client.post(
             "/api/v1/m1/templates",
             json={
-                "name": "테스트",
-                "agent_type": "테스트",
-                "category": "invalid",
-                "prompt_template": "내용",
+                "agent_type": "카테고리없음테스트",
             },
         )
-        assert response.status_code == 422
+        assert response.status_code == 200
 
     def test_update_nonexistent_template_returns_400(self, crud_client: TestClient) -> None:
         """존재하지 않는 ID 수정 시 400 반환."""
         fake_id = str(uuid4())
         response = crud_client.put(
             f"/api/v1/m1/templates/{fake_id}",
-            json={"name": "없는 템플릿"},
+            json={"parameters": {"test": True}},
         )
         assert response.status_code == 400
 
@@ -1442,10 +1409,7 @@ class TestTemplateCRUDApiIntegration:
         crud_client.post(
             "/api/v1/m1/templates",
             json={
-                "name": "필터 테스트",
-                "agent_type": "테스트",
-                "category": "testing",
-                "prompt_template": "내용",
+                "agent_type": "필터테스트",
             },
         )
 
@@ -1462,10 +1426,7 @@ class TestTemplateCRUDApiIntegration:
         response = crud_client.post(
             "/api/v1/m1/templates",
             json={
-                "name": "형식 테스트",
-                "agent_type": "테스트",
-                "category": "testing",
-                "prompt_template": "내용",
+                "agent_type": "형식테스트",
             },
         )
         body = response.json()

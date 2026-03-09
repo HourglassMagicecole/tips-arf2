@@ -31,7 +31,6 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
-    TestType,
     ValidationStatus,
 )
 
@@ -104,7 +103,6 @@ def _make_test_case(status: ValidationStatus = ValidationStatus.PASSED) -> dict:
     tc = TestCase(
         input=TestCaseInput(query="테스트 질문", context=["컨텍스트"]),
         expected_output=TestCaseExpectedOutput(response="응답", retrieval_gt=["doc_1"]),
-        test_type=TestType.TESTING,
         validation_status=status,
     )
     return tc.model_dump(mode="json")
