@@ -368,6 +368,7 @@ async def evaluate_single_case(
         case_index=request.case_index,
         metric_names=request.metric_names,
         agent_url=request.agent_url,
+        actual_response=request.actual_response,
     )
     return APIResponse(
         status="success",

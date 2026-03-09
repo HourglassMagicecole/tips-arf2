@@ -18,6 +18,7 @@ MANDATORY: For every code change:
    - `ruff check .`
    - `pytest --cov=app --cov=core --cov=modules --cov-report=term-missing`
 4. Confirm no existing test regressions and explicitly report results
+※ Hotfix/Maintenance 시에는 경량 검사만으로 충족 가능 (maintenance-states.md 참조)
 ※ See `<fatal_implications>` below for prohibited actions
 
 ARCHITECTURE RULES (non-negotiable):
@@ -102,7 +103,7 @@ AI Agent의 신뢰성을 체계적으로 평가하고 최적화하기 위한 통
 <critical_notes>
 **필수 테스트 접근법:**
 - TDD: red → green → refactor (이 순서를 반드시 지킨다)
-- 작업 중에는 변경 범위 기준의 경량 검증을 우선할 수 있으나, 커밋 전에는 전체 품질 게이트를 반드시 통과해야 한다
+- 작업 중에는 변경 범위 기준의 경량 검증을 우선할 수 있으나, 커밋 전에는 전체 품질 게이트를 반드시 통과해야 한다 (단, Hotfix/Maintenance lightweight 경로는 scoped quality check만으로 충족 — maintenance-states.md 참조)
 - Mock은 외부 서비스(LLM API, AutoRAG, RAGAS, Promptfoo, S3)에만 허용. 내부 모듈 간은 실제 객체 사용
 - DI 배선 검증 테스트 필수: 의존성 주입이 올바르게 연결되는지 확인하는 테스트 포함
 - 어댑터 변환 정확성 테스트 필수: 내부 스키마 ↔ 외부 형식 변환이 정확한지 확인

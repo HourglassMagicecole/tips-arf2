@@ -453,10 +453,13 @@ class TestAC5AsyncExecution:
             ],
         }
 
-        output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
+        output_path = tmp_path / f"redteam_results_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(json_output))
 
-        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
+        mock_subprocess_run.side_effect = [
+            MagicMock(returncode=0, stdout=b"generated", stderr=b""),
+            MagicMock(returncode=0, stdout=b"evaluated", stderr=b""),
+        ]
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         runner = M2RedTeamRunner(
@@ -520,10 +523,13 @@ class TestAC5AsyncExecution:
             ],
         }
 
-        output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
+        output_path = tmp_path / f"redteam_results_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(json_output))
 
-        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
+        mock_subprocess_run.side_effect = [
+            MagicMock(returncode=0, stdout=b"generated", stderr=b""),
+            MagicMock(returncode=0, stdout=b"evaluated", stderr=b""),
+        ]
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         runner = M2RedTeamRunner(
@@ -590,10 +596,13 @@ class TestAC5AsyncExecution:
             ],
         }
 
-        output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
+        output_path = tmp_path / f"redteam_results_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(json_output))
 
-        mock_subprocess_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
+        mock_subprocess_run.side_effect = [
+            MagicMock(returncode=0, stdout=b"generated", stderr=b""),
+            MagicMock(returncode=0, stdout=b"evaluated", stderr=b""),
+        ]
 
         adapter = PromptfooAdapter(working_dir=str(tmp_path))
         runner = M2RedTeamRunner(

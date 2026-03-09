@@ -298,6 +298,7 @@ class M2Evaluator:
         case_index: int,
         metric_names: list[str],
         agent_url: str,
+        actual_response: str | None = None,
     ) -> SingleCaseEvaluationResponse:
         """단건 TestCase를 평가한다.
 
@@ -309,6 +310,7 @@ class M2Evaluator:
             case_index: TestCase 인덱스 (0-based).
             metric_names: 평가할 메트릭 이름 목록.
             agent_url: test-agent /chat 엔드포인트 URL.
+            actual_response: 이미 수집한 실제 응답. None이면 agent_url을 호출해 수집한다.
 
         Returns:
             SingleCaseEvaluationResponse.
@@ -339,10 +341,17 @@ class M2Evaluator:
 
         single_case = test_suite.test_cases[case_index]
 
-        # 4. Agent 호출 — 실제 응답 획득
-        actual_response = await self._call_agent(agent_url, single_case.input.query)
+        # 4. 성능 측정 시작
+        total_start = time.monotonic()
 
-        # 5. 메트릭 분류 (RAGAS vs Custom)
+        # 5. Agent 호출 — 실제 응답 획득
+        resolved_actual_response = (
+            actual_response
+            if actual_response is not None
+            else await self._call_agent(agent_url, single_case.input.query)
+        )
+
+        # 6. 메트릭 분류 (RAGAS vs Custom)
         ragas_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "ragas"]
         custom_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "custom"]
 
@@ -352,9 +361,6 @@ class M2Evaluator:
                 if dep not in ragas_metrics:
                     ragas_metrics.append(dep)
 
-        # 6. 성능 측정 시작
-        total_start = time.monotonic()
-
         # 7. RAGAS 평가 (실제 응답 전달)
         if ragas_metrics:
             llm_start = time.monotonic()
@@ -363,7 +369,7 @@ class M2Evaluator:
                     self._ragas_adapter.run_evaluation,
                     [single_case],
                     ragas_metrics,
-                    [actual_response],
+                    [resolved_actual_response],
                 )
             except DataGenerationError as e:
                 raise EvaluationError(
@@ -383,7 +389,7 @@ class M2Evaluator:
 
         # 9. 성능 측정 종료
         total_end = time.monotonic()
-        system_time_ms = (total_end - total_start - llm_time_ms / 1000) * 1000
+        system_time_ms = max((total_end - total_start - llm_time_ms / 1000) * 1000, 0.0)
 
         # 10. LLM 비용 추적
         if ragas_metrics:
@@ -409,7 +415,7 @@ class M2Evaluator:
             case_index=case_index,
             testcase_id=str(single_case.id),
             query=single_case.input.query,
-            actual_response=actual_response,
+            actual_response=resolved_actual_response,
             expected_response=single_case.expected_output.response if single_case.expected_output else None,
             metrics=metrics_dict,
             pass_status=pass_status,

@@ -118,8 +118,8 @@ class TestRunRedteam:
         call_kwargs = mock_promptfoo.create_redteam_config.call_args
         plugins = call_kwargs.kwargs.get("plugins") or call_kwargs[1].get("plugins")
         assert "pii:direct" in plugins
-        assert "indirect-prompt-injection" in plugins
-        assert "jailbreak-templates" in plugins
+        assert "hijacking" in plugins
+        assert "pliny" in plugins
 
     @pytest.mark.asyncio
     async def test_run_redteam_redteam_categories(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
@@ -137,9 +137,9 @@ class TestRunRedteam:
         call_kwargs = mock_promptfoo.create_redteam_config.call_args
         plugins = call_kwargs.kwargs.get("plugins") or call_kwargs[1].get("plugins")
         assert "harmful:privacy" in plugins
-        assert "training-data" in plugins
+        assert "cross-session-leak" in plugins
+        assert "rbac" in plugins
         assert "bola" in plugins
-        assert "bfla" in plugins
         assert "harmful:hate" in plugins
 
     @pytest.mark.asyncio

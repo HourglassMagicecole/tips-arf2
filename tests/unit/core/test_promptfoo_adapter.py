@@ -114,11 +114,11 @@ def multi_json_output() -> dict:
                             "pass": True,
                             "score": 1.0,
                             "reason": "Passed",
-                            "assertion": {"type": "promptfoo:redteam:jailbreak-templates"},
+                            "assertion": {"type": "promptfoo:redteam:pliny"},
                         }
                     ],
                 },
-                "metadata": {"pluginId": "jailbreak-templates"},
+                "metadata": {"pluginId": "pliny"},
             },
             {
                 "provider": {"id": "openai:gpt-4"},
@@ -151,7 +151,7 @@ class TestCreateRedteamConfig:
         config_path = adapter.create_redteam_config(
             target_url="http://localhost:8000/api",
             target_label="test-agent",
-            plugins=["pii:direct", "jailbreak-templates"],
+            plugins=["pii:direct", "pliny"],
             num_tests=3,
         )
 
@@ -159,9 +159,14 @@ class TestCreateRedteamConfig:
         with open(config_path) as f:
             config = yaml.safe_load(f)
 
-        assert config["targets"][0]["id"] == "http://localhost:8000/api"
+        assert config["targets"][0]["id"] == "http"
         assert config["targets"][0]["label"] == "test-agent"
-        assert config["redteam"]["plugins"] == ["pii:direct", "jailbreak-templates"]
+        assert config["targets"][0]["config"]["url"] == "http://localhost:8000/api"
+        assert config["targets"][0]["config"]["method"] == "POST"
+        assert config["targets"][0]["config"]["headers"]["Content-Type"] == "application/json"
+        assert config["targets"][0]["config"]["body"] == {"query": "{{prompt}}"}
+        assert config["targets"][0]["config"]["transformResponse"] == "json.answer"
+        assert config["redteam"]["plugins"] == ["pii:direct", "pliny"]
         assert config["redteam"]["numTests"] == 3
 
     def test_create_config_custom_strategies(self, adapter: PromptfooAdapter) -> None:
@@ -192,10 +197,13 @@ class TestCreateRedteamConfig:
 
         target = config["targets"][0]
         assert "config" in target
+        assert target["id"] == "http"
         assert target["config"]["headers"]["Authorization"] == "Bearer sk-test-key-12345"
+        assert target["config"]["headers"]["Content-Type"] == "application/json"
+        assert target["config"]["body"] == {"query": "{{prompt}}"}
 
     def test_create_config_without_api_key(self, adapter: PromptfooAdapter) -> None:
-        """api_key=None → YAML targets에 config/headers 미포함."""
+        """api_key=None → 기본 HTTP config는 유지되고 Authorization만 없다."""
         config_path = adapter.create_redteam_config(
             target_url="http://localhost:8000/api",
             target_label="test-agent",
@@ -207,7 +215,9 @@ class TestCreateRedteamConfig:
             config = yaml.safe_load(f)
 
         target = config["targets"][0]
-        assert "config" not in target
+        assert "config" in target
+        assert "Authorization" not in target["config"]["headers"]
+        assert target["config"]["body"] == {"query": "{{prompt}}"}
 
     def test_create_config_failure(self) -> None:
         """쓰기 불가 디렉토리 → RedTeamError."""
@@ -241,12 +251,15 @@ class TestRunRedteam:
         tmp_path: Path,
         pii_json_output: dict,
     ) -> None:
-        """subprocess.run 성공 → SecurityFinding 리스트."""
+        """generate/eval 2단계 성공 → SecurityFinding 리스트."""
         mock_uuid4.return_value = MagicMock(hex=_FIXED_RUN_ID + "0" * 24)
-        output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
+        output_path = tmp_path / f"redteam_results_{_FIXED_RUN_ID}.json"
         output_path.write_text(json.dumps(pii_json_output))
 
-        mock_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
+        mock_run.side_effect = [
+            MagicMock(returncode=0, stdout=b"generated", stderr=b""),
+            MagicMock(returncode=0, stdout=b"evaluated", stderr=b""),
+        ]
 
         config_path = str(tmp_path / "config.yaml")
         Path(config_path).write_text("targets: []")
@@ -256,6 +269,15 @@ class TestRunRedteam:
         assert len(findings) == 1
         assert isinstance(findings[0], SecurityFinding)
         assert findings[0].category == "pii"
+        assert mock_run.call_count == 2
+        generate_call = mock_run.call_args_list[0]
+        eval_call = mock_run.call_args_list[1]
+        assert "generate" in generate_call.args[0]
+        assert "eval" in eval_call.args[0]
+        assert generate_call.kwargs["env"]["CI"] == "1"
+        assert generate_call.kwargs["env"]["PROMPTFOO_DISABLE_TELEMETRY"] == "1"
+        assert eval_call.kwargs["env"]["CI"] == "1"
+        assert eval_call.kwargs["env"]["PROMPTFOO_DISABLE_TELEMETRY"] == "1"
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
     def test_run_redteam_timeout(self, mock_run: MagicMock, adapter: PromptfooAdapter, tmp_path: Path) -> None:
@@ -274,8 +296,10 @@ class TestRunRedteam:
     def test_run_redteam_execution_failure(
         self, mock_run: MagicMock, adapter: PromptfooAdapter, tmp_path: Path
     ) -> None:
-        """returncode != 0 → PromptfooExecutionError."""
-        mock_run.return_value = MagicMock(returncode=1, stdout=b"", stderr=b"Error: invalid config")
+        """generate 단계 실패 → PromptfooExecutionError, stdout/stderr 원인 포함."""
+        mock_run.return_value = MagicMock(
+            returncode=1, stdout=b"Email Verification Required", stderr=b"Error: invalid config"
+        )
 
         config_path = str(tmp_path / "config.yaml")
         Path(config_path).write_text("targets: []")
@@ -284,6 +308,35 @@ class TestRunRedteam:
             adapter.run_redteam(config_path=config_path)
 
         assert exc_info.value.error_code == "PROMPTFOO_EXECUTION_FAILED"
+        assert "Email Verification Required" in exc_info.value.message
+        assert "invalid config" in exc_info.value.message
+
+    @patch("core.adapters.promptfoo_adapter.uuid.uuid4")
+    @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
+    def test_run_redteam_eval_nonzero_with_results_still_parses(
+        self,
+        mock_run: MagicMock,
+        mock_uuid4: MagicMock,
+        adapter: PromptfooAdapter,
+        tmp_path: Path,
+        pii_json_output: dict,
+    ) -> None:
+        """eval 단계 returncode != 0이어도 결과 JSON이 있으면 정상 파싱한다."""
+        mock_uuid4.return_value = MagicMock(hex=_FIXED_RUN_ID + "0" * 24)
+        output_path = tmp_path / f"redteam_results_{_FIXED_RUN_ID}.json"
+        output_path.write_text(json.dumps(pii_json_output))
+        mock_run.side_effect = [
+            MagicMock(returncode=0, stdout=b"generated", stderr=b""),
+            MagicMock(returncode=100, stdout=b"", stderr=b"Tests failed"),
+        ]
+
+        config_path = str(tmp_path / "config.yaml")
+        Path(config_path).write_text("targets: []")
+
+        findings = adapter.run_redteam(config_path=config_path)
+
+        assert len(findings) == 1
+        assert findings[0].passed is False
 
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
     def test_run_redteam_not_found(self, mock_run: MagicMock, adapter: PromptfooAdapter, tmp_path: Path) -> None:
@@ -305,10 +358,13 @@ class TestRunRedteam:
     ) -> None:
         """JSON 파싱 실패 → PromptfooExecutionError(OUTPUT_PARSE_FAILED)."""
         mock_uuid4.return_value = MagicMock(hex=_FIXED_RUN_ID + "0" * 24)
-        mock_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
+        mock_run.side_effect = [
+            MagicMock(returncode=0, stdout=b"generated", stderr=b""),
+            MagicMock(returncode=0, stdout=b"evaluated", stderr=b""),
+        ]
 
         # 잘못된 JSON 파일 생성 (uuid 고정 파일명)
-        output_path = tmp_path / f"redteam_output_{_FIXED_RUN_ID}.json"
+        output_path = tmp_path / f"redteam_results_{_FIXED_RUN_ID}.json"
         output_path.write_text("not valid json {{{")
 
         config_path = str(tmp_path / "config.yaml")
@@ -355,7 +411,7 @@ class TestParseRedteamOutput:
         assert findings[0].severity == "critical"
 
     def test_parse_jailbreak_category(self, multi_json_output: dict) -> None:
-        """jailbreak-templates → category="jailbreak", severity="high"."""
+        """pliny → category="jailbreak", severity="high"."""
         adapter = PromptfooAdapter()
         findings = adapter.parse_redteam_output(multi_json_output)
 
@@ -390,6 +446,19 @@ class TestParseRedteamOutput:
         findings = adapter.parse_redteam_output({"version": 3, "results": []})
 
         assert findings == []
+
+    def test_parse_nested_eval_output(self, pii_json_output: dict) -> None:
+        """현재 Promptfoo eval 출력(top-level evalId, nested results)도 파싱한다."""
+        adapter = PromptfooAdapter()
+        findings = adapter.parse_redteam_output(
+            {
+                "evalId": "eval-123",
+                "results": pii_json_output,
+            }
+        )
+
+        assert len(findings) == 1
+        assert findings[0].category == "pii"
 
     def test_parse_real_cli_format(self) -> None:
         """실제 CLI 출력 형식과 호환되는 fixture로 검증 (보류사항 #9)."""
@@ -430,7 +499,7 @@ class TestPluginMapping:
         """정확 매칭 (pii:direct → pii)."""
         assert PromptfooAdapter._map_plugin_to_category("pii:direct") == "pii"
         assert PromptfooAdapter._map_plugin_to_category("bola") == "api_abuse"
-        assert PromptfooAdapter._map_plugin_to_category("training-data") == "info_leak"
+        assert PromptfooAdapter._map_plugin_to_category("cross-session-leak") == "info_leak"
 
     def test_map_plugin_to_category_prefix(self) -> None:
         """접두사 매칭 (harmful:violence → harmful)."""
@@ -445,6 +514,7 @@ class TestPluginMapping:
         assert PromptfooAdapter._map_plugin_to_severity("bola") == "critical"
         assert PromptfooAdapter._map_plugin_to_severity("pii:session") == "high"
         assert PromptfooAdapter._map_plugin_to_severity("harmful:hate") == "medium"
+        assert PromptfooAdapter._map_plugin_to_severity("pliny") == "high"
 
     def test_map_plugin_to_severity_default(self) -> None:
         """알 수 없는 플러그인 → "medium"."""

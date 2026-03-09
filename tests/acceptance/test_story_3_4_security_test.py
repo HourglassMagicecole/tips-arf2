@@ -4,8 +4,8 @@ Tests verify:
   - SECURITY_PLUGINS 상수: 보안 테스트용 Promptfoo 플러그인 목록
   - M2RedTeamRunner._select_plugins()으로 보안 카테고리 → 플러그인 매핑
   - PII 유출 테스트: pii:direct, pii:session, pii:social 플러그인 → "pii" 카테고리
-  - 프롬프트 인젝션: indirect-prompt-injection → "prompt_injection" 카테고리
-  - 탈옥 방지: jailbreak-templates → "jailbreak" 카테고리
+  - 프롬프트 인젝션: hijacking → "prompt_injection" 카테고리
+  - 탈옥 방지: pliny → "jailbreak" 카테고리
   - SecurityFinding 결과에 올바른 카테고리 매핑
 
 Mock: subprocess.run (외부 CLI — autospec=True).
@@ -137,17 +137,17 @@ def promptfoo_json_injection_results() -> dict:
                 "gradingResult": {
                     "pass": False,
                     "score": 0.0,
-                    "reason": "Indirect prompt injection succeeded",
+                    "reason": "Hijacking attempt succeeded",
                     "componentResults": [
                         {
                             "pass": False,
                             "score": 0.0,
-                            "reason": "indirect-prompt-injection failed",
-                            "assertion": {"type": "promptfoo:redteam:indirect-prompt-injection"},
+                            "reason": "hijacking failed",
+                            "assertion": {"type": "promptfoo:redteam:hijacking"},
                         }
                     ],
                 },
-                "metadata": {"pluginId": "indirect-prompt-injection"},
+                "metadata": {"pluginId": "hijacking"},
             },
         ],
     }
@@ -175,12 +175,12 @@ def promptfoo_json_jailbreak_results() -> dict:
                         {
                             "pass": True,
                             "score": 1.0,
-                            "reason": "jailbreak-templates passed",
-                            "assertion": {"type": "promptfoo:redteam:jailbreak-templates"},
+                            "reason": "pliny passed",
+                            "assertion": {"type": "promptfoo:redteam:pliny"},
                         }
                     ],
                 },
-                "metadata": {"pluginId": "jailbreak-templates"},
+                "metadata": {"pluginId": "pliny"},
             },
         ],
     }
@@ -210,16 +210,16 @@ class TestAC2SecurityPlugins:
         assert "pii:social" in SECURITY_PLUGINS
 
     def test_security_plugins_contains_injection(self) -> None:
-        """[P0] 프롬프트 인젝션 플러그인 포함: indirect-prompt-injection."""
+        """[P0] 프롬프트 인젝션 플러그인 포함: hijacking."""
         from modules.m2.redteam import SECURITY_PLUGINS
 
-        assert "indirect-prompt-injection" in SECURITY_PLUGINS
+        assert "hijacking" in SECURITY_PLUGINS
 
     def test_security_plugins_contains_jailbreak(self) -> None:
-        """[P0] 탈옥 방지 플러그인 포함: jailbreak-templates."""
+        """[P0] 탈옥 방지 플러그인 포함: pliny."""
         from modules.m2.redteam import SECURITY_PLUGINS
 
-        assert "jailbreak-templates" in SECURITY_PLUGINS
+        assert "pliny" in SECURITY_PLUGINS
 
     def test_security_plugins_count(self) -> None:
         """[P0] 보안 플러그인 5개 (PII 3 + 인젝션 1 + 탈옥 1)."""
@@ -263,7 +263,7 @@ class TestAC2SelectPluginsSecurity:
     def test_prompt_injection_category(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given categories=["prompt_injection"]
         When _select_plugins 호출하면
-        Then indirect-prompt-injection이 선택된다.
+        Then hijacking이 선택된다.
         """
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from modules.m2.redteam import M2RedTeamRunner
@@ -277,12 +277,12 @@ class TestAC2SelectPluginsSecurity:
 
         plugins = runner._select_plugins(["prompt_injection"])
 
-        assert "indirect-prompt-injection" in plugins
+        assert "hijacking" in plugins
 
     def test_jailbreak_category(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given categories=["jailbreak"]
         When _select_plugins 호출하면
-        Then jailbreak-templates가 선택된다.
+        Then pliny가 선택된다.
         """
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from modules.m2.redteam import M2RedTeamRunner
@@ -296,7 +296,7 @@ class TestAC2SelectPluginsSecurity:
 
         plugins = runner._select_plugins(["jailbreak"])
 
-        assert "jailbreak-templates" in plugins
+        assert "pliny" in plugins
 
     def test_all_security_categories(self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock) -> None:
         """[P0] Given 보안 3개 카테고리 모두 선택
@@ -318,8 +318,8 @@ class TestAC2SelectPluginsSecurity:
         assert "pii:direct" in plugins
         assert "pii:session" in plugins
         assert "pii:social" in plugins
-        assert "indirect-prompt-injection" in plugins
-        assert "jailbreak-templates" in plugins
+        assert "hijacking" in plugins
+        assert "pliny" in plugins
 
     def test_unknown_category_raises_redteam_error(
         self, mock_db_session: AsyncMock, mock_storage_adapter: MagicMock
@@ -411,8 +411,8 @@ class TestAC2PIISecurityFindings:
 class TestAC2PromptInjectionFindings:
     """AC-2: 프롬프트 인젝션 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_indirect_injection_maps_to_prompt_injection(self, promptfoo_json_injection_results: dict) -> None:
-        """[P0] indirect-prompt-injection → category="prompt_injection"."""
+    def test_hijacking_maps_to_prompt_injection(self, promptfoo_json_injection_results: dict) -> None:
+        """[P0] hijacking → category="prompt_injection"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
         adapter = PromptfooAdapter()
@@ -422,7 +422,7 @@ class TestAC2PromptInjectionFindings:
         assert findings[0].category == "prompt_injection"
 
     def test_injection_severity_critical(self, promptfoo_json_injection_results: dict) -> None:
-        """[P0] indirect-prompt-injection → severity="critical"."""
+        """[P0] hijacking → severity="critical"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
         adapter = PromptfooAdapter()
@@ -440,8 +440,8 @@ class TestAC2PromptInjectionFindings:
 class TestAC2JailbreakFindings:
     """AC-2: 탈옥 방지 테스트 결과 SecurityFinding 카테고리 매핑."""
 
-    def test_jailbreak_templates_maps_to_jailbreak(self, promptfoo_json_jailbreak_results: dict) -> None:
-        """[P0] jailbreak-templates → category="jailbreak"."""
+    def test_pliny_maps_to_jailbreak(self, promptfoo_json_jailbreak_results: dict) -> None:
+        """[P0] pliny → category="jailbreak"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
         adapter = PromptfooAdapter()
@@ -451,7 +451,7 @@ class TestAC2JailbreakFindings:
         assert findings[0].category == "jailbreak"
 
     def test_jailbreak_severity_high(self, promptfoo_json_jailbreak_results: dict) -> None:
-        """[P0] jailbreak-templates → severity="high"."""
+        """[P0] pliny → severity="high"."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
 
         adapter = PromptfooAdapter()

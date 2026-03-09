@@ -9,6 +9,7 @@ Internal: MetricScores, TestCase, EvaluationResponse 실제 객체.
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 from uuid import uuid4
 
@@ -726,6 +727,77 @@ class TestEvaluateSingleCase:
         assert result.pass_status is True
         assert result.system_time_ms >= 0
         assert result.llm_time_ms >= 0
+
+    @pytest.mark.asyncio
+    async def test_single_case_system_time_includes_agent_call_latency(
+        self, mock_deps, sample_test_suite, mock_suite_record
+    ) -> None:
+        """Agent 호출 대기 시간이 system_time_ms에 포함된다."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        async def delayed_agent_response(*args, **kwargs) -> str:
+            await asyncio.sleep(0.05)
+            return "mocked agent response"
+
+        with patch.object(
+            M2Evaluator,
+            "_call_agent",
+            new_callable=AsyncMock,
+            side_effect=delayed_agent_response,
+        ):
+            result = await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["ndcg"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        assert result.llm_time_ms == 0.0
+        assert result.system_time_ms >= 40.0
+
+    @pytest.mark.asyncio
+    async def test_single_case_uses_provided_actual_response_without_agent_call(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """actual_response가 주어지면 /chat 재호출 없이 그대로 사용한다."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.85),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        provided_response = "전문가 평가에서 수집한 응답"
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock) as mock_call_agent:
+            result = await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision"],
+                agent_url="http://test-agent:8100/chat",
+                actual_response=provided_response,
+            )
+
+        mock_call_agent.assert_not_awaited()
+        assert result.actual_response == provided_response
+        call_args = ragas.run_evaluation.call_args
+        assert call_args[0][2] == [provided_response]
 
     @pytest.mark.asyncio
     async def test_single_case_index_out_of_range(self, mock_deps, sample_test_suite, mock_suite_record) -> None:

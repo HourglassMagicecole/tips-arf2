@@ -667,7 +667,7 @@ class TestRedTeamPromptfooIntegration:
         assert "pii:direct" in plugins
         assert "pii:session" in plugins
         assert "pii:social" in plugins
-        assert "jailbreak-templates" in plugins
+        assert "pliny" in plugins
 
     def test_summarize_by_category_empty(self):
         """빈 findings 시 빈 summary 반환."""

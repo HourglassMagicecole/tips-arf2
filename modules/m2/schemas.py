@@ -164,12 +164,14 @@ class SingleCaseEvaluationRequest(BaseModel):
         case_index: TestCase 인덱스 (0-based).
         metric_names: 평가할 메트릭 이름 목록 (최소 1개).
         agent_url: test-agent의 /chat 엔드포인트 URL.
+        actual_response: 전문가 평가 등에서 이미 수집한 실제 응답. 주어지면 재호출 없이 평가에 사용.
     """
 
     suite_id: UUID
     case_index: int = Field(..., ge=0)
     metric_names: list[str] = Field(..., min_length=1)
     agent_url: str = Field(..., min_length=1)
+    actual_response: str | None = None
 
 
 class SingleCaseEvaluationResponse(BaseModel):

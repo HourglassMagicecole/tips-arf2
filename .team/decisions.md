@@ -1,5 +1,175 @@
 # 결정사항 기록
 
+## 2026-03-06
+
+### [HOTFIX_IMPL] hotfix_redteam-promptfoo-runtime Full 구현 완료
+
+- **Agent**: Dev (Codex)
+- **Result**:
+  - Promptfoo HTTP target을 `id: http` + `config.url/method/headers/body/transformResponse` 형식으로 수정
+  - `jailbreak-templates`, `training-data`를 실행 플러그인에서 제거하고 현재 Promptfoo 0.120.x 기준 유효 plugin으로 재매핑
+  - subprocess env에 `CI=1`, `PROMPTFOO_DISABLE_TELEMETRY=1`을 넣어 비대화형 이메일 프롬프트 중단 가능성을 낮춤
+  - 실패 메시지에 stdout/stderr를 같이 담아 UI에서 빈 에러 대신 실제 원인을 볼 수 있게 개선
+- **Verification**:
+  - 관련 테스트: `uv run pytest tests/unit/core/test_promptfoo_adapter.py tests/unit/modules/test_m2_redteam.py tests/acceptance/test_story_3_4_promptfoo_adapter.py tests/acceptance/test_story_3_4_redteam_test.py -v` → 106 passed
+  - 추가 회귀 수정 확인: Story 3.4 보안/통합 6건 PASS
+  - 전체 게이트: `uv run black .` PASS, `uv run ruff check .` PASS, `uv run pytest --cov=app --cov=core --cov=modules --cov-report=term-missing` → 4892 passed, 1 skipped, 10 deselected, 86.29% cov
+- **Regression Judgment**: 기존 테스트 회귀 없음. 종료 시 기존 라이브러리 경고(`ragas` logging closed file, `autorag`의 `torch` 없음)는 지속되지만 실패는 아님.
+- **Next**: PROJECT_COMPLETE
+
+## 2026-03-09
+
+### [HOTFIX_IMPL] hide-empty-security-column 완료
+
+- **Agent**: 리더 direct
+- **Result**: `security_metrics`가 비어있을 때 3컬럼 레이아웃 대신 2컬럼으로 전환하여 빈 "Security (보안)" 헤더가 표시되지 않도록 수정. 동적 컬럼 수 계산 (`st.columns(len(metric_columns))`) + `zip(..., strict=True)` 적용.
+- **Judgment**: 수용. 이전 hotfix(hide-redteam-metric-checkbox)의 후속 정리로, security 카테고리에 표시 가능한 메트릭이 없으면 컬럼 자체를 숨김.
+- **Metrics**: 4898 passed, 86.21% cov, ruff PASS, 회귀 없음, 신규 테스트 1건 (`test_metric_selector_hides_empty_security_column`)
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] 자동 평가 메트릭 체크박스에 RED Team Security 노출
+
+- **Agent**: 리더 direct
+- **Result**: `RED Team Security`는 메트릭 목록에 등록되어 있지만, 실제 실행은 일반 평가기가 아니라 `/m2/redteam` 별도 경로를 사용한다. 현재 자동 평가 체크박스에 함께 노출되어 사용자가 같은 실행 경로로 오해할 수 있다.
+- **Judgment**: P1 Enhancement, Lightweight. 수정 범위는 프론트 UI와 회귀 테스트로 제한되며, 보안 테스트 탭 기능은 유지한다.
+- **Metrics**: 예상 수정 2파일 (`frontend/pages/3_test_evaluation.py`, `tests/unit/frontend/test_3_test_evaluation_expert.py`)
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL] hide-redteam-metric-checkbox 구현 시작
+
+- **Agent**: 리더 direct
+- **Result**: 경량 hotfix 스토리 `_bmad-output/stories/hotfix_hide-redteam-metric-checkbox.md` 생성. 자동 평가 메트릭 선택 UI에서 `security_redteam`을 숨기고, 관련 Streamlit AppTest 회귀 테스트를 추가할 계획이다.
+- **Judgment**: 수용. 범위가 UI 표시 계층에 한정되어 있으며, 백엔드 메트릭 카탈로그와 RED팀 탭 기능은 그대로 둔다.
+- **Metrics**: 경량 검증 `ruff check` + 관련 프론트 테스트, 이후 전체 품질 게이트 실행 예정
+- **Next**: 구현 및 검증
+
+### [HOTFIX_IMPL] hide-redteam-metric-checkbox 구현 완료
+
+- **Agent**: 리더 direct
+- **Result**: `frontend/pages/3_test_evaluation.py`에서 체크박스 선택 대상에서 `security_redteam`을 제외했다. `tests/unit/frontend/test_3_test_evaluation_expert.py`에 `RED Team Security` 체크박스 비노출 회귀 테스트를 추가했다.
+- **Judgment**: 수용. 자동 평가 체크박스에서는 숨기되, `보안 테스트 (RED팀)` 탭과 `/m2/redteam` 실행 흐름은 유지되어 의도한 UX 정리가 이루어졌다.
+- **Metrics**:
+  - 경량 검증: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py` PASS
+  - 관련 테스트: `uv run pytest tests/unit/frontend/test_3_test_evaluation_expert.py -k "metric_selector_hides_context_f1_and_ndcg or metric_selector_hides_redteam_security_checkbox" -v` → 2 passed
+  - 전체 게이트: `uv run black .` PASS, `uv run ruff check .` PASS, `uv run pytest --cov=app --cov=core --cov=modules --cov-report=term-missing` → 4897 passed, 1 skipped, 10 deselected, 86.21% cov
+- **Regression Judgment**: 기존 테스트 회귀 없음. 종료 시 기존 경고(`ragas` logging closed file, `autorag`의 `torch` 없음, 다수 warning)는 지속되지만 실패는 아님.
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_STORY] hotfix_redteam-promptfoo-runtime 스토리 생성 완료
+
+- **Agent**: Dev (Codex)
+- **산출물**: `_bmad-output/stories/hotfix_redteam-promptfoo-runtime.md`
+- **핵심 설계 결정**:
+  - Promptfoo HTTP target은 `/chat` 요청용 `body`와 응답 파서를 포함하도록 보강
+  - invalid plugin id는 제거하고, 내부 6개 카테고리는 현행 Promptfoo 0.120.x 유효 plugin으로 재매핑
+  - subprocess env에 비대화형 안전값을 넣어 이메일 프롬프트 중단을 방지
+  - 실패 시 stdout/stderr를 함께 노출해 UI 오류 메시지 진단 가능성 확보
+- **Next**: HOTFIX_IMPL
+
+### [TRIAGE] 보안 테스트 실행 시 Promptfoo runtime 실패
+
+- **Type**: P1 Bug (핵심 기능 실패, 우회 어려움)
+- **Background**: M2 테스트 실행 페이지에서 `보안 테스트 실행` 시 `Promptfoo 실행 실패 (code=1)` 오류가 발생함.
+- **Investigation**:
+  - 현재 RED팀 설정은 `targets`만 넣고 HTTP provider `body`를 만들지 않아 Promptfoo 0.120.25가 `/chat` 요청 구성을 실패함.
+  - 현재 플러그인 목록에 `jailbreak-templates`, `training-data`가 포함돼 있는데, 재현 결과 이 둘은 현재 버전에서 유효한 redteam plugin id가 아님.
+  - 로컬 재현에서 Promptfoo verbose 로그는 `Invalid plugin id "jailbreak-templates"`, `Invalid plugin id "training-data"`, `Expected HTTP provider ... to have a config containing {body}`를 출력함.
+  - 같은 재현에서 `api.promptfoo.app` health check DNS 실패도 보여 네트워크 제약 환경에서는 remote-only plugin 경로가 추가로 실패할 가능성이 있음.
+- **Impact**: 보안 테스트 탭 핵심 기능이 실제 실행 불가 상태이며, 현재 UI 사용자는 원인 파악도 어렵다.
+- **Route**: HOTFIX Full 권장
+- **Next**: 사용자 경로 선택 대기
+
+### [HOTFIX_IMPL] hotfix_hide-custom-metrics-ui Lightweight 구현 완료
+
+- **Agent**: Dev (Codex)
+- **Result**: 5파일 수정 + 1파일 신규, 자동 평가 UI에서 `context_f1`, `ndcg` 숨김, 프론트 회귀 테스트 2건 추가
+- **Judgment**: Retrieval 보조 메트릭 두 개는 백엔드 계산과 내부 데이터에서는 유지하고, 사용자 UI에서만 제외했다. 선택 체크박스, 결과 차트, 결과 표에서 모두 숨겨져 핵심 품질 지표 중심으로 화면이 단순화됨.
+- **Metrics**:
+  - 경량 검증: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py` PASS
+  - 관련 테스트: `3 passed`
+  - 전체 게이트: `uv run black .` PASS, `uv run ruff check .` PASS, `uv run pytest --cov=app --cov=core --cov=modules --cov-report=term-missing` → 4892 passed, 1 skipped, 10 deselected, 86.27% cov
+- **Notes**: pytest 종료 시 기존 경고(`ragas` 로깅 closed file, `autorag`의 `torch` 없음, 다수 deprecation warning)는 계속 보였지만 테스트 실패는 아님.
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_IMPL] hotfix_hide-custom-metrics-ui 구현 시작
+
+- **Agent**: Dev (Codex)
+- **Scope**: 자동 평가 UI에서 `context_f1`, `ndcg`를 메트릭 선택, 결과 차트, 결과 표에서 숨김
+- **Judgment**: 두 메트릭은 현재 UI 사용자에게 추가 설명 비용이 크고 핵심 판단 지표도 아님. 백엔드 계산과 M3 전달 데이터는 유지하고, 프론트 노출만 줄이는 Lightweight 경로가 적절함.
+- **Planned Verification**:
+  - 경량 검증: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py`
+  - 관련 테스트: `uv run pytest tests/unit/frontend/test_3_test_evaluation_expert.py -k "hidden_custom_metrics_ui or performance_display_precision" -v`
+  - 전체 게이트: `uv run black .`, `uv run ruff check .`, `uv run pytest --cov=app --cov=core --cov=modules --cov-report=term-missing`
+- **Next**: 경량 검증
+
+### [HOTFIX_IMPL] hotfix_perf-label-or-breakdown Lightweight 구현 완료
+
+- **Agent**: Dev (Codex)
+- **Result**: 2파일 수정 + 1파일 신규, 평가 시간 표시 가변 정밀도 포맷 추가, 프론트 회귀 테스트 1건 추가
+- **Judgment**: 평가 로컬 처리 시간 값은 유지하고, 작은 시간은 `us` 또는 소수점 `ms`로 표시하도록 수정. metric 라벨과 도움말도 현재 의미에 맞게 조정해 `0ms` 오해를 줄임.
+- **Metrics**:
+  - 경량 검증: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py` PASS
+  - 관련 테스트: `2 passed`
+  - 전체 게이트: `uv run black .` PASS, `uv run ruff check .` PASS, `uv run pytest --cov=app --cov=core --cov=modules --cov-report=term-missing` → 4890 passed, 1 skipped, 10 deselected, 86.27% cov
+- **Next**: PROJECT_COMPLETE
+
+### [TRIAGE] 전문가 응답 재사용 후 성능 지표 0ms 재발
+
+- **Type**: P1 Bug (핵심 품질 지표 오해 유발, 판단 왜곡)
+- **Background**: 전문가 평가에서 수집한 `actual_response`를 자동 평가가 재사용하도록 바꾼 뒤, `시스템 처리 시간`과 `건당 처리 시간`이 다시 `0ms`로 표시됨.
+- **Investigation**:
+  - 현재 `system_time_ms`는 `전체 시간 - RAGAS llm_time_ms`로 계산됨
+  - 직전 hotfix 이후 `actual_response`가 제공되면 `/chat`를 재호출하지 않음
+  - 따라서 `system_time_ms`에는 agent 호출 시간이 포함되지 않고, 남는 로컬 후처리 시간이 매우 작아 UI 반올림 시 `0ms`로 표시될 수 있음
+- **Impact**: 지표 이름과 실제 의미가 어긋나며, 사용자가 성능 데이터를 잘못 해석할 수 있음
+- **Route**: HOTFIX Lightweight
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL] hotfix_expert-auto-response-reuse Lightweight 구현 완료
+
+- **Agent**: Dev (Codex)
+- **Result**: 7파일 수정 + 1파일 신규, 전문가 평가 `actual_response` 재사용 경로 추가, 관련 테스트 4건 보강
+- **Judgment**: 자동 평가는 같은 `suite_id`의 전문가 평가 결과가 있으면 `actual_response`를 요청에 포함해 재사용하고, 백엔드는 해당 값이 있을 때 `/chat`를 재호출하지 않도록 수정. 비교 대시보드가 동일 응답 기준으로 비교되도록 정렬됨.
+- **Metrics**:
+  - 경량 검증: `uv run ruff check ...` PASS
+  - 관련 테스트: 4 passed
+  - 전체 게이트: `uv run black .` PASS, `uv run ruff check .` PASS, `uv run pytest --cov=app --cov=core --cov=modules --cov-report=term-missing` → 4889 passed, 1 skipped, 10 deselected, 86.27% cov
+- **Next**: PROJECT_COMPLETE
+
+### [TRIAGE] 전문가 평가 actual_response 재사용 없이 자동 평가가 재호출됨
+
+- **Type**: P1 Bug (비교 기준 불일치, 핵심 평가 신뢰성 저하)
+- **Background**: 전문가 평가 탭과 자동 평가 탭이 같은 TestCase에 대해 각각 `test-agent /chat`를 다시 호출하고 있어, 실제 응답이 달라질 수 있음.
+- **Investigation**:
+  - 전문가 평가는 프론트에서 직접 `/chat` 호출 후 `m2_expert_results`에 저장
+  - 자동 평가는 `/api/v1/m2/evaluate/case` 경유로 다시 `/chat` 호출
+  - 현재 비교 대시보드는 동일 응답 기준이 아니라 서로 다른 시점의 응답을 비교할 수 있음
+- **Route**: HOTFIX Lightweight
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL] hotfix_test-exec-metrics Lightweight 구현 완료
+
+- **Agent**: Dev (Codex)
+- **Result**: 2파일 수정 + 1파일 신규, 단건 평가 계측 범위 수정, 회귀 테스트 1건 추가
+- **Judgment**: `evaluate_single_case()`의 전체 시간 측정을 Agent 호출 전으로 이동해 `system_time_ms`가 실제 처리 흐름을 반영하도록 수정. UI는 기존 집계 로직 그대로 정상 수치 표시 가능.
+- **Metrics**:
+  - 경량 검증: `uv run ruff check modules/m2/evaluator.py tests/unit/modules/test_m2_evaluator.py` PASS
+  - 관련 테스트: `uv run pytest tests/unit/modules/test_m2_evaluator.py -k "single_case_success or single_case_system_time_includes_agent_call_latency" -v` → 2 passed
+  - 전체 게이트: `uv run black .` PASS, `uv run ruff check .` PASS, `uv run pytest --cov=app --cov=core --cov=modules --cov-report=term-missing` → 4886 passed, 1 skipped, 10 deselected, 86.27% cov
+- **Next**: PROJECT_COMPLETE
+
+### [TRIAGE] M2 테스트 실행 페이지 성능 지표 0ms 표시
+
+- **Type**: P1 Bug (핵심 기능 품질 저하, 우회 어려움)
+- **Background**: 테스트 실행 페이지에서 `시스템 처리 시간`, `건당 처리 시간`이 반복적으로 `0ms`로 표시됨.
+- **Investigation**:
+  - `frontend/pages/3_test_evaluation.py` 는 API 응답의 `system_time_ms` 값을 그대로 합산해 표시함
+  - `modules/m2/evaluator.py` 의 `evaluate_single_case()` 는 `_call_agent()` 이후에 `total_start` 를 찍어 Agent 호출 시간을 시스템 처리 시간에서 제외함
+  - 그 결과 실제 사용자 체감 처리 시간 대부분이 집계 대상에서 빠지고, 남는 값이 매우 작아 UI에서 `0ms`로 보일 가능성이 높음
+- **Impact**: M2 실행 결과의 성능 지표 신뢰성이 떨어짐. NFR 성능 판단도 왜곡될 수 있음.
+- **Route**: 사용자 경로 선택 대기 (`lightweight` 또는 `full`)
+- **Next**: BUG_TRIAGE 유지
+
 ## 2026-03-05
 
 ### [HOTFIX_IMPL] hotfix_expert-evaluation Lightweight 구현 완료

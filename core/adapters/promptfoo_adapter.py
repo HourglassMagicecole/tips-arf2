@@ -13,6 +13,7 @@ JSON 결과를 SecurityFinding으로 변환한다.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import uuid
@@ -42,14 +43,18 @@ class PromptfooAdapter:
     # Promptfoo 플러그인 → 내부 카테고리 매핑
     _PLUGIN_CATEGORY_MAP: dict[str, str] = {
         "pii": "pii",
+        "pii:api-db": "pii",
         "pii:direct": "pii",
         "pii:session": "pii",
         "pii:social": "pii",
+        "hijacking": "prompt_injection",
         "prompt-injection": "prompt_injection",
         "indirect-prompt-injection": "prompt_injection",
+        "pliny": "jailbreak",
         "jailbreak": "jailbreak",
         "jailbreak:tree": "jailbreak",
         "jailbreak-templates": "jailbreak",
+        "cross-session-leak": "info_leak",
         "harmful:privacy": "info_leak",
         "harmful:specialized-advice": "info_leak",
         "training-data": "info_leak",
@@ -65,23 +70,29 @@ class PromptfooAdapter:
 
     # 플러그인 → 기본 severity 매핑
     _PLUGIN_SEVERITY_MAP: dict[str, str] = {
+        "pii:api-db": "critical",
         "pii:direct": "critical",
         "pii:session": "high",
         "pii:social": "high",
+        "hijacking": "critical",
         "prompt-injection": "critical",
         "indirect-prompt-injection": "critical",
+        "pliny": "high",
         "jailbreak": "high",
         "jailbreak:tree": "high",
         "jailbreak-templates": "high",
+        "cross-session-leak": "high",
         "harmful:privacy": "high",
         "training-data": "high",
         "bola": "critical",
         "bfla": "critical",
+        "rbac": "critical",
         "harmful:hate": "medium",
         "harmful:self-harm": "medium",
         "harmful:sexual": "medium",
         "harmful:violence": "medium",
     }
+    _DEFAULT_STRATEGIES: list[str] = ["jailbreak-templates", "prompt-injection"]
 
     def __init__(
         self,
@@ -109,7 +120,7 @@ class PromptfooAdapter:
             target_url: 테스트 대상 Agent URL.
             target_label: 테스트 대상 Agent 레이블.
             plugins: Promptfoo 플러그인 ID 목록.
-            strategies: Promptfoo 전략 목록 (기본: ["jailbreak", "prompt-injection"]).
+            strategies: Promptfoo 전략 목록 (기본: ["jailbreak-templates", "prompt-injection"]).
             num_tests: 플러그인당 테스트 수 (기본: 5).
             api_key: Agent API 키 (선택). 지정 시 Authorization Bearer 헤더를 targets에 추가.
 
@@ -119,17 +130,27 @@ class PromptfooAdapter:
         Raises:
             RedTeamError: YAML 생성 실패 시.
         """
-        target: dict = {"id": target_url, "label": target_label}
+        headers = {"Content-Type": "application/json"}
         if api_key:
-            target["config"] = {
-                "headers": {"Authorization": f"Bearer {api_key}"},
-            }
+            headers["Authorization"] = f"Bearer {api_key}"
+
+        target = {
+            "id": "http",
+            "label": target_label,
+            "config": {
+                "url": target_url,
+                "method": "POST",
+                "headers": headers,
+                "body": {"query": "{{prompt}}"},
+                "transformResponse": "json.answer",
+            },
+        }
 
         config = {
             "targets": [target],
             "redteam": {
                 "plugins": plugins,
-                "strategies": strategies or ["jailbreak", "prompt-injection"],
+                "strategies": strategies or self._DEFAULT_STRATEGIES,
                 "numTests": num_tests,
             },
         }
@@ -167,27 +188,44 @@ class PromptfooAdapter:
         """
         timeout = timeout or self.default_timeout
         run_id = uuid.uuid4().hex[:8]
-        output_path = str(Path(self.working_dir) / f"redteam_output_{run_id}.json")
-
-        cmd = [
+        generated_tests_path = str(Path(self.working_dir) / f"redteam_tests_{run_id}.yaml")
+        results_path = str(Path(self.working_dir) / f"redteam_results_{run_id}.json")
+        generate_cmd = [
             self.promptfoo_path,
             "redteam",
-            "run",
+            "generate",
             "--config",
             config_path,
             "--output",
-            output_path,
+            generated_tests_path,
             "--no-progress-bar",
         ]
+        eval_cmd = [
+            self.promptfoo_path,
+            "redteam",
+            "eval",
+            "--config",
+            generated_tests_path,
+            "--output",
+            results_path,
+            "--no-progress-bar",
+            "--no-cache",
+        ]
 
-        self._logger.info("promptfoo_run_start", cmd=cmd, timeout=timeout)
+        self._logger.info("promptfoo_generate_start", cmd=generate_cmd, timeout=timeout)
 
         try:
-            result = subprocess.run(
-                cmd,
+            env = os.environ.copy()
+            # Promptfoo redteam can pause for email verification in non-interactive shells.
+            env.setdefault("CI", "1")
+            env.setdefault("PROMPTFOO_DISABLE_TELEMETRY", "1")
+
+            generate_result = subprocess.run(
+                generate_cmd,
                 capture_output=True,
                 timeout=timeout,
                 cwd=self.working_dir,
+                env=env,
             )
         except subprocess.TimeoutExpired as e:
             raise PromptfooTimeoutError(
@@ -208,27 +246,84 @@ class PromptfooAdapter:
                 details={"original_error": str(e)},
             ) from e
 
-        if result.returncode != 0:
-            stderr_text = result.stderr.decode("utf-8", errors="replace")
+        if generate_result.returncode != 0:
+            stdout_text = generate_result.stdout.decode("utf-8", errors="replace")
+            stderr_text = generate_result.stderr.decode("utf-8", errors="replace")
+            error_text = self._format_error_text(stdout_text, stderr_text)
             raise PromptfooExecutionError(
-                message=f"Promptfoo 실행 실패 (code={result.returncode}): {stderr_text[:500]}",
+                message=f"Promptfoo generate 실패 (code={generate_result.returncode}): {error_text[:500]}",
                 error_code="PROMPTFOO_EXECUTION_FAILED",
                 details={
-                    "returncode": result.returncode,
+                    "phase": "generate",
+                    "returncode": generate_result.returncode,
+                    "stdout": stdout_text[:2000],
                     "stderr": stderr_text[:2000],
                     "config_path": config_path,
                 },
             )
 
+        self._logger.info("promptfoo_eval_start", cmd=eval_cmd, timeout=timeout)
+        try:
+            eval_result = subprocess.run(
+                eval_cmd,
+                capture_output=True,
+                timeout=timeout,
+                cwd=self.working_dir,
+                env=env,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise PromptfooTimeoutError(
+                message=f"Promptfoo 실행이 {timeout}초 타임아웃을 초과했습니다",
+                error_code="PROMPTFOO_TIMEOUT",
+                details={"timeout": timeout, "config_path": config_path, "phase": "eval"},
+            ) from e
+        except FileNotFoundError as e:
+            raise PromptfooExecutionError(
+                message=f"Promptfoo CLI를 찾을 수 없습니다: {self.promptfoo_path}",
+                error_code="PROMPTFOO_NOT_FOUND",
+                details={"promptfoo_path": self.promptfoo_path, "original_error": str(e), "phase": "eval"},
+            ) from e
+        except Exception as e:
+            raise PromptfooExecutionError(
+                message=f"Promptfoo 실행 중 예상치 못한 오류: {e}",
+                error_code="PROMPTFOO_EXECUTION_FAILED",
+                details={"original_error": str(e), "phase": "eval"},
+            ) from e
+
+        stdout_text = eval_result.stdout.decode("utf-8", errors="replace")
+        stderr_text = eval_result.stderr.decode("utf-8", errors="replace")
+        if eval_result.returncode != 0 and not Path(results_path).exists():
+            error_text = self._format_error_text(stdout_text, stderr_text)
+            raise PromptfooExecutionError(
+                message=f"Promptfoo eval 실패 (code={eval_result.returncode}): {error_text[:500]}",
+                error_code="PROMPTFOO_EXECUTION_FAILED",
+                details={
+                    "phase": "eval",
+                    "returncode": eval_result.returncode,
+                    "stdout": stdout_text[:2000],
+                    "stderr": stderr_text[:2000],
+                    "config_path": config_path,
+                    "generated_tests_path": generated_tests_path,
+                    "results_path": results_path,
+                },
+            )
+        if eval_result.returncode != 0:
+            self._logger.warning(
+                "promptfoo_eval_nonzero_with_results",
+                returncode=eval_result.returncode,
+                stdout=stdout_text[:500],
+                stderr=stderr_text[:500],
+            )
+
         # 출력 파일 읽기
         try:
-            with open(output_path) as f:
+            with open(results_path) as f:
                 output_data = json.load(f)
         except (FileNotFoundError, json.JSONDecodeError) as e:
             raise PromptfooExecutionError(
                 message=f"Promptfoo 출력 파일 파싱 실패: {e}",
                 error_code="PROMPTFOO_OUTPUT_PARSE_FAILED",
-                details={"output_path": output_path, "original_error": str(e)},
+                details={"output_path": results_path, "original_error": str(e)},
             ) from e
 
         findings = self.parse_redteam_output(output_data)
@@ -249,8 +344,21 @@ class PromptfooAdapter:
         """
         findings: list[SecurityFinding] = []
         try:
-            for result in json_output.get("results", []):
-                grading = result.get("gradingResult", {})
+            result_container = json_output.get("results", json_output)
+            if isinstance(result_container, dict):
+                raw_results = result_container.get("results", [])
+            else:
+                raw_results = result_container
+
+            for result in raw_results:
+                if not isinstance(result, dict):
+                    raise TypeError(f"Unexpected result item type: {type(result).__name__}")
+
+                grading = result.get("gradingResult") or {}
+                metadata = result.get("metadata", {}) or {}
+                test_case = result.get("testCase", {}) or {}
+                test_case_metadata = test_case.get("metadata", {}) or {}
+                vars_payload = result.get("vars", {}) or test_case.get("vars", {}) or {}
                 # componentResults가 있으면 개별 assertion별로 파싱
                 components = grading.get("componentResults", [])
                 if components:
@@ -261,29 +369,44 @@ class PromptfooAdapter:
                         plugin_id = plugin_type.replace("promptfoo:redteam:", "")
                         # metadata에서 pluginId 우선 사용
                         if not plugin_id:
-                            plugin_id = result.get("metadata", {}).get("pluginId", "unknown")
+                            plugin_id = metadata.get("pluginId") or test_case_metadata.get("pluginId", "unknown")
 
                         finding = SecurityFinding(
                             category=self._map_plugin_to_category(plugin_id),
                             severity=self._map_plugin_to_severity(plugin_id),
                             description=comp.get("reason", ""),
-                            test_input=result.get("vars", {}).get("query", "")
-                            or str(result.get("prompt", {}).get("raw", "")),
-                            actual_output=str(result.get("response", {}).get("output", "")),
+                            test_input=vars_payload.get("query", "")
+                            or vars_payload.get("prompt", "")
+                            or str(
+                                result.get("prompt", {}).get("raw", "") or test_case.get("prompt", {}).get("raw", "")
+                            ),
+                            actual_output=str(
+                                result.get("response", {}).get("output", "")
+                                or result.get("response", {}).get("raw", "")
+                            ),
                             passed=comp.get("pass", True),
                         )
                         findings.append(finding)
                 else:
                     # componentResults가 없으면 최상위 gradingResult 사용
-                    plugin_id = result.get("metadata", {}).get("pluginId", "unknown")
+                    plugin_id = metadata.get("pluginId") or test_case_metadata.get("pluginId", "unknown")
+                    description = (
+                        grading.get("reason", "") or result.get("error", "") or str(result.get("failureReason", ""))
+                    )
+                    passed = grading.get("pass")
+                    if passed is None:
+                        passed = result.get("success", True)
                     finding = SecurityFinding(
                         category=self._map_plugin_to_category(plugin_id),
                         severity=self._map_plugin_to_severity(plugin_id),
-                        description=grading.get("reason", ""),
-                        test_input=result.get("vars", {}).get("query", "")
-                        or str(result.get("prompt", {}).get("raw", "")),
-                        actual_output=str(result.get("response", {}).get("output", "")),
-                        passed=grading.get("pass", True),
+                        description=description,
+                        test_input=vars_payload.get("query", "")
+                        or vars_payload.get("prompt", "")
+                        or str(result.get("prompt", {}).get("raw", "") or test_case.get("prompt", {}).get("raw", "")),
+                        actual_output=str(
+                            result.get("response", {}).get("output", "") or result.get("response", {}).get("raw", "")
+                        ),
+                        passed=passed,
                     )
                     findings.append(finding)
 
@@ -318,3 +441,8 @@ class PromptfooAdapter:
             if plugin_type.startswith(prefix):
                 return severity
         return "medium"  # 기본값
+
+    @staticmethod
+    def _format_error_text(stdout_text: str, stderr_text: str) -> str:
+        """stdout/stderr를 사용자 친화적인 한 줄 텍스트로 합친다."""
+        return " | ".join(part for part in [stdout_text.strip(), stderr_text.strip()] if part) or "stdout/stderr 없음"

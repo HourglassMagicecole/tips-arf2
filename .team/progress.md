@@ -5,12 +5,12 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | — |
-| Story | hotfix_expert-evaluation |
+| Story | hotfix_hide-empty-security-column |
 | State | PROJECT_COMPLETE |
 | Mode | auto |
-| Status | hotfix_expert-evaluation 완료 — Lightweight |
+| Status | Security 빈 컬럼 제거 hotfix 완료 |
 | Next Action | — |
-| Updated | 2026-03-05 |
+| Updated | 2026-03-09 |
 
 ---
 
@@ -513,3 +513,22 @@
 - [x] BUG_TRIAGE — P1 Enhancement, Lightweight 경로 — 2026-03-05
 - [x] HOTFIX_IMPL — Dev 구현 (10파일 수정/신규, 테스트 13건 추가, 4866 passed, 86.24% cov, ruff PASS) — 2026-03-05
 - [x] **Hotfix rag-document-path 완료** — 2026-03-05
+
+## Maintenance: Hotfix — Promptfoo RED팀 런타임 복구 (redteam-promptfoo-runtime)
+
+- [x] BUG_TRIAGE — P1 Bug, HOTFIX Full 권장 → 사용자 승인 — 2026-03-06
+- [x] HOTFIX_STORY — `_bmad-output/stories/hotfix_redteam-promptfoo-runtime.md` 생성 — 2026-03-06
+- [x] HOTFIX_IMPL — Dev 구현 완료 (8파일 수정/신규, 관련 112건 PASS, 전체 게이트 PASS) — 2026-03-06
+- [x] **Hotfix redteam-promptfoo-runtime 완료** — 2026-03-06
+
+## Maintenance: Hotfix — 자동 평가 체크박스 RED Team Security 숨김 (hide-redteam-metric-checkbox)
+
+- [x] BUG_TRIAGE — P1 Enhancement, Lightweight 경로 — 2026-03-09
+- [x] HOTFIX_IMPL — 프론트 UI 필터 + AppTest 2건 PASS, 전체 게이트 PASS — 2026-03-09
+- [x] **Hotfix hide-redteam-metric-checkbox 완료** — 2026-03-09
+
+## Maintenance: Hotfix — 빈 Security 컬럼 제거 (hide-empty-security-column)
+
+- [x] BUG_TRIAGE — P1 Enhancement, Lightweight 경로 — 2026-03-09
+- [x] HOTFIX_IMPL — security_metrics 비어있으면 컬럼 미표시 + AppTest 1건 추가, 전체 게이트 PASS (4898 passed, 86.21% cov) — 2026-03-09
+- [x] **Hotfix hide-empty-security-column 완료** — 2026-03-09

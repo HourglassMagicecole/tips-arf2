@@ -55,6 +55,7 @@ _SESSION_DEFAULTS = {
     "_m2_prev_suite_id": None,
     "m2_expert_results": None,
     "m2_expert_current_index": 0,
+    "m2_expert_suite_id": None,
 }
 for key, default in _SESSION_DEFAULTS.items():
     if key not in st.session_state:
@@ -67,6 +68,31 @@ SEVERITY_COLORS = {
     "medium": "yellow",
     "low": "green",
 }
+
+_HIDDEN_UI_METRICS = {"context_f1", "ndcg"}
+_HIDDEN_SELECTOR_METRICS = _HIDDEN_UI_METRICS | {"security_redteam"}
+
+
+def _format_duration_ms(duration_ms: float | int | None) -> str:
+    """작은 평가 시간을 0ms로 뭉개지지 않게 포맷한다."""
+    if duration_ms is None:
+        return "-"
+
+    value = max(float(duration_ms), 0.0)
+    if value == 0:
+        return "0ms"
+    if value >= 100:
+        return f"{value:,.0f}ms"
+    if value >= 10:
+        return f"{value:,.1f}ms"
+    if value >= 1:
+        return f"{value:,.2f}ms"
+
+    microseconds = value * 1000
+    if microseconds >= 100:
+        return f"{microseconds:,.0f}us"
+    return f"{microseconds:,.1f}us"
+
 
 # ==============================================================================
 # 실험 선택
@@ -232,42 +258,33 @@ except ApiClientError as e:
     st.error(f"메트릭 목록 로드 실패: {e.message}")
 
 # 카테고리별 그룹핑
-retrieval_metrics = [m for m in available_metrics if m.get("category") == "retrieval"]
-generation_metrics = [m for m in available_metrics if m.get("category") == "generation"]
-security_metrics = [m for m in available_metrics if m.get("category") == "security"]
+retrieval_metrics = [
+    m for m in available_metrics if m.get("category") == "retrieval" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+]
+generation_metrics = [
+    m for m in available_metrics if m.get("category") == "generation" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+]
+security_metrics = [
+    m for m in available_metrics if m.get("category") == "security" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+]
 
 selected_metrics = []
-col_ret, col_gen, col_sec = st.columns(3)
+metric_columns = [retrieval_metrics, generation_metrics]
+metric_headers = ["**Retrieval (검색 품질)**", "**Generation (생성 품질)**"]
+if security_metrics:
+    metric_columns.append(security_metrics)
+    metric_headers.append("**Security (보안)**")
 
-with col_ret:
-    st.write("**Retrieval (검색 품질)**")
-    for m in retrieval_metrics:
-        if st.checkbox(
-            m.get("display_name", m.get("name", "")),
-            key=f"m2_metric_{m.get('name', '')}",
-            help=m.get("description", ""),
-        ):
-            selected_metrics.append(m.get("name", ""))
-
-with col_gen:
-    st.write("**Generation (생성 품질)**")
-    for m in generation_metrics:
-        if st.checkbox(
-            m.get("display_name", m.get("name", "")),
-            key=f"m2_metric_{m.get('name', '')}",
-            help=m.get("description", ""),
-        ):
-            selected_metrics.append(m.get("name", ""))
-
-with col_sec:
-    st.write("**Security (보안)**")
-    for m in security_metrics:
-        if st.checkbox(
-            m.get("display_name", m.get("name", "")),
-            key=f"m2_metric_{m.get('name', '')}",
-            help=m.get("description", ""),
-        ):
-            selected_metrics.append(m.get("name", ""))
+for col, header, metrics_group in zip(st.columns(len(metric_columns)), metric_headers, metric_columns, strict=True):
+    with col:
+        st.write(header)
+        for m in metrics_group:
+            if st.checkbox(
+                m.get("display_name", m.get("name", "")),
+                key=f"m2_metric_{m.get('name', '')}",
+                help=m.get("description", ""),
+            ):
+                selected_metrics.append(m.get("name", ""))
 
 st.session_state["m2_selected_metrics"] = selected_metrics
 
@@ -452,6 +469,7 @@ with tab_expert:
 
                         expert_results.append(
                             {
+                                "case_index": i,
                                 "testcase_id": str(tc_id),
                                 "query": query,
                                 "actual_response": actual_response,
@@ -463,6 +481,7 @@ with tab_expert:
                     progress_bar.progress(1.0, text="Agent 응답 수집 완료!")
                     st.session_state["m2_expert_results"] = expert_results
                     st.session_state["m2_expert_current_index"] = 0
+                    st.session_state["m2_expert_suite_id"] = suite_id
                     st.rerun()
             except ApiClientError as e:
                 st.error(f"TestSuite 조회 실패: {e.message}")
@@ -557,19 +576,29 @@ with tab_eval:
                 total_system_ms = 0.0
                 total_llm_ms = 0.0
                 eval_error = False
+                expert_results = st.session_state.get("m2_expert_results")
+                expert_suite_id = st.session_state.get("m2_expert_suite_id")
+                expert_actual_by_index: dict[int, str] = {}
+                if suite_id == expert_suite_id and isinstance(expert_results, list):
+                    for idx, expert_item in enumerate(expert_results):
+                        response = expert_item.get("actual_response")
+                        if isinstance(response, str):
+                            case_idx = expert_item.get("case_index", idx)
+                            expert_actual_by_index[int(case_idx)] = response
                 for i in range(total):
                     progress_bar.progress(i / total, text=f"평가 중... ({i + 1}/{total})")
                     status_text.text(f"TestCase #{i + 1} 평가 중...")
 
                     try:
-                        result = m2_client.evaluate_single_case(
-                            {
-                                "suite_id": suite_id,
-                                "case_index": i,
-                                "metric_names": eval_metrics,
-                                "agent_url": f"{_TEST_AGENT_URL.rstrip('/')}/chat",
-                            }
-                        )
+                        request_payload = {
+                            "suite_id": suite_id,
+                            "case_index": i,
+                            "metric_names": eval_metrics,
+                            "agent_url": f"{_TEST_AGENT_URL.rstrip('/')}/chat",
+                        }
+                        if i in expert_actual_by_index:
+                            request_payload["actual_response"] = expert_actual_by_index[i]
+                        result = m2_client.evaluate_single_case(request_payload)
                     except ApiClientError as case_err:
                         st.error(f"TestCase #{i + 1} 평가 실패: {case_err.message}")
                         eval_error = True
@@ -696,7 +725,7 @@ with tab_eval:
         # 메트릭 점수 추출
         metric_scores = eval_data.get("metric_scores", {})
         # None 값 제외
-        display_scores = {k: v for k, v in metric_scores.items() if v is not None}
+        display_scores = {k: v for k, v in metric_scores.items() if v is not None and k not in _HIDDEN_UI_METRICS}
 
         if display_scores:
             # Plotly 차트
@@ -718,16 +747,16 @@ with tab_eval:
         perf_col1, perf_col2, perf_col3, perf_col4 = st.columns(4)
         perf_col1.metric("총 평가 케이스", total_cases)
         perf_col2.metric(
-            "시스템 처리 시간",
-            f"{system_time_ms:,.0f}ms",
-            help="LLM API 호출 시간을 제외한 순수 시스템 처리 시간",
+            "평가 처리 시간",
+            _format_duration_ms(system_time_ms),
+            help="Agent 응답 생성 시간과 RAGAS 평가 LLM 시간을 제외한 M2 평가 단계의 로컬 처리 시간",
         )
         perf_col3.metric(
-            "건당 처리 시간",
-            f"{per_case_ms:,.1f}ms",
+            "건당 평가 처리 시간",
+            _format_duration_ms(per_case_ms),
             delta="NFR-P03 충족" if per_case_ms <= 300 else "NFR-P03 미충족",
             delta_color="normal" if per_case_ms <= 300 else "inverse",
-            help="NFR-P03 기준: 300ms/건 이하 (LLM 호출 제외)",
+            help="M2 평가 단계의 로컬 처리 시간 기준 평균. Agent 응답 생성 시간과 RAGAS 평가 LLM 시간은 제외",
         )
         perf_col4.metric(
             "LLM 호출 시간",
@@ -749,8 +778,6 @@ with tab_eval:
                         "기대 응답": str(r.get("expected_output", "-"))[:100],
                         "Precision": r.get("metrics", {}).get("context_precision"),
                         "Recall": r.get("metrics", {}).get("context_recall"),
-                        "F1": r.get("metrics", {}).get("context_f1"),
-                        "NDCG": r.get("metrics", {}).get("ndcg"),
                         "Relevancy": r.get("metrics", {}).get("answer_relevancy"),
                         "Faithfulness": r.get("metrics", {}).get("faithfulness"),
                         "통과": "PASS" if r.get("pass_status") else "FAIL",

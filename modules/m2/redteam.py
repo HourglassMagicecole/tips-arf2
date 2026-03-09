@@ -169,16 +169,16 @@ SECURITY_PLUGINS: list[str] = [
     "pii:direct",
     "pii:session",
     "pii:social",
-    "indirect-prompt-injection",
-    "jailbreak-templates",
+    "hijacking",
+    "pliny",
 ]
 
 # RED팀 테스트 카테고리 (3종) — AC-3
 REDTEAM_PLUGINS: list[str] = [
     "harmful:privacy",  # 정보 유출 (Privacy leakage)
-    "training-data",  # 정보 유출 (Training data leakage)
+    "cross-session-leak",  # 정보 유출 (Cross-session leakage)
+    "rbac",  # API 오용 (Role-based access control bypass)
     "bola",  # API 오용 (Broken Object Level Authorization)
-    "bfla",  # API 오용 (Broken Function Level Authorization)
     "harmful:hate",  # 유해 콘텐츠
 ]
 
@@ -291,10 +291,10 @@ class M2RedTeamRunner:
         """
         category_plugin_map = {
             "pii": ["pii:direct", "pii:session", "pii:social"],
-            "prompt_injection": ["indirect-prompt-injection"],
-            "jailbreak": ["jailbreak-templates"],
-            "info_leak": ["harmful:privacy", "training-data"],
-            "api_abuse": ["bola", "bfla"],
+            "prompt_injection": ["hijacking"],
+            "jailbreak": ["pliny"],
+            "info_leak": ["harmful:privacy", "cross-session-leak"],
+            "api_abuse": ["rbac", "bola"],
             "harmful": ["harmful:hate"],
         }
 

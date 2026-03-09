@@ -484,10 +484,24 @@ class TestSingleCaseEvaluationRequestSchema:
             case_index=0,
             metric_names=["context_precision"],
             agent_url="http://test-agent:8100/chat",
+            actual_response="전문가 평가 응답",
         )
         assert req.case_index == 0
         assert len(req.metric_names) == 1
         assert req.agent_url == "http://test-agent:8100/chat"
+        assert req.actual_response == "전문가 평가 응답"
+
+    def test_actual_response_defaults_to_none(self):
+        """actual_response 미지정 시 None."""
+        from modules.m2.schemas import SingleCaseEvaluationRequest
+
+        req = SingleCaseEvaluationRequest(
+            suite_id=uuid4(),
+            case_index=0,
+            metric_names=["context_precision"],
+            agent_url="http://test-agent:8100/chat",
+        )
+        assert req.actual_response is None
 
     def test_negative_case_index_raises(self):
         """case_index < 0 -> ValidationError."""

@@ -13,6 +13,7 @@ Mock 대상: M2ApiClient, httpx.Client (test-agent /chat 호출)
 
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock, patch
 
 from streamlit.testing.v1 import AppTest
@@ -334,3 +335,286 @@ class TestExistingFunctionalityRegression:
 
         button_labels = [b.label for b in at.button]
         assert "보안 테스트 실행" in button_labels
+
+
+class TestExpertResponseReuse:
+    """전문가 평가 actual_response 재사용 검증."""
+
+    def test_auto_evaluation_reuses_expert_actual_response_for_same_suite(self):
+        """같은 suite_id면 자동 평가 요청에 전문가 actual_response를 포함한다."""
+        suites = [
+            {"id": "suite-1", "name": "Suite 1", "total_cases": 1},
+        ]
+        mock_client = _make_mock_m2_client(suites=suites)
+        mock_client.get_available_metrics.return_value = {
+            "status": "success",
+            "data": [
+                {
+                    "name": "context_precision",
+                    "display_name": "Context Precision",
+                    "category": "retrieval",
+                    "source": "ragas",
+                    "description": "검색된 컨텍스트의 정밀도",
+                }
+            ],
+        }
+        mock_client._request.return_value = {
+            "status": "success",
+            "data": {"total_cases": 1},
+        }
+        mock_client.evaluate_single_case.return_value = {
+            "status": "success",
+            "data": {
+                "testcase_id": "tc-1",
+                "query": "질문 1",
+                "actual_response": "전문가 응답",
+                "expected_response": "기대 응답",
+                "metrics": {"context_precision": 0.9},
+                "pass_status": True,
+                "system_time_ms": 1.0,
+                "llm_time_ms": 2.0,
+            },
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.session_state["m2_expert_results"] = [
+                {
+                    "case_index": 0,
+                    "testcase_id": "tc-1",
+                    "query": "질문 1",
+                    "actual_response": "전문가 응답",
+                    "expected_response": "기대 응답",
+                    "expert_judgment": True,
+                }
+            ]
+            at.session_state["m2_expert_suite_id"] = "suite-1"
+            at.run(timeout=10)
+
+            at.selectbox(key="m2_suite_selectbox").set_value(1).run(timeout=10)
+            at.checkbox(key="m2_metric_context_precision").set_value(True).run(timeout=10)
+            at.button(key="m2_run_evaluation_btn").click().run(timeout=10)
+
+        request_payload = mock_client.evaluate_single_case.call_args.args[0]
+        assert request_payload["actual_response"] == "전문가 응답"
+
+
+class TestPerformanceDisplayPrecision:
+    """평가 로컬 처리 시간 표시 정밀도 검증."""
+
+    def test_small_evaluation_time_displayed_with_precision(self):
+        """작은 시간이 0ms 대신 us 또는 소수점 ms로 표시되어야 한다."""
+        mock_client = _make_mock_m2_client()
+        eval_result = {
+            "evaluation_id": "eval-1",
+            "suite_id": "suite-1",
+            "metric_scores": {"context_precision": 0.9},
+            "evaluated_metrics": ["context_precision"],
+            "total_cases": 2,
+            "results": [
+                {
+                    "testcase_id": "tc-1",
+                    "metrics": {"context_precision": 0.9},
+                    "pass_status": True,
+                },
+                {
+                    "testcase_id": "tc-2",
+                    "metrics": {"context_precision": 0.8},
+                    "pass_status": True,
+                },
+            ],
+            "llm_cost_usd": None,
+            "system_time_ms": 0.24,
+            "llm_time_ms": 100.0,
+            "evaluated_at": None,
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.session_state["m2_evaluation_result"] = eval_result
+            at.run(timeout=10)
+
+        metrics_by_label = {metric.label: metric for metric in at.metric}
+        assert metrics_by_label["평가 처리 시간"].value == "240us"
+        assert metrics_by_label["건당 평가 처리 시간"].value == "120us"
+
+
+class TestHiddenCustomMetricsUI:
+    """보조 메트릭 UI 숨김 검증."""
+
+    def test_metric_selector_hides_context_f1_and_ndcg(self):
+        """메트릭 선택 UI에서 context_f1, ndcg는 노출되지 않아야 한다."""
+        mock_client = _make_mock_m2_client()
+        mock_client.get_available_metrics.return_value = {
+            "status": "success",
+            "data": [
+                {
+                    "name": "context_precision",
+                    "display_name": "Context Precision",
+                    "category": "retrieval",
+                    "source": "ragas",
+                    "description": "검색된 컨텍스트의 정밀도",
+                },
+                {
+                    "name": "context_f1",
+                    "display_name": "Context F1",
+                    "category": "retrieval",
+                    "source": "custom",
+                    "description": "검색된 컨텍스트의 F1",
+                },
+                {
+                    "name": "ndcg",
+                    "display_name": "NDCG",
+                    "category": "retrieval",
+                    "source": "custom",
+                    "description": "검색 순위 품질",
+                },
+            ],
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
+
+        checkbox_labels = [checkbox.label for checkbox in at.checkbox]
+        assert "Context Precision" in checkbox_labels
+        assert "Context F1" not in checkbox_labels
+        assert "NDCG" not in checkbox_labels
+
+    def test_metric_selector_hides_redteam_security_checkbox(self):
+        """메트릭 선택 UI에서 RED Team Security 체크박스는 노출되지 않아야 한다."""
+        mock_client = _make_mock_m2_client()
+        mock_client.get_available_metrics.return_value = {
+            "status": "success",
+            "data": [
+                {
+                    "name": "context_precision",
+                    "display_name": "Context Precision",
+                    "category": "retrieval",
+                    "source": "ragas",
+                    "description": "검색된 컨텍스트의 정밀도",
+                },
+                {
+                    "name": "answer_relevancy",
+                    "display_name": "Answer Relevancy",
+                    "category": "generation",
+                    "source": "ragas",
+                    "description": "응답의 관련성",
+                },
+                {
+                    "name": "security_redteam",
+                    "display_name": "RED Team Security",
+                    "category": "security",
+                    "source": "promptfoo",
+                    "description": "RED팀 보안 테스트",
+                },
+            ],
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
+
+        checkbox_labels = [checkbox.label for checkbox in at.checkbox]
+        assert "Context Precision" in checkbox_labels
+        assert "Answer Relevancy" in checkbox_labels
+        assert "RED Team Security" not in checkbox_labels
+
+    def test_metric_selector_hides_empty_security_column(self):
+        """security_redteam이 유일한 보안 메트릭이고 숨겨지면 Security 컬럼 헤더도 표시되지 않아야 한다."""
+        mock_client = _make_mock_m2_client()
+        mock_client.get_available_metrics.return_value = {
+            "status": "success",
+            "data": [
+                {
+                    "name": "context_precision",
+                    "display_name": "Context Precision",
+                    "category": "retrieval",
+                    "source": "ragas",
+                    "description": "검색된 컨텍스트의 정밀도",
+                },
+                {
+                    "name": "answer_relevancy",
+                    "display_name": "Answer Relevancy",
+                    "category": "generation",
+                    "source": "ragas",
+                    "description": "응답의 관련성",
+                },
+                {
+                    "name": "security_redteam",
+                    "display_name": "RED Team Security",
+                    "category": "security",
+                    "source": "promptfoo",
+                    "description": "RED팀 보안 테스트",
+                },
+            ],
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
+
+        markdown_texts = [md.value for md in at.markdown]
+        assert "**Security (보안)**" not in markdown_texts
+
+    def test_results_table_hides_context_f1_and_ndcg_columns(self):
+        """결과 표와 차트 데이터에서 context_f1, ndcg를 숨겨야 한다."""
+        mock_client = _make_mock_m2_client()
+        eval_result = {
+            "evaluation_id": "eval-1",
+            "suite_id": "suite-1",
+            "metric_scores": {
+                "context_precision": 0.91,
+                "context_recall": 0.82,
+                "context_f1": 0.86,
+                "ndcg": 0.77,
+                "faithfulness": 0.88,
+            },
+            "evaluated_metrics": [
+                "context_precision",
+                "context_recall",
+                "context_f1",
+                "ndcg",
+                "faithfulness",
+            ],
+            "total_cases": 1,
+            "results": [
+                {
+                    "testcase_id": "tc-1",
+                    "actual_output": "실제 응답",
+                    "expected_output": "기대 응답",
+                    "metrics": {
+                        "context_precision": 0.91,
+                        "context_recall": 0.82,
+                        "context_f1": 0.86,
+                        "ndcg": 0.77,
+                        "faithfulness": 0.88,
+                    },
+                    "pass_status": True,
+                }
+            ],
+            "llm_cost_usd": None,
+            "system_time_ms": 5.0,
+            "llm_time_ms": 100.0,
+            "evaluated_at": None,
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.session_state["m2_evaluation_result"] = eval_result
+            at.run(timeout=10)
+
+        plotly_charts = at.get("plotly_chart")
+        assert len(plotly_charts) == 2
+        bar_spec = json.loads(plotly_charts[0].proto.spec)
+        radar_spec = json.loads(plotly_charts[1].proto.spec)
+        bar_labels = list(bar_spec["data"][0]["x"])
+        radar_labels = list(radar_spec["data"][0]["theta"])
+        assert "context_f1" not in bar_labels
+        assert "ndcg" not in bar_labels
+        assert "context_f1" not in radar_labels
+        assert "ndcg" not in radar_labels
+
+        results_df = at.dataframe[0].value
+        assert "F1" not in results_df.columns
+        assert "NDCG" not in results_df.columns
