@@ -548,7 +548,7 @@ class TestAC5AsyncExecution:
         with patch("modules.m2.redteam.asyncio.to_thread", new_callable=AsyncMock) as mock_to_thread:
             mock_to_thread.return_value = []
             await runner.run_redteam(request)
-            mock_to_thread.assert_called_once()
+            assert mock_to_thread.await_count == 2
 
     @pytest.mark.asyncio
     @patch("core.adapters.promptfoo_adapter.uuid.uuid4")
@@ -626,6 +626,8 @@ class TestAC5AsyncExecution:
         assert result.passed_tests >= 0
         assert result.failed_tests >= 0
         assert result.execution_time_ms >= 0
+        assert result.generate_time_ms >= 0
+        assert result.evaluate_time_ms >= 0
 
     @pytest.mark.asyncio
     @patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True)
@@ -786,11 +788,15 @@ class TestAC4AC5RedTeamSchemas:
             passed_tests=0,
             failed_tests=1,
             execution_time_ms=1500.0,
+            generate_time_ms=400.0,
+            evaluate_time_ms=900.0,
         )
 
         assert resp.total_tests == 1
         assert resp.failed_tests == 1
         assert resp.execution_time_ms == 1500.0
+        assert resp.generate_time_ms == 400.0
+        assert resp.evaluate_time_ms == 900.0
 
     def test_redteam_category_summary_importable(self) -> None:
         """[P0] RedTeamCategorySummary import 가능."""

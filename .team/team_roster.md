@@ -4,12 +4,18 @@
 
 | 역할 | 상태 | 담당 업무 | 비고 |
 |------|------|-----------|------|
-| 리더 (Tech Lead) | 활성 | 전략, 지휘, 검토, 보고 | 글로벌 |
-| SM | 완료 | hotfix_redteam-plugin-progress 스토리 생성 | 해제 |
-| Dev | 완료 | hotfix_redteam-plugin-progress 구현 (4860 passed, 86.11% cov) | 해제 |
-| TEA | 완료 | hotfix_redteam-plugin-progress 테스트 리뷰 (72/100 Approve) | 해제 |
+| 리더 (Tech Lead) | 활성 | 유지보수 상태 관리, 보고, 다음 요청 대기 | 글로벌 |
 
 ## 이력
+
+### Maintenance (2026-03-10)
+- 리더 direct: `redteam-async-time-propagation` lightweight 구현 (비동기 task 시간 필드 복구, 관련 테스트 105 passed, worker 재시작) → 완료
+- 리더 direct: `hotfix_m2-redteam-time-display` lightweight 구현 (RED팀 generate/evaluate 시간 표시, 관련 테스트 75 passed, 컨테이너 재시작) → 완료
+- 리더 direct: `hotfix_m2-eval-time-metrics` lightweight 구현 (시간 계측 분리, 관련 테스트 188 passed, 컨테이너 재시작) → 완료
+- SM (fallback-direct): `hotfix_m2-eval-redteam-performance` 스토리 생성 → 해제
+- Dev (fallback-direct): `hotfix_m2-eval-redteam-performance` 구현 + scoped quality check (`ruff` PASS, 관련 테스트 159 passed) → 해제
+- TEA (fallback-direct): `hotfix_m2-eval-redteam-performance` 테스트 리뷰 (93/100 A, Approve) → 해제
+- Codex (fallback-direct): `hotfix_m2-eval-redteam-performance` 코드 리뷰 Approved, blocking issue 0건 → 해제
 
 ### Phase 0 (2026-02-27)
 - 리서치 분석가: Step 0.1 기술 리서치 수행 → 완료 후 해제
@@ -277,3 +283,6 @@
 - Dev: 구현 (6파일, test-agent 9+AppTest 3 PASS) + CR v1 수정 (4건) + CR v2 수정 (2건) → 해제
 - TEA: 테스트 품질 검토 (72/100 B, Approve with Comments) → 해제
 - CR: Codex v1→v2→v3, 리더 Approved (잔여 이슈: 테스트 품질 제안만, 코드 버그 없음)
+
+### Maintenance — hotfix_m2-eval-redteam-performance (2026-03-10)
+- SM (fallback-direct): HOTFIX_STORY 스토리 생성 (`_bmad-output/stories/hotfix_m2-eval-redteam-performance.md`) → 구현 대기

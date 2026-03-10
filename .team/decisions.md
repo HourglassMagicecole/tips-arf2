@@ -2,6 +2,105 @@
 
 ## 2026-03-10
 
+### [HOTFIX_IMPL → PROJECT_COMPLETE] RED팀 비동기 시간 필드 누락 복구 (redteam-async-time-propagation)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: `_async_run_redteam()`이 Celery SUCCESS payload를 만들 때 `execution_time_ms`, `generate_time_ms`, `evaluate_time_ms`를 누락하던 문제를 수정했다. 이제 비동기 RED팀 실행 결과가 UI 세션 상태까지 그대로 전달되어 시간 카드가 `0ms` 대신 실제 값을 표시한다.
+- **Judgment**: 수용. 실제 버그는 시간 계산이 아니라 task payload 직렬화 누락이었고, 이번 수정으로 async 경로와 UI 표시가 일치한다.
+- **Metrics**: `uv run ruff check ...` PASS, 관련 `pytest` 105 passed, `docker compose restart worker` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] RED팀 비동기 시간 필드 누락 복구
+
+- **분류**: P1 Maintenance, HOTFIX Lightweight
+- **Agent**: 리더 direct
+- **Result**: RED팀 화면의 시간 3종이 모두 `0ms`로 표시되는 원인은 비동기 task 결과에 `execution_time_ms`, `generate_time_ms`, `evaluate_time_ms`가 포함되지 않기 때문이다. RED팀 러너는 시간을 계산하지만, Celery SUCCESS payload를 만드는 `_async_run_redteam()`이 총 건수와 findings만 반환하고 있다.
+- **Judgment**: Lightweight 진행. `core/tasks/m2_tasks.py`의 결과 dict 보강과 관련 회귀 테스트 추가면 해결 가능하다.
+- **Metrics**: UI는 누락 필드를 `dict.get(..., 0)`로 읽고 있어 기본값 0을 표시함
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] RED팀 단계별 시간 표시 보강 (m2-redteam-time-display)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: `RedTeamResponse`에 `generate_time_ms`, `evaluate_time_ms`를 추가하고, RED팀 실행에서 Promptfoo generate/eval 구간을 각각 wall-clock time으로 계측하도록 수정했다. Streamlit 보안 테스트 결과에는 기존 `전체 테스트/통과/실패`에 더해 `전체 실행 시간`, `테스트 생성 시간`, `Agent 평가 시간`을 함께 표시하도록 보강했다.
+- **Judgment**: 수용. RED팀 결과도 자동 평가와 비슷한 방식으로 시간을 해석할 수 있게 되었고, 어느 단계가 느린지 바로 파악할 수 있다.
+- **Metrics**: `uv run ruff check ...` PASS, 관련 `pytest` 75 passed, `docker compose restart api streamlit worker` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] RED팀 단계별 시간 표시 보강
+
+- **분류**: P1 Maintenance, HOTFIX Lightweight
+- **Agent**: 리더 direct
+- **Result**: RED팀 결과는 현재 `execution_time_ms` 총 시간만 포함하고 있고, UI는 그 값조차 표시하지 않는다. `generating`과 `evaluating` 단계가 이미 코드상 구분되어 있으므로, 각 단계 시간을 별도로 계측해 결과와 화면에 함께 노출하기로 했다.
+- **Judgment**: Lightweight 진행. 영향 범위가 `modules/m2/redteam.py`, `modules/m2/schemas.py`, `frontend/pages/3_test_evaluation.py`, 관련 테스트 수준으로 제한적이다.
+- **Metrics**: 현재 RED팀은 총 실행 시간만 반환하며 단계별 시간 필드는 없음
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] M2 자동 평가 시간 계측 보정 (m2-eval-time-metrics)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: `EvaluationResponse`/`SingleCaseEvaluationResponse`에 `agent_time_ms`를 추가하고, 배치/단건 평가 모두에서 Agent phase wall-clock time을 별도 계측하도록 수정했다. `system_time_ms`는 이제 Agent 응답 수집 시간과 RAGAS 평가 시간을 제외한 로컬 처리 시간만 의미한다. 프런트는 `평가 처리 시간`, `건당 평가 처리 시간`, `Agent 응답 시간`, `RAGAS 평가 시간`으로 구분해 표시하도록 보정했다.
+- **Judgment**: 수용. 사용자가 혼동한 원인이 실제 계산식과 UI 설명 불일치였고, 이번 수정으로 값의 의미가 명확해졌다.
+- **Metrics**: `uv run ruff check ...` PASS, 관련 `pytest` 188 passed, `docker compose restart api streamlit worker` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] M2 자동 평가 시간 계측 보정
+
+- **분류**: P1 Maintenance, HOTFIX Lightweight
+- **Agent**: 리더 direct
+- **Result**: 자동 평가 화면의 `평가 처리 시간`과 `건당 평가 처리 시간`이 실제로는 Agent 응답 수집 시간을 포함하고 있어, UI 설명과 계산식이 어긋난다. 배치 자동 평가 경로에서 Agent phase를 별도 계측하고, `system_time_ms`는 로컬 처리 시간만 남도록 보정하기로 했다.
+- **Judgment**: Lightweight 진행. 영향 범위가 `modules/m2/evaluator.py`, `modules/m2/schemas.py`, `frontend/pages/3_test_evaluation.py`, 관련 테스트 정도로 비교적 작다.
+- **Metrics**: 현재 계산식은 `전체 시간 - ragas_time`이며, Agent phase는 별도 분리되지 않음
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_CODE_REVIEW] M2 자동 평가/RED팀 성능 개선 코드 리뷰 완료
+
+- **분류**: P1 Enhancement, Full 경로
+- **Agent**: Codex (fallback-direct)
+- **Result**: `.team/reviews/review_request_hotfix_m2-eval-redteam-performance_v1.md` 작성 후 변경 파일을 기준으로 검토했다. 자동 평가는 프런트 순차 루프를 제거하고 비동기 배치 평가 경로로 정리되었고, RED팀은 빠른 프리셋과 단계별 진행률을 제공한다. blocking issue는 발견하지 못했다.
+- **Judgment**: Approved. 남은 메모는 Promptfoo `--no-cache`가 유지되어 반복 실행의 절대 시간은 여전히 길 수 있다는 점뿐이며, 이번 hotfix 목표 범위 밖의 비블로킹 후속 과제로 남긴다.
+- **Metrics**: blocking findings 0건, non-blocking follow-up 1건
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_TEST_REVIEW] M2 자동 평가/RED팀 성능 개선 테스트 검토 완료
+
+- **분류**: P1 Enhancement, Full 경로
+- **Agent**: TEA (fallback-direct)
+- **Result**: `.team/reports/tea/hotfix_m2-eval-redteam-performance_review.md` 작성. 자동 평가 비동기 제출/폴링, 배치 Agent 평가, RED팀 generate/eval 진행률, 빠른 프리셋, async API 회귀까지 scoped 범위에서 검토했다.
+- **Judgment**: Approve. 실제 Celery worker + Streamlit end-to-end 검증은 후속 보강 후보지만 현재 hotfix를 막을 수준은 아니다.
+- **Metrics**: Quality Score 93/100 (A), 관련 테스트 159 passed
+- **Next**: HOTFIX_CODE_REVIEW
+
+### [HOTFIX_IMPL] M2 자동 평가/RED팀 성능 개선 구현 완료
+
+- **분류**: P1 Enhancement, Full 경로
+- **Agent**: Dev (fallback-direct)
+- **Result**: 자동 평가는 비동기 배치 제출 + 상태 폴링 구조로 전환했고, 백엔드는 Agent 응답 제한 동시성 수집 + RAGAS 배치 평가 경로를 추가했다. RED팀은 빠른 프리셋 기본 선택과 `generating`/`evaluating`/`saving` 단계 분리를 적용했다.
+- **Judgment**: 수용. 체감 병목이 컸던 두 경로를 hotfix 범위 안에서 우선 정리했고, 관련 회귀 테스트를 함께 보강했다.
+- **Metrics**: `uv run ruff check ...` PASS, `uv run pytest ... -q` 159 passed
+- **Next**: HOTFIX_TEST_REVIEW
+
+### [HOTFIX_STORY] M2 자동 평가/RED팀 성능 개선 스토리 생성
+
+- **분류**: P1 Enhancement, Full 경로
+- **Agent**: SM (fallback-direct)
+- **Result**: `_bmad-output/stories/hotfix_m2-eval-redteam-performance.md` 생성. 범위는 (1) 자동 평가의 케이스별 순차 호출 제거, (2) 비동기 배치 평가 + 의미 있는 진행률 표시, (3) RED팀 빠른 실행 프리셋 및 단계 분리, (4) 관련 회귀 테스트 추가로 제한했다.
+- **Judgment**: 수용. 사용자 요청인 "너무 오래 걸리는 자동 평가/보안 테스트"에 대해 체감 개선 폭이 큰 범위만 우선 반영한다.
+- **Metrics**: 현재 구조 분석 완료 — 자동 평가는 케이스 수만큼 `/evaluate/case` 순차 호출, RED팀은 Promptfoo `generate`→`eval` 순차 실행 + 기본 전체 플러그인 선택
+- **Next**: HOTFIX_IMPL
+
+### [BUG_TRIAGE] M2 자동 평가/RED팀 성능 개선
+
+- **분류**: P1 Enhancement, HOTFIX Full
+- **Agent**: 리더 direct
+- **Result**: 사용자 보고는 런타임 오류가 아니라 성능 저하와 UX 병목이다. 자동 평가는 프론트엔드가 TestCase별로 `/evaluate/case`를 순차 호출해 N회 Agent 호출 + N회 RAGAS 실행이 발생하고, RED팀은 Promptfoo `generate`와 `eval`을 긴 타임아웃으로 순차 수행해 체감 대기 시간이 크다.
+- **Judgment**: Full 경로 진행. 영향 범위가 `frontend` + `app/api` + `modules/m2` + `core/tasks` + 테스트까지 걸쳐 있어 lightweight보다 story 기반 작업이 안전하다.
+- **Metrics**: 영향 파일 예상 8~12개, 회귀 테스트 필요 영역 4곳 이상
+- **Next**: HOTFIX_STORY
+
 ### [HOTFIX_IMPL → PROJECT_COMPLETE] LLM 모델명 환경변수화 (llm-model-env)
 
 - **분류**: P1 Enhancement, Lightweight 경로

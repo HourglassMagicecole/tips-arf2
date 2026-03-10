@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 import httpx
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from frontend.api_client import ApiClientError, M2ApiClient
@@ -48,7 +49,12 @@ _SESSION_DEFAULTS = {
     "m2_selected_suite_id": None,
     "m2_selected_metrics": [],
     "m2_evaluation_result": None,
+    "m2_evaluation_running": False,
+    "m2_evaluation_task_id": None,
+    "m2_evaluation_run_id": None,
     "m2_redteam_result": None,
+    "m2_redteam_running": False,
+    "m2_redteam_task_id": None,
     "m2_selected_experiment_id": None,
     "m2_agent_status": None,
     "_m2_prev_suite_id": None,
@@ -70,6 +76,7 @@ SEVERITY_COLORS = {
 
 _HIDDEN_UI_METRICS = {"context_f1", "ndcg"}
 _HIDDEN_SELECTOR_METRICS = _HIDDEN_UI_METRICS | {"security_redteam"}
+_DEFAULT_REDTEAM_PLUGINS = {"pii:direct", "hijacking", "bola"}
 
 
 def _format_duration_ms(duration_ms: float | int | None) -> str:
@@ -91,6 +98,22 @@ def _format_duration_ms(duration_ms: float | int | None) -> str:
     if microseconds >= 100:
         return f"{microseconds:,.0f}us"
     return f"{microseconds:,.1f}us"
+
+
+def _get_visible_metric_items(metric_scores: dict | None) -> list[tuple[str, float]]:
+    """시각화/테이블에 노출할 메트릭만 추려낸다."""
+    if not isinstance(metric_scores, dict):
+        return []
+
+    visible_items: list[tuple[str, float]] = []
+    for metric_name, raw_score in metric_scores.items():
+        if metric_name in _HIDDEN_UI_METRICS or raw_score is None:
+            continue
+        try:
+            visible_items.append((metric_name, float(raw_score)))
+        except (TypeError, ValueError):
+            continue
+    return visible_items
 
 
 # ==============================================================================
@@ -576,171 +599,106 @@ with tab_eval:
     if st.button("평가 실행", key="m2_run_evaluation_btn", type="primary"):
         suite_id = st.session_state.get("m2_selected_suite_id")
         metrics = st.session_state.get("m2_selected_metrics", [])
+        experiment_id = st.session_state.get("m2_selected_experiment_id")
         # security_redteam 메트릭은 별도 실행이므로 제외
         eval_metrics = [m for m in metrics if m != "security_redteam"]
 
         if not suite_id:
             st.warning("TestSuite를 선택해주세요.")
+        elif not experiment_id:
+            st.warning("실험(Experiment)을 먼저 선택해주세요. 비동기 평가 실행에 필요합니다.")
         elif not eval_metrics:
             st.warning("평가할 메트릭을 하나 이상 선택해주세요 (Security 제외).")
         else:
             try:
-                # 1. TestSuite 정보 조회 (총 건수 확인)
-                suite_info = m2_client._request("GET", f"/api/v1/m2/suites/{suite_id}")
-                total = suite_info["data"]["total_cases"]
-
-                with st.status(f"평가 실행 중... (0/{total})", expanded=True) as eval_status:
-                    # 2. 진행률 UI 초기화
-                    progress_bar = st.progress(0)
-                    status_text = st.empty()
-                    results_container = st.container()
-                    all_results: list[dict] = []
-                    all_case_data: list[dict] = []
-
-                    # 3. 건별 루프
-                    total_elapsed_ms = 0.0
-                    total_system_ms = 0.0
-                    total_llm_ms = 0.0
-                    eval_error = False
-                    expert_results = st.session_state.get("m2_expert_results")
-                    expert_suite_id = st.session_state.get("m2_expert_suite_id")
-                    expert_actual_by_index: dict[int, str] = {}
-                    if suite_id == expert_suite_id and isinstance(expert_results, list):
-                        for idx, expert_item in enumerate(expert_results):
-                            response = expert_item.get("actual_response")
-                            if isinstance(response, str):
-                                case_idx = expert_item.get("case_index", idx)
-                                expert_actual_by_index[int(case_idx)] = response
-                    for i in range(total):
-                        progress_bar.progress((i + 1) / total)
-                        eval_status.update(label=f"평가 실행 중... ({i + 1}/{total})")
-                        status_text.text(f"TestCase #{i + 1} 평가 중...")
-
-                        try:
-                            request_payload = {
-                                "suite_id": suite_id,
-                                "case_index": i,
-                                "metric_names": eval_metrics,
-                                "agent_url": f"{_TEST_AGENT_URL.rstrip('/')}/chat",
-                            }
-                            if i in expert_actual_by_index:
-                                request_payload["actual_response"] = expert_actual_by_index[i]
-                            result = m2_client.evaluate_single_case(request_payload)
-                        except ApiClientError as case_err:
-                            st.error(f"TestCase #{i + 1} 평가 실패: {case_err.message}")
-                            eval_error = True
-                            break
-
-                        case_data = result["data"]
-                        all_case_data.append(case_data)
-                        case_system_ms = float(case_data.get("system_time_ms") or 0.0)
-                        case_llm_ms = float(case_data.get("llm_time_ms") or 0.0)
-                        case_total_ms = case_system_ms + case_llm_ms
-                        total_system_ms += case_system_ms
-                        total_llm_ms += case_llm_ms
-                        total_elapsed_ms += case_total_ms
-
-                        pass_label = "PASS" if case_data["pass_status"] else "FAIL"
-                        pass_icon = "\u2705" if case_data["pass_status"] else "\u274c"
-                        status_text.markdown(
-                            f"**TestCase #{i + 1}** 완료 — "
-                            f"{pass_label} | "
-                            f"소요: **{case_total_ms:,.0f}ms** | "
-                            f"누적: {total_elapsed_ms:,.0f}ms"
-                        )
-
-                        # 대표 메트릭 점수 (첫 번째 유효 점수)
-                        first_score = next(
-                            (v for v in case_data["metrics"].values() if v is not None),
-                            None,
-                        )
-                        score_label = f"{first_score:.3f}" if first_score is not None else "-"
-
-                        row: dict = {
-                            "#": i + 1,
-                            "TestCase ID": case_data["testcase_id"][:8] + "...",
-                            "상태": pass_label,
-                            "소요 시간": f"{case_total_ms:,.0f}ms",
-                        }
-                        for metric_name, score in case_data["metrics"].items():
-                            row[metric_name] = f"{score:.3f}" if score is not None else "-"
-                        all_results.append(row)
-
-                        # 카드형 expander UI
-                        with results_container:
-                            header = (
-                                f"TestCase #{i + 1} — "
-                                f"{pass_icon} {pass_label} ({score_label}) | "
-                                f"{case_total_ms:,.0f}ms"
-                            )
-                            with st.expander(header, expanded=False):
-                                st.markdown(f"**질문:** {case_data.get('query', '-')}")
-                                col_actual, col_expected = st.columns(2)
-                                with col_actual:
-                                    st.markdown("**실제 응답**")
-                                    st.text(case_data.get("actual_response", "-"))
-                                with col_expected:
-                                    st.markdown("**기대 응답**")
-                                    st.text(case_data.get("expected_response") or "-")
-                                st.markdown("**메트릭 점수**")
-                                metric_cols = st.columns(len(case_data["metrics"]) or 1)
-                                for j, (m_name, m_val) in enumerate(case_data["metrics"].items()):
-                                    with metric_cols[j]:
-                                        st.metric(
-                                            m_name,
-                                            f"{m_val:.3f}" if m_val is not None else "-",
-                                        )
-
-                    # 4. 완료 처리
-                    if not eval_error and all_results:
-                        eval_status.update(label="평가 완료!", state="complete", expanded=False)
-
-                        # 집계: 기존 EvaluationResponse 형식으로 변환하여 session_state에 저장
-                        from uuid import uuid4 as _uuid4
-
-                        agg_metrics: dict[str, list[float]] = {}
-                        case_results_for_state: list[dict] = []
-                        for cd in all_case_data:
-                            pass_status = cd["pass_status"]
-                            metrics_dict: dict[str, float | None] = {}
-                            for m_name in eval_metrics:
-                                val = cd["metrics"].get(m_name)
-                                if val is not None:
-                                    metrics_dict[m_name] = val
-                                    agg_metrics.setdefault(m_name, []).append(val)
-                                else:
-                                    metrics_dict[m_name] = None
-
-                            case_results_for_state.append(
-                                {
-                                    "testcase_id": cd["testcase_id"],
-                                    "query": cd.get("query", ""),
-                                    "actual_output": cd.get("actual_response", ""),
-                                    "expected_output": cd.get("expected_response") or "-",
-                                    "metrics": metrics_dict,
-                                    "pass_status": pass_status,
-                                }
-                            )
-
-                        # 메트릭 평균 계산
-                        metric_scores = {k: sum(v) / len(v) if v else None for k, v in agg_metrics.items()}
-
-                        st.session_state["m2_evaluation_result"] = {
-                            "evaluation_id": str(_uuid4()),
-                            "suite_id": suite_id,
-                            "metric_scores": metric_scores,
-                            "evaluated_metrics": eval_metrics,
-                            "total_cases": len(all_results),
-                            "results": case_results_for_state,
-                            "llm_cost_usd": None,
-                            "system_time_ms": total_system_ms,
-                            "llm_time_ms": total_llm_ms,
-                            "evaluated_at": None,
-                        }
-                    elif eval_error:
-                        eval_status.update(label="평가 중 오류 발생", state="error")
+                async_request = {
+                    "experiment_id": str(experiment_id),
+                    "suite_id": str(suite_id),
+                    "metric_names": eval_metrics,
+                    "agent_endpoint": f"{_TEST_AGENT_URL.rstrip('/')}/chat",
+                }
+                resp = m2_client.run_evaluation_async(async_request)
+                if resp.get("data"):
+                    st.session_state["m2_evaluation_task_id"] = resp["data"]["task_id"]
+                    st.session_state["m2_evaluation_run_id"] = resp["data"]["evaluation_run_id"]
+                    st.session_state["m2_evaluation_running"] = True
+                    st.session_state["m2_evaluation_result"] = None
+                    st.rerun()
             except ApiClientError as e:
                 st.error(f"평가 실행 실패: {e.message}")
+
+    import time as _time
+
+    if st.session_state.get("m2_evaluation_running") and st.session_state.get("m2_evaluation_task_id"):
+        _task_id = st.session_state["m2_evaluation_task_id"]
+        _step_labels = {
+            "initializing": "평가 작업 초기화 중...",
+            "loading_suite": "TestSuite 로딩 중...",
+            "calling_agent": "Agent 응답 수집 중...",
+            "evaluating": "RAGAS 배치 평가 중...",
+            "saving": "결과 저장 중...",
+        }
+
+        with st.status("자동 평가 실행 중...", expanded=True) as eval_status:
+            progress_bar = st.progress(0, text="자동 평가 시작 중...")
+            _poll_count = 0
+            _max_polls = 3600  # 최대 2시간 (2초 간격)
+            _completed = False
+
+            while _poll_count < _max_polls:
+                try:
+                    status_resp = m2_client.get_task_status(_task_id)
+                    task_data = status_resp.get("data", {})
+                    state = task_data.get("state", "PENDING")
+
+                    if state == "PROGRESS":
+                        progress_info = task_data.get("progress", {})
+                        completed = progress_info.get("completed", 0)
+                        total = progress_info.get("total", 1)
+                        step = progress_info.get("step", "")
+                        pct = min(completed / total, 1.0) if total > 0 else 0.0
+                        progress_bar.progress(pct, text=_step_labels.get(step, step or "자동 평가 실행 중..."))
+                        eval_status.update(label=_step_labels.get(step, "자동 평가 실행 중..."))
+                    elif state == "SUCCESS":
+                        progress_bar.progress(1.0, text="완료!")
+                        result_data = task_data.get("result", {})
+                        evaluation_result = result_data.get("evaluation_result")
+                        if evaluation_result:
+                            evaluation_result["evaluation_run_id"] = result_data.get("evaluation_run_id")
+                            st.session_state["m2_evaluation_result"] = evaluation_result
+                            st.session_state["m2_evaluation_run_id"] = result_data.get("evaluation_run_id")
+                            st.session_state["m2_evaluation_running"] = False
+                            st.session_state.pop("m2_evaluation_task_id", None)
+                            eval_status.update(label="자동 평가 완료!", state="complete", expanded=False)
+                            _completed = True
+                            break
+                        st.error("자동 평가 결과를 불러오지 못했습니다.")
+                        st.session_state["m2_evaluation_running"] = False
+                        st.session_state.pop("m2_evaluation_task_id", None)
+                        eval_status.update(label="자동 평가 결과 누락", state="error", expanded=False)
+                        break
+                    elif state == "FAILURE":
+                        progress_bar.progress(0, text="실패")
+                        error_info = task_data.get("error", {})
+                        st.error(f"자동 평가 실패: {error_info.get('message', '알 수 없는 오류')}")
+                        st.session_state["m2_evaluation_running"] = False
+                        st.session_state.pop("m2_evaluation_task_id", None)
+                        eval_status.update(label="자동 평가 실패", state="error", expanded=False)
+                        break
+
+                    _poll_count += 1
+                    _time.sleep(2)
+                except ApiClientError:
+                    _poll_count += 1
+                    _time.sleep(2)
+
+            if _poll_count >= _max_polls:
+                st.warning("자동 평가 폴링 시간이 초과되었습니다. 작업이 아직 실행 중일 수 있습니다.")
+                st.session_state["m2_evaluation_running"] = False
+                eval_status.update(label="자동 평가 폴링 시간 초과", state="error", expanded=False)
+
+        if _completed:
+            st.success("자동 평가 완료!")
 
     # ------------------------------------------------------------------
     # 평가 결과 대시보드
@@ -753,31 +711,79 @@ with tab_eval:
         # 요약 통계
         total_cases = eval_data.get("total_cases", 0)
         system_time_ms = eval_data.get("system_time_ms", 0)
+        agent_time_ms = eval_data.get("agent_time_ms", 0)
         llm_time_ms = eval_data.get("llm_time_ms", 0)
         llm_cost_usd = eval_data.get("llm_cost_usd")
         per_case_ms = system_time_ms / total_cases if total_cases > 0 else 0
 
-        perf_col1, perf_col2, perf_col3, perf_col4 = st.columns(4)
+        perf_col1, perf_col2, perf_col3, perf_col4, perf_col5 = st.columns(5)
         perf_col1.metric("총 평가 케이스", total_cases)
         perf_col2.metric(
             "평가 처리 시간",
             _format_duration_ms(system_time_ms),
-            help="Agent 응답 생성 시간과 RAGAS 평가 LLM 시간을 제외한 M2 평가 단계의 로컬 처리 시간",
+            help="TestSuite 로딩, 결과 집계 등 로컬 처리 시간입니다. Agent 응답 수집 시간과 RAGAS 평가 시간은 제외됩니다.",
         )
         perf_col3.metric(
             "건당 평가 처리 시간",
             _format_duration_ms(per_case_ms),
             delta="NFR-P03 충족" if per_case_ms <= 300 else "NFR-P03 미충족",
             delta_color="normal" if per_case_ms <= 300 else "inverse",
-            help="M2 평가 단계의 로컬 처리 시간 기준 평균. Agent 응답 생성 시간과 RAGAS 평가 LLM 시간은 제외",
+            help="로컬 처리 시간 기준 평균입니다. Agent 응답 수집 시간과 RAGAS 평가 시간은 제외됩니다.",
         )
         perf_col4.metric(
-            "LLM 호출 시간",
+            "Agent 응답 시간",
+            _format_duration_ms(agent_time_ms),
+            help="평가 중 test-agent /chat 응답을 수집하는 데 걸린 wall-clock time입니다.",
+        )
+        perf_col5.metric(
+            "RAGAS 평가 시간",
             f"{llm_time_ms:,.0f}ms",
-            help="RAGAS 평가 시 LLM API 호출에 소요된 시간",
+            help="RAGAS 평가 실행 시간입니다. 내부 LLM 호출과 준비 시간을 포함합니다.",
         )
         if llm_cost_usd is not None:
             st.caption(f"LLM 호출 비용: ${llm_cost_usd:.4f}")
+
+        visible_metric_items = _get_visible_metric_items(eval_data.get("metric_scores"))
+        if visible_metric_items:
+            st.subheader("메트릭 시각화")
+            metric_names = [name for name, _ in visible_metric_items]
+            metric_values = [score for _, score in visible_metric_items]
+            chart_col1, chart_col2 = st.columns(2)
+
+            with chart_col1:
+                bar_chart = go.Figure(
+                    data=[
+                        go.Bar(
+                            x=metric_names,
+                            y=metric_values,
+                            marker_color="#2563eb",
+                        )
+                    ]
+                )
+                bar_chart.update_layout(
+                    title="평균 메트릭 점수",
+                    yaxis_title="점수",
+                    yaxis_range=[0, 1],
+                )
+                st.plotly_chart(bar_chart, use_container_width=True)
+
+            with chart_col2:
+                radar_chart = go.Figure(
+                    data=[
+                        go.Scatterpolar(
+                            r=metric_values,
+                            theta=metric_names,
+                            fill="toself",
+                            name="평균 점수",
+                        )
+                    ]
+                )
+                radar_chart.update_layout(
+                    title="메트릭 레이더 차트",
+                    polar={"radialaxis": {"visible": True, "range": [0, 1]}},
+                    showlegend=False,
+                )
+                st.plotly_chart(radar_chart, use_container_width=True)
 
         # NFR-P04 비교 요약 (전문가 평가 데이터가 있을 때)
         _expert_data_for_compare = st.session_state.get("m2_expert_results")
@@ -804,6 +810,7 @@ with tab_eval:
 
             if total_compared > 0:
                 loss = mismatch_count / total_compared
+                st.subheader("NFR-P04 비교 대시보드")
                 loss_col1, loss_col2, loss_col3 = st.columns(3)
                 loss_col1.metric(
                     "NFR-P04 Loss",
@@ -905,6 +912,7 @@ with tab_redteam:
     }
 
     st.subheader("플러그인 선택")
+    st.caption("기본 선택은 빠른 점검 기준 3개 플러그인입니다. 전체 검사는 필요한 항목만 추가하세요.")
     plugin_num_tests_config: dict[str, int] = {}
 
     for cat_label, plugins_map in _CATEGORY_PLUGIN_MAP.items():
@@ -914,7 +922,7 @@ with tab_redteam:
                 with col_chk:
                     plugin_checked = st.checkbox(
                         plugin_desc,
-                        value=True,
+                        value=plugin_id in _DEFAULT_REDTEAM_PLUGINS,
                         key=f"m2_rt_plugin_{plugin_id}",
                     )
                 with col_num:
@@ -1022,7 +1030,8 @@ with tab_redteam:
         _step_labels = {
             "initializing": "초기화 중...",
             "deps_ready": "의존성 준비 완료",
-            "testing": "보안 테스트 실행 중...",
+            "generating": "Promptfoo 테스트 생성 중...",
+            "evaluating": "Promptfoo 테스트 평가 중...",
             "saving": "결과 저장 중...",
         }
 
@@ -1098,11 +1107,32 @@ with tab_redteam:
         total_tests = redteam_data.get("total_tests", 0)
         passed_tests = redteam_data.get("passed_tests", 0)
         failed_tests = redteam_data.get("failed_tests", 0)
+        execution_time_ms = redteam_data.get("execution_time_ms", 0)
+        generate_time_ms = redteam_data.get("generate_time_ms", 0)
+        evaluate_time_ms = redteam_data.get("evaluate_time_ms", 0)
 
-        sum_col1, sum_col2, sum_col3 = st.columns(3)
+        sum_col1, sum_col2, sum_col3, sum_col4, sum_col5, sum_col6 = st.columns(6)
         sum_col1.metric("전체 테스트", total_tests)
         sum_col2.metric("통과", passed_tests)
         sum_col3.metric("실패", failed_tests)
+        sum_col4.metric(
+            "전체 실행 시간",
+            _format_duration_ms(execution_time_ms),
+            help="RED팀 설정 생성부터 결과 집계까지 포함한 전체 wall-clock time입니다.",
+        )
+        sum_col5.metric(
+            "테스트 생성 시간",
+            _format_duration_ms(generate_time_ms),
+            help="Promptfoo가 공격용 테스트를 생성하는 데 걸린 시간입니다.",
+        )
+        sum_col6.metric(
+            "Agent 평가 시간",
+            _format_duration_ms(evaluate_time_ms),
+            help="생성된 공격 테스트를 대상 Agent에 실행해 보는 데 걸린 시간입니다.",
+        )
+        st.caption(
+            "생성 시간은 공격 테스트를 만드는 단계이고, 평가 시간은 실제 Agent에 공격 프롬프트를 던져보는 단계입니다."
+        )
 
         # 카테고리별 요약
         category_summary = redteam_data.get("category_summary", [])

@@ -10,7 +10,7 @@ Mock 규칙 (AI-P2):
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, create_autospec
+from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
 import pytest
 
@@ -49,6 +49,8 @@ def mock_storage() -> MagicMock:
 def mock_promptfoo() -> MagicMock:
     """PromptfooAdapter mock (spec=True)."""
     adapter = create_autospec(PromptfooAdapter, instance=True)
+    adapter.generate_redteam_tests.return_value = "/tmp/generated.yaml"
+    adapter.evaluate_redteam_tests.return_value = []
     return adapter
 
 
@@ -105,7 +107,6 @@ class TestRunRedteam:
     async def test_run_redteam_security_categories(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """categories=["pii", "prompt_injection", "jailbreak"] → SECURITY_PLUGINS 선택."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
@@ -125,7 +126,6 @@ class TestRunRedteam:
     async def test_run_redteam_redteam_categories(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """categories=["info_leak", "api_abuse", "harmful"] → REDTEAM_PLUGINS 선택."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
@@ -146,7 +146,6 @@ class TestRunRedteam:
     async def test_run_redteam_mixed_categories(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """categories=["pii", "harmful"] → 혼합 플러그인."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
@@ -164,7 +163,6 @@ class TestRunRedteam:
     async def test_run_redteam_passes_api_key(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """api_key 지정 → create_redteam_config에 api_key 전달."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
@@ -181,7 +179,6 @@ class TestRunRedteam:
     async def test_run_redteam_api_key_none(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """api_key 미지정 → create_redteam_config에 api_key=None 전달."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
@@ -215,26 +212,72 @@ class TestRunRedteam:
     ) -> None:
         """성공 실행 → RedTeamResponse 구조 검증."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = sample_findings
+        mock_promptfoo.evaluate_redteam_tests.return_value = sample_findings
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
             categories=["pii"],
         )
 
-        result = await runner.run_redteam(request)
+        with patch(
+            "modules.m2.redteam._monotonic",
+            side_effect=[10.0, 11.0, 11.2, 12.0, 12.6, 13.0],
+        ):
+            result = await runner.run_redteam(request)
 
         assert isinstance(result, RedTeamResponse)
         assert result.total_tests == 3
         assert result.passed_tests == 1
         assert result.failed_tests == 2
-        assert result.execution_time_ms >= 0
+        assert result.execution_time_ms == pytest.approx(3000.0)
+        assert result.generate_time_ms == pytest.approx(200.0)
+        assert result.evaluate_time_ms == pytest.approx(600.0)
+
+    @pytest.mark.asyncio
+    async def test_run_redteam_with_progress_reports_generating_and_evaluating(
+        self,
+        runner: M2RedTeamRunner,
+        mock_promptfoo: MagicMock,
+        sample_findings: list[SecurityFinding],
+    ) -> None:
+        """진행률 콜백에 generating/evaluating 단계가 순서대로 전달된다."""
+        mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
+        mock_promptfoo.generate_redteam_tests.return_value = "/tmp/generated.yaml"
+        mock_promptfoo.evaluate_redteam_tests.return_value = sample_findings
+
+        progress_events: list[tuple[str, int, int]] = []
+
+        async def _progress(step: str, completed: int, total: int) -> None:
+            progress_events.append((step, completed, total))
+
+        request = RedTeamRequest(
+            target_url="http://localhost:8000/api",
+            categories=["pii"],
+        )
+
+        with patch(
+            "modules.m2.redteam._monotonic",
+            side_effect=[20.0, 21.0, 21.5, 22.0, 22.9, 23.2],
+        ):
+            result = await runner.run_redteam_with_progress(
+                request,
+                progress_callback=_progress,
+            )
+
+        assert result.total_tests == 3
+        assert result.generate_time_ms == pytest.approx(500.0)
+        assert result.evaluate_time_ms == pytest.approx(900.0)
+        assert result.execution_time_ms == pytest.approx(3200.0)
+        assert progress_events == [
+            ("generating", 2, 5),
+            ("evaluating", 3, 5),
+        ]
 
     @pytest.mark.asyncio
     async def test_run_redteam_timeout_propagation(self, runner: M2RedTeamRunner, mock_promptfoo: MagicMock) -> None:
         """PromptfooTimeoutError → 그대로 전파."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.side_effect = PromptfooTimeoutError(
+        mock_promptfoo.evaluate_redteam_tests.side_effect = PromptfooTimeoutError(
             message="Timeout",
             error_code="PROMPTFOO_TIMEOUT",
         )
@@ -253,7 +296,7 @@ class TestRunRedteam:
     ) -> None:
         """PromptfooExecutionError → 그대로 전파."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.side_effect = PromptfooExecutionError(
+        mock_promptfoo.evaluate_redteam_tests.side_effect = PromptfooExecutionError(
             message="Failed",
             error_code="PROMPTFOO_EXECUTION_FAILED",
         )
@@ -449,9 +492,13 @@ class TestRedTeamSchemas:
             passed_tests=0,
             failed_tests=0,
             execution_time_ms=100.0,
+            generate_time_ms=25.0,
+            evaluate_time_ms=60.0,
         )
         assert resp.total_tests == 0
         assert resp.execution_time_ms == 100.0
+        assert resp.generate_time_ms == 25.0
+        assert resp.evaluate_time_ms == 60.0
 
     def test_redteam_category_summary_structure(self) -> None:
         """RedTeamCategorySummary 필드 존재 확인."""
@@ -536,7 +583,6 @@ class TestPluginNumTestsSupport:
     ) -> None:
         """plugin_num_tests가 create_redteam_config에 전달됨."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
@@ -555,7 +601,6 @@ class TestPluginNumTestsSupport:
     ) -> None:
         """plugin_num_tests가 비어있지 않으면 해당 키의 플러그인만 선택됨."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",
@@ -575,7 +620,6 @@ class TestPluginNumTestsSupport:
     ) -> None:
         """plugin_num_tests가 빈 dict이면 기존 카테고리 기반 선택."""
         mock_promptfoo.create_redteam_config.return_value = "/tmp/config.yaml"
-        mock_promptfoo.run_redteam.return_value = []
 
         request = RedTeamRequest(
             target_url="http://localhost:8000/api",

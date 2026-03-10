@@ -12,8 +12,10 @@ PromptfooAdapter를 통해 RED팀 테스트를 실행하고,
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
 import structlog
@@ -36,6 +38,7 @@ from modules.m2.schemas import (
 )
 
 logger = structlog.get_logger(__name__)
+RedTeamProgressCallback = Callable[[str, int, int], Awaitable[None] | None]
 
 
 # ==============================================================================
@@ -57,6 +60,11 @@ EFFECTIVE_SEVERITY_THRESHOLDS: list[tuple[float, str]] = [
     (2.0, "medium"),
 ]
 DEFAULT_EFFECTIVE_SEVERITY = "low"
+
+
+def _monotonic() -> float:
+    """서비스 내부 wall-clock 측정용 monotonic wrapper."""
+    return time.monotonic()
 
 
 def _compute_effective_severity(score: float) -> str:
@@ -223,7 +231,7 @@ class M2RedTeamRunner:
             PromptfooTimeoutError: Promptfoo CLI 타임아웃 시.
             PromptfooExecutionError: Promptfoo CLI 실행 실패 시.
         """
-        start_time = time.monotonic()
+        start_time = _monotonic()
 
         # 1. 플러그인 선택: plugin_num_tests가 있으면 해당 키 우선, 없으면 카테고리 기반
         if request.plugin_num_tests:
@@ -253,13 +261,27 @@ class M2RedTeamRunner:
                 details={"original_error": str(e)},
             ) from e
 
-        # 3. Promptfoo 실행 (asyncio.to_thread로 동기 subprocess 래핑 — AC-5)
+        # 3. Promptfoo 실행 (generate → eval 단계 분리)
+        generate_time_ms = 0.0
+        evaluate_time_ms = 0.0
+
         try:
-            findings = await asyncio.to_thread(
-                self._promptfoo_adapter.run_redteam,
+            generate_start = _monotonic()
+            generated_tests_path = await asyncio.to_thread(
+                self._promptfoo_adapter.generate_redteam_tests,
                 config_path=config_path,
                 timeout=request.timeout,
             )
+            generate_time_ms = (_monotonic() - generate_start) * 1000
+
+            evaluate_start = _monotonic()
+            findings = await asyncio.to_thread(
+                self._promptfoo_adapter.evaluate_redteam_tests,
+                generated_tests_path=generated_tests_path,
+                timeout=request.timeout,
+                source_config_path=config_path,
+            )
+            evaluate_time_ms = (_monotonic() - evaluate_start) * 1000
         except (PromptfooTimeoutError, PromptfooExecutionError):
             raise  # 도메인 예외 그대로 전파
         except Exception as e:
@@ -272,7 +294,7 @@ class M2RedTeamRunner:
         # 4. 카테고리별 요약
         category_summary = self._summarize_by_category(findings)
 
-        elapsed_ms = (time.monotonic() - start_time) * 1000
+        elapsed_ms = (_monotonic() - start_time) * 1000
 
         return RedTeamResponse(
             redteam_id=uuid4(),
@@ -282,6 +304,85 @@ class M2RedTeamRunner:
             passed_tests=sum(1 for f in findings if f.passed),
             failed_tests=sum(1 for f in findings if not f.passed),
             execution_time_ms=elapsed_ms,
+            generate_time_ms=generate_time_ms,
+            evaluate_time_ms=evaluate_time_ms,
+        )
+
+    async def run_redteam_with_progress(
+        self,
+        request: RedTeamRequest,
+        progress_callback: RedTeamProgressCallback | None = None,
+    ) -> RedTeamResponse:
+        """RED팀 테스트를 실행하고 generate/eval 단계를 별도로 보고한다."""
+        start_time = _monotonic()
+
+        if request.plugin_num_tests:
+            plugins = list(request.plugin_num_tests.keys())
+        else:
+            plugins = self._select_plugins(request.categories)
+
+        try:
+            strategies_arg = request.strategies if request.strategies is not None else None
+            config_path = self._promptfoo_adapter.create_redteam_config(
+                target_url=str(request.target_url),
+                target_label=request.target_label or "test-agent",
+                plugins=plugins,
+                strategies=strategies_arg,
+                num_tests=request.num_tests,
+                api_key=request.api_key,
+                plugin_num_tests=request.plugin_num_tests if request.plugin_num_tests else None,
+            )
+        except RedTeamError:
+            raise
+        except Exception as e:
+            raise RedTeamError(
+                message=f"RED팀 설정 생성 실패: {e}",
+                error_code="REDTEAM_CONFIG_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+        generate_time_ms = 0.0
+        evaluate_time_ms = 0.0
+
+        try:
+            await self._emit_progress(progress_callback, "generating", 2, 5)
+            generate_start = _monotonic()
+            generated_tests_path = await asyncio.to_thread(
+                self._promptfoo_adapter.generate_redteam_tests,
+                config_path=config_path,
+                timeout=request.timeout,
+            )
+            generate_time_ms = (_monotonic() - generate_start) * 1000
+            await self._emit_progress(progress_callback, "evaluating", 3, 5)
+            evaluate_start = _monotonic()
+            findings = await asyncio.to_thread(
+                self._promptfoo_adapter.evaluate_redteam_tests,
+                generated_tests_path=generated_tests_path,
+                timeout=request.timeout,
+                source_config_path=config_path,
+            )
+            evaluate_time_ms = (_monotonic() - evaluate_start) * 1000
+        except (PromptfooTimeoutError, PromptfooExecutionError):
+            raise
+        except Exception as e:
+            raise RedTeamError(
+                message=f"RED팀 테스트 실행 실패: {e}",
+                error_code="REDTEAM_EXECUTION_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+        category_summary = self._summarize_by_category(findings)
+        elapsed_ms = (_monotonic() - start_time) * 1000
+        return RedTeamResponse(
+            redteam_id=uuid4(),
+            findings=findings,
+            category_summary=category_summary,
+            total_tests=len(findings),
+            passed_tests=sum(1 for f in findings if f.passed),
+            failed_tests=sum(1 for f in findings if not f.passed),
+            execution_time_ms=elapsed_ms,
+            generate_time_ms=generate_time_ms,
+            evaluate_time_ms=evaluate_time_ms,
         )
 
     def _select_plugins(self, categories: list[str]) -> list[str]:
@@ -351,3 +452,17 @@ class M2RedTeamRunner:
             )
 
         return summaries
+
+    @staticmethod
+    async def _emit_progress(
+        progress_callback: RedTeamProgressCallback | None,
+        step: str,
+        completed: int,
+        total: int,
+    ) -> None:
+        """진행률 콜백이 있으면 sync/async 형태 모두 안전하게 호출한다."""
+        if progress_callback is None:
+            return
+        callback_result = progress_callback(step, completed, total)
+        if inspect.isawaitable(callback_result):
+            await callback_result

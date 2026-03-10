@@ -81,8 +81,9 @@ class EvaluationResponse(BaseModel):
         total_cases: 평가된 TestCase 수.
         results: 개별 TestCase별 평가 결과 목록. UI 테이블 표시용.
         llm_cost_usd: LLM 호출 비용 (USD). track_call() 반환 record.estimated_cost_usd 매핑.
-        system_time_ms: 시스템 처리 시간 (ms). LLM 호출 시간 제외.
-        llm_time_ms: LLM API 호출 시간 (ms). RAGAS evaluate 호출 시간으로 근사.
+        system_time_ms: 로컬 시스템 처리 시간 (ms). Agent 응답 수집과 RAGAS 평가 시간 제외.
+        agent_time_ms: Agent 응답 수집 시간 (ms). /chat 호출 wall-clock time.
+        llm_time_ms: RAGAS 평가 실행 시간 (ms). 내부 LLM 호출과 준비 시간을 포함한 wall-clock time.
         evaluated_at: 평가 시각.
     """
 
@@ -94,6 +95,7 @@ class EvaluationResponse(BaseModel):
     results: list[dict] | None = None
     llm_cost_usd: float | None = None
     system_time_ms: float
+    agent_time_ms: float = 0.0
     llm_time_ms: float
     evaluated_at: datetime
 
@@ -185,8 +187,9 @@ class SingleCaseEvaluationResponse(BaseModel):
         expected_response: 기대 응답 (없으면 None).
         metrics: 메트릭 이름 → 점수 매핑.
         pass_status: 통과 여부.
-        system_time_ms: 시스템 처리 시간 (ms).
-        llm_time_ms: LLM API 호출 시간 (ms).
+        system_time_ms: 로컬 시스템 처리 시간 (ms). Agent 호출과 RAGAS 평가 시간 제외.
+        agent_time_ms: Agent 응답 수집 시간 (ms).
+        llm_time_ms: RAGAS 평가 실행 시간 (ms).
     """
 
     case_index: int
@@ -197,6 +200,7 @@ class SingleCaseEvaluationResponse(BaseModel):
     metrics: dict[str, float | None]
     pass_status: bool
     system_time_ms: float
+    agent_time_ms: float = 0.0
     llm_time_ms: float
 
 
@@ -427,7 +431,9 @@ class RedTeamResponse(BaseModel):
         total_tests: 전체 테스트 수.
         passed_tests: 통과 수.
         failed_tests: 실패 수.
-        execution_time_ms: 실행 시간 (ms).
+        execution_time_ms: 전체 실행 시간 (ms).
+        generate_time_ms: 공격 테스트 생성 시간 (ms).
+        evaluate_time_ms: 대상 Agent 평가 시간 (ms).
     """
 
     redteam_id: UUID
@@ -437,6 +443,8 @@ class RedTeamResponse(BaseModel):
     passed_tests: int
     failed_tests: int
     execution_time_ms: float
+    generate_time_ms: float = 0.0
+    evaluate_time_ms: float = 0.0
 
 
 # ==============================================================================

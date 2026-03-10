@@ -164,6 +164,23 @@ class TestM2ApiClientMethods:
         )
         assert result["data"]["evaluation_id"] == "abc"
 
+    def test_run_evaluation_async(self, m2_client, mock_httpx_client) -> None:
+        """POST /api/v1/m2/evaluate/async."""
+        expected = {"status": "success", "data": {"task_id": "task-1"}}
+        mock_httpx_client.post.return_value = _make_ok_response(expected)
+        req = {
+            "experiment_id": "exp-1",
+            "suite_id": "sid",
+            "metric_names": ["context_precision"],
+            "agent_endpoint": "http://agent:8080/chat",
+        }
+        result = m2_client.run_evaluation_async(req)
+        mock_httpx_client.post.assert_called_once_with(
+            "/api/v1/m2/evaluate/async",
+            json=req,
+        )
+        assert result["data"]["task_id"] == "task-1"
+
     def test_run_redteam(self, m2_client, mock_httpx_client) -> None:
         """POST /api/v1/m2/redteam."""
         expected = {"status": "success", "data": {"redteam_id": "rt-1"}}

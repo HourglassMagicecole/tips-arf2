@@ -16,7 +16,9 @@ M2Service(TestSuite 관리)와 분리된 별도 클래스로,
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -40,6 +42,7 @@ from modules.m2.schemas import (
 )
 
 logger = structlog.get_logger(__name__)
+ProgressCallback = Callable[[str, int, int], Awaitable[None] | None]
 
 
 class M2Evaluator:
@@ -68,6 +71,7 @@ class M2Evaluator:
         self._cost_tracker = cost_tracker
         self._logger = logger.bind(service="M2Evaluator")
         self._suite_cache: dict[UUID, TestSuite] = {}
+        self._agent_call_concurrency = 5
 
     @staticmethod
     def get_available_metrics(
@@ -266,6 +270,133 @@ class M2Evaluator:
             evaluated_at=datetime.now(timezone.utc),
         )
 
+    async def run_evaluation_with_agent(
+        self,
+        suite_id: UUID,
+        metric_names: list[str],
+        agent_url: str,
+        progress_callback: ProgressCallback | None = None,
+    ) -> EvaluationResponse:
+        """TestSuite 전체를 실제 Agent 응답 기준으로 배치 평가한다.
+
+        TestSuite를 한 번만 로딩하고, Agent 응답을 제한된 동시성으로 수집한 뒤
+        RAGAS를 배치로 한 번 실행한다. UI는 이 메서드를 비동기 Celery task에서 사용한다.
+        """
+        if not metric_names:
+            raise EvaluationError(
+                message="평가할 메트릭을 하나 이상 지정해야 합니다.",
+                error_code="EMPTY_METRIC_SELECTION",
+                details={"metric_names": metric_names},
+            )
+
+        validated_metrics = self.validate_metric_selection(metric_names)
+        total_start = time.monotonic()
+        test_suite = await self._load_test_suite(suite_id)
+        total_progress_units = len(test_suite.test_cases) + 2
+        await self._emit_progress(progress_callback, "loading_suite", 0, total_progress_units)
+
+        test_suite_for_eval = test_suite.model_copy(deep=True)
+        agent_start = time.monotonic()
+        actual_responses, retrieved_contexts = await self._collect_agent_outputs(
+            test_suite=test_suite,
+            agent_url=agent_url,
+            total_progress_units=total_progress_units,
+            progress_callback=progress_callback,
+        )
+        agent_end = time.monotonic()
+        agent_time_ms = (agent_end - agent_start) * 1000
+
+        for index, contexts in enumerate(retrieved_contexts):
+            if contexts:
+                test_suite_for_eval.test_cases[index].input.context = contexts
+
+        ragas_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "ragas"]
+        custom_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "custom"]
+
+        if "context_f1" in custom_metrics:
+            for dep in ["context_precision", "context_recall"]:
+                if dep not in ragas_metrics:
+                    ragas_metrics.append(dep)
+
+        if ragas_metrics:
+            await self._emit_progress(
+                progress_callback,
+                "evaluating",
+                len(test_suite_for_eval.test_cases) + 1,
+                total_progress_units,
+            )
+            llm_start = time.monotonic()
+            try:
+                per_case_scores = await asyncio.to_thread(
+                    self._ragas_adapter.run_evaluation,
+                    test_suite_for_eval.test_cases,
+                    ragas_metrics,
+                    actual_responses,
+                )
+            except DataGenerationError as e:
+                raise EvaluationError(
+                    message=f"RAGAS 평가 실패: {e.message}",
+                    error_code="EVALUATION_FAILED",
+                    details=e.details,
+                ) from e
+            llm_end = time.monotonic()
+            llm_time_ms = (llm_end - llm_start) * 1000
+        else:
+            per_case_scores = [MetricScores() for _ in test_suite_for_eval.test_cases]
+            llm_time_ms = 0.0
+
+        if custom_metrics:
+            per_case_scores = CustomMetrics.compute_all(
+                test_suite_for_eval.test_cases,
+                per_case_scores,
+            )
+
+        total_end = time.monotonic()
+        system_time_ms = max(
+            (total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000,
+            0.0,
+        )
+
+        if ragas_metrics:
+            try:
+                from core.config import get_settings
+
+                cost_record = await self._cost_tracker.track_call(
+                    module="m2",
+                    operation="ragas_evaluation_batch",
+                    provider="openai",
+                    model=get_settings().default_llm_model,
+                    input_tokens=0,
+                    output_tokens=0,
+                )
+                llm_cost_usd = cost_record.estimated_cost_usd
+            except Exception as e:
+                self._logger.warning("cost_tracking_failed", error=str(e))
+                llm_cost_usd = None
+        else:
+            llm_cost_usd = None
+
+        aggregate_scores = self._aggregate_scores(per_case_scores, validated_metrics)
+        case_results = self._build_case_results(
+            test_suite_for_eval,
+            per_case_scores,
+            actual_outputs=actual_responses,
+        )
+
+        return EvaluationResponse(
+            evaluation_id=uuid4(),
+            suite_id=suite_id,
+            metric_scores=aggregate_scores,
+            evaluated_metrics=validated_metrics,
+            total_cases=len(per_case_scores),
+            results=case_results,
+            llm_cost_usd=llm_cost_usd,
+            system_time_ms=system_time_ms,
+            agent_time_ms=agent_time_ms,
+            llm_time_ms=llm_time_ms,
+            evaluated_at=datetime.now(timezone.utc),
+        )
+
     @staticmethod
     async def _call_agent(agent_url: str, query: str) -> tuple[str, list[str]]:
         """test-agent /chat 엔드포인트를 호출하여 응답과 검색 컨텍스트를 받는다.
@@ -296,6 +427,63 @@ class M2Evaluator:
                 error_code="AGENT_CALL_FAILED",
                 details={"agent_url": agent_url, "query": query[:100], "error": str(e)},
             ) from e
+
+    async def _collect_agent_outputs(
+        self,
+        test_suite: TestSuite,
+        agent_url: str,
+        total_progress_units: int,
+        progress_callback: ProgressCallback | None = None,
+    ) -> tuple[list[str], list[list[str]]]:
+        """모든 TestCase에 대해 Agent 응답/컨텍스트를 제한된 동시성으로 수집한다."""
+        actual_responses = [""] * len(test_suite.test_cases)
+        retrieved_contexts: list[list[str]] = [[] for _ in test_suite.test_cases]
+        semaphore = asyncio.Semaphore(self._agent_call_concurrency)
+
+        async def _fetch_case(index: int, test_case) -> tuple[int, str, list[str]]:
+            async with semaphore:
+                response, contexts = await self._call_agent(agent_url, test_case.input.query)
+                return index, response, contexts
+
+        tasks = [
+            asyncio.create_task(_fetch_case(index, test_case))
+            for index, test_case in enumerate(test_suite.test_cases)
+        ]
+
+        completed = 0
+        try:
+            for task in asyncio.as_completed(tasks):
+                index, response, contexts = await task
+                actual_responses[index] = response
+                retrieved_contexts[index] = contexts
+                completed += 1
+                await self._emit_progress(
+                    progress_callback,
+                    "calling_agent",
+                    completed,
+                    total_progress_units,
+                )
+        except Exception:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+
+        return actual_responses, retrieved_contexts
+
+    @staticmethod
+    async def _emit_progress(
+        progress_callback: ProgressCallback | None,
+        step: str,
+        completed: int,
+        total: int,
+    ) -> None:
+        """진행률 콜백이 있으면 sync/async 형태 모두 안전하게 호출한다."""
+        if progress_callback is None:
+            return
+        callback_result = progress_callback(step, completed, total)
+        if inspect.isawaitable(callback_result):
+            await callback_result
 
     async def evaluate_single_case(
         self,
@@ -353,8 +541,12 @@ class M2Evaluator:
         agent_contexts: list[str] | None = None
         if actual_response is not None:
             resolved_actual_response = actual_response
+            agent_time_ms = 0.0
         else:
+            agent_start = time.monotonic()
             resolved_actual_response, agent_contexts = await self._call_agent(agent_url, single_case.input.query)
+            agent_end = time.monotonic()
+            agent_time_ms = (agent_end - agent_start) * 1000
 
         # Agent가 반환한 retrieved_contexts가 있으면 test case의 context를 대체
         if agent_contexts:
@@ -398,7 +590,10 @@ class M2Evaluator:
 
         # 9. 성능 측정 종료
         total_end = time.monotonic()
-        system_time_ms = max((total_end - total_start - llm_time_ms / 1000) * 1000, 0.0)
+        system_time_ms = max(
+            (total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000,
+            0.0,
+        )
 
         # 10. LLM 비용 추적
         if ragas_metrics:
@@ -431,6 +626,7 @@ class M2Evaluator:
             metrics=metrics_dict,
             pass_status=pass_status,
             system_time_ms=system_time_ms,
+            agent_time_ms=agent_time_ms,
             llm_time_ms=llm_time_ms,
         )
 
@@ -485,6 +681,7 @@ class M2Evaluator:
     def _build_case_results(
         test_suite: TestSuite,
         per_case_scores: list[MetricScores],
+        actual_outputs: list[str] | None = None,
     ) -> list[dict]:
         """개별 TestCase 결과를 UI 테이블 표시용 딕셔너리 리스트로 변환한다.
 
@@ -506,7 +703,8 @@ class M2Evaluator:
             results.append(
                 {
                     "testcase_id": str(case.id),
-                    "actual_output": "",  # 현재 Agent 호출 없이 메트릭만 계산하므로 빈 문자열
+                    "query": case.input.query,
+                    "actual_output": actual_outputs[i] if actual_outputs and i < len(actual_outputs) else "",
                     "expected_output": case.expected_output.response if case.expected_output else "-",
                     "metrics": metrics_dict,
                     "pass_status": pass_status,

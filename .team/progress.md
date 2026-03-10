@@ -8,8 +8,8 @@
 | Story | — |
 | State | PROJECT_COMPLETE |
 | Mode | auto |
-| Status | hotfix_llm-model-env 완료 |
-| Next Action | 대기 (새 작업 요청 시 BUG_TRIAGE 진입) |
+| Status | redteam 비동기 시간 필드 누락 복구 완료 |
+| Next Action | 새 유지보수 요청 수신 시 BUG_TRIAGE 진입 |
 | Updated | 2026-03-10 |
 
 ---
@@ -561,3 +561,30 @@
 - [x] BUG_TRIAGE — P1 Enhancement, Lightweight 경로 — 2026-03-10
 - [x] HOTFIX_IMPL — Dev 구현 (config.py 3필드 + 8파일 하드코딩 교체, 169 passed) — 2026-03-10
 - [x] **Hotfix llm-model-env 완료** — 2026-03-10
+
+## Maintenance: Hotfix — M2 자동 평가 배치화 + RED팀 빠른 실행 개선 (m2-eval-redteam-performance)
+
+- [x] BUG_TRIAGE — P1 Enhancement, HOTFIX Full, 사용자 full 승인 — 2026-03-10
+- [x] HOTFIX_STORY — SM 스토리 생성 (자동 평가 배치화, RED팀 프리셋/진행률 분리) — 2026-03-10
+- [x] HOTFIX_IMPL — Dev 구현 (자동 평가 비동기 배치화, RED팀 단계 분리, 관련 테스트 159 passed, scoped ruff PASS) — 2026-03-10
+- [x] HOTFIX_TEST_REVIEW — TEA 93/100 A, Approve — 2026-03-10
+- [x] HOTFIX_CODE_REVIEW — fallback-direct Approved, blocking issue 없음 — 2026-03-10
+- [x] **Hotfix m2-eval-redteam-performance 완료** — 2026-03-10
+
+## Maintenance: Hotfix — M2 자동 평가 시간 계측 보정 (m2-eval-time-metrics)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — system_time/agent_time 분리, UI 라벨 보정, scoped ruff PASS, 관련 테스트 188 passed, 컨테이너 재시작 완료 — 2026-03-10
+- [x] **Hotfix m2-eval-time-metrics 완료** — 2026-03-10
+
+## Maintenance: Hotfix — RED팀 단계별 시간 표시 (m2-redteam-time-display)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — RED팀 generate/evaluate 시간 계측 추가, UI 시간 카드 표시, scoped ruff PASS, 관련 테스트 75 passed, 컨테이너 재시작 완료 — 2026-03-10
+- [x] **Hotfix m2-redteam-time-display 완료** — 2026-03-10
+
+## Maintenance: Hotfix — RED팀 비동기 시간 필드 복구 (redteam-async-time-propagation)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — Celery SUCCESS payload에 시간 필드 3종 복구, 비동기 UI 회귀 테스트 추가, scoped ruff PASS, 관련 테스트 105 passed, worker 재시작 완료 — 2026-03-10
+- [x] **Hotfix redteam-async-time-propagation 완료** — 2026-03-10

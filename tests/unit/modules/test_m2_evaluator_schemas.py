@@ -127,11 +127,13 @@ class TestEvaluationResponse:
             total_cases=10,
             llm_cost_usd=0.05,
             system_time_ms=150.0,
+            agent_time_ms=320.0,
             llm_time_ms=1200.0,
             evaluated_at=datetime.now(),
         )
         assert resp.total_cases == 10
         assert resp.llm_cost_usd == 0.05
+        assert resp.agent_time_ms == 320.0
 
     def test_evaluation_response_optional_cost(self) -> None:
         """llm_cost_usd=None 허용."""
@@ -143,6 +145,7 @@ class TestEvaluationResponse:
             total_cases=0,
             llm_cost_usd=None,
             system_time_ms=0.0,
+            agent_time_ms=0.0,
             llm_time_ms=0.0,
             evaluated_at=datetime.now(),
         )

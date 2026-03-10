@@ -91,7 +91,7 @@ def run_evaluation(
     """
     self.update_state(
         state="PROGRESS",
-        meta={"step": "initializing", "completed": 0, "total": 4},
+        meta={"step": "initializing", "completed": 0, "total": 5},
     )
 
     try:
@@ -187,10 +187,12 @@ async def _async_run_evaluation(
                 run_id=UUID(evaluation_run_id),
                 status="running",
             )
-            task_self.update_state(
-                state="PROGRESS",
-                meta={"step": "running", "completed": 1, "total": 4},
-            )
+
+            async def _report_eval_progress(step: str, completed: int, total: int) -> None:
+                task_self.update_state(
+                    state="PROGRESS",
+                    meta={"step": step, "completed": completed, "total": total},
+                )
 
             # 3. 평가 실행
             evaluator = M2Evaluator(
@@ -199,40 +201,39 @@ async def _async_run_evaluation(
                 ragas_adapter=ragas_adapter,
                 cost_tracker=cost_tracker,
             )
-            eval_response = await evaluator.run_evaluation(
+            eval_response = await evaluator.run_evaluation_with_agent(
                 suite_id=UUID(suite_id),
                 metric_names=metric_names,
-            )
-            task_self.update_state(
-                state="PROGRESS",
-                meta={"step": "evaluating", "completed": 2, "total": 4},
+                agent_url=agent_endpoint,
+                progress_callback=_report_eval_progress,
             )
 
             # 4. 결과 S3 저장
             import json
 
             artifact_path = f"evaluations/{evaluation_run_id}/results.json"
-            result_json = json.dumps(
-                eval_response.model_dump(mode="json"),
-                ensure_ascii=False,
-            ).encode("utf-8")
+            response_dump = eval_response.model_dump(mode="json")
+            total_progress_units = eval_response.total_cases + 2
+            task_self.update_state(
+                state="PROGRESS",
+                meta={"step": "saving", "completed": total_progress_units, "total": total_progress_units},
+            )
+            result_json = json.dumps(response_dump, ensure_ascii=False).encode("utf-8")
             storage_adapter.upload(
                 storage_adapter.default_bucket,
                 artifact_path,
                 result_json,
             )
-            task_self.update_state(
-                state="PROGRESS",
-                meta={"step": "saving", "completed": 3, "total": 4},
-            )
 
             # 5. 상태 갱신: completed
             aggregate_dict = eval_response.metric_scores.model_dump(mode="json")
+            passed_cases = sum(1 for item in response_dump.get("results", []) if item.get("pass_status"))
             await service.update_evaluation_run(
                 run_id=UUID(evaluation_run_id),
                 status="completed",
                 aggregate_metrics=aggregate_dict,
                 total_cases=eval_response.total_cases,
+                passed_cases=passed_cases,
                 artifact_path=artifact_path,
             )
 
@@ -241,6 +242,8 @@ async def _async_run_evaluation(
                 "status": "completed",
                 "artifact_path": artifact_path,
                 "total_cases": eval_response.total_cases,
+                "passed_cases": passed_cases,
+                "evaluation_result": response_dump,
             }
 
         except EvaluationError:
@@ -437,7 +440,7 @@ async def _async_run_redteam(
 
     task_self.update_state(
         state="PROGRESS",
-        meta={"step": "deps_ready", "completed": 1, "total": 4},
+        meta={"step": "deps_ready", "completed": 1, "total": 5},
     )
 
     async with session_factory() as session:
@@ -448,6 +451,12 @@ async def _async_run_redteam(
                 run_id=UUID(evaluation_run_id),
                 status="running",
             )
+
+            async def _report_redteam_progress(step: str, completed: int, total: int) -> None:
+                task_self.update_state(
+                    state="PROGRESS",
+                    meta={"step": step, "completed": completed, "total": total},
+                )
 
             # 3. RED팀 테스트 실행
             runner = M2RedTeamRunner(
@@ -466,17 +475,19 @@ async def _async_run_redteam(
                 timeout=timeout,
             )
 
-            # 3. testing 단계 (generate+eval은 runner.run_redteam()에서 일괄 실행)
-            task_self.update_state(
-                state="PROGRESS",
-                meta={"step": "testing", "completed": 2, "total": 4},
+            redteam_response = await runner.run_redteam_with_progress(
+                request,
+                progress_callback=_report_redteam_progress,
             )
-            redteam_response = await runner.run_redteam(request)
 
             # 4. 결과 S3 저장
             import json
 
             artifact_path = f"evaluations/{evaluation_run_id}/redteam_results.json"
+            task_self.update_state(
+                state="PROGRESS",
+                meta={"step": "saving", "completed": 4, "total": 5},
+            )
             result_json = json.dumps(
                 redteam_response.model_dump(mode="json"),
                 ensure_ascii=False,
@@ -485,10 +496,6 @@ async def _async_run_redteam(
                 storage_adapter.default_bucket,
                 artifact_path,
                 result_json,
-            )
-            task_self.update_state(
-                state="PROGRESS",
-                meta={"step": "saving", "completed": 3, "total": 4},
             )
 
             # 5. 상태 갱신: completed
@@ -510,6 +517,9 @@ async def _async_run_redteam(
                 "total_tests": redteam_response.total_tests,
                 "passed_tests": redteam_response.passed_tests,
                 "failed_tests": redteam_response.failed_tests,
+                "execution_time_ms": response_dump.get("execution_time_ms", 0.0),
+                "generate_time_ms": response_dump.get("generate_time_ms", 0.0),
+                "evaluate_time_ms": response_dump.get("evaluate_time_ms", 0.0),
                 "findings": response_dump.get("findings", []),
                 "category_summary": response_dump.get("category_summary", []),
             }

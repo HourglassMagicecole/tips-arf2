@@ -392,6 +392,7 @@ class TestRunEvaluation:
         )
 
         assert result.system_time_ms >= 0
+        assert result.agent_time_ms == 0.0
         assert result.llm_time_ms >= 0
         total_approx = result.system_time_ms + result.llm_time_ms
         assert total_approx >= 0
@@ -457,6 +458,109 @@ class TestRunEvaluation:
         # track_call 실패해도 결과는 정상 반환, llm_cost_usd만 None
         assert result.metric_scores.context_precision == pytest.approx(0.85)
         assert result.llm_cost_usd is None
+
+
+class TestRunEvaluationWithAgent:
+    """run_evaluation_with_agent() 테스트."""
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_with_agent_batches_agent_outputs_and_progress(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ) -> None:
+        """Agent 응답을 모아 1회 배치 평가하고 진행률을 단계별로 보고한다."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(context_precision=0.81),
+            MetricScores(context_precision=0.74),
+            MetricScores(context_precision=0.92),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        evaluator._agent_call_concurrency = 1
+
+        progress_events: list[tuple[str, int, int]] = []
+
+        async def _progress(step: str, completed: int, total: int) -> None:
+            progress_events.append((step, completed, total))
+
+        agent_outputs = [
+            ("응답 1", ["ctx-1"]),
+            ("응답 2", ["ctx-2"]),
+            ("응답 3", ["ctx-3"]),
+        ]
+
+        with patch.object(M2Evaluator, "_call_agent", new=AsyncMock(side_effect=agent_outputs)) as mock_call_agent:
+            result = await evaluator.run_evaluation_with_agent(
+                suite_id=mock_suite_record.id,
+                metric_names=["context_precision"],
+                agent_url="http://agent:8080/chat",
+                progress_callback=_progress,
+            )
+
+        assert mock_call_agent.await_count == 3
+        ragas.run_evaluation.assert_called_once()
+        ragas_call_args = ragas.run_evaluation.call_args.args
+        assert ragas_call_args[1] == ["context_precision"]
+        assert ragas_call_args[2] == ["응답 1", "응답 2", "응답 3"]
+        assert ragas_call_args[0][0].input.context == ["ctx-1"]
+        assert ragas_call_args[0][1].input.context == ["ctx-2"]
+        assert result.results[0]["query"] == "RAG 품질?"
+        assert result.results[0]["actual_output"] == "응답 1"
+        assert result.metric_scores.context_precision == pytest.approx(0.823, abs=0.001)
+        assert result.agent_time_ms >= 0
+
+        assert progress_events[0] == ("loading_suite", 0, 5)
+        assert [event[0] for event in progress_events].count("calling_agent") == 3
+        assert ("evaluating", 4, 5) in progress_events
+
+        cost_tracker.track_call.assert_awaited_once()
+        assert cost_tracker.track_call.call_args.kwargs["operation"] == "ragas_evaluation_batch"
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_with_agent_excludes_agent_phase_from_system_time(
+        self, mock_deps, sample_test_suite, mock_suite_record
+    ) -> None:
+        """자동 평가 배치 경로에서 Agent phase는 agent_time_ms로 분리되고 system_time_ms에서는 제외된다."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        async def delayed_collect(*args, **kwargs) -> tuple[list[str], list[list[str]]]:
+            await asyncio.sleep(0.05)
+            return (
+                ["응답 1", "응답 2", "응답 3"],
+                [["ctx-1"], ["ctx-2"], ["ctx-3"]],
+            )
+
+        with patch.object(
+            M2Evaluator,
+            "_collect_agent_outputs",
+            new=AsyncMock(side_effect=delayed_collect),
+        ):
+            result = await evaluator.run_evaluation_with_agent(
+                suite_id=mock_suite_record.id,
+                metric_names=["ndcg"],
+                agent_url="http://agent:8080/chat",
+            )
+
+        assert result.llm_time_ms == 0.0
+        assert result.agent_time_ms >= 40.0
+        assert result.system_time_ms < result.agent_time_ms
 
 
 # ==============================================================================
@@ -722,10 +826,10 @@ class TestEvaluateSingleCase:
         assert result.llm_time_ms >= 0
 
     @pytest.mark.asyncio
-    async def test_single_case_system_time_includes_agent_call_latency(
+    async def test_single_case_agent_latency_is_separated_from_system_time(
         self, mock_deps, sample_test_suite, mock_suite_record
     ) -> None:
-        """Agent 호출 대기 시간이 system_time_ms에 포함된다."""
+        """단건 평가에서도 Agent 호출 대기 시간은 agent_time_ms로 분리된다."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
@@ -755,7 +859,8 @@ class TestEvaluateSingleCase:
             )
 
         assert result.llm_time_ms == 0.0
-        assert result.system_time_ms >= 40.0
+        assert result.agent_time_ms >= 40.0
+        assert result.system_time_ms < result.agent_time_ms
 
     @pytest.mark.asyncio
     async def test_single_case_uses_provided_actual_response_without_agent_call(
@@ -789,6 +894,7 @@ class TestEvaluateSingleCase:
 
         mock_call_agent.assert_not_awaited()
         assert result.actual_response == provided_response
+        assert result.agent_time_ms == 0.0
         call_args = ragas.run_evaluation.call_args
         assert call_args[0][2] == [provided_response]
 

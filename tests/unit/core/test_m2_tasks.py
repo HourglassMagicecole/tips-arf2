@@ -5,7 +5,7 @@ run_evaluation, run_redteam Celery 작업 및 init_m2_worker_deps 헬퍼 테스�
 """
 
 import inspect
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -394,6 +394,74 @@ class TestRunRedteamExecution:
         # 원래 예외 타입 보존 확인 — RedTeamError로 래핑되지 않음
         assert exc_info.value is error
         assert exc_info.value.error_code == "PROMPTFOO_TIMEOUT"
+
+    @pytest.mark.asyncio
+    @patch("core.tasks.m2_tasks.init_m2_worker_deps")
+    async def test_async_result_includes_timing_fields(self, mock_init_deps):
+        """비동기 RED팀 완료 payload에 시간 필드 3종이 포함된다."""
+        from uuid import uuid4
+
+        from core.tasks.m2_tasks import _async_run_redteam
+        from modules.m2.schemas import RedTeamResponse
+
+        session = AsyncMock()
+        session_cm = AsyncMock()
+        session_cm.__aenter__.return_value = session
+        session_cm.__aexit__.return_value = False
+        session_factory = MagicMock(return_value=session_cm)
+
+        storage_adapter = MagicMock()
+        storage_adapter.default_bucket = "tips-arf2"
+        mock_init_deps.return_value = (
+            session_factory,
+            storage_adapter,
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+        )
+
+        task_self = MagicMock()
+        redteam_response = RedTeamResponse(
+            redteam_id=uuid4(),
+            findings=[],
+            category_summary=[],
+            total_tests=6,
+            passed_tests=4,
+            failed_tests=2,
+            execution_time_ms=3210.0,
+            generate_time_ms=450.0,
+            evaluate_time_ms=2500.0,
+        )
+
+        with (
+            patch("modules.m2.service.M2Service") as mock_service_cls,
+            patch("modules.m2.redteam.M2RedTeamRunner") as mock_runner_cls,
+        ):
+            mock_service = AsyncMock()
+            mock_service_cls.return_value = mock_service
+
+            mock_runner = MagicMock()
+            mock_runner.run_redteam_with_progress = AsyncMock(return_value=redteam_response)
+            mock_runner_cls.return_value = mock_runner
+
+            result = await _async_run_redteam(
+                task_self=task_self,
+                target_url=self.TARGET_URL,
+                evaluation_run_id=self.EVAL_RUN_ID,
+                categories=self.CATEGORIES,
+                num_tests=self.NUM_TESTS,
+                api_key=None,
+                target_label="test-agent",
+                timeout=3600,
+            )
+
+        assert result["evaluation_run_id"] == self.EVAL_RUN_ID
+        assert result["execution_time_ms"] == 3210.0
+        assert result["generate_time_ms"] == 450.0
+        assert result["evaluate_time_ms"] == 2500.0
+        assert result["total_tests"] == 6
+        assert result["passed_tests"] == 4
+        assert result["failed_tests"] == 2
 
 
 # ==============================================================================

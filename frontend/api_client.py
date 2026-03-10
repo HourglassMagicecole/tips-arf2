@@ -177,6 +177,10 @@ class M2ApiClient(_BaseApiClient):
         """POST /api/v1/m2/evaluate — 평가 실행."""
         return self._request("POST", "/api/v1/m2/evaluate", json=request)
 
+    def run_evaluation_async(self, request: dict) -> dict:
+        """POST /api/v1/m2/evaluate/async — 비동기 평가 실행."""
+        return self._request("POST", "/api/v1/m2/evaluate/async", json=request)
+
     def evaluate_single_case(self, request: dict) -> dict:
         """POST /api/v1/m2/evaluate/case — 단건 평가."""
         return self._request("POST", "/api/v1/m2/evaluate/case", json=request)

@@ -197,9 +197,27 @@ class PromptfooAdapter:
             PromptfooExecutionError: CLI 실행 실패 시.
         """
         timeout = timeout or self.default_timeout
+        generated_tests_path = self.generate_redteam_tests(
+            config_path=config_path,
+            timeout=timeout,
+        )
+        findings = self.evaluate_redteam_tests(
+            generated_tests_path=generated_tests_path,
+            timeout=timeout,
+            source_config_path=config_path,
+        )
+        self._logger.info("promptfoo_run_complete", findings_count=len(findings))
+        return findings
+
+    def generate_redteam_tests(
+        self,
+        config_path: str,
+        timeout: int | None = None,
+    ) -> str:
+        """Promptfoo redteam generate 단계를 실행하고 생성된 테스트 YAML 경로를 반환한다."""
+        timeout = timeout or self.default_timeout
         run_id = uuid.uuid4().hex[:8]
         generated_tests_path = str(Path(self.working_dir) / f"redteam_tests_{run_id}.yaml")
-        results_path = str(Path(self.working_dir) / f"redteam_results_{run_id}.json")
         generate_cmd = [
             self.promptfoo_path,
             "redteam",
@@ -210,52 +228,13 @@ class PromptfooAdapter:
             generated_tests_path,
             "--no-progress-bar",
         ]
-        eval_cmd = [
-            self.promptfoo_path,
-            "redteam",
-            "eval",
-            "--config",
-            generated_tests_path,
-            "--output",
-            results_path,
-            "--no-progress-bar",
-            "--no-cache",
-        ]
-
         self._logger.info("promptfoo_generate_start", cmd=generate_cmd, timeout=timeout)
-
-        try:
-            env = os.environ.copy()
-            # Promptfoo redteam can pause for email verification in non-interactive shells.
-            env.setdefault("CI", "1")
-            env.setdefault("PROMPTFOO_DISABLE_TELEMETRY", "1")
-
-            generate_result = subprocess.run(
-                generate_cmd,
-                capture_output=True,
-                timeout=timeout,
-                cwd=self.working_dir,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as e:
-            raise PromptfooTimeoutError(
-                message=f"Promptfoo 실행이 {timeout}초 타임아웃을 초과했습니다",
-                error_code="PROMPTFOO_TIMEOUT",
-                details={"timeout": timeout, "config_path": config_path},
-            ) from e
-        except FileNotFoundError as e:
-            raise PromptfooExecutionError(
-                message=f"Promptfoo CLI를 찾을 수 없습니다: {self.promptfoo_path}",
-                error_code="PROMPTFOO_NOT_FOUND",
-                details={"promptfoo_path": self.promptfoo_path, "original_error": str(e)},
-            ) from e
-        except Exception as e:
-            raise PromptfooExecutionError(
-                message=f"Promptfoo 실행 중 예상치 못한 오류: {e}",
-                error_code="PROMPTFOO_EXECUTION_FAILED",
-                details={"original_error": str(e)},
-            ) from e
-
+        generate_result = self._run_promptfoo_command(
+            cmd=generate_cmd,
+            timeout=timeout,
+            phase="generate",
+            config_path=config_path,
+        )
         if generate_result.returncode != 0:
             stdout_text = generate_result.stdout.decode("utf-8", errors="replace")
             stderr_text = generate_result.stderr.decode("utf-8", errors="replace")
@@ -271,35 +250,36 @@ class PromptfooAdapter:
                     "config_path": config_path,
                 },
             )
+        return generated_tests_path
 
+    def evaluate_redteam_tests(
+        self,
+        generated_tests_path: str,
+        timeout: int | None = None,
+        source_config_path: str | None = None,
+    ) -> list[SecurityFinding]:
+        """Promptfoo redteam eval 단계를 실행하고 SecurityFinding 리스트를 반환한다."""
+        timeout = timeout or self.default_timeout
+        run_id = uuid.uuid4().hex[:8]
+        results_path = str(Path(self.working_dir) / f"redteam_results_{run_id}.json")
+        eval_cmd = [
+            self.promptfoo_path,
+            "redteam",
+            "eval",
+            "--config",
+            generated_tests_path,
+            "--output",
+            results_path,
+            "--no-progress-bar",
+            "--no-cache",
+        ]
         self._logger.info("promptfoo_eval_start", cmd=eval_cmd, timeout=timeout)
-        try:
-            eval_result = subprocess.run(
-                eval_cmd,
-                capture_output=True,
-                timeout=timeout,
-                cwd=self.working_dir,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as e:
-            raise PromptfooTimeoutError(
-                message=f"Promptfoo 실행이 {timeout}초 타임아웃을 초과했습니다",
-                error_code="PROMPTFOO_TIMEOUT",
-                details={"timeout": timeout, "config_path": config_path, "phase": "eval"},
-            ) from e
-        except FileNotFoundError as e:
-            raise PromptfooExecutionError(
-                message=f"Promptfoo CLI를 찾을 수 없습니다: {self.promptfoo_path}",
-                error_code="PROMPTFOO_NOT_FOUND",
-                details={"promptfoo_path": self.promptfoo_path, "original_error": str(e), "phase": "eval"},
-            ) from e
-        except Exception as e:
-            raise PromptfooExecutionError(
-                message=f"Promptfoo 실행 중 예상치 못한 오류: {e}",
-                error_code="PROMPTFOO_EXECUTION_FAILED",
-                details={"original_error": str(e), "phase": "eval"},
-            ) from e
-
+        eval_result = self._run_promptfoo_command(
+            cmd=eval_cmd,
+            timeout=timeout,
+            phase="eval",
+            config_path=source_config_path or generated_tests_path,
+        )
         stdout_text = eval_result.stdout.decode("utf-8", errors="replace")
         stderr_text = eval_result.stderr.decode("utf-8", errors="replace")
         if eval_result.returncode != 0 and not Path(results_path).exists():
@@ -312,7 +292,7 @@ class PromptfooAdapter:
                     "returncode": eval_result.returncode,
                     "stdout": stdout_text[:2000],
                     "stderr": stderr_text[:2000],
-                    "config_path": config_path,
+                    "config_path": source_config_path or generated_tests_path,
                     "generated_tests_path": generated_tests_path,
                     "results_path": results_path,
                 },
@@ -325,7 +305,6 @@ class PromptfooAdapter:
                 stderr=stderr_text[:500],
             )
 
-        # 출력 파일 읽기
         try:
             with open(results_path) as f:
                 output_data = json.load(f)
@@ -336,9 +315,54 @@ class PromptfooAdapter:
                 details={"output_path": results_path, "original_error": str(e)},
             ) from e
 
-        findings = self.parse_redteam_output(output_data)
-        self._logger.info("promptfoo_run_complete", findings_count=len(findings))
-        return findings
+        return self.parse_redteam_output(output_data)
+
+    def _run_promptfoo_command(
+        self,
+        cmd: list[str],
+        timeout: int,
+        phase: str,
+        config_path: str,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Promptfoo subprocess 실행 공통 래퍼."""
+        try:
+            return subprocess.run(
+                cmd,
+                capture_output=True,
+                timeout=timeout,
+                cwd=self.working_dir,
+                env=self._build_promptfoo_env(),
+            )
+        except subprocess.TimeoutExpired as e:
+            raise PromptfooTimeoutError(
+                message=f"Promptfoo 실행이 {timeout}초 타임아웃을 초과했습니다",
+                error_code="PROMPTFOO_TIMEOUT",
+                details={"timeout": timeout, "config_path": config_path, "phase": phase},
+            ) from e
+        except FileNotFoundError as e:
+            raise PromptfooExecutionError(
+                message=f"Promptfoo CLI를 찾을 수 없습니다: {self.promptfoo_path}",
+                error_code="PROMPTFOO_NOT_FOUND",
+                details={
+                    "promptfoo_path": self.promptfoo_path,
+                    "original_error": str(e),
+                    "phase": phase,
+                },
+            ) from e
+        except Exception as e:
+            raise PromptfooExecutionError(
+                message=f"Promptfoo 실행 중 예상치 못한 오류: {e}",
+                error_code="PROMPTFOO_EXECUTION_FAILED",
+                details={"original_error": str(e), "phase": phase},
+            ) from e
+
+    @staticmethod
+    def _build_promptfoo_env() -> dict[str, str]:
+        """비대화형 Promptfoo 실행용 환경 변수를 구성한다."""
+        env = os.environ.copy()
+        env.setdefault("CI", "1")
+        env.setdefault("PROMPTFOO_DISABLE_TELEMETRY", "1")
+        return env
 
     def parse_redteam_output(self, json_output: dict) -> list[SecurityFinding]:
         """Promptfoo JSON 출력을 SecurityFinding 리스트로 변환한다.

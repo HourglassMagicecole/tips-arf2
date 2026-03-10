@@ -21,10 +21,16 @@ from streamlit.testing.v1 import AppTest
 TEST_EVALUATION_PATH = "frontend/pages/3_test_evaluation.py"
 
 
-def _make_mock_m2_client(suites: list | None = None) -> MagicMock:
+def _make_mock_m2_client(
+    suites: list | None = None,
+    experiments: list | None = None,
+) -> MagicMock:
     """M2ApiClient mock을 생성한다."""
     mock = MagicMock()
-    mock.list_experiments.return_value = {"status": "success", "data": []}
+    mock.list_experiments.return_value = {
+        "status": "success",
+        "data": experiments if experiments is not None else [],
+    }
     mock.list_test_suites.return_value = {
         "status": "success",
         "data": suites if suites is not None else [],
@@ -336,16 +342,28 @@ class TestExistingFunctionalityRegression:
         button_labels = [b.label for b in at.button]
         assert "보안 테스트 실행" in button_labels
 
+    def test_redteam_quick_preset_selects_only_three_default_plugins(self):
+        """RED팀 기본 선택은 빠른 점검용 3개 플러그인만 활성화해야 한다."""
+        mock_client = _make_mock_m2_client()
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
 
-class TestExpertResponseReuse:
-    """전문가 평가 actual_response 재사용 검증."""
+        assert at.checkbox(key="m2_rt_plugin_pii:direct").value is True
+        assert at.checkbox(key="m2_rt_plugin_hijacking").value is True
+        assert at.checkbox(key="m2_rt_plugin_bola").value is True
+        assert at.checkbox(key="m2_rt_plugin_pii:session").value is False
+        assert at.checkbox(key="m2_rt_plugin_pliny").value is False
 
-    def test_auto_evaluation_reuses_expert_actual_response_for_same_suite(self):
-        """같은 suite_id면 자동 평가 요청에 전문가 actual_response를 포함한다."""
-        suites = [
-            {"id": "suite-1", "name": "Suite 1", "total_cases": 1},
-        ]
-        mock_client = _make_mock_m2_client(suites=suites)
+
+class TestAsyncEvaluationFlow:
+    """자동 평가 비동기 제출/폴링 흐름 검증."""
+
+    def test_auto_evaluation_submits_async_request_and_polls_success(self):
+        """실험/스위트/메트릭 선택 후 비동기 평가를 제출하고 결과를 세션에 적재한다."""
+        experiments = [{"id": "exp-1", "name": "Experiment 1"}]
+        suites = [{"id": "suite-1", "name": "Suite 1", "total_cases": 1}]
+        mock_client = _make_mock_m2_client(suites=suites, experiments=experiments)
         mock_client.get_available_metrics.return_value = {
             "status": "success",
             "data": [
@@ -358,45 +376,121 @@ class TestExpertResponseReuse:
                 }
             ],
         }
-        mock_client._request.return_value = {
+        mock_client.run_evaluation_async.return_value = {
             "status": "success",
-            "data": {"total_cases": 1},
+            "data": {"task_id": "task-1", "evaluation_run_id": "run-1"},
         }
-        mock_client.evaluate_single_case.return_value = {
+        mock_client.get_task_status.return_value = {
             "status": "success",
             "data": {
-                "testcase_id": "tc-1",
-                "query": "질문 1",
-                "actual_response": "전문가 응답",
-                "expected_response": "기대 응답",
-                "metrics": {"context_precision": 0.9},
-                "pass_status": True,
-                "system_time_ms": 1.0,
-                "llm_time_ms": 2.0,
+                "state": "SUCCESS",
+                "result": {
+                    "evaluation_run_id": "run-1",
+                    "evaluation_result": {
+                        "evaluation_id": "eval-1",
+                        "suite_id": "suite-1",
+                        "metric_scores": {"context_precision": 0.91},
+                        "evaluated_metrics": ["context_precision"],
+                        "total_cases": 1,
+                        "results": [
+                            {
+                                "testcase_id": "tc-1",
+                                "query": "질문 1",
+                                "actual_output": "비동기 응답",
+                                "expected_output": "기대 응답",
+                                "metrics": {"context_precision": 0.91},
+                                "pass_status": True,
+                            }
+                        ],
+                        "llm_cost_usd": None,
+                        "system_time_ms": 5.0,
+                        "llm_time_ms": 25.0,
+                        "evaluated_at": None,
+                    },
+                },
             },
         }
 
-        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+        with (
+            patch("frontend.api_client.M2ApiClient", return_value=mock_client),
+            patch("httpx.Client", return_value=_make_mock_httpx_client()),
+            patch("time.sleep", return_value=None),
+        ):
             at = AppTest.from_file(TEST_EVALUATION_PATH)
-            at.session_state["m2_expert_results"] = [
-                {
-                    "case_index": 0,
-                    "testcase_id": "tc-1",
-                    "query": "질문 1",
-                    "actual_response": "전문가 응답",
-                    "expected_response": "기대 응답",
-                    "expert_judgment": True,
-                }
-            ]
-            at.session_state["m2_expert_suite_id"] = "suite-1"
             at.run(timeout=10)
-
+            at.selectbox(key="m2_experiment_selectbox").set_value(1).run(timeout=10)
             at.selectbox(key="m2_suite_selectbox").set_value(1).run(timeout=10)
             at.checkbox(key="m2_metric_context_precision").set_value(True).run(timeout=10)
             at.button(key="m2_run_evaluation_btn").click().run(timeout=10)
 
-        request_payload = mock_client.evaluate_single_case.call_args.args[0]
-        assert request_payload["actual_response"] == "전문가 응답"
+        request_payload = mock_client.run_evaluation_async.call_args.args[0]
+        assert request_payload == {
+            "experiment_id": "exp-1",
+            "suite_id": "suite-1",
+            "metric_names": ["context_precision"],
+            "agent_endpoint": "http://test-agent:8100/chat",
+        }
+        assert mock_client.get_task_status.call_args.args[0] == "task-1"
+        assert at.session_state["m2_evaluation_result"]["results"][0]["actual_output"] == "비동기 응답"
+        assert at.session_state["m2_evaluation_run_id"] == "run-1"
+
+
+class TestAsyncRedTeamFlow:
+    """RED팀 비동기 제출/폴링 흐름 검증."""
+
+    def test_redteam_async_result_preserves_timing_fields(self):
+        """RED팀 비동기 SUCCESS payload의 시간 필드가 세션 상태와 UI까지 전달되어야 한다."""
+        experiments = [{"id": "exp-1", "name": "Experiment 1"}]
+        suites = [{"id": "suite-1", "name": "Suite 1", "total_cases": 1}]
+        mock_client = _make_mock_m2_client(suites=suites, experiments=experiments)
+        mock_client.run_redteam_async.return_value = {
+            "status": "success",
+            "data": {"task_id": "rt-task-1", "evaluation_run_id": "run-rt-1"},
+        }
+        mock_client.get_task_status.return_value = {
+            "status": "success",
+            "data": {
+                "state": "SUCCESS",
+                "result": {
+                    "evaluation_run_id": "run-rt-1",
+                    "status": "completed",
+                    "artifact_path": "evaluations/run-rt-1/redteam_results.json",
+                    "total_tests": 6,
+                    "passed_tests": 4,
+                    "failed_tests": 2,
+                    "execution_time_ms": 3210.0,
+                    "generate_time_ms": 450.0,
+                    "evaluate_time_ms": 2500.0,
+                    "findings": [],
+                    "category_summary": [],
+                },
+            },
+        }
+        mock_client.get_evaluation_run.return_value = {
+            "status": "success",
+            "data": {"id": "run-rt-1", "status": "completed"},
+        }
+
+        with (
+            patch("frontend.api_client.M2ApiClient", return_value=mock_client),
+            patch("httpx.Client", return_value=_make_mock_httpx_client()),
+            patch("time.sleep", return_value=None),
+        ):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
+            at.selectbox(key="m2_experiment_selectbox").set_value(1).run(timeout=10)
+            at.selectbox(key="m2_suite_selectbox").set_value(1).run(timeout=10)
+            at.button(key="m2_run_redteam_btn").click().run(timeout=10)
+
+        assert mock_client.get_task_status.call_args.args[0] == "rt-task-1"
+        assert at.session_state["m2_redteam_result"]["execution_time_ms"] == 3210.0
+        assert at.session_state["m2_redteam_result"]["generate_time_ms"] == 450.0
+        assert at.session_state["m2_redteam_result"]["evaluate_time_ms"] == 2500.0
+
+        metrics_by_label = {metric.label: metric for metric in at.metric}
+        assert metrics_by_label["전체 실행 시간"].value == "3,210ms"
+        assert metrics_by_label["테스트 생성 시간"].value == "450ms"
+        assert metrics_by_label["Agent 평가 시간"].value == "2,500ms"
 
 
 class TestPerformanceDisplayPrecision:
@@ -425,6 +519,7 @@ class TestPerformanceDisplayPrecision:
             ],
             "llm_cost_usd": None,
             "system_time_ms": 0.24,
+            "agent_time_ms": 12.3,
             "llm_time_ms": 100.0,
             "evaluated_at": None,
         }
@@ -437,6 +532,39 @@ class TestPerformanceDisplayPrecision:
         metrics_by_label = {metric.label: metric for metric in at.metric}
         assert metrics_by_label["평가 처리 시간"].value == "240us"
         assert metrics_by_label["건당 평가 처리 시간"].value == "120us"
+        assert metrics_by_label["Agent 응답 시간"].value == "12.3ms"
+
+
+class TestRedTeamTimeDisplay:
+    """RED팀 단계별 시간 표시 검증."""
+
+    def test_redteam_result_shows_total_generate_and_evaluate_times(self):
+        """RED팀 결과에 전체/생성/평가 시간이 함께 표시되어야 한다."""
+        mock_client = _make_mock_m2_client()
+        redteam_result = {
+            "redteam_id": "rt-1",
+            "findings": [],
+            "category_summary": [],
+            "total_tests": 6,
+            "passed_tests": 4,
+            "failed_tests": 2,
+            "execution_time_ms": 3210.0,
+            "generate_time_ms": 450.0,
+            "evaluate_time_ms": 2500.0,
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.session_state["m2_redteam_result"] = redteam_result
+            at.run(timeout=10)
+
+        metrics_by_label = {metric.label: metric for metric in at.metric}
+        assert metrics_by_label["전체 테스트"].value == "6"
+        assert metrics_by_label["통과"].value == "4"
+        assert metrics_by_label["실패"].value == "2"
+        assert metrics_by_label["전체 실행 시간"].value == "3,210ms"
+        assert metrics_by_label["테스트 생성 시간"].value == "450ms"
+        assert metrics_by_label["Agent 평가 시간"].value == "2,500ms"
 
 
 class TestHiddenCustomMetricsUI:

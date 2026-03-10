@@ -565,6 +565,7 @@ class TestSingleCaseEvaluationResponseSchema:
             metrics={"context_precision": 0.85, "context_recall": None},
             pass_status=True,
             system_time_ms=10.5,
+            agent_time_ms=45.0,
             llm_time_ms=200.0,
         )
         assert resp.case_index == 0
@@ -574,6 +575,7 @@ class TestSingleCaseEvaluationResponseSchema:
         assert resp.metrics["context_precision"] == 0.85
         assert resp.metrics["context_recall"] is None
         assert resp.pass_status is True
+        assert resp.agent_time_ms == 45.0
 
     def test_expected_response_nullable(self):
         """expected_response=None도 허용."""
@@ -588,6 +590,7 @@ class TestSingleCaseEvaluationResponseSchema:
             metrics={"faithfulness": 0.9},
             pass_status=True,
             system_time_ms=5.0,
+            agent_time_ms=0.0,
             llm_time_ms=100.0,
         )
         assert resp.expected_response is None
