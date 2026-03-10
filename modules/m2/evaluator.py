@@ -229,11 +229,13 @@ class M2Evaluator:
         # 8. LLM 비용 추적 (RAGAS 메트릭이 있을 때만 — 커스텀 메트릭 전용 경로는 LLM 미사용)
         if ragas_metrics:
             try:
+                from core.config import get_settings
+
                 cost_record = await self._cost_tracker.track_call(
                     module="m2",
                     operation="ragas_evaluation",
                     provider="openai",
-                    model="gpt-4o",
+                    model=get_settings().default_llm_model,
                     input_tokens=0,
                     output_tokens=0,
                 )
@@ -352,9 +354,7 @@ class M2Evaluator:
         if actual_response is not None:
             resolved_actual_response = actual_response
         else:
-            resolved_actual_response, agent_contexts = await self._call_agent(
-                agent_url, single_case.input.query
-            )
+            resolved_actual_response, agent_contexts = await self._call_agent(agent_url, single_case.input.query)
 
         # Agent가 반환한 retrieved_contexts가 있으면 test case의 context를 대체
         if agent_contexts:
@@ -403,11 +403,13 @@ class M2Evaluator:
         # 10. LLM 비용 추적
         if ragas_metrics:
             try:
+                from core.config import get_settings
+
                 await self._cost_tracker.track_call(
                     module="m2",
                     operation="ragas_evaluation_single",
                     provider="openai",
-                    model="gpt-4o",
+                    model=get_settings().default_llm_model,
                     input_tokens=0,
                     output_tokens=0,
                 )

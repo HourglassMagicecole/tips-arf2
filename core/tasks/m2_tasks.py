@@ -293,6 +293,7 @@ def run_redteam(
     target_label: str = "test-agent",
     timeout: int = 3600,
     plugin_num_tests: dict | None = None,
+    strategies: list[str] | None = None,
 ) -> dict:
     """Promptfoo 기반 RED팀 테스트 Celery 작업.
 
@@ -332,6 +333,7 @@ def run_redteam(
                 target_label,
                 timeout,
                 plugin_num_tests,
+                strategies,
             )
         )
         return result
@@ -378,6 +380,7 @@ async def _async_run_redteam(
     target_label: str,
     timeout: int,
     plugin_num_tests: dict | None = None,
+    strategies: list[str] | None = None,
 ) -> dict:
     """비동기 RED팀 테스트 실행 (asyncio.run()으로 호출됨).
 
@@ -459,6 +462,7 @@ async def _async_run_redteam(
                 categories=categories,
                 num_tests=num_tests,
                 plugin_num_tests=plugin_num_tests or {},
+                strategies=strategies,
                 timeout=timeout,
             )
 

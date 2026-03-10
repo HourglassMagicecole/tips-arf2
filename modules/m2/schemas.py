@@ -368,6 +368,8 @@ class RedTeamRequest(BaseModel):
         categories: 테스트 카테고리 목록 (예: ["pii", "jailbreak"]).
         num_tests: 폴백 기본 테스트 수 (기본: 1). plugin_num_tests에 없는 플러그인에 적용.
         plugin_num_tests: 플러그인별 테스트 수 (예: {"pii:direct": 10}). 빈 dict이면 num_tests 사용.
+        strategies: Promptfoo 전략 목록 (예: ["jailbreak-templates"]). 빈 리스트이면 전략 미적용.
+            None이면 어댑터 기본값 사용.
         timeout: 실행 타임아웃 초 (기본: 3600).
     """
 
@@ -377,6 +379,7 @@ class RedTeamRequest(BaseModel):
     categories: list[str] = Field(..., min_length=1)
     num_tests: int = Field(default=1, ge=1, le=100)
     plugin_num_tests: dict[str, int] = Field(default_factory=dict)
+    strategies: list[str] | None = Field(default=None, description="Promptfoo 전략 목록. 빈 리스트이면 전략 미적용.")
     timeout: int = Field(default=3600, ge=60, le=86400)
 
     @field_validator("plugin_num_tests")
@@ -585,6 +588,7 @@ class AsyncRedTeamRequest(BaseModel):
         categories: 테스트 카테고리 목록 (최소 1개).
         num_tests: 폴백 기본 테스트 수 (기본: 1).
         plugin_num_tests: 플러그인별 테스트 수. 빈 dict이면 num_tests 사용.
+        strategies: Promptfoo 전략 목록. 빈 리스트이면 전략 미적용. None이면 어댑터 기본값 사용.
         timeout: 실행 타임아웃 초.
     """
 
@@ -596,6 +600,7 @@ class AsyncRedTeamRequest(BaseModel):
     categories: list[str] = Field(..., min_length=1)
     num_tests: int = Field(default=1, ge=1, le=100)
     plugin_num_tests: dict[str, int] = Field(default_factory=dict)
+    strategies: list[str] | None = Field(default=None, description="Promptfoo 전략 목록. 빈 리스트이면 전략 미적용.")
     timeout: int = Field(default=3600, ge=60, le=86400)
 
     @field_validator("plugin_num_tests")

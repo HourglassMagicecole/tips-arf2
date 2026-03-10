@@ -27,7 +27,8 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import (
@@ -42,6 +43,7 @@ from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import ARFBaseError, EvaluationError
 from core.middleware.cost_tracker import LLMCostTracker
+from core.models.evaluation_run import EvaluationRunRecord
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
@@ -240,6 +242,40 @@ async def upload_suite(
     return APIResponse(
         status="success",
         data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.delete("/suites/{suite_id}")
+async def delete_suite(
+    suite_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """TestSuite와 관련된 evaluation_runs를 삭제한다.
+
+    Args:
+        suite_id: 삭제할 TestSuite UUID.
+        session: DB 세션 (DI 주입).
+
+    Returns:
+        APIResponse[dict]: 삭제된 항목 수.
+    """
+    suite = await session.get(TestSuiteRecord, suite_id)
+    if not suite:
+        raise HTTPException(status_code=404, detail="TestSuite를 찾을 수 없습니다.")
+
+    eval_result = await session.execute(
+        delete(EvaluationRunRecord).where(EvaluationRunRecord.suite_id == suite_id)
+    )
+    await session.delete(suite)
+    await session.commit()
+
+    return APIResponse(
+        status="success",
+        data={
+            "deleted_evaluation_runs": eval_result.rowcount,
+            "deleted_test_suite": 1,
+        },
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
 
@@ -696,6 +732,7 @@ async def run_redteam_async(
                 "target_label": request.target_label,
                 "timeout": request.timeout,
                 "plugin_num_tests": request.plugin_num_tests if request.plugin_num_tests else None,
+                "strategies": request.strategies,
             },
             queue="evaluation",
         )

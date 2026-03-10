@@ -136,6 +136,10 @@ class M1ApiClient(_BaseApiClient):
         """POST /api/v1/experiments — 실험 생성."""
         return self._request("POST", "/api/v1/experiments", json={"name": name})
 
+    def delete_experiment(self, experiment_id: str) -> dict:
+        """DELETE /api/v1/experiments/{id} — 실험 삭제."""
+        return self._request("DELETE", f"/api/v1/experiments/{experiment_id}")
+
 
 class M2ApiClient(_BaseApiClient):
     """M2 모듈 HTTP 클라이언트.
@@ -165,6 +169,10 @@ class M2ApiClient(_BaseApiClient):
         """GET /api/v1/m2/suites — TestSuite 목록 조회."""
         return self._request("GET", "/api/v1/m2/suites")
 
+    def delete_test_suite(self, suite_id: str) -> dict:
+        """DELETE /api/v1/m2/suites/{id} — TestSuite 삭제."""
+        return self._request("DELETE", f"/api/v1/m2/suites/{suite_id}")
+
     def run_evaluation(self, request: dict) -> dict:
         """POST /api/v1/m2/evaluate — 평가 실행."""
         return self._request("POST", "/api/v1/m2/evaluate", json=request)
@@ -193,6 +201,10 @@ class M2ApiClient(_BaseApiClient):
     def list_experiments(self) -> dict:
         """GET /api/v1/experiments — 실험 목록 조회."""
         return self._request("GET", "/api/v1/experiments")
+
+    def delete_experiment(self, experiment_id: str) -> dict:
+        """DELETE /api/v1/experiments/{id} — 실험 삭제."""
+        return self._request("DELETE", f"/api/v1/experiments/{experiment_id}")
 
     # Story 3.8: YAML 기반 설정 관리
 

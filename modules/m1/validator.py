@@ -147,11 +147,13 @@ class M1Validator:
             total_input_tokens = len(valid_cases) * num_metrics * self._ESTIMATED_TOKENS_PER_VALIDATION["input"]
             total_output_tokens = len(valid_cases) * num_metrics * self._ESTIMATED_TOKENS_PER_VALIDATION["output"]
 
+            from core.config import get_settings
+
             cost_record = await self._cost_tracker.track_call(
                 module="m1",
                 operation="validate",
                 provider="openai",
-                model="gpt-4o",
+                model=get_settings().default_llm_model,
                 input_tokens=total_input_tokens,
                 output_tokens=total_output_tokens,
             )

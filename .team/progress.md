@@ -5,12 +5,12 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | — |
-| Story | hotfix_redteam-plugin-progress |
-| State | HOTFIX_DONE |
+| Story | — |
+| State | PROJECT_COMPLETE |
 | Mode | auto |
-| Status | HOTFIX_CODE_REVIEW v4 Approved (동기 fallback 제거) |
-| Next Action | 커밋 대기 |
-| Updated | 2026-03-09 |
+| Status | hotfix_llm-model-env 완료 |
+| Next Action | 대기 (새 작업 요청 시 BUG_TRIAGE 진입) |
+| Updated | 2026-03-10 |
 
 ---
 
@@ -542,3 +542,22 @@
 - [x] HOTFIX_CODE_REVIEW — v1 CR(H:1,M:1,L:1 docstring) → v2 수정 → Approved — 2026-03-09
 - [x] HOTFIX_IMPL (보완) — DB 시드 정리 함수 추가 (remove_security_templates), 테스트 3건, 4897 passed — 2026-03-09
 - [x] **Hotfix remove-security-category 완료** — 2026-03-09
+
+## Maintenance: Hotfix — RED팀 플러그인 선택 UI + 비동기 실행 (redteam-plugin-progress)
+
+- [x] BUG_TRIAGE — P1 Enhancement, Full 경로 — 2026-03-09
+- [x] HOTFIX_STORY — SM 스토리 생성 — 2026-03-09
+- [x] HOTFIX_IMPL — Dev 구현 (플러그인 선택 UI, 비동기 Celery 실행, 진행률 표시) — 2026-03-09
+- [x] HOTFIX_TEST_REVIEW — TEA 72/100 B Approve with Comments — 2026-03-09
+- [x] HOTFIX_CODE_REVIEW — v1 CR → v2 → v3 Escalation → 사용자 Option B → v4 Approved — 2026-03-09
+- [x] 추가 수정 — 런타임 버그 4건 (Celery task 등록, PYTHONPATH, RAGASAdapter init, DB 중복) — 2026-03-10
+- [x] 추가 수정 — UI 개선 (expander 플러그인 선택, 메트릭 선택 탭 이동, NFR-P04 테이블 통합, Plotly 제거) — 2026-03-10
+- [x] 추가 수정 — Faithfulness None 버그 (retrieved_contexts 전달 + RAGAS LLM max_tokens=8192) — 2026-03-10
+- [x] 커밋: `f881a76` (플러그인 UI + 비동기), `955b031` (Faithfulness + UI 개선) — 2026-03-10
+- [x] **Hotfix redteam-plugin-progress 완료** — 2026-03-10
+
+## Maintenance: Hotfix — LLM 모델명 환경변수화 (llm-model-env)
+
+- [x] BUG_TRIAGE — P1 Enhancement, Lightweight 경로 — 2026-03-10
+- [x] HOTFIX_IMPL — Dev 구현 (config.py 3필드 + 8파일 하드코딩 교체, 169 passed) — 2026-03-10
+- [x] **Hotfix llm-model-env 완료** — 2026-03-10

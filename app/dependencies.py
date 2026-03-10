@@ -13,7 +13,7 @@ from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
-from core.config import Settings
+from core.config import Settings, get_settings  # noqa: F401 — re-export for FastAPI DI
 from core.database import get_async_session, get_session_factory
 from core.middleware.cost_tracker import LLMCostTracker
 from modules.m2.redteam import M2RedTeamRunner  # noqa: F401 — Story 3.5 라우터에서 사용 예정
@@ -21,15 +21,8 @@ from modules.m3.analyzer import M3Analyzer
 from modules.m3.report_service import M3ReportService
 from modules.m3.service import M3Service
 
-
-@lru_cache
-def get_settings() -> Settings:
-    """Settings 싱글턴 인스턴스를 반환한다.
-
-    @lru_cache로 한 번만 생성하고 이후 동일 인스턴스를 재사용한다.
-    테스트 시 app.dependency_overrides로 교체 가능하다.
-    """
-    return Settings()
+# get_settings()는 core.config.get_settings()를 re-export.
+# 기존 호출자(FastAPI DI, 테스트 등)의 import 경로 호환성을 유지한다.
 
 
 @lru_cache

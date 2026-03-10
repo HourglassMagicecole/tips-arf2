@@ -4,6 +4,7 @@
 모든 모듈이 이 Settings 인스턴스를 통해 설정에 접근한다.
 """
 
+from functools import lru_cache
 from typing import Optional
 
 from pydantic import SecretStr, field_validator
@@ -35,6 +36,11 @@ class Settings(BaseSettings):
     s3_secret_key: SecretStr
     s3_bucket_name: str = "tips-arf2"
 
+    # --- LLM Models ---
+    default_llm_model: str = "gpt-4o-mini"
+    default_llm_temperature: float | None = 0.7
+    default_embedding_model: str = "text-embedding-3-small"
+
     # --- LLM Providers ---
     openai_api_key: Optional[SecretStr] = None  # noqa: UP045
     anthropic_api_key: Optional[SecretStr] = None  # noqa: UP045
@@ -53,14 +59,26 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: list[str] = ["http://localhost:8501"]
 
-    @field_validator("openai_api_key", "anthropic_api_key", mode="before")
+    @field_validator(
+        "openai_api_key", "anthropic_api_key", "default_llm_temperature", mode="before"
+    )
     @classmethod
     def empty_str_to_none(cls, v: object) -> object:
         """빈 문자열을 None으로 변환한다.
 
-        .env 파일에서 OPENAI_API_KEY= (빈 값)으로 설정된 경우
-        SecretStr('')이 아닌 None으로 처리한다.
+        .env 파일에서 값이 비어있는 경우 (예: DEFAULT_LLM_TEMPERATURE=)
+        None으로 처리한다.
         """
         if isinstance(v, str) and v.strip() == "":
             return None
         return v
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Settings 싱글턴 인스턴스를 반환한다.
+
+    @lru_cache로 한 번만 생성하고 이후 동일 인스턴스를 재사용한다.
+    core 레이어에 위치하여 modules/, core/adapters/ 등에서 안전하게 import 가능하다.
+    """
+    return Settings()

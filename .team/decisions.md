@@ -1,5 +1,31 @@
 # 결정사항 기록
 
+## 2026-03-10
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] LLM 모델명 환경변수화 (llm-model-env)
+
+- **분류**: P1 Enhancement, Lightweight 경로
+- **Agent**: Dev
+- **Result**: `core/config.py`에 3개 Settings 필드 추가 (`default_llm_model`, `default_strong_llm_model`, `default_embedding_model`). 8개 소스 파일의 하드코딩 모델명을 Settings 참조로 교체. `get_settings()`를 `app/dependencies.py` → `core/config.py`로 이동 (의존성 방향 준수).
+- **Metrics**: 169 passed, 0 failures, ruff PASS, black PASS
+- **Judgment**: 수용. 패턴 단순, 테스트 전부 통과.
+- **Next**: PROJECT_COMPLETE
+
+### [PROJECT_COMPLETE] hotfix redteam-plugin-progress 최종 완료
+
+- **Result**: 핫픽스 커밋 2건 완료. 런타임 버그 4건, UI 개선 4건, Faithfulness None 버그 수정 포함.
+- **Commits**: `f881a76` (RED팀 플러그인 UI + 비동기 실행 + 런타임 수정), `955b031` (Faithfulness None 버그 + 평가 UI 개선)
+- **Key fixes**:
+  - Celery task 등록 누락 → `core/tasks/__init__.py` import 추가
+  - Docker Worker PYTHONPATH 미설정 → `docker-compose.yml` 환경변수 추가
+  - RAGASAdapter 초기화 인자 오류 → `worker_deps.py` 수정
+  - Faithfulness None → evaluator가 Agent retrieved_contexts를 RAGAS에 전달 + RAGAS LLM max_tokens=8192
+  - UI: expander 기반 플러그인 선택, 메트릭 선택·NFR-P04를 자동 평가 탭으로 이동, Plotly 차트 제거, 통합 테이블
+- **Judgment**: 수용. 모든 수정 커밋 완료, 24 ragas adapter tests + 39 evaluator tests 통과.
+- **Next**: PROJECT_COMPLETE (대기)
+
+---
+
 ## 2026-03-09 (continued)
 
 ### [HOTFIX_IMPL] redteam-plugin-progress v2 수정 완료

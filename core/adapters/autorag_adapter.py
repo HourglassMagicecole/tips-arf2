@@ -906,7 +906,9 @@ class AutoRAGAdapter:
 
         llm_config = config.llm_config
         api_key = llm_config.get("api_key") or os.environ.get("OPENAI_API_KEY", "")
-        model = llm_config.get("model", "gpt-4o-mini")
+        from core.config import get_settings
+
+        model = llm_config.get("model", get_settings().default_llm_model)
         lang = config.lang or "ko"
 
         client = openai.OpenAI(api_key=api_key)
@@ -960,15 +962,18 @@ class AutoRAGAdapter:
 
             # --- LLM API 호출 ---
             t_llm_start = _time.perf_counter()
-            response = client.chat.completions.create(
-                model=model,
-                messages=[
+            create_kwargs: dict = {
+                "model": model,
+                "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                temperature=llm_config.get("temperature", 0.7),
-                response_format={"type": "json_object"},
-            )
+                "response_format": {"type": "json_object"},
+            }
+            _temperature = llm_config.get("temperature")
+            if _temperature is not None:
+                create_kwargs["temperature"] = _temperature
+            response = client.chat.completions.create(**create_kwargs)
             llm_elapsed = _time.perf_counter() - t_llm_start
             self._logger.info(
                 "chunk_worker_done",

@@ -297,7 +297,9 @@ class RAGASAdapter:
             from langchain_openai import ChatOpenAI as LCChatOpenAI
             from ragas.llms.base import LangchainLLMWrapper
 
-            ragas_llm = LangchainLLMWrapper(LCChatOpenAI(model="gpt-4o-mini", max_tokens=8192))
+            from core.config import get_settings
+
+            ragas_llm = LangchainLLMWrapper(LCChatOpenAI(model=get_settings().default_llm_model, max_tokens=8192))
 
             ragas_result = evaluate(
                 dataset=dataset,

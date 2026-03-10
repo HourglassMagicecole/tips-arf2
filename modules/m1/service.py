@@ -54,12 +54,19 @@ logger = structlog.get_logger(__name__)
 # 추정 토큰 상수 (질문당 평균 입력/출력 토큰, 향후 실측 데이터로 보정 가능)
 _ESTIMATED_TOKENS_PER_QA = {"input": 200, "output": 300}
 
-# LLM 설정 기본값
-_DEFAULT_LLM_CONFIG = {
-    "provider": "openai",
-    "model": "gpt-4o-mini",
-    "temperature": 0.7,
-}
+
+def _get_default_llm_config() -> dict:
+    """LLM 설정 기본값을 Settings에서 로드하여 반환한다."""
+    from core.config import get_settings
+
+    settings = get_settings()
+    config: dict = {
+        "provider": "openai",
+        "model": settings.default_llm_model,
+    }
+    if settings.default_llm_temperature is not None:
+        config["temperature"] = settings.default_llm_temperature
+    return config
 
 
 class M1Service:
@@ -155,7 +162,9 @@ class M1Service:
             # 9. LLM 비용 추적
             llm_config = qa_config.llm_config
             provider = llm_config.get("provider", "openai")
-            model = llm_config.get("model", "gpt-4o-mini")
+            from core.config import get_settings
+
+            model = llm_config.get("model", get_settings().default_llm_model)
             estimated_input = request.num_questions * _ESTIMATED_TOKENS_PER_QA["input"]
             estimated_output = request.num_questions * _ESTIMATED_TOKENS_PER_QA["output"]
 
@@ -299,7 +308,7 @@ class M1Service:
         # 2순위: 환경변수 (OPENAI_API_KEY, LLM_MODEL 등)
         # 3순위: 하드코딩 fallback
         template_params = template.parameters or {}
-        llm_config = dict(template_params.get("llm_config", _DEFAULT_LLM_CONFIG))
+        llm_config = dict(template_params.get("llm_config", _get_default_llm_config()))
 
         # 도메인 조건 프롬프트 주입
         if request.domain:

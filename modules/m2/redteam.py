@@ -233,10 +233,13 @@ class M2RedTeamRunner:
 
         # 2. 설정 YAML 생성
         try:
+            # strategies: None이면 어댑터 기본값, 빈 리스트이면 전략 미적용
+            strategies_arg = request.strategies if request.strategies is not None else None
             config_path = self._promptfoo_adapter.create_redteam_config(
                 target_url=str(request.target_url),
                 target_label=request.target_label or "test-agent",
                 plugins=plugins,
+                strategies=strategies_arg,
                 num_tests=request.num_tests,
                 api_key=request.api_key,
                 plugin_num_tests=request.plugin_num_tests if request.plugin_num_tests else None,

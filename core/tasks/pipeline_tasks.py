@@ -734,8 +734,11 @@ async def _configure_test_agent(
         "system_prompt",
         "당신은 도움이 되는 AI 어시스턴트입니다. 주어진 컨텍스트를 기반으로 정확하게 답변하세요.",
     )
-    model = m2_config.get("agent_model", "gpt-4o-mini")
-    embedding_model = m2_config.get("agent_embedding_model", "text-embedding-3-small")
+    from core.config import get_settings
+
+    _settings = get_settings()
+    model = m2_config.get("agent_model", _settings.default_llm_model)
+    embedding_model = m2_config.get("agent_embedding_model", _settings.default_embedding_model)
     chunk_size = m2_config.get("agent_chunk_size", 500)
     chunk_overlap = m2_config.get("agent_chunk_overlap", 50)
 

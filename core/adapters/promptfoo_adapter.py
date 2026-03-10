@@ -160,7 +160,7 @@ class PromptfooAdapter:
             "targets": [target],
             "redteam": {
                 "plugins": plugins_config,
-                "strategies": strategies or self._DEFAULT_STRATEGIES,
+                "strategies": self._DEFAULT_STRATEGIES if strategies is None else strategies,
                 "numTests": num_tests,
             },
         }
