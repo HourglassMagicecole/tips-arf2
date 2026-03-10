@@ -295,10 +295,11 @@ class TestDatasetToMetricScores:
 class TestRunEvaluation:
     """run_evaluation 메서드 검증."""
 
-    def test_calls_evaluate(self, sample_test_cases, mock_eval_result) -> None:
+    def test_calls_evaluate(self, sample_test_cases, mock_eval_result, monkeypatch) -> None:
         """evaluate() 함수가 호출되고 list[MetricScores]를 반환한다."""
         from core.adapters.ragas_adapter import RAGASAdapter
 
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key-for-unit-test")
         adapter = RAGASAdapter()
         mock_evaluate = MagicMock(return_value=mock_eval_result)
         with (
@@ -314,10 +315,11 @@ class TestRunEvaluation:
         mock_evaluate.assert_called_once()
         assert all(isinstance(m, MetricScores) for m in result)
 
-    def test_default_metrics(self, sample_test_cases, mock_eval_result) -> None:
+    def test_default_metrics(self, sample_test_cases, mock_eval_result, monkeypatch) -> None:
         """metrics 파라미터 None 시 기본 메트릭 세트 사용."""
         from core.adapters.ragas_adapter import RAGASAdapter
 
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key-for-unit-test")
         adapter = RAGASAdapter()
         mock_evaluate = MagicMock(return_value=mock_eval_result)
         with (
@@ -335,10 +337,11 @@ class TestRunEvaluation:
         call_kwargs = mock_evaluate.call_args
         assert call_kwargs is not None
 
-    def test_unsupported_metric_ignored(self, sample_test_cases, mock_eval_result) -> None:
+    def test_unsupported_metric_ignored(self, sample_test_cases, mock_eval_result, monkeypatch) -> None:
         """지원하지 않는 메트릭명은 무시된다."""
         from core.adapters.ragas_adapter import RAGASAdapter
 
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key-for-unit-test")
         adapter = RAGASAdapter()
         mock_evaluate = MagicMock(return_value=mock_eval_result)
         with (
@@ -354,10 +357,11 @@ class TestRunEvaluation:
             result = adapter.run_evaluation(sample_test_cases, metrics=["faithfulness", "unsupported_metric"])
         assert isinstance(result, list)
 
-    def test_evaluate_failure_raises_error(self, sample_test_cases) -> None:
+    def test_evaluate_failure_raises_error(self, sample_test_cases, monkeypatch) -> None:
         """evaluate() 실패 시 DataGenerationError가 발생한다."""
         from core.adapters.ragas_adapter import RAGASAdapter
 
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key-for-unit-test")
         adapter = RAGASAdapter()
         with (
             patch.object(adapter, "_ensure_imports"),

@@ -265,15 +265,15 @@ class M2Evaluator:
         )
 
     @staticmethod
-    async def _call_agent(agent_url: str, query: str) -> str:
-        """test-agent /chat 엔드포인트를 호출하여 실제 응답을 받는다.
+    async def _call_agent(agent_url: str, query: str) -> tuple[str, list[str]]:
+        """test-agent /chat 엔드포인트를 호출하여 응답과 검색 컨텍스트를 받는다.
 
         Args:
             agent_url: test-agent /chat URL (예: "http://test-agent:8100/chat").
             query: 질문 문자열.
 
         Returns:
-            Agent의 응답 문자열.
+            (answer, retrieved_contexts) 튜플.
 
         Raises:
             EvaluationError: Agent 호출 실패 시.
@@ -284,7 +284,10 @@ class M2Evaluator:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 resp = await client.post(agent_url, json={"query": query})
                 resp.raise_for_status()
-                return resp.json()["answer"]
+                data = resp.json()
+                answer = data["answer"]
+                retrieved_contexts = data.get("retrieved_contexts", [])
+                return answer, retrieved_contexts
         except Exception as e:
             raise EvaluationError(
                 message=f"Agent 호출 실패: {e}",
@@ -344,12 +347,18 @@ class M2Evaluator:
         # 4. 성능 측정 시작
         total_start = time.monotonic()
 
-        # 5. Agent 호출 — 실제 응답 획득
-        resolved_actual_response = (
-            actual_response
-            if actual_response is not None
-            else await self._call_agent(agent_url, single_case.input.query)
-        )
+        # 5. Agent 호출 — 실제 응답 + 검색 컨텍스트 획득
+        agent_contexts: list[str] | None = None
+        if actual_response is not None:
+            resolved_actual_response = actual_response
+        else:
+            resolved_actual_response, agent_contexts = await self._call_agent(
+                agent_url, single_case.input.query
+            )
+
+        # Agent가 반환한 retrieved_contexts가 있으면 test case의 context를 대체
+        if agent_contexts:
+            single_case.input.context = agent_contexts
 
         # 6. 메트릭 분류 (RAGAS vs Custom)
         ragas_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "ragas"]

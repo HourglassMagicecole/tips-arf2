@@ -702,7 +702,7 @@ class TestEvaluateSingleCase:
             ragas_adapter=ragas,
             cost_tracker=cost_tracker,
         )
-        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"):
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value=("mocked agent response", ["mocked context"])):
             result = await evaluator.evaluate_single_case(
                 suite_id=mock_suite_record.id,
                 case_index=0,
@@ -737,9 +737,9 @@ class TestEvaluateSingleCase:
             cost_tracker=cost_tracker,
         )
 
-        async def delayed_agent_response(*args, **kwargs) -> str:
+        async def delayed_agent_response(*args, **kwargs) -> tuple[str, list[str]]:
             await asyncio.sleep(0.05)
-            return "mocked agent response"
+            return ("mocked agent response", ["mocked context"])
 
         with patch.object(
             M2Evaluator,
@@ -835,7 +835,7 @@ class TestEvaluateSingleCase:
             cost_tracker=cost_tracker,
         )
 
-        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"):
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value=("mocked agent response", ["mocked context"])):
             await evaluator.evaluate_single_case(
                 suite_id=mock_suite_record.id,
                 case_index=0,
@@ -871,7 +871,7 @@ class TestEvaluateSingleCase:
             ragas_adapter=ragas,
             cost_tracker=cost_tracker,
         )
-        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"):
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value=("mocked agent response", ["mocked context"])):
             result = await evaluator.evaluate_single_case(
                 suite_id=mock_suite_record.id,
                 case_index=0,
@@ -900,7 +900,7 @@ class TestEvaluateSingleCase:
         )
 
         with (
-            patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value="mocked agent response"),
+            patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value=("mocked agent response", ["mocked context"])),
             pytest.raises(EvaluationError) as exc_info,
         ):
             await evaluator.evaluate_single_case(
@@ -967,7 +967,7 @@ class TestEvaluateSingleCase:
         )
 
         agent_response = "실제 에이전트 응답입니다"
-        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value=agent_response):
+        with patch.object(M2Evaluator, "_call_agent", new_callable=AsyncMock, return_value=(agent_response, ["context"])):
             await evaluator.evaluate_single_case(
                 suite_id=mock_suite_record.id,
                 case_index=0,

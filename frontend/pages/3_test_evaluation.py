@@ -25,7 +25,6 @@ import pandas as pd
 import streamlit as st
 
 from frontend.api_client import ApiClientError, M2ApiClient
-from frontend.components.charts import create_metric_bar_chart, create_metric_radar_chart
 
 st.set_page_config(page_title="테스트 실행 및 결과", layout="wide")
 st.title("테스트 실행 및 결과 대시보드")
@@ -242,51 +241,6 @@ if _agent_status is not None:
             if len(prompt) > 100:
                 with st.expander("전체 보기"):
                     st.write(prompt)
-
-# ==============================================================================
-# 메트릭 선택 체크박스 (3개 카테고리)
-# ==============================================================================
-st.subheader("평가 메트릭 선택")
-
-# 메트릭 목록 로드
-available_metrics = []
-try:
-    metrics_response = m2_client.get_available_metrics()
-    if metrics_response.get("data"):
-        available_metrics = metrics_response["data"]
-except ApiClientError as e:
-    st.error(f"메트릭 목록 로드 실패: {e.message}")
-
-# 카테고리별 그룹핑
-retrieval_metrics = [
-    m for m in available_metrics if m.get("category") == "retrieval" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
-]
-generation_metrics = [
-    m for m in available_metrics if m.get("category") == "generation" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
-]
-security_metrics = [
-    m for m in available_metrics if m.get("category") == "security" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
-]
-
-selected_metrics = []
-metric_columns = [retrieval_metrics, generation_metrics]
-metric_headers = ["**Retrieval (검색 품질)**", "**Generation (생성 품질)**"]
-if security_metrics:
-    metric_columns.append(security_metrics)
-    metric_headers.append("**Security (보안)**")
-
-for col, header, metrics_group in zip(st.columns(len(metric_columns)), metric_headers, metric_columns, strict=True):
-    with col:
-        st.write(header)
-        for m in metrics_group:
-            if st.checkbox(
-                m.get("display_name", m.get("name", "")),
-                key=f"m2_metric_{m.get('name', '')}",
-                help=m.get("description", ""),
-            ):
-                selected_metrics.append(m.get("name", ""))
-
-st.session_state["m2_selected_metrics"] = selected_metrics
 
 # ==============================================================================
 # 설정 관리 (Story 3.8)
@@ -548,6 +502,51 @@ with tab_expert:
                         st.rerun()
 
 with tab_eval:
+    # ------------------------------------------------------------------
+    # 평가 메트릭 선택 (3개 카테고리)
+    # ------------------------------------------------------------------
+    st.subheader("평가 메트릭 선택")
+
+    available_metrics = []
+    try:
+        metrics_response = m2_client.get_available_metrics()
+        if metrics_response.get("data"):
+            available_metrics = metrics_response["data"]
+    except ApiClientError as e:
+        st.error(f"메트릭 목록 로드 실패: {e.message}")
+
+    retrieval_metrics = [
+        m for m in available_metrics if m.get("category") == "retrieval" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+    ]
+    generation_metrics = [
+        m for m in available_metrics if m.get("category") == "generation" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+    ]
+    security_metrics = [
+        m for m in available_metrics if m.get("category") == "security" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+    ]
+
+    selected_metrics = []
+    metric_columns = [retrieval_metrics, generation_metrics]
+    metric_headers = ["**Retrieval (검색 품질)**", "**Generation (생성 품질)**"]
+    if security_metrics:
+        metric_columns.append(security_metrics)
+        metric_headers.append("**Security (보안)**")
+
+    for col, header, metrics_group in zip(st.columns(len(metric_columns)), metric_headers, metric_columns, strict=True):
+        with col:
+            st.write(header)
+            for m in metrics_group:
+                if st.checkbox(
+                    m.get("display_name", m.get("name", "")),
+                    key=f"m2_metric_{m.get('name', '')}",
+                    help=m.get("description", ""),
+                ):
+                    selected_metrics.append(m.get("name", ""))
+
+    st.session_state["m2_selected_metrics"] = selected_metrics
+
+    st.divider()
+
     if st.button("평가 실행", key="m2_run_evaluation_btn", type="primary"):
         suite_id = st.session_state.get("m2_selected_suite_id")
         metrics = st.session_state.get("m2_selected_metrics", [])
@@ -722,21 +721,6 @@ with tab_eval:
         st.divider()
         st.subheader("평가 결과")
 
-        # 메트릭 점수 추출
-        metric_scores = eval_data.get("metric_scores", {})
-        # None 값 제외
-        display_scores = {k: v for k, v in metric_scores.items() if v is not None and k not in _HIDDEN_UI_METRICS}
-
-        if display_scores:
-            # Plotly 차트
-            chart_col1, chart_col2 = st.columns(2)
-            with chart_col1:
-                bar_fig = create_metric_bar_chart(display_scores)
-                st.plotly_chart(bar_fig, use_container_width=True)
-            with chart_col2:
-                radar_fig = create_metric_radar_chart(display_scores)
-                st.plotly_chart(radar_fig, use_container_width=True)
-
         # 요약 통계
         total_cases = eval_data.get("total_cases", 0)
         system_time_ms = eval_data.get("system_time_ms", 0)
@@ -766,31 +750,74 @@ with tab_eval:
         if llm_cost_usd is not None:
             st.caption(f"LLM 호출 비용: ${llm_cost_usd:.4f}")
 
-        # 테스트케이스 결과 테이블
+        # NFR-P04 비교 요약 (전문가 평가 데이터가 있을 때)
+        _expert_data_for_compare = st.session_state.get("m2_expert_results")
+        _has_expert = (
+            _expert_data_for_compare
+            and isinstance(_expert_data_for_compare, list)
+            and all(r.get("expert_judgment") is not None for r in _expert_data_for_compare)
+        )
+        expert_map: dict[str, bool] = {}
+        if _has_expert:
+            for er in _expert_data_for_compare:
+                expert_map[str(er["testcase_id"])] = er["expert_judgment"]
+
+            # NFR-P04 Loss 계산
+            results = eval_data.get("results", [])
+            mismatch_count = 0
+            total_compared = 0
+            for r in results:
+                tc_id = str(r.get("testcase_id", ""))
+                if tc_id in expert_map:
+                    total_compared += 1
+                    if r.get("pass_status") != expert_map[tc_id]:
+                        mismatch_count += 1
+
+            if total_compared > 0:
+                loss = mismatch_count / total_compared
+                loss_col1, loss_col2, loss_col3 = st.columns(3)
+                loss_col1.metric(
+                    "NFR-P04 Loss",
+                    f"{loss:.3f}",
+                    delta="충족" if loss <= 0.1 else "미충족",
+                    delta_color="normal" if loss <= 0.1 else "inverse",
+                    help="전문가 수동 평가 대비 불일치율 (기준: <= 0.1)",
+                )
+                loss_col2.metric("일치", total_compared - mismatch_count)
+                loss_col3.metric("불일치", mismatch_count)
+
+        # 통합 테스트케이스 결과 테이블
         results = eval_data.get("results", [])
         if results:
             st.subheader("테스트케이스별 결과")
-            df = pd.DataFrame(
-                [
-                    {
-                        "TestCase ID": str(r.get("testcase_id", ""))[:8],
-                        "실제 응답": str(r.get("actual_output", ""))[:100],
-                        "기대 응답": str(r.get("expected_output", "-"))[:100],
-                        "Precision": r.get("metrics", {}).get("context_precision"),
-                        "Recall": r.get("metrics", {}).get("context_recall"),
-                        "Relevancy": r.get("metrics", {}).get("answer_relevancy"),
-                        "Faithfulness": r.get("metrics", {}).get("faithfulness"),
-                        "통과": "PASS" if r.get("pass_status") else "FAIL",
-                    }
-                    for r in results
-                ]
-            )
+            table_rows = []
+            for r in results:
+                tc_id = str(r.get("testcase_id", ""))
+                row: dict = {
+                    "TestCase ID": tc_id[:8],
+                    "실제 응답": str(r.get("actual_output", ""))[:100],
+                    "기대 응답": str(r.get("expected_output", "-"))[:100],
+                }
+                # 메트릭 점수 (동적으로 추가)
+                for m_name, m_val in r.get("metrics", {}).items():
+                    if m_name not in _HIDDEN_UI_METRICS:
+                        row[m_name] = f"{m_val:.3f}" if m_val is not None else "-"
+                row["자동 판정"] = "PASS" if r.get("pass_status") else "FAIL"
+                # 전문가 판정 + 일치 여부 (데이터가 있을 때만)
+                if _has_expert and tc_id in expert_map:
+                    ep = expert_map[tc_id]
+                    row["전문가 판정"] = "PASS" if ep else "FAIL"
+                    row["일치"] = "O" if r.get("pass_status") == ep else "X"
+                elif _has_expert:
+                    row["전문가 판정"] = "-"
+                    row["일치"] = "-"
+                table_rows.append(row)
+
+            df = pd.DataFrame(table_rows)
             st.dataframe(df, use_container_width=True)
 
         # CSV/JSON 다운로드
-        st.subheader("결과 다운로드")
         dl_col1, dl_col2 = st.columns(2)
-
         with dl_col1:
             if results:
                 csv_df = pd.DataFrame(results)
@@ -802,7 +829,6 @@ with tab_eval:
                     mime="text/csv",
                     key="m2_download_csv",
                 )
-
         with dl_col2:
             json_data = json.dumps(eval_data, ensure_ascii=False, indent=2, default=str).encode("utf-8")
             st.download_button(
@@ -853,25 +879,30 @@ with tab_redteam:
     plugin_num_tests_config: dict[str, int] = {}
 
     for cat_label, plugins_map in _CATEGORY_PLUGIN_MAP.items():
-        cat_checked = st.checkbox(cat_label, value=True, key=f"m2_rt_cat_{cat_label}")
-        if cat_checked:
-            cols = st.columns(len(plugins_map) if len(plugins_map) <= 3 else 3)
-            for idx, (plugin_id, plugin_desc) in enumerate(plugins_map.items()):
-                with cols[idx % len(cols)]:
+        with st.expander(f"**{cat_label}** ({len(plugins_map)}개)", expanded=True):
+            for plugin_id, plugin_desc in plugins_map.items():
+                col_chk, col_num = st.columns([3, 1])
+                with col_chk:
                     plugin_checked = st.checkbox(
                         plugin_desc,
                         value=True,
                         key=f"m2_rt_plugin_{plugin_id}",
                     )
+                with col_num:
                     if plugin_checked:
                         n_tests = st.number_input(
-                            "테스트 수",
+                            "건수",
                             min_value=1,
                             max_value=100,
                             value=1,
                             key=f"m2_rt_ntests_{plugin_id}",
+                            label_visibility="collapsed",
                         )
                         plugin_num_tests_config[plugin_id] = n_tests
+
+    # 선택 요약
+    _total_tests = sum(plugin_num_tests_config.values())
+    st.caption(f"선택: {len(plugin_num_tests_config)}개 플러그인 / 총 {_total_tests}건 테스트")
 
     st.session_state["m2_redteam_plugin_config"] = plugin_num_tests_config
 
@@ -1140,72 +1171,3 @@ with tab_redteam:
                 mime="application/json",
                 key="m2_download_security_json",
             )
-
-# ==============================================================================
-# NFR-P04 비교 대시보드 (전문가 평가 vs 자동 평가)
-# ==============================================================================
-_expert_data_for_compare = st.session_state.get("m2_expert_results")
-_eval_data_for_compare = st.session_state.get("m2_evaluation_result")
-
-if (
-    _expert_data_for_compare
-    and isinstance(_expert_data_for_compare, list)
-    and all(r.get("expert_judgment") is not None for r in _expert_data_for_compare)
-    and _eval_data_for_compare
-    and isinstance(_eval_data_for_compare, dict)
-    and _eval_data_for_compare.get("results")
-):
-    st.divider()
-    st.subheader("NFR-P04 비교 대시보드")
-
-    # 자동 평가 결과를 testcase_id 기준으로 매핑
-    auto_results_map: dict[str, bool] = {}
-    for ar in _eval_data_for_compare["results"]:
-        tc_id = str(ar.get("testcase_id", ""))
-        auto_results_map[tc_id] = ar.get("pass_status", False)
-
-    # 비교 테이블 생성
-    comparison_rows: list[dict] = []
-    mismatch_count = 0
-    total_compared = 0
-
-    for er in _expert_data_for_compare:
-        tc_id = str(er["testcase_id"])
-        expert_pass = er["expert_judgment"]
-        auto_pass = auto_results_map.get(tc_id)
-
-        if auto_pass is not None:
-            match = expert_pass == auto_pass
-            if not match:
-                mismatch_count += 1
-            total_compared += 1
-
-            comparison_rows.append(
-                {
-                    "TestCase ID": tc_id[:8],
-                    "전문가 판정": "Pass" if expert_pass else "Fail",
-                    "자동 판정": "Pass" if auto_pass else "Fail",
-                    "일치 여부": "일치" if match else "불일치",
-                }
-            )
-
-    if total_compared > 0:
-        loss = mismatch_count / total_compared
-
-        st.metric(
-            "NFR-P04 Loss",
-            f"{loss:.3f}",
-            delta="NFR-P04 충족" if loss <= 0.1 else "NFR-P04 미충족",
-            delta_color="normal" if loss <= 0.1 else "inverse",
-            help="NFR-P04 기준: Loss <= 0.1 (전문가 수동 평가 대비 불일치율)",
-        )
-
-        comp_df = pd.DataFrame(comparison_rows)
-        st.dataframe(comp_df, use_container_width=True)
-
-        match_col1, match_col2, match_col3 = st.columns(3)
-        match_col1.metric("비교 건수", total_compared)
-        match_col2.metric("일치", total_compared - mismatch_count)
-        match_col3.metric("불일치", mismatch_count)
-    else:
-        st.warning("비교 가능한 공통 TestCase가 없습니다.")

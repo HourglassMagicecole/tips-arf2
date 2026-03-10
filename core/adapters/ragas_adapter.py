@@ -291,9 +291,18 @@ class RAGASAdapter:
                 metric_count=len(metric_instances),
             )
 
+            # RAGAS 내부 LLM의 max_tokens를 충분히 설정한다.
+            # 기본값(~3072)으로는 Agent 응답이 길 때 Faithfulness
+            # statement 검증 결과가 잘려서 NaN이 된다.
+            from langchain_openai import ChatOpenAI as LCChatOpenAI
+            from ragas.llms.base import LangchainLLMWrapper
+
+            ragas_llm = LangchainLLMWrapper(LCChatOpenAI(model="gpt-4o-mini", max_tokens=8192))
+
             ragas_result = evaluate(
                 dataset=dataset,
                 metrics=metric_instances,
+                llm=ragas_llm,
             )
 
             result = self.dataset_to_metric_scores(ragas_result)
