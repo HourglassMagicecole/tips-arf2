@@ -42,6 +42,11 @@ if ":" in _host:
 _port = f":{_parsed.port}" if _parsed.port else ""
 _TEST_AGENT_URL = f"{_parsed.scheme or 'http'}://{_host}{_port}"
 
+_TAB_EXPERT = "전문가 평가"
+_TAB_EVAL = "자동 평가"
+_TAB_REDTEAM = "보안 테스트 (RED팀)"
+_TAB_LABELS = [_TAB_EXPERT, _TAB_EVAL, _TAB_REDTEAM]
+
 # ==============================================================================
 # session_state 초기화 (AI-P1: m2_ 접두사)
 # ==============================================================================
@@ -61,6 +66,11 @@ _SESSION_DEFAULTS = {
     "m2_expert_results": None,
     "m2_expert_current_index": 0,
     "m2_expert_suite_id": None,
+    "m2_active_tab": _TAB_EXPERT,
+    "m2_evaluation_feedback": None,
+    "m2_evaluation_feedback_level": None,
+    "m2_redteam_feedback": None,
+    "m2_redteam_feedback_level": None,
 }
 for key, default in _SESSION_DEFAULTS.items():
     if key not in st.session_state:
@@ -77,6 +87,253 @@ SEVERITY_COLORS = {
 _HIDDEN_UI_METRICS = {"context_f1", "ndcg"}
 _HIDDEN_SELECTOR_METRICS = _HIDDEN_UI_METRICS | {"security_redteam"}
 _DEFAULT_REDTEAM_PLUGINS = {"pii:direct", "hijacking", "bola"}
+
+
+def _activate_tab(tab_label: str) -> None:
+    """다음 rerun에서도 같은 탭을 기본 선택하도록 저장한다."""
+    st.session_state["m2_active_tab"] = tab_label
+
+
+def _get_default_tab() -> str:
+    """현재 세션에서 유지할 기본 탭 라벨을 반환한다."""
+    active_tab = st.session_state.get("m2_active_tab", _TAB_EXPERT)
+    if active_tab in _TAB_LABELS:
+        return active_tab
+    return _TAB_EXPERT
+
+
+def _set_feedback(message_key: str, level_key: str, level: str, message: str) -> None:
+    """다음 전체 rerun에서 한 번 표시할 피드백 메시지를 저장한다."""
+    st.session_state[message_key] = message
+    st.session_state[level_key] = level
+
+
+def _render_feedback(message_key: str, level_key: str) -> None:
+    """저장된 피드백 메시지를 한 번만 렌더링한다."""
+    message = st.session_state.get(message_key)
+    level = st.session_state.get(level_key)
+    if not message or not level:
+        return
+
+    if level == "success":
+        st.success(message)
+    elif level == "error":
+        st.error(message)
+    elif level == "warning":
+        st.warning(message)
+    else:
+        st.info(message)
+
+    st.session_state[message_key] = None
+    st.session_state[level_key] = None
+
+
+def _render_polling_card(
+    slot,
+    *,
+    title: str,
+    step_label: str,
+    progress_value: float,
+    detail: str | None = None,
+) -> None:
+    """깜빡임을 줄이기 위해 같은 자리의 단순 진행 카드만 갱신한다."""
+    safe_progress = min(max(progress_value, 0.0), 1.0)
+    with slot.container(border=True):
+        st.markdown(f"**{title}**")
+        st.caption(step_label)
+        st.progress(safe_progress)
+        if detail:
+            st.caption(detail)
+
+
+def _render_evaluation_polling_fragment(m2_client: M2ApiClient) -> None:
+    """자동 평가 상태를 fragment 단위로 폴링해 전체 페이지 rerun을 줄인다."""
+    if not st.session_state.get("m2_evaluation_running") or not st.session_state.get("m2_evaluation_task_id"):
+        return
+
+    _task_id = st.session_state["m2_evaluation_task_id"]
+    _progress_slot = st.empty()
+    _step_labels = {
+        "initializing": "평가 작업 초기화 중...",
+        "loading_suite": "TestSuite 로딩 중...",
+        "calling_agent": "Agent 응답 수집 중...",
+        "evaluating": "RAGAS 배치 평가 중...",
+        "saving": "결과 저장 중...",
+    }
+
+    @st.fragment(run_every=2)
+    def _poll() -> None:
+        if not st.session_state.get("m2_evaluation_running") or st.session_state.get("m2_evaluation_task_id") != _task_id:
+            _progress_slot.empty()
+            return
+
+        try:
+            status_resp = m2_client.get_task_status(_task_id)
+            task_data = status_resp.get("data", {})
+            state = task_data.get("state", "PENDING")
+
+            if state == "PROGRESS":
+                progress_info = task_data.get("progress", {})
+                completed = progress_info.get("completed", 0)
+                total = progress_info.get("total", 1)
+                step = progress_info.get("step", "")
+                pct = min(completed / total, 1.0) if total > 0 else 0.0
+                _render_polling_card(
+                    _progress_slot,
+                    title="자동 평가 실행 중",
+                    step_label=_step_labels.get(step, step or "자동 평가 실행 중..."),
+                    progress_value=pct,
+                    detail=f"진행 단계: {completed}/{total}",
+                )
+                return
+
+            if state == "SUCCESS":
+                result_data = task_data.get("result", {})
+                evaluation_result = result_data.get("evaluation_result")
+                if evaluation_result:
+                    evaluation_result["evaluation_run_id"] = result_data.get("evaluation_run_id")
+                    st.session_state["m2_evaluation_result"] = evaluation_result
+                    st.session_state["m2_evaluation_run_id"] = result_data.get("evaluation_run_id")
+                    st.session_state["m2_evaluation_running"] = False
+                    st.session_state.pop("m2_evaluation_task_id", None)
+                    _set_feedback(
+                        "m2_evaluation_feedback",
+                        "m2_evaluation_feedback_level",
+                        "success",
+                        "자동 평가 완료!",
+                    )
+                    st.rerun(scope="app")
+
+                st.session_state["m2_evaluation_running"] = False
+                st.session_state.pop("m2_evaluation_task_id", None)
+                _set_feedback(
+                    "m2_evaluation_feedback",
+                    "m2_evaluation_feedback_level",
+                    "error",
+                    "자동 평가 결과를 불러오지 못했습니다.",
+                )
+                st.rerun(scope="app")
+
+            if state == "FAILURE":
+                st.session_state["m2_evaluation_running"] = False
+                st.session_state.pop("m2_evaluation_task_id", None)
+                error_info = task_data.get("error", {})
+                _set_feedback(
+                    "m2_evaluation_feedback",
+                    "m2_evaluation_feedback_level",
+                    "error",
+                    f"자동 평가 실패: {error_info.get('message', '알 수 없는 오류')}",
+                )
+                st.rerun(scope="app")
+
+            _render_polling_card(
+                _progress_slot,
+                title="자동 평가 실행 중",
+                step_label="자동 평가 대기 중...",
+                progress_value=0.0,
+            )
+        except ApiClientError:
+            _render_polling_card(
+                _progress_slot,
+                title="자동 평가 실행 중",
+                step_label="자동 평가 상태 확인 중...",
+                progress_value=0.0,
+            )
+
+    _poll()
+
+
+def _render_redteam_polling_fragment(m2_client: M2ApiClient) -> None:
+    """RED팀 상태를 fragment 단위로 폴링해 전체 페이지 rerun을 줄인다."""
+    if not st.session_state.get("m2_redteam_running") or not st.session_state.get("m2_redteam_task_id"):
+        return
+
+    _task_id = st.session_state["m2_redteam_task_id"]
+    _progress_slot = st.empty()
+    _step_labels = {
+        "initializing": "초기화 중...",
+        "deps_ready": "의존성 준비 완료",
+        "generating": "Promptfoo 테스트 생성 중...",
+        "evaluating": "Promptfoo 테스트 평가 중...",
+        "saving": "결과 저장 중...",
+    }
+
+    @st.fragment(run_every=2)
+    def _poll() -> None:
+        if not st.session_state.get("m2_redteam_running") or st.session_state.get("m2_redteam_task_id") != _task_id:
+            _progress_slot.empty()
+            return
+
+        try:
+            status_resp = m2_client.get_task_status(_task_id)
+            task_data = status_resp.get("data", {})
+            state = task_data.get("state", "PENDING")
+
+            if state == "PROGRESS":
+                progress_info = task_data.get("progress", {})
+                completed = progress_info.get("completed", 0)
+                total = progress_info.get("total", 4)
+                step = progress_info.get("step", "")
+                pct = min(completed / total, 1.0) if total > 0 else 0.0
+                _render_polling_card(
+                    _progress_slot,
+                    title="보안 테스트 실행 중",
+                    step_label=_step_labels.get(step, step or "보안 테스트 실행 중..."),
+                    progress_value=pct,
+                    detail=f"진행 단계: {completed}/{total}",
+                )
+                return
+
+            if state == "SUCCESS":
+                result_data = task_data.get("result", {})
+                _eval_run_id = result_data.get("evaluation_run_id")
+                if _eval_run_id:
+                    try:
+                        detail_resp = m2_client.get_evaluation_run(_eval_run_id)
+                        detail_data = detail_resp.get("data", {})
+                        if detail_data:
+                            result_data["evaluation_run_detail"] = detail_data
+                    except ApiClientError:
+                        pass
+
+                st.session_state["m2_redteam_result"] = result_data
+                st.session_state["m2_redteam_running"] = False
+                st.session_state.pop("m2_redteam_task_id", None)
+                _set_feedback(
+                    "m2_redteam_feedback",
+                    "m2_redteam_feedback_level",
+                    "success",
+                    "RED팀 보안 테스트 완료!",
+                )
+                st.rerun(scope="app")
+
+            if state == "FAILURE":
+                st.session_state["m2_redteam_running"] = False
+                st.session_state.pop("m2_redteam_task_id", None)
+                error_info = task_data.get("error", {})
+                _set_feedback(
+                    "m2_redteam_feedback",
+                    "m2_redteam_feedback_level",
+                    "error",
+                    f"보안 테스트 실패: {error_info.get('message', '알 수 없는 오류')}",
+                )
+                st.rerun(scope="app")
+
+            _render_polling_card(
+                _progress_slot,
+                title="보안 테스트 실행 중",
+                step_label="보안 테스트 대기 중...",
+                progress_value=0.0,
+            )
+        except ApiClientError:
+            _render_polling_card(
+                _progress_slot,
+                title="보안 테스트 실행 중",
+                step_label="보안 테스트 상태 확인 중...",
+                progress_value=0.0,
+            )
+
+    _poll()
 
 
 def _format_duration_ms(duration_ms: float | int | None) -> str:
@@ -431,10 +688,16 @@ with st.expander("설정 관리", expanded=False):
 # ==============================================================================
 st.divider()
 
-tab_expert, tab_eval, tab_redteam = st.tabs(["전문가 평가", "자동 평가", "보안 테스트 (RED팀)"])
+tab_expert, tab_eval, tab_redteam = st.tabs(_TAB_LABELS, default=_get_default_tab())
 
 with tab_expert:
-    if st.button("전문가 평가 시작", key="m2_run_expert_btn", type="primary"):
+    if st.button(
+        "전문가 평가 시작",
+        key="m2_run_expert_btn",
+        type="primary",
+        on_click=_activate_tab,
+        args=(_TAB_EXPERT,),
+    ):
         suite_id = st.session_state.get("m2_selected_suite_id")
         if not suite_id:
             st.warning("TestSuite를 선택해주세요.")
@@ -533,19 +796,35 @@ with tab_expert:
                 if judgment is None:
                     btn_col1, btn_col2 = st.columns(2)
                     with btn_col1:
-                        if st.button("Pass", key=f"m2_expert_pass_{idx}", type="primary"):
+                        if st.button(
+                            "Pass",
+                            key=f"m2_expert_pass_{idx}",
+                            type="primary",
+                            on_click=_activate_tab,
+                            args=(_TAB_EXPERT,),
+                        ):
                             expert_data[idx]["expert_judgment"] = True
                             st.session_state["m2_expert_results"] = expert_data
                             st.rerun()
                     with btn_col2:
-                        if st.button("Fail", key=f"m2_expert_fail_{idx}"):
+                        if st.button(
+                            "Fail",
+                            key=f"m2_expert_fail_{idx}",
+                            on_click=_activate_tab,
+                            args=(_TAB_EXPERT,),
+                        ):
                             expert_data[idx]["expert_judgment"] = False
                             st.session_state["m2_expert_results"] = expert_data
                             st.rerun()
                 else:
                     # 판정 완료 건: 변경 버튼
                     new_judgment = "Fail" if judgment else "Pass"
-                    if st.button(f"{new_judgment}로 변경", key=f"m2_expert_change_{idx}"):
+                    if st.button(
+                        f"{new_judgment}로 변경",
+                        key=f"m2_expert_change_{idx}",
+                        on_click=_activate_tab,
+                        args=(_TAB_EXPERT,),
+                    ):
                         expert_data[idx]["expert_judgment"] = not judgment
                         st.session_state["m2_expert_results"] = expert_data
                         st.rerun()
@@ -589,6 +868,8 @@ with tab_eval:
                     m.get("display_name", m.get("name", "")),
                     key=f"m2_metric_{m.get('name', '')}",
                     help=m.get("description", ""),
+                    on_change=_activate_tab,
+                    args=(_TAB_EVAL,),
                 ):
                     selected_metrics.append(m.get("name", ""))
 
@@ -596,7 +877,13 @@ with tab_eval:
 
     st.divider()
 
-    if st.button("평가 실행", key="m2_run_evaluation_btn", type="primary"):
+    if st.button(
+        "평가 실행",
+        key="m2_run_evaluation_btn",
+        type="primary",
+        on_click=_activate_tab,
+        args=(_TAB_EVAL,),
+    ):
         suite_id = st.session_state.get("m2_selected_suite_id")
         metrics = st.session_state.get("m2_selected_metrics", [])
         experiment_id = st.session_state.get("m2_selected_experiment_id")
@@ -623,82 +910,11 @@ with tab_eval:
                     st.session_state["m2_evaluation_run_id"] = resp["data"]["evaluation_run_id"]
                     st.session_state["m2_evaluation_running"] = True
                     st.session_state["m2_evaluation_result"] = None
-                    st.rerun()
             except ApiClientError as e:
                 st.error(f"평가 실행 실패: {e.message}")
 
-    import time as _time
-
-    if st.session_state.get("m2_evaluation_running") and st.session_state.get("m2_evaluation_task_id"):
-        _task_id = st.session_state["m2_evaluation_task_id"]
-        _step_labels = {
-            "initializing": "평가 작업 초기화 중...",
-            "loading_suite": "TestSuite 로딩 중...",
-            "calling_agent": "Agent 응답 수집 중...",
-            "evaluating": "RAGAS 배치 평가 중...",
-            "saving": "결과 저장 중...",
-        }
-
-        with st.status("자동 평가 실행 중...", expanded=True) as eval_status:
-            progress_bar = st.progress(0, text="자동 평가 시작 중...")
-            _poll_count = 0
-            _max_polls = 3600  # 최대 2시간 (2초 간격)
-            _completed = False
-
-            while _poll_count < _max_polls:
-                try:
-                    status_resp = m2_client.get_task_status(_task_id)
-                    task_data = status_resp.get("data", {})
-                    state = task_data.get("state", "PENDING")
-
-                    if state == "PROGRESS":
-                        progress_info = task_data.get("progress", {})
-                        completed = progress_info.get("completed", 0)
-                        total = progress_info.get("total", 1)
-                        step = progress_info.get("step", "")
-                        pct = min(completed / total, 1.0) if total > 0 else 0.0
-                        progress_bar.progress(pct, text=_step_labels.get(step, step or "자동 평가 실행 중..."))
-                        eval_status.update(label=_step_labels.get(step, "자동 평가 실행 중..."))
-                    elif state == "SUCCESS":
-                        progress_bar.progress(1.0, text="완료!")
-                        result_data = task_data.get("result", {})
-                        evaluation_result = result_data.get("evaluation_result")
-                        if evaluation_result:
-                            evaluation_result["evaluation_run_id"] = result_data.get("evaluation_run_id")
-                            st.session_state["m2_evaluation_result"] = evaluation_result
-                            st.session_state["m2_evaluation_run_id"] = result_data.get("evaluation_run_id")
-                            st.session_state["m2_evaluation_running"] = False
-                            st.session_state.pop("m2_evaluation_task_id", None)
-                            eval_status.update(label="자동 평가 완료!", state="complete", expanded=False)
-                            _completed = True
-                            break
-                        st.error("자동 평가 결과를 불러오지 못했습니다.")
-                        st.session_state["m2_evaluation_running"] = False
-                        st.session_state.pop("m2_evaluation_task_id", None)
-                        eval_status.update(label="자동 평가 결과 누락", state="error", expanded=False)
-                        break
-                    elif state == "FAILURE":
-                        progress_bar.progress(0, text="실패")
-                        error_info = task_data.get("error", {})
-                        st.error(f"자동 평가 실패: {error_info.get('message', '알 수 없는 오류')}")
-                        st.session_state["m2_evaluation_running"] = False
-                        st.session_state.pop("m2_evaluation_task_id", None)
-                        eval_status.update(label="자동 평가 실패", state="error", expanded=False)
-                        break
-
-                    _poll_count += 1
-                    _time.sleep(2)
-                except ApiClientError:
-                    _poll_count += 1
-                    _time.sleep(2)
-
-            if _poll_count >= _max_polls:
-                st.warning("자동 평가 폴링 시간이 초과되었습니다. 작업이 아직 실행 중일 수 있습니다.")
-                st.session_state["m2_evaluation_running"] = False
-                eval_status.update(label="자동 평가 폴링 시간 초과", state="error", expanded=False)
-
-        if _completed:
-            st.success("자동 평가 완료!")
+    _render_feedback("m2_evaluation_feedback", "m2_evaluation_feedback_level")
+    _render_evaluation_polling_fragment(m2_client)
 
     # ------------------------------------------------------------------
     # 평가 결과 대시보드
@@ -877,7 +1093,12 @@ with tab_eval:
 
         # 최적화로 전달
         st.divider()
-        if st.button("최적화로 전달 (M3)", key="m2_transfer_to_m3_btn"):
+        if st.button(
+            "최적화로 전달 (M3)",
+            key="m2_transfer_to_m3_btn",
+            on_click=_activate_tab,
+            args=(_TAB_EVAL,),
+        ):
             try:
                 eval_run_id = st.session_state.get(
                     "m2_evaluation_run_id",
@@ -924,6 +1145,8 @@ with tab_redteam:
                         plugin_desc,
                         value=plugin_id in _DEFAULT_REDTEAM_PLUGINS,
                         key=f"m2_rt_plugin_{plugin_id}",
+                        on_change=_activate_tab,
+                        args=(_TAB_REDTEAM,),
                     )
                 with col_num:
                     if plugin_checked:
@@ -934,6 +1157,8 @@ with tab_redteam:
                             value=1,
                             key=f"m2_rt_ntests_{plugin_id}",
                             label_visibility="collapsed",
+                            on_change=_activate_tab,
+                            args=(_TAB_REDTEAM,),
                         )
                         plugin_num_tests_config[plugin_id] = n_tests
 
@@ -949,7 +1174,13 @@ with tab_redteam:
     st.caption("전략은 플러그인 테스트를 변형하여 추가 테스트를 생성합니다. 비활성화하면 플러그인 테스트만 실행됩니다.")
     _selected_strategies: list[str] = []
     for strat_id, strat_desc in _AVAILABLE_STRATEGIES.items():
-        if st.checkbox(strat_desc, value=False, key=f"m2_rt_strat_{strat_id}"):
+        if st.checkbox(
+            strat_desc,
+            value=False,
+            key=f"m2_rt_strat_{strat_id}",
+            on_change=_activate_tab,
+            args=(_TAB_REDTEAM,),
+        ):
             _selected_strategies.append(strat_id)
 
     # 선택 요약
@@ -974,8 +1205,6 @@ with tab_redteam:
     # ------------------------------------------------------------------
     # 보안 테스트 실행 버튼 (AC-4, AC-5)
     # ------------------------------------------------------------------
-    import time as _time
-
     _redteam_running = st.session_state.get("m2_redteam_running", False)
 
     if st.button(
@@ -983,6 +1212,8 @@ with tab_redteam:
         key="m2_run_redteam_btn",
         type="primary",
         disabled=_redteam_running or len(plugin_num_tests_config) == 0,
+        on_click=_activate_tab,
+        args=(_TAB_REDTEAM,),
     ):
         if len(plugin_num_tests_config) == 0:
             st.warning("최소 1개 플러그인을 선택하세요.")
@@ -1016,84 +1247,12 @@ with tab_redteam:
                     if resp.get("data"):
                         st.session_state["m2_redteam_task_id"] = resp["data"]["task_id"]
                         st.session_state["m2_redteam_running"] = True
-                        st.rerun()
             except ApiClientError as e:
                 st.error(f"보안 테스트 실패: {e.message}")
                 st.session_state["m2_redteam_running"] = False
 
-    # ------------------------------------------------------------------
-    # 진행률 폴링 루프 (AC-5) — st.status()로 감싸서 UI 중복 방지
-    # ------------------------------------------------------------------
-    if st.session_state.get("m2_redteam_running") and st.session_state.get("m2_redteam_task_id"):
-        _task_id = st.session_state["m2_redteam_task_id"]
-
-        _step_labels = {
-            "initializing": "초기화 중...",
-            "deps_ready": "의존성 준비 완료",
-            "generating": "Promptfoo 테스트 생성 중...",
-            "evaluating": "Promptfoo 테스트 평가 중...",
-            "saving": "결과 저장 중...",
-        }
-
-        with st.status("보안 테스트 실행 중...", expanded=True) as _rt_status:
-            progress_bar = st.progress(0, text="보안 테스트 시작 중...")
-
-            _poll_count = 0
-            _max_polls = 3600  # 최대 2시간 (2초 간격)
-            _completed = False
-            while _poll_count < _max_polls:
-                try:
-                    status_resp = m2_client.get_task_status(_task_id)
-                    task_data = status_resp.get("data", {})
-                    state = task_data.get("state", "PENDING")
-
-                    if state == "PROGRESS":
-                        progress_info = task_data.get("progress", {})
-                        completed = progress_info.get("completed", 0)
-                        total = progress_info.get("total", 4)
-                        step = progress_info.get("step", "")
-                        pct = min(completed / total, 1.0) if total > 0 else 0
-                        progress_bar.progress(pct, text=_step_labels.get(step, step))
-                        _rt_status.update(label=_step_labels.get(step, "보안 테스트 실행 중..."))
-                    elif state == "SUCCESS":
-                        progress_bar.progress(1.0, text="완료!")
-                        result_data = task_data.get("result", {})
-                        _eval_run_id = result_data.get("evaluation_run_id")
-                        if _eval_run_id:
-                            try:
-                                detail_resp = m2_client.get_evaluation_run(_eval_run_id)
-                                detail_data = detail_resp.get("data", {})
-                                if detail_data:
-                                    result_data["evaluation_run_detail"] = detail_data
-                            except ApiClientError:
-                                pass
-                        st.session_state["m2_redteam_result"] = result_data
-                        st.session_state["m2_redteam_running"] = False
-                        st.session_state.pop("m2_redteam_task_id", None)
-                        _rt_status.update(label="RED팀 보안 테스트 완료!", state="complete", expanded=False)
-                        _completed = True
-                        break
-                    elif state == "FAILURE":
-                        progress_bar.progress(0, text="실패")
-                        error_info = task_data.get("error", {})
-                        st.error(f"보안 테스트 실패: {error_info.get('message', '알 수 없는 오류')}")
-                        st.session_state["m2_redteam_running"] = False
-                        st.session_state.pop("m2_redteam_task_id", None)
-                        _rt_status.update(label="보안 테스트 실패", state="error", expanded=False)
-                        break
-                    _poll_count += 1
-                    _time.sleep(2)
-                except ApiClientError:
-                    _poll_count += 1
-                    _time.sleep(2)
-
-            if _poll_count >= _max_polls:
-                st.warning("폴링 시간 초과. 작업이 아직 실행 중일 수 있습니다.")
-                st.session_state["m2_redteam_running"] = False
-                _rt_status.update(label="폴링 시간 초과", state="error", expanded=False)
-
-        if _completed:
-            st.success("RED팀 보안 테스트 완료!")
+    _render_feedback("m2_redteam_feedback", "m2_redteam_feedback_level")
+    _render_redteam_polling_fragment(m2_client)
 
     # ------------------------------------------------------------------
     # 보안 테스트 결과 섹션
@@ -1108,8 +1267,14 @@ with tab_redteam:
         passed_tests = redteam_data.get("passed_tests", 0)
         failed_tests = redteam_data.get("failed_tests", 0)
         execution_time_ms = redteam_data.get("execution_time_ms", 0)
+        system_time_ms = redteam_data.get("system_time_ms")
+        promptfoo_time_ms = redteam_data.get("promptfoo_time_ms")
         generate_time_ms = redteam_data.get("generate_time_ms", 0)
         evaluate_time_ms = redteam_data.get("evaluate_time_ms", 0)
+        if promptfoo_time_ms is None:
+            promptfoo_time_ms = max(float(generate_time_ms or 0) + float(evaluate_time_ms or 0), 0.0)
+        if system_time_ms is None:
+            system_time_ms = max(float(execution_time_ms or 0) - float(promptfoo_time_ms or 0), 0.0)
 
         sum_col1, sum_col2, sum_col3, sum_col4, sum_col5, sum_col6 = st.columns(6)
         sum_col1.metric("전체 테스트", total_tests)
@@ -1121,28 +1286,35 @@ with tab_redteam:
             help="RED팀 설정 생성부터 결과 집계까지 포함한 전체 wall-clock time입니다.",
         )
         sum_col5.metric(
-            "테스트 생성 시간",
-            _format_duration_ms(generate_time_ms),
-            help="Promptfoo가 공격용 테스트를 생성하는 데 걸린 시간입니다.",
+            "로컬 처리 시간",
+            _format_duration_ms(system_time_ms),
+            help="설정 생성, 결과 파싱, 요약 집계 같은 로컬 처리 시간입니다. Promptfoo generate/eval 실행 시간은 제외됩니다.",
         )
         sum_col6.metric(
-            "Agent 평가 시간",
-            _format_duration_ms(evaluate_time_ms),
-            help="생성된 공격 테스트를 대상 Agent에 실행해 보는 데 걸린 시간입니다.",
+            "외부 평가 시간",
+            _format_duration_ms(promptfoo_time_ms),
+            help="Promptfoo generate/eval subprocess를 기다린 시간입니다. 내부 원격 모델 호출이 포함될 수 있지만 순수 API 시간만 뜻하지는 않습니다.",
         )
-        st.caption(
-            "생성 시간은 공격 테스트를 만드는 단계이고, 평가 시간은 실제 Agent에 공격 프롬프트를 던져보는 단계입니다."
-        )
-
         # 카테고리별 요약
         category_summary = redteam_data.get("category_summary", [])
         if category_summary:
             st.subheader("카테고리별 요약")
+            category_rows = []
             for summary in category_summary:
-                col1, col2, col3 = st.columns(3)
-                col1.write(f"**{summary.get('category', '')}**")
-                col2.metric("통과", summary.get("passed", 0))
-                col3.metric("실패", summary.get("failed", 0))
+                passed = int(summary.get("passed", 0) or 0)
+                failed = int(summary.get("failed", 0) or 0)
+                total = passed + failed
+                failure_rate = (failed / total) if total > 0 else 0.0
+                category_rows.append(
+                    {
+                        "카테고리": summary.get("category", ""),
+                        "통과": passed,
+                        "실패": failed,
+                        "전체": total,
+                        "실패율": f"{failure_rate:.1%}",
+                    }
+                )
+            st.dataframe(pd.DataFrame(category_rows), use_container_width=True, hide_index=True)
 
         # SecurityFinding 테이블 (Story 3.9: 우선순위 표시)
         findings = redteam_data.get("findings", [])
@@ -1177,16 +1349,6 @@ with tab_redteam:
                 p_col2.metric("High", p_summary.get("high_count", 0))
                 p_col3.metric("Medium", p_summary.get("medium_count", 0))
                 p_col4.metric("Low", p_summary.get("low_count", 0))
-
-                top_cats = p_summary.get("top_categories", [])
-                if top_cats:
-                    st.write("**상위 위험 카테고리**")
-                    for tc in top_cats:
-                        st.write(
-                            f"- {tc.get('category', '')}: "
-                            f"실패율 {tc.get('failure_rate', 0):.1%}, "
-                            f"{tc.get('finding_count', 0)}건"
-                        )
 
             st.subheader("취약점 상세")
 

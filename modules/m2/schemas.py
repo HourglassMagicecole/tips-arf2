@@ -432,6 +432,8 @@ class RedTeamResponse(BaseModel):
         passed_tests: 통과 수.
         failed_tests: 실패 수.
         execution_time_ms: 전체 실행 시간 (ms).
+        system_time_ms: 로컬 처리 시간 (ms). Promptfoo generate/eval 실행 시간 제외.
+        promptfoo_time_ms: Promptfoo 실행 시간 (ms). generate/eval subprocess wall-clock time 합계.
         generate_time_ms: 공격 테스트 생성 시간 (ms).
         evaluate_time_ms: 대상 Agent 평가 시간 (ms).
     """
@@ -443,6 +445,8 @@ class RedTeamResponse(BaseModel):
     passed_tests: int
     failed_tests: int
     execution_time_ms: float
+    system_time_ms: float = 0.0
+    promptfoo_time_ms: float = 0.0
     generate_time_ms: float = 0.0
     evaluate_time_ms: float = 0.0
 

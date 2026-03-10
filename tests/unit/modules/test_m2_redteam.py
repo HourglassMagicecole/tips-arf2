@@ -230,6 +230,8 @@ class TestRunRedteam:
         assert result.passed_tests == 1
         assert result.failed_tests == 2
         assert result.execution_time_ms == pytest.approx(3000.0)
+        assert result.system_time_ms == pytest.approx(2200.0)
+        assert result.promptfoo_time_ms == pytest.approx(800.0)
         assert result.generate_time_ms == pytest.approx(200.0)
         assert result.evaluate_time_ms == pytest.approx(600.0)
 
@@ -265,6 +267,8 @@ class TestRunRedteam:
             )
 
         assert result.total_tests == 3
+        assert result.system_time_ms == pytest.approx(1800.0)
+        assert result.promptfoo_time_ms == pytest.approx(1400.0)
         assert result.generate_time_ms == pytest.approx(500.0)
         assert result.evaluate_time_ms == pytest.approx(900.0)
         assert result.execution_time_ms == pytest.approx(3200.0)
@@ -492,11 +496,15 @@ class TestRedTeamSchemas:
             passed_tests=0,
             failed_tests=0,
             execution_time_ms=100.0,
+            system_time_ms=15.0,
+            promptfoo_time_ms=85.0,
             generate_time_ms=25.0,
             evaluate_time_ms=60.0,
         )
         assert resp.total_tests == 0
         assert resp.execution_time_ms == 100.0
+        assert resp.system_time_ms == 15.0
+        assert resp.promptfoo_time_ms == 85.0
         assert resp.generate_time_ms == 25.0
         assert resp.evaluate_time_ms == 60.0
 

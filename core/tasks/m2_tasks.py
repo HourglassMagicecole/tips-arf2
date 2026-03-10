@@ -518,6 +518,8 @@ async def _async_run_redteam(
                 "passed_tests": redteam_response.passed_tests,
                 "failed_tests": redteam_response.failed_tests,
                 "execution_time_ms": response_dump.get("execution_time_ms", 0.0),
+                "system_time_ms": response_dump.get("system_time_ms", 0.0),
+                "promptfoo_time_ms": response_dump.get("promptfoo_time_ms", 0.0),
                 "generate_time_ms": response_dump.get("generate_time_ms", 0.0),
                 "evaluate_time_ms": response_dump.get("evaluate_time_ms", 0.0),
                 "findings": response_dump.get("findings", []),

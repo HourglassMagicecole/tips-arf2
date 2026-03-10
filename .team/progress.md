@@ -8,7 +8,7 @@
 | Story | — |
 | State | PROJECT_COMPLETE |
 | Mode | auto |
-| Status | redteam 비동기 시간 필드 누락 복구 완료 |
+| Status | RED팀 요약 표시 정리 핫픽스 완료 |
 | Next Action | 새 유지보수 요청 수신 시 BUG_TRIAGE 진입 |
 | Updated | 2026-03-10 |
 
@@ -588,3 +588,39 @@
 - [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
 - [x] HOTFIX_IMPL — Celery SUCCESS payload에 시간 필드 3종 복구, 비동기 UI 회귀 테스트 추가, scoped ruff PASS, 관련 테스트 105 passed, worker 재시작 완료 — 2026-03-10
 - [x] **Hotfix redteam-async-time-propagation 완료** — 2026-03-10
+
+## Maintenance: Hotfix — RED팀 로컬/Promptfoo 실행 시간 분리 (redteam-system-promptfoo-time-split)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — RED팀 `system_time_ms`/`promptfoo_time_ms` 추가, UI 라벨 보정, scoped ruff PASS, 관련 테스트 161 passed, streamlit/worker 재시작 완료 — 2026-03-10
+- [x] **Hotfix redteam-system-promptfoo-time-split 완료** — 2026-03-10
+
+## Maintenance: Hotfix — RED팀 외부 평가 시간 라벨 정리 (redteam-external-time-label)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — RED팀 상세 시간 카드 제거, `외부 평가 시간` 라벨 적용, scoped ruff PASS, 관련 테스트 20 passed, streamlit 재시작 완료 — 2026-03-10
+- [x] **Hotfix redteam-external-time-label 완료** — 2026-03-10
+
+## Maintenance: Hotfix — RED팀 탭 상태 유지 (m2-redteam-tab-persistence)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — 탭 활성 상태 세션 저장 + RED팀 입력/실행 시 탭 유지, scoped ruff PASS, 관련 테스트 21 passed, streamlit 재시작 완료 — 2026-03-10
+- [x] **Hotfix m2-redteam-tab-persistence 완료** — 2026-03-10
+
+## Maintenance: Hotfix — M2 비동기 폴링 UI 중복 제거 (m2-async-polling-ui)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — 자동 평가/보안 테스트 폴링을 `fragment` 기반 단건 상태 조회로 전환, 실행 버튼의 불필요한 전체 rerun 제거, scoped ruff PASS, 관련 테스트 23 passed, streamlit 재시작 완료 — 2026-03-10
+- [x] **Hotfix m2-async-polling-ui 완료** — 2026-03-10
+
+## Maintenance: Hotfix — M2 진행 상태 UI 자연화 (m2-progress-card-ui)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — 자동 평가/보안 테스트 진행 UI를 단순 진행 카드로 교체, `st.status` 제거, scoped ruff PASS, 관련 테스트 23 passed, streamlit 재시작 완료 — 2026-03-10
+- [x] **Hotfix m2-progress-card-ui 완료** — 2026-03-10
+
+## Maintenance: Hotfix — RED팀 요약 표시 정리 (m2-redteam-summary-table)
+
+- [x] BUG_TRIAGE — P1 유지보수, Lightweight 경로, 사용자 승인 — 2026-03-10
+- [x] HOTFIX_IMPL — 카테고리별 요약 테이블화, `상위 위험 카테고리` 표시 제거, scoped ruff PASS, 관련 테스트 25 passed, streamlit 재시작 완료 — 2026-03-10
+- [x] **Hotfix m2-redteam-summary-table 완료** — 2026-03-10

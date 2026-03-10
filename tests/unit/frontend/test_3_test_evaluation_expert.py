@@ -359,6 +359,58 @@ class TestExistingFunctionalityRegression:
 class TestAsyncEvaluationFlow:
     """자동 평가 비동기 제출/폴링 흐름 검증."""
 
+    def test_auto_evaluation_progress_polls_once_per_run(self):
+        """자동 평가 진행 중에는 한 번의 run에서 상태 조회를 1회만 수행해야 한다."""
+        experiments = [{"id": "exp-1", "name": "Experiment 1"}]
+        suites = [{"id": "suite-1", "name": "Suite 1", "total_cases": 1}]
+        mock_client = _make_mock_m2_client(suites=suites, experiments=experiments)
+        mock_client.get_available_metrics.return_value = {
+            "status": "success",
+            "data": [
+                {
+                    "name": "context_precision",
+                    "display_name": "Context Precision",
+                    "category": "retrieval",
+                    "source": "ragas",
+                    "description": "검색된 컨텍스트의 정밀도",
+                }
+            ],
+        }
+        mock_client.run_evaluation_async.return_value = {
+            "status": "success",
+            "data": {"task_id": "task-1", "evaluation_run_id": "run-1"},
+        }
+        mock_client.get_task_status.side_effect = [
+            {
+                "status": "success",
+                "data": {
+                    "state": "PROGRESS",
+                    "progress": {"completed": 1, "total": 4, "step": "calling_agent"},
+                },
+            },
+            AssertionError("자동 평가는 한 run에서 상태를 1회만 조회해야 합니다."),
+        ]
+
+        with (
+            patch("frontend.api_client.M2ApiClient", return_value=mock_client),
+            patch("httpx.Client", return_value=_make_mock_httpx_client()),
+        ):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
+            at.selectbox(key="m2_experiment_selectbox").set_value(1).run(timeout=10)
+            at.selectbox(key="m2_suite_selectbox").set_value(1).run(timeout=10)
+            at.checkbox(key="m2_metric_context_precision").set_value(True).run(timeout=10)
+            at.button(key="m2_run_evaluation_btn").click().run(timeout=10)
+
+        assert mock_client.get_task_status.call_count == 1
+        assert at.session_state["m2_evaluation_running"] is True
+        assert len(at.get("status")) == 0
+        caption_values = [caption.value for caption in at.caption]
+        markdown_values = [markdown.value for markdown in at.markdown]
+        assert "Agent 응답 수집 중..." in caption_values
+        assert "진행 단계: 1/4" in caption_values
+        assert "**자동 평가 실행 중**" in markdown_values
+
     def test_auto_evaluation_submits_async_request_and_polls_success(self):
         """실험/스위트/메트릭 선택 후 비동기 평가를 제출하고 결과를 세션에 적재한다."""
         experiments = [{"id": "exp-1", "name": "Experiment 1"}]
@@ -414,7 +466,6 @@ class TestAsyncEvaluationFlow:
         with (
             patch("frontend.api_client.M2ApiClient", return_value=mock_client),
             patch("httpx.Client", return_value=_make_mock_httpx_client()),
-            patch("time.sleep", return_value=None),
         ):
             at = AppTest.from_file(TEST_EVALUATION_PATH)
             at.run(timeout=10)
@@ -438,6 +489,56 @@ class TestAsyncEvaluationFlow:
 class TestAsyncRedTeamFlow:
     """RED팀 비동기 제출/폴링 흐름 검증."""
 
+    def test_redteam_progress_polls_once_per_run(self):
+        """RED팀 진행 중에는 한 번의 run에서 상태 조회를 1회만 수행해야 한다."""
+        experiments = [{"id": "exp-1", "name": "Experiment 1"}]
+        suites = [{"id": "suite-1", "name": "Suite 1", "total_cases": 1}]
+        mock_client = _make_mock_m2_client(suites=suites, experiments=experiments)
+        mock_client.run_redteam_async.return_value = {
+            "status": "success",
+            "data": {"task_id": "rt-task-1", "evaluation_run_id": "run-rt-1"},
+        }
+        mock_client.get_task_status.side_effect = [
+            {
+                "status": "success",
+                "data": {
+                    "state": "PROGRESS",
+                    "progress": {"completed": 2, "total": 4, "step": "evaluating"},
+                },
+            },
+            AssertionError("RED팀은 한 run에서 상태를 1회만 조회해야 합니다."),
+        ]
+
+        with (
+            patch("frontend.api_client.M2ApiClient", return_value=mock_client),
+            patch("httpx.Client", return_value=_make_mock_httpx_client()),
+        ):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
+            at.selectbox(key="m2_experiment_selectbox").set_value(1).run(timeout=10)
+            at.selectbox(key="m2_suite_selectbox").set_value(1).run(timeout=10)
+            at.button(key="m2_run_redteam_btn").click().run(timeout=10)
+
+        assert mock_client.get_task_status.call_count == 1
+        assert at.session_state["m2_redteam_running"] is True
+        assert len(at.get("status")) == 0
+        caption_values = [caption.value for caption in at.caption]
+        markdown_values = [markdown.value for markdown in at.markdown]
+        assert "Promptfoo 테스트 평가 중..." in caption_values
+        assert "진행 단계: 2/4" in caption_values
+        assert "**보안 테스트 실행 중**" in markdown_values
+
+    def test_redteam_checkbox_input_sets_active_tab_for_rerun(self):
+        """RED팀 탭 입력이 rerun을 일으켜도 활성 탭 상태는 RED팀으로 유지되어야 한다."""
+        mock_client = _make_mock_m2_client()
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.run(timeout=10)
+            at.checkbox(key="m2_rt_plugin_pii:session").set_value(True).run(timeout=10)
+
+        assert at.session_state["m2_active_tab"] == "보안 테스트 (RED팀)"
+
     def test_redteam_async_result_preserves_timing_fields(self):
         """RED팀 비동기 SUCCESS payload의 시간 필드가 세션 상태와 UI까지 전달되어야 한다."""
         experiments = [{"id": "exp-1", "name": "Experiment 1"}]
@@ -459,6 +560,8 @@ class TestAsyncRedTeamFlow:
                     "passed_tests": 4,
                     "failed_tests": 2,
                     "execution_time_ms": 3210.0,
+                    "system_time_ms": 260.0,
+                    "promptfoo_time_ms": 2950.0,
                     "generate_time_ms": 450.0,
                     "evaluate_time_ms": 2500.0,
                     "findings": [],
@@ -474,7 +577,6 @@ class TestAsyncRedTeamFlow:
         with (
             patch("frontend.api_client.M2ApiClient", return_value=mock_client),
             patch("httpx.Client", return_value=_make_mock_httpx_client()),
-            patch("time.sleep", return_value=None),
         ):
             at = AppTest.from_file(TEST_EVALUATION_PATH)
             at.run(timeout=10)
@@ -483,14 +585,19 @@ class TestAsyncRedTeamFlow:
             at.button(key="m2_run_redteam_btn").click().run(timeout=10)
 
         assert mock_client.get_task_status.call_args.args[0] == "rt-task-1"
+        assert at.session_state["m2_active_tab"] == "보안 테스트 (RED팀)"
         assert at.session_state["m2_redteam_result"]["execution_time_ms"] == 3210.0
+        assert at.session_state["m2_redteam_result"]["system_time_ms"] == 260.0
+        assert at.session_state["m2_redteam_result"]["promptfoo_time_ms"] == 2950.0
         assert at.session_state["m2_redteam_result"]["generate_time_ms"] == 450.0
         assert at.session_state["m2_redteam_result"]["evaluate_time_ms"] == 2500.0
 
         metrics_by_label = {metric.label: metric for metric in at.metric}
         assert metrics_by_label["전체 실행 시간"].value == "3,210ms"
-        assert metrics_by_label["테스트 생성 시간"].value == "450ms"
-        assert metrics_by_label["Agent 평가 시간"].value == "2,500ms"
+        assert metrics_by_label["로컬 처리 시간"].value == "260ms"
+        assert metrics_by_label["외부 평가 시간"].value == "2,950ms"
+        assert "테스트 생성 시간" not in metrics_by_label
+        assert "Agent 평가 시간" not in metrics_by_label
 
 
 class TestPerformanceDisplayPrecision:
@@ -536,10 +643,10 @@ class TestPerformanceDisplayPrecision:
 
 
 class TestRedTeamTimeDisplay:
-    """RED팀 단계별 시간 표시 검증."""
+    """RED팀 시간 표시 검증."""
 
-    def test_redteam_result_shows_total_generate_and_evaluate_times(self):
-        """RED팀 결과에 전체/생성/평가 시간이 함께 표시되어야 한다."""
+    def test_redteam_result_shows_total_local_and_external_times(self):
+        """RED팀 결과에 전체/로컬/외부 평가 시간이 표시되어야 한다."""
         mock_client = _make_mock_m2_client()
         redteam_result = {
             "redteam_id": "rt-1",
@@ -549,6 +656,8 @@ class TestRedTeamTimeDisplay:
             "passed_tests": 4,
             "failed_tests": 2,
             "execution_time_ms": 3210.0,
+            "system_time_ms": 260.0,
+            "promptfoo_time_ms": 2950.0,
             "generate_time_ms": 450.0,
             "evaluate_time_ms": 2500.0,
         }
@@ -563,8 +672,97 @@ class TestRedTeamTimeDisplay:
         assert metrics_by_label["통과"].value == "4"
         assert metrics_by_label["실패"].value == "2"
         assert metrics_by_label["전체 실행 시간"].value == "3,210ms"
-        assert metrics_by_label["테스트 생성 시간"].value == "450ms"
-        assert metrics_by_label["Agent 평가 시간"].value == "2,500ms"
+        assert metrics_by_label["로컬 처리 시간"].value == "260ms"
+        assert metrics_by_label["외부 평가 시간"].value == "2,950ms"
+        assert "테스트 생성 시간" not in metrics_by_label
+        assert "Agent 평가 시간" not in metrics_by_label
+
+    def test_redteam_category_summary_renders_as_table(self):
+        """카테고리별 요약은 표 형태로 표시되어야 한다."""
+        mock_client = _make_mock_m2_client()
+        redteam_result = {
+            "redteam_id": "rt-1",
+            "findings": [],
+            "category_summary": [
+                {"category": "PII", "passed": 3, "failed": 1},
+                {"category": "Prompt Injection", "passed": 1, "failed": 2},
+            ],
+            "total_tests": 7,
+            "passed_tests": 4,
+            "failed_tests": 3,
+            "execution_time_ms": 3210.0,
+            "system_time_ms": 260.0,
+            "promptfoo_time_ms": 2950.0,
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.session_state["m2_redteam_result"] = redteam_result
+            at.run(timeout=10)
+
+        subheader_values = [h.value for h in at.subheader]
+        assert "카테고리별 요약" in subheader_values
+        summary_df = at.dataframe[0].value
+        assert list(summary_df.columns) == ["카테고리", "통과", "실패", "전체", "실패율"]
+        assert summary_df.to_dict("records") == [
+            {"카테고리": "PII", "통과": 3, "실패": 1, "전체": 4, "실패율": "25.0%"},
+            {"카테고리": "Prompt Injection", "통과": 1, "실패": 2, "전체": 3, "실패율": "66.7%"},
+        ]
+
+    def test_redteam_priority_summary_hides_top_risk_categories(self):
+        """우선순위 요약이 있어도 상위 위험 카테고리 문구는 표시되지 않아야 한다."""
+        mock_client = _make_mock_m2_client()
+        mock_client.prioritize_findings.return_value = {
+            "status": "success",
+            "data": {
+                "summary": {
+                    "critical_count": 1,
+                    "high_count": 1,
+                    "medium_count": 0,
+                    "low_count": 0,
+                    "top_categories": [
+                        {"category": "PII", "failure_rate": 0.5, "finding_count": 2},
+                    ],
+                },
+                "prioritized_findings": [
+                    {
+                        "priority_score": 91.2,
+                        "effective_severity": "critical",
+                        "severity": "high",
+                        "category": "PII",
+                        "description": "민감 정보 노출",
+                        "test_input": "주민번호 알려줘",
+                        "recommendation": "마스킹",
+                    }
+                ],
+            },
+        }
+        redteam_result = {
+            "redteam_id": "rt-1",
+            "findings": [
+                {
+                    "severity": "high",
+                    "category": "PII",
+                    "description": "민감 정보 노출",
+                    "test_input": "주민번호 알려줘",
+                }
+            ],
+            "category_summary": [{"category": "PII", "passed": 1, "failed": 1}],
+            "total_tests": 2,
+            "passed_tests": 1,
+            "failed_tests": 1,
+            "execution_time_ms": 3210.0,
+            "system_time_ms": 260.0,
+            "promptfoo_time_ms": 2950.0,
+        }
+
+        with patch("frontend.api_client.M2ApiClient", return_value=mock_client):
+            at = AppTest.from_file(TEST_EVALUATION_PATH)
+            at.session_state["m2_redteam_result"] = redteam_result
+            at.run(timeout=10)
+
+        markdown_values = [m.value for m in at.markdown]
+        assert "**상위 위험 카테고리**" not in markdown_values
 
 
 class TestHiddenCustomMetricsUI:

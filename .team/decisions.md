@@ -2,6 +2,96 @@
 
 ## 2026-03-10
 
+### [BUG_TRIAGE] RED팀 요약 표시 정리
+
+- **분류**: P1 Maintenance, HOTFIX Lightweight
+- **Agent**: 리더 direct
+- **Result**: RED팀 결과의 카테고리별 요약은 현재 metric 카드 나열 형태라 한눈에 비교하기 어렵고, 우선순위 요약의 `상위 위험 카테고리` 블록은 화면이 길어지게 만든다. 카테고리별 요약은 표로 바꾸고 `상위 위험 카테고리` 출력은 제거하기로 했다.
+- **Judgment**: Lightweight 진행. 프런트 표시 로직과 관련 AppTest만 수정하면 된다.
+- **Metrics**: 현재 카테고리별 요약은 `st.columns` 기반, top categories는 markdown bullet로 출력
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] RED팀 요약 표시 정리 (m2-redteam-summary-table)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: RED팀 `카테고리별 요약`을 `카테고리/통과/실패/전체/실패율` 컬럼의 테이블로 바꾸고, 우선순위 요약의 `상위 위험 카테고리` 블록은 제거했다. 회귀 테스트는 요약 테이블 컬럼/값과 top risk 항목 미표시를 검증하도록 보강했다.
+- **Judgment**: 수용. 결과 화면이 더 읽기 쉬워졌고, 불필요한 보조 항목이 줄어들었다.
+- **Metrics**: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py` PASS, `uv run pytest tests/unit/frontend/test_3_test_evaluation_expert.py -q` 25 passed, `docker compose restart streamlit` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] M2 진행 상태 UI 자연화
+
+- **분류**: P1 Maintenance, HOTFIX Lightweight
+- **Agent**: 리더 direct
+- **Result**: 현재 자동 평가/보안 테스트 진행 상태 UI는 `st.fragment`로 폴링하더라도 내부에서 `st.status` 박스와 progress를 매번 다시 그려 깜빡임이 눈에 띈다. 시각적 안정성을 높이기 위해 `st.status`를 없애고 같은 위치를 갱신하는 단순 진행 카드로 바꾸기로 했다.
+- **Judgment**: Lightweight 진행. 비즈니스 로직 변경 없이 프런트 렌더링 방식과 회귀 테스트만 조정하면 된다.
+- **Metrics**: 진행 중 UI는 현재 `st.status` + `st.progress` 조합
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] M2 진행 상태 UI 자연화 (m2-progress-card-ui)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: 자동 평가와 RED팀 진행 상태를 `st.status` 박스 대신 같은 위치를 갱신하는 단순 카드 UI로 교체했다. 제목, 현재 단계, progress bar만 유지해 깜빡임을 줄였고, 회귀 테스트는 `status` 요소가 사라지고 카드 텍스트가 표시되는지 검증하도록 보강했다.
+- **Judgment**: 수용. 진행 상황은 그대로 보이면서도 시각적으로 훨씬 덜 요란하게 바뀌었다.
+- **Metrics**: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py` PASS, `uv run pytest tests/unit/frontend/test_3_test_evaluation_expert.py -q` 23 passed, `docker compose restart streamlit` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] M2 비동기 폴링 UI 중복 제거
+
+- **분류**: P1 Maintenance, HOTFIX Lightweight
+- **Agent**: 리더 direct
+- **Result**: 자동 평가와 보안 테스트 탭 모두 실행 버튼 이후 전체 페이지 rerun과 긴 `while` 폴링 루프가 같은 run 안에 묶여 있어, 이전 화면이 흐리게 남고 새 UI가 아래에 다시 붙는 것처럼 보일 수 있다. 두 경로 모두 Streamlit `fragment` 기반 단건 폴링으로 바꾸고, 실행 버튼의 불필요한 전체 `st.rerun()`을 제거하기로 했다.
+- **Judgment**: Lightweight 진행. 영향 범위가 `frontend/pages/3_test_evaluation.py`와 관련 AppTest 수준이며, 자동 평가/RED팀 두 탭을 함께 정리하는 편이 재발 방지에 유리하다.
+- **Metrics**: 기존 구조는 자동 평가/RED팀 모두 버튼 이후 블로킹 폴링 루프 사용
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] M2 비동기 폴링 UI 중복 제거 (m2-async-polling-ui)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: 자동 평가와 RED팀 진행 상태를 `st.fragment(run_every=2)` 기반 단건 상태 조회로 전환하고, 완료/실패 시에만 전체 app rerun 하도록 보정했다. 실행 버튼 직후의 불필요한 전체 `st.rerun()`을 제거하고, 결과/오류 메시지는 세션 피드백으로 한 번만 렌더링하도록 정리했다.
+- **Judgment**: 수용. 페이지 전체가 긴 폴링 루프에 붙잡히지 않게 되어, 실행 중 흐린 이전 UI가 아래에 중복된 것처럼 보이던 현상을 줄이는 방향으로 구조가 개선됐다.
+- **Metrics**: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py` PASS, `uv run pytest tests/unit/frontend/test_3_test_evaluation_expert.py -q` 23 passed, `docker compose restart streamlit` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [BUG_TRIAGE] RED팀 탭 상태 유지
+
+- **분류**: P1 Maintenance, HOTFIX Lightweight
+- **Agent**: 리더 direct
+- **Result**: 보안 테스트 탭 내부 입력과 실행 버튼이 `st.rerun()` 또는 위젯 rerun을 일으킬 때, 현재 코드는 선택 탭 상태를 저장하지 않아 첫 탭인 전문가 평가로 돌아간다. Streamlit 1.54에서는 `st.tabs(..., default=...)`를 쓸 수 있으므로, 세션 상태에 활성 탭 라벨을 저장하는 방식으로 해결하기로 했다.
+- **Judgment**: Lightweight 진행. 영향 범위가 `frontend/pages/3_test_evaluation.py`와 관련 AppTest 수준으로 제한적이다.
+- **Metrics**: 재현 테스트 추가 후 `m2_active_tab` 미초기화로 2건 실패 확인
+- **Next**: HOTFIX_IMPL
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] RED팀 탭 상태 유지 (m2-redteam-tab-persistence)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: M2 테스트 실행 화면에 `m2_active_tab` 세션 상태를 추가하고, `st.tabs(..., default=...)`로 rerun 시 마지막 활성 탭을 기본 선택하도록 보정했다. RED팀 플러그인/전략 입력과 실행 버튼, 전문가 평가/자동 평가 주요 버튼에도 탭 유지 콜백을 연결해 버튼 클릭이나 체크박스 변경 후에도 현재 탭이 유지된다.
+- **Judgment**: 수용. 사용자가 RED팀 탭에서 입력할 때마다 첫 탭으로 돌아가던 UX 회귀를 최소 범위 변경으로 해결했다.
+- **Metrics**: `uv run ruff check frontend/pages/3_test_evaluation.py tests/unit/frontend/test_3_test_evaluation_expert.py` PASS, `uv run pytest tests/unit/frontend/test_3_test_evaluation_expert.py -q` 21 passed, `docker compose restart streamlit` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] RED팀 외부 평가 시간 라벨 정리 (redteam-external-time-label)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: RED팀 결과 화면에서 `테스트 생성 시간`, `Agent 평가 시간` 카드를 제거하고, 기존 `Promptfoo 실행 시간` 라벨을 `외부 평가 시간`으로 변경했다. 도움말 문구는 이 값이 순수 LLM API 시간만 뜻하지 않는다는 점을 유지하도록 보정했다.
+- **Judgment**: 수용. 화면은 더 단순해졌고, 사용자가 원하는 용어에 맞춰 표시되면서도 의미 오해를 줄였다.
+- **Metrics**: `uv run ruff check ...` PASS, 관련 `pytest` 20 passed, `docker compose restart streamlit` 완료
+- **Next**: PROJECT_COMPLETE
+
+### [HOTFIX_IMPL → PROJECT_COMPLETE] RED팀 로컬/Promptfoo 실행 시간 분리 (redteam-system-promptfoo-time-split)
+
+- **분류**: P1 Maintenance, Lightweight 경로
+- **Agent**: 리더 direct
+- **Result**: RED팀 결과에 `system_time_ms`와 `promptfoo_time_ms`를 추가해 전체 시간을 `로컬 처리 시간 + Promptfoo 실행 시간`으로 분리했다. `Promptfoo 실행 시간`은 generate/eval subprocess wall-clock time의 합으로 계산하고, UI는 이를 정확한 의미로 표시하도록 문구를 보정했다.
+- **Judgment**: 수용. 사용자가 원한 “로컬 vs 외부” 구분을 lightweight 수준에서 충족했고, 순수 LLM API 시간과 혼동되지 않도록 명시했다.
+- **Metrics**: `uv run ruff check ...` PASS, 관련 `pytest` 161 passed, `docker compose restart streamlit worker` 완료
+- **Next**: PROJECT_COMPLETE
+
 ### [HOTFIX_IMPL → PROJECT_COMPLETE] RED팀 비동기 시간 필드 누락 복구 (redteam-async-time-propagation)
 
 - **분류**: P1 Maintenance, Lightweight 경로

@@ -295,6 +295,8 @@ class M2RedTeamRunner:
         category_summary = self._summarize_by_category(findings)
 
         elapsed_ms = (_monotonic() - start_time) * 1000
+        promptfoo_time_ms = generate_time_ms + evaluate_time_ms
+        system_time_ms = max(elapsed_ms - promptfoo_time_ms, 0.0)
 
         return RedTeamResponse(
             redteam_id=uuid4(),
@@ -304,6 +306,8 @@ class M2RedTeamRunner:
             passed_tests=sum(1 for f in findings if f.passed),
             failed_tests=sum(1 for f in findings if not f.passed),
             execution_time_ms=elapsed_ms,
+            system_time_ms=system_time_ms,
+            promptfoo_time_ms=promptfoo_time_ms,
             generate_time_ms=generate_time_ms,
             evaluate_time_ms=evaluate_time_ms,
         )
@@ -373,6 +377,8 @@ class M2RedTeamRunner:
 
         category_summary = self._summarize_by_category(findings)
         elapsed_ms = (_monotonic() - start_time) * 1000
+        promptfoo_time_ms = generate_time_ms + evaluate_time_ms
+        system_time_ms = max(elapsed_ms - promptfoo_time_ms, 0.0)
         return RedTeamResponse(
             redteam_id=uuid4(),
             findings=findings,
@@ -381,6 +387,8 @@ class M2RedTeamRunner:
             passed_tests=sum(1 for f in findings if f.passed),
             failed_tests=sum(1 for f in findings if not f.passed),
             execution_time_ms=elapsed_ms,
+            system_time_ms=system_time_ms,
+            promptfoo_time_ms=promptfoo_time_ms,
             generate_time_ms=generate_time_ms,
             evaluate_time_ms=evaluate_time_ms,
         )

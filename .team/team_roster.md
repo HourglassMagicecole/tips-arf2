@@ -9,6 +9,12 @@
 ## 이력
 
 ### Maintenance (2026-03-10)
+- 리더 direct: `m2-redteam-summary-table` lightweight 구현 (카테고리별 요약 테이블화, 상위 위험 카테고리 제거, 관련 테스트 25 passed, streamlit 재시작) → 완료
+- 리더 direct: `m2-progress-card-ui` lightweight 구현 (자동 평가/RED팀 진행 UI를 단순 진행 카드로 교체, 관련 테스트 23 passed, streamlit 재시작) → 완료
+- 리더 direct: `m2-async-polling-ui` lightweight 구현 (자동 평가/RED팀 fragment 폴링 전환, 관련 테스트 23 passed, streamlit 재시작) → 완료
+- 리더 direct: `m2-redteam-tab-persistence` lightweight 구현 (RED팀 탭 상태 세션 유지, 관련 테스트 21 passed, streamlit 재시작) → 완료
+- 리더 direct: `redteam-external-time-label` lightweight 구현 (RED팀 상세 시간 카드 제거, 관련 테스트 20 passed, streamlit 재시작) → 완료
+- 리더 direct: `redteam-system-promptfoo-time-split` lightweight 구현 (로컬 처리 시간/Promptfoo 실행 시간 분리, 관련 테스트 161 passed, streamlit/worker 재시작) → 완료
 - 리더 direct: `redteam-async-time-propagation` lightweight 구현 (비동기 task 시간 필드 복구, 관련 테스트 105 passed, worker 재시작) → 완료
 - 리더 direct: `hotfix_m2-redteam-time-display` lightweight 구현 (RED팀 generate/evaluate 시간 표시, 관련 테스트 75 passed, 컨테이너 재시작) → 완료
 - 리더 direct: `hotfix_m2-eval-time-metrics` lightweight 구현 (시간 계측 분리, 관련 테스트 188 passed, 컨테이너 재시작) → 완료

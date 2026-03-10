@@ -429,6 +429,8 @@ class TestRunRedteamExecution:
             passed_tests=4,
             failed_tests=2,
             execution_time_ms=3210.0,
+            system_time_ms=260.0,
+            promptfoo_time_ms=2950.0,
             generate_time_ms=450.0,
             evaluate_time_ms=2500.0,
         )
@@ -457,6 +459,8 @@ class TestRunRedteamExecution:
 
         assert result["evaluation_run_id"] == self.EVAL_RUN_ID
         assert result["execution_time_ms"] == 3210.0
+        assert result["system_time_ms"] == 260.0
+        assert result["promptfoo_time_ms"] == 2950.0
         assert result["generate_time_ms"] == 450.0
         assert result["evaluate_time_ms"] == 2500.0
         assert result["total_tests"] == 6
