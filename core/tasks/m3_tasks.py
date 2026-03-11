@@ -75,7 +75,7 @@ class _M3TaskBase(celery_app.Task):
 def run_optimization(
     self,
     config_json: dict,
-    evaluation_run_id: str,
+    evaluation_run_id: str | None,
     experiment_id: str,
 ) -> dict:
     """M3 최적화 실행 Celery 작업.
@@ -83,7 +83,7 @@ def run_optimization(
     Args:
         self: Celery task 인스턴스 (bind=True).
         config_json: PipelineConfigRequest 직렬화 dict.
-        evaluation_run_id: 기반 평가 실행 UUID (str).
+        evaluation_run_id: 기반 평가 실행 UUID (str) 또는 None.
         experiment_id: 실험 UUID (str).
 
     Returns:

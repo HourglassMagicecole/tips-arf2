@@ -146,10 +146,8 @@ class TestOptimizationStartRequestSchema:
                 experiment_id="exp-456",
             )
 
-    def test_missing_evaluation_run_id_raises_validation_error(self) -> None:
-        """evaluation_run_id 누락 시 ValidationError가 발생한다."""
-        from pydantic import ValidationError as PydanticValidationError
-
+    def test_evaluation_run_id_defaults_to_none(self) -> None:
+        """evaluation_run_id 누락 시 None으로 기본값이 설정된다."""
         from modules.m3.schemas import (
             ModuleSelection,
             NodeSelection,
@@ -169,11 +167,11 @@ class TestOptimizationStartRequestSchema:
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
         )
-        with pytest.raises(PydanticValidationError):
-            OptimizationStartRequest(
-                config=config,
-                experiment_id="exp-456",
-            )
+        req = OptimizationStartRequest(
+            config=config,
+            experiment_id="exp-456",
+        )
+        assert req.evaluation_run_id is None
 
     def test_missing_experiment_id_raises_validation_error(self) -> None:
         """experiment_id 누락 시 ValidationError가 발생한다."""

@@ -205,7 +205,7 @@ class TestOptimizationStartRequest:
                 experiment_id="exp-456",
             )
 
-    def test_missing_evaluation_run_id_raises(self) -> None:
+    def test_evaluation_run_id_defaults_to_none(self) -> None:
         config = PipelineConfigRequest(
             nodes=[
                 NodeSelection(
@@ -218,11 +218,11 @@ class TestOptimizationStartRequest:
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
         )
-        with pytest.raises(PydanticValidationError):
-            OptimizationStartRequest(
-                config=config,
-                experiment_id="exp-456",
-            )
+        req = OptimizationStartRequest(
+            config=config,
+            experiment_id="exp-456",
+        )
+        assert req.evaluation_run_id is None
 
     def test_missing_experiment_id_raises(self) -> None:
         config = PipelineConfigRequest(

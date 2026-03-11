@@ -29,10 +29,10 @@ class OptimizationRunRecord(TimestampMixin, Base):
         ForeignKey("experiments.id"),
         nullable=False,
     )
-    evaluation_run_id: Mapped[UUID] = mapped_column(
+    evaluation_run_id: Mapped[UUID | None] = mapped_column(
         Uuid,
         ForeignKey("evaluation_runs.id"),
-        nullable=False,
+        nullable=True,
     )
     status: Mapped[str] = mapped_column(
         String(20),

@@ -455,3 +455,204 @@ class TestOptimizationRouterRegistration:
                 assert route.status_code == 202
                 return
         pytest.fail("POST /optimization/start 라우트를 찾을 수 없음")
+
+
+class TestListExperimentTestSuites:
+    """Hotfix: GET /api/v1/m3/experiments/{id}/test-suites 검증."""
+
+    def test_returns_suites_for_experiment(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """실험에 속한 TestSuite 목록을 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        exp_id = str(uuid4())
+        suite_id = str(uuid4())
+
+        mock_record = MagicMock()
+        mock_record.id = suite_id
+        mock_record.name = "Test Suite 1"
+        mock_record.total_cases = 10
+        mock_record.artifact_path = "test-suites/suite1.json"
+        mock_record.source_document_path = "seeds/doc.txt"
+        mock_record.created_at = datetime.now(UTC)
+
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = [mock_record]
+
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(return_value=mock_result)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/experiments/{exp_id}/test-suites")
+                assert response.status_code == 200
+                data = response.json()["data"]
+                assert len(data) == 1
+                assert data[0]["id"] == suite_id
+                assert data[0]["name"] == "Test Suite 1"
+                assert data[0]["artifact_path"] == "test-suites/suite1.json"
+                assert data[0]["source_document_path"] == "seeds/doc.txt"
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+
+    def test_returns_empty_list_when_no_suites(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """TestSuite가 없으면 빈 목록을 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        exp_id = str(uuid4())
+
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(return_value=mock_result)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/experiments/{exp_id}/test-suites")
+                assert response.status_code == 200
+                assert response.json()["data"] == []
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+
+    def test_returns_400_for_invalid_uuid(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """잘못된 UUID 형식이면 400을 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        mock_session = AsyncMock()
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get("/api/v1/m3/experiments/not-a-uuid/test-suites")
+                assert response.status_code == 400
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+
+
+class TestGetExperimentDataHints:
+    """Hotfix: GET /api/v1/m3/experiments/{id}/data-hints 검증."""
+
+    def test_returns_paths_from_optimization_run(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """완료된 최적화 실행이 있으면 best_config에서 경로를 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        exp_id = str(uuid4())
+
+        mock_opt_record = MagicMock()
+        mock_opt_record.best_config = {
+            "project_dir": "/data/project",
+            "qa_data_path": "datasets/qa.parquet",
+            "corpus_data_path": "datasets/corpus.parquet",
+        }
+
+        mock_opt_result = MagicMock()
+        mock_opt_result.scalar_one_or_none.return_value = mock_opt_record
+
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(return_value=mock_opt_result)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/experiments/{exp_id}/data-hints")
+                assert response.status_code == 200
+                data = response.json()["data"]
+                assert data["project_dir"] == "/data/project"
+                assert data["qa_data_path"] == "datasets/qa.parquet"
+                assert data["corpus_data_path"] == "datasets/corpus.parquet"
+                assert data["source"] == "optimization_run"
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+
+    def test_returns_empty_when_no_optimization_run(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """최적화 실행이 없으면 빈 hints를 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        exp_id = str(uuid4())
+
+        mock_empty_result = MagicMock()
+        mock_empty_result.scalar_one_or_none.return_value = None
+
+        mock_session = AsyncMock()
+        mock_session.execute = AsyncMock(return_value=mock_empty_result)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/experiments/{exp_id}/data-hints")
+                assert response.status_code == 200
+                data = response.json()["data"]
+                assert "project_dir" not in data
+                assert "qa_data_path" not in data
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+
+    def test_returns_400_for_invalid_uuid(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        """잘못된 UUID 형식이면 400을 반환한다."""
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session
+
+        mock_session = AsyncMock()
+
+        async def override_get_db_session():
+            yield mock_session
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get("/api/v1/m3/experiments/not-a-uuid/data-hints")
+                assert response.status_code == 400
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)

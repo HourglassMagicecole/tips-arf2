@@ -284,3 +284,64 @@ class TestM3ApiClientErrors:
             m3_client.get_optimization_run("run-1")
 
         assert exc_info.value.status_code == 500
+
+
+# ==============================================================================
+# get_data_hints 테스트 (Hotfix: m3-auto-paths)
+# ==============================================================================
+
+
+class TestListExperimentSuites:
+    """GET /api/v1/m3/experiments/{id}/test-suites 검증."""
+
+    def test_calls_correct_endpoint(self, m3_client, mock_httpx_client) -> None:
+        """올바른 엔드포인트를 호출한다."""
+        mock_httpx_client.get.return_value = _make_ok_response({"status": "success", "data": []})
+        m3_client.list_experiment_suites("exp-123")
+        mock_httpx_client.get.assert_called_with(
+            "/api/v1/m3/experiments/exp-123/test-suites",
+        )
+
+    def test_returns_suites_list(self, m3_client, mock_httpx_client) -> None:
+        """TestSuite 목록을 반환한다."""
+        expected = {
+            "status": "success",
+            "data": [{"id": "s1", "name": "Suite 1", "source_document_path": "doc.txt"}],
+        }
+        mock_httpx_client.get.return_value = _make_ok_response(expected)
+        result = m3_client.list_experiment_suites("exp-123")
+        assert len(result["data"]) == 1
+        assert result["data"][0]["name"] == "Suite 1"
+
+
+class TestGetDataHints:
+    """GET /api/v1/m3/experiments/{id}/data-hints 검증."""
+
+    def test_calls_correct_endpoint(self, m3_client, mock_httpx_client) -> None:
+        """올바른 엔드포인트를 호출한다."""
+        mock_httpx_client.get.return_value = _make_ok_response({"status": "success", "data": {"project_dir": "/data"}})
+        m3_client.get_data_hints("exp-123")
+        mock_httpx_client.get.assert_called_with(
+            "/api/v1/m3/experiments/exp-123/data-hints",
+        )
+
+    def test_returns_hints_data(self, m3_client, mock_httpx_client) -> None:
+        """힌트 데이터를 정상 반환한다."""
+        expected = {
+            "status": "success",
+            "data": {
+                "project_dir": "/data/project",
+                "qa_data_path": "qa.parquet",
+                "source": "optimization_run",
+            },
+        }
+        mock_httpx_client.get.return_value = _make_ok_response(expected)
+        result = m3_client.get_data_hints("exp-123")
+        assert result["data"]["project_dir"] == "/data/project"
+        assert result["data"]["source"] == "optimization_run"
+
+    def test_raises_on_error(self, m3_client, mock_httpx_client) -> None:
+        """에러 응답 시 ApiClientError를 발생시킨다."""
+        mock_httpx_client.get.return_value = _make_error_response(400, "Invalid UUID")
+        with pytest.raises(ApiClientError):
+            m3_client.get_data_hints("bad-id")

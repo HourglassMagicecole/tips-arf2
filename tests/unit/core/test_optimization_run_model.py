@@ -123,9 +123,9 @@ class TestOptimizationRunRecordDefaults:
         col = OptimizationRunRecord.__table__.columns["experiment_id"]
         assert col.nullable is False
 
-    def test_evaluation_run_id_not_nullable(self) -> None:
+    def test_evaluation_run_id_nullable(self) -> None:
         col = OptimizationRunRecord.__table__.columns["evaluation_run_id"]
-        assert col.nullable is False
+        assert col.nullable is True
 
     def test_total_trials_default_zero(self) -> None:
         col = OptimizationRunRecord.__table__.columns["total_trials"]

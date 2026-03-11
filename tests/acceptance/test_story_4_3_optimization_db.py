@@ -232,12 +232,12 @@ class TestOptimizationRunRecordStatusDefault:
         col = OptimizationRunRecord.__table__.columns["experiment_id"]
         assert col.nullable is False
 
-    def test_evaluation_run_id_is_not_nullable(self) -> None:
-        """evaluation_run_id 컬럼은 nullable=False이다."""
+    def test_evaluation_run_id_is_nullable(self) -> None:
+        """evaluation_run_id 컬럼은 nullable=True이다 (M3 단독 실행 지원)."""
         from core.models.optimization_run import OptimizationRunRecord
 
         col = OptimizationRunRecord.__table__.columns["evaluation_run_id"]
-        assert col.nullable is False
+        assert col.nullable is True
 
 
 # ==============================================================================

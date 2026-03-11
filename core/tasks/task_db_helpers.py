@@ -21,7 +21,7 @@ logger = structlog.get_logger(__name__)
 async def create_optimization_run(
     session_factory,
     experiment_id: str,
-    evaluation_run_id: str,
+    evaluation_run_id: str | None,
 ) -> str:
     """OptimizationRunRecord를 생성한다. 반환: optimization_run_id (str).
 
@@ -35,7 +35,7 @@ async def create_optimization_run(
         record = OptimizationRunRecord(
             id=uuid4(),
             experiment_id=UUID(experiment_id),
-            evaluation_run_id=UUID(evaluation_run_id),
+            evaluation_run_id=UUID(evaluation_run_id) if evaluation_run_id else None,
             status="pending",
         )
         session.add(record)

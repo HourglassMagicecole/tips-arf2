@@ -33,6 +33,7 @@ m3_client = M3ApiClient()
 # ==============================================================================
 _SESSION_DEFAULTS = {
     "m3_selected_experiment_id": None,
+    "m3_selected_suite_id": None,
     "m3_node_selections": {},
     "m3_selected_metrics": [],
     "m3_project_dir": "",
@@ -73,9 +74,85 @@ selected_exp_idx = st.selectbox(
     key="m3_experiment_selectbox",
 )
 if selected_exp_idx > 0:
-    st.session_state["m3_selected_experiment_id"] = experiment_ids[selected_exp_idx]
+    new_experiment_id = experiment_ids[selected_exp_idx]
+    prev_experiment_id = st.session_state.get("m3_selected_experiment_id")
+    st.session_state["m3_selected_experiment_id"] = new_experiment_id
+
+    # 실험 변경 시 TestSuite 선택 초기화
+    if new_experiment_id != prev_experiment_id:
+        st.session_state["m3_selected_suite_id"] = None
 else:
     st.session_state["m3_selected_experiment_id"] = None
+    st.session_state["m3_selected_suite_id"] = None
+
+# ==============================================================================
+# TestSuite 선택 + 데이터 경로 자동 채움
+# ==============================================================================
+current_experiment_id = st.session_state.get("m3_selected_experiment_id")
+if current_experiment_id:
+    suites_list: list[dict] = []
+    try:
+        suites_resp = m3_client.list_experiment_suites(current_experiment_id)
+        suites_list = suites_resp.get("data", [])
+    except ApiClientError:
+        pass
+
+    if suites_list:
+        suite_options = [""] + [f"{s['name']} ({s['total_cases']}건)" for s in suites_list]
+        suite_ids = [""] + [s["id"] for s in suites_list]
+        selected_suite_idx = st.selectbox(
+            "TestSuite 선택",
+            options=range(len(suite_options)),
+            format_func=lambda i: suite_options[i] if suite_options[i] else "TestSuite를 선택하세요",
+            key="m3_suite_selectbox",
+        )
+
+        if selected_suite_idx > 0:
+            new_suite_id = suite_ids[selected_suite_idx]
+            prev_suite_id = st.session_state.get("m3_selected_suite_id")
+            st.session_state["m3_selected_suite_id"] = new_suite_id
+
+            # TestSuite 변경 시 경로 자동 채움
+            if new_suite_id != prev_suite_id:
+                selected_suite = suites_list[selected_suite_idx - 1]
+                filled: list[str] = []
+
+                # TestSuite에서 경로 자동 채움
+                if not st.session_state.get("m3_project_dir_input", ""):
+                    default_project_dir = f"autorag/{new_suite_id}"
+                    st.session_state["m3_project_dir"] = default_project_dir
+                    st.session_state["m3_project_dir_input"] = default_project_dir
+                    filled.append("Project Directory")
+
+                if selected_suite.get("artifact_path") and not st.session_state.get("m3_qa_data_path_input", ""):
+                    st.session_state["m3_qa_data_path"] = selected_suite["artifact_path"]
+                    st.session_state["m3_qa_data_path_input"] = selected_suite["artifact_path"]
+                    filled.append("QA Data Path")
+
+                if selected_suite.get("source_document_path") and not st.session_state.get(
+                    "m3_corpus_data_path_input", ""
+                ):
+                    st.session_state["m3_corpus_data_path"] = selected_suite["source_document_path"]
+                    st.session_state["m3_corpus_data_path_input"] = selected_suite["source_document_path"]
+                    filled.append("Corpus Data Path")
+
+                # 이전 최적화 실행이 있으면 project_dir 덮어쓰기
+                try:
+                    hints_resp = m3_client.get_data_hints(current_experiment_id)
+                    hints = hints_resp.get("data", {})
+                    if hints.get("project_dir"):
+                        st.session_state["m3_project_dir"] = hints["project_dir"]
+                        st.session_state["m3_project_dir_input"] = hints["project_dir"]
+                except ApiClientError:
+                    pass
+
+                if filled:
+                    st.toast(f"이전 데이터에서 경로를 불러왔습니다: {', '.join(filled)}")
+                    st.rerun()
+        else:
+            st.session_state["m3_selected_suite_id"] = None
+    else:
+        st.info("이 실험에 연결된 TestSuite가 없습니다.")
 
 # ==============================================================================
 # 파이프라인 노드별 모듈/파라미터 설정 폼 (AC-1)
@@ -451,7 +528,7 @@ if st.button("최적화 시작", key="m3_start_optimization_btn", type="primary"
             experiment_id = st.session_state.get("m3_selected_experiment_id", "")
             opt_request = {
                 "config": config_request,
-                "evaluation_run_id": "",
+                "evaluation_run_id": None,
                 "experiment_id": experiment_id or "",
             }
 

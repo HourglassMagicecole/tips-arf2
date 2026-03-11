@@ -335,6 +335,14 @@ class M3ApiClient(_BaseApiClient):
         """GET /api/v1/m3/config/{config_id} — 저장된 설정 로딩."""
         return self._request("GET", f"/api/v1/m3/config/{config_id}")
 
+    def list_experiment_suites(self, experiment_id: str) -> dict:
+        """GET /api/v1/m3/experiments/{id}/test-suites — 실험별 TestSuite 목록 조회."""
+        return self._request("GET", f"/api/v1/m3/experiments/{experiment_id}/test-suites")
+
+    def get_data_hints(self, experiment_id: str) -> dict:
+        """GET /api/v1/m3/experiments/{id}/data-hints — 실험별 데이터 경로 힌트 조회."""
+        return self._request("GET", f"/api/v1/m3/experiments/{experiment_id}/data-hints")
+
 
 class PipelineApiClient(_BaseApiClient):
     """Pipeline 모듈 HTTP 클라이언트.

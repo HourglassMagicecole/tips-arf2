@@ -56,7 +56,7 @@ class OptimizationStartRequest(BaseModel):
     """최적화 시작 요청."""
 
     config: PipelineConfigRequest
-    evaluation_run_id: str
+    evaluation_run_id: str | None = None
     experiment_id: str
 
 
@@ -74,7 +74,7 @@ class OptimizationRunResponse(BaseModel):
 
     id: str
     experiment_id: str
-    evaluation_run_id: str
+    evaluation_run_id: str | None = None
     status: str
     total_trials: int
     best_trial_id: int | None = None

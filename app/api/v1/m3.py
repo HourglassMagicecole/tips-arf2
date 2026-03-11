@@ -10,6 +10,8 @@
     GET  /optimization/task/{task_id}/status       — Celery task_id로 작업 상태 조회 (Story 4.3 AC-3)
     GET  /optimization/{id}/report                 — 최적 파라미터 조합 리포트 조회 (Story 4.4)
     GET  /optimization/{id}/report/download        — 최적 설정 YAML 다운로드 (Story 4.4)
+    GET  /experiments/{id}/test-suites             — 실험별 TestSuite 목록 (Hotfix)
+    GET  /experiments/{id}/data-hints              — 실험별 데이터 경로 힌트 조회 (Hotfix)
 
 동기/비동기 패턴:
     M3Service 메서드가 동기(def)이므로 엔드포인트도 def로 선언하여
@@ -24,6 +26,7 @@ from datetime import UTC, datetime
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db_session, get_m3_report_service, get_m3_service
@@ -148,7 +151,7 @@ async def get_optimization_run(
         data=OptimizationRunResponse(
             id=str(record.id),
             experiment_id=str(record.experiment_id),
-            evaluation_run_id=str(record.evaluation_run_id),
+            evaluation_run_id=str(record.evaluation_run_id) if record.evaluation_run_id else None,
             status=record.status,
             total_trials=record.total_trials,
             best_trial_id=record.best_trial_id,
@@ -417,5 +420,102 @@ async def get_config(
     return APIResponse(
         status="success",
         data=result,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+# ==============================================================================
+# 실험별 데이터 경로 힌트 (Hotfix: m3-auto-paths)
+# ==============================================================================
+
+
+@router.get("/experiments/{experiment_id}/test-suites")
+async def list_experiment_test_suites(
+    experiment_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[dict]]:
+    """실험에 속한 TestSuite 목록을 반환한다.
+
+    M3 페이지에서 TestSuite 선택 드롭다운에 사용한다.
+    TestSuite의 source_document_path를 포함하여 경로 자동 채움에 활용한다.
+    """
+    from uuid import UUID
+
+    from core.models.test_suite import TestSuiteRecord
+
+    try:
+        exp_id = UUID(experiment_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    stmt = (
+        select(TestSuiteRecord)
+        .where(TestSuiteRecord.experiment_id == exp_id)
+        .order_by(TestSuiteRecord.created_at.desc())
+    )
+    result = await session.execute(stmt)
+    records = result.scalars().all()
+
+    suites = [
+        {
+            "id": str(r.id),
+            "name": r.name,
+            "total_cases": r.total_cases,
+            "artifact_path": r.artifact_path,
+            "source_document_path": r.source_document_path,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in records
+    ]
+
+    return APIResponse(
+        status="success",
+        data=suites,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.get("/experiments/{experiment_id}/data-hints")
+async def get_experiment_data_hints(
+    experiment_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """실험의 이전 최적화 실행에서 데이터 경로를 힌트로 반환한다."""
+    from uuid import UUID
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    try:
+        exp_id = UUID(experiment_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    hints: dict[str, str] = {}
+
+    opt_stmt = (
+        select(OptimizationRunRecord)
+        .where(
+            OptimizationRunRecord.experiment_id == exp_id,
+            OptimizationRunRecord.status == "completed",
+        )
+        .order_by(OptimizationRunRecord.completed_at.desc())
+        .limit(1)
+    )
+    opt_result = await session.execute(opt_stmt)
+    opt_record = opt_result.scalar_one_or_none()
+
+    if opt_record and opt_record.best_config:
+        config = opt_record.best_config
+        if config.get("project_dir"):
+            hints["project_dir"] = config["project_dir"]
+        if config.get("qa_data_path"):
+            hints["qa_data_path"] = config["qa_data_path"]
+        if config.get("corpus_data_path"):
+            hints["corpus_data_path"] = config["corpus_data_path"]
+        hints["source"] = "optimization_run"
+
+    return APIResponse(
+        status="success",
+        data=hints,
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )

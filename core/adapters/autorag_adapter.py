@@ -504,6 +504,8 @@ class AutoRAGAdapter:
 
             self._logger.info("run_optimization_start", cmd=cmd, timeout=timeout)
 
+            Path(config.project_dir).mkdir(parents=True, exist_ok=True)
+
             result = subprocess.run(
                 cmd,
                 capture_output=True,
