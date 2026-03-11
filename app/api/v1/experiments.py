@@ -108,9 +108,7 @@ async def delete_experiment(
     pipe_result = await session.execute(
         delete(PipelineRunRecord).where(PipelineRunRecord.experiment_id == experiment_id)
     )
-    suite_result = await session.execute(
-        delete(TestSuiteRecord).where(TestSuiteRecord.experiment_id == experiment_id)
-    )
+    suite_result = await session.execute(delete(TestSuiteRecord).where(TestSuiteRecord.experiment_id == experiment_id))
     await session.delete(experiment)
     await session.commit()
 

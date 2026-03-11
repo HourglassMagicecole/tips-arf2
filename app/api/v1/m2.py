@@ -264,9 +264,7 @@ async def delete_suite(
     if not suite:
         raise HTTPException(status_code=404, detail="TestSuite를 찾을 수 없습니다.")
 
-    eval_result = await session.execute(
-        delete(EvaluationRunRecord).where(EvaluationRunRecord.suite_id == suite_id)
-    )
+    eval_result = await session.execute(delete(EvaluationRunRecord).where(EvaluationRunRecord.suite_id == suite_id))
     await session.delete(suite)
     await session.commit()
 

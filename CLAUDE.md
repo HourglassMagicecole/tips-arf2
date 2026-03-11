@@ -18,7 +18,7 @@ MANDATORY: For every code change:
    - `ruff check .`
    - `pytest --cov=app --cov=core --cov=modules --cov-report=term-missing`
 4. Confirm no existing test regressions and explicitly report results
-※ Hotfix/Maintenance 시에는 경량 검사만으로 충족 가능 (maintenance-states.md 참조)
+※ Hotfix/Maintenance 시에는 전체 품질 게이트 대신 경량 검사만 수행한다 (maintenance-states.md 참조)
 ※ See `<fatal_implications>` below for prohibited actions
 
 ARCHITECTURE RULES (non-negotiable):

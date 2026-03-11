@@ -59,9 +59,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: list[str] = ["http://localhost:8501"]
 
-    @field_validator(
-        "openai_api_key", "anthropic_api_key", "default_llm_temperature", mode="before"
-    )
+    @field_validator("openai_api_key", "anthropic_api_key", "default_llm_temperature", mode="before")
     @classmethod
     def empty_str_to_none(cls, v: object) -> object:
         """빈 문자열을 None으로 변환한다.

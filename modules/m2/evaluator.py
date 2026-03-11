@@ -446,8 +446,7 @@ class M2Evaluator:
                 return index, response, contexts
 
         tasks = [
-            asyncio.create_task(_fetch_case(index, test_case))
-            for index, test_case in enumerate(test_suite.test_cases)
+            asyncio.create_task(_fetch_case(index, test_case)) for index, test_case in enumerate(test_suite.test_cases)
         ]
 
         completed = 0

@@ -163,7 +163,10 @@ def _render_evaluation_polling_fragment(m2_client: M2ApiClient) -> None:
 
     @st.fragment(run_every=2)
     def _poll() -> None:
-        if not st.session_state.get("m2_evaluation_running") or st.session_state.get("m2_evaluation_task_id") != _task_id:
+        if (
+            not st.session_state.get("m2_evaluation_running")
+            or st.session_state.get("m2_evaluation_task_id") != _task_id
+        ):
             _progress_slot.empty()
             return
 
@@ -844,13 +847,19 @@ with tab_eval:
         st.error(f"메트릭 목록 로드 실패: {e.message}")
 
     retrieval_metrics = [
-        m for m in available_metrics if m.get("category") == "retrieval" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+        m
+        for m in available_metrics
+        if m.get("category") == "retrieval" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
     ]
     generation_metrics = [
-        m for m in available_metrics if m.get("category") == "generation" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+        m
+        for m in available_metrics
+        if m.get("category") == "generation" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
     ]
     security_metrics = [
-        m for m in available_metrics if m.get("category") == "security" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
+        m
+        for m in available_metrics
+        if m.get("category") == "security" and m.get("name") not in _HIDDEN_SELECTOR_METRICS
     ]
 
     selected_metrics = []
@@ -1104,9 +1113,13 @@ with tab_eval:
                     "m2_evaluation_run_id",
                     str(eval_data.get("evaluation_run_id", eval_data.get("evaluation_id", ""))),
                 )
+                from frontend.pages.three_test_evaluation_helpers import (
+                    _build_transfer_results,
+                )
+
                 transfer_request = {
                     "evaluation_run_id": str(eval_run_id),
-                    "results": eval_data.get("results", []),
+                    "results": _build_transfer_results(eval_data.get("results", [])),
                     "aggregate_metrics": eval_data.get("metric_scores", {}),
                 }
                 with st.spinner("M3로 전달 중..."):
@@ -1224,7 +1237,9 @@ with tab_redteam:
                 _exp_id = st.session_state.get("m2_selected_experiment_id")
                 _suite_id = st.session_state.get("m2_selected_suite_id")
                 if not _exp_id or not _suite_id:
-                    st.warning("실험(Experiment)과 테스트 스위트(Suite)를 먼저 선택해주세요. 비동기 실행을 위해 필수입니다.")
+                    st.warning(
+                        "실험(Experiment)과 테스트 스위트(Suite)를 먼저 선택해주세요. 비동기 실행을 위해 필수입니다."
+                    )
                 else:
                     # 선택된 플러그인에서 해당 카테고리만 역매핑
                     _selected_categories = list(

@@ -47,3 +47,5 @@ _bmad/
 .agents/
 .claude/
 docs/
+*.parquet
+autorag/
