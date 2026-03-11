@@ -42,10 +42,11 @@ Thumbs.db
 
 # Team management files
 .team/
-_bmad-output/ # bmad-output/는 추적하지만, _bmad-output/는 추적하지 않음
+_bmad-output/
 _bmad/
 .agents/
 .claude/
 docs/
 *.parquet
 autorag/
+logs/
