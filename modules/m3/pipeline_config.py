@@ -181,11 +181,42 @@ class PipelineConfigBuilder:
                 details={},
             )
 
-        # node_lines 구성: 각 노드 타입마다 별도의 node_line 생성
-        node_lines: list[NodeLineConfig] = []
+        # AutoRAG v0.3.21 표준 구조: 2개 node_line
+        #   retrieve_node_line: query_expansion + retrieval (검색 계열만)
+        #   post_retrieve_node_line: passage_augmenter → reranker → filter →
+        #                            compressor → prompt_maker → generator
+        # 노드 순서가 중요: AutoRAG는 node_line 내에서 순서대로 실행
+        retrieve_node_types = {"query_expansion", "retrieval"}
+        # post_retrieve 노드 순서 (AutoRAG 실행 순서)
+        post_retrieve_order = [
+            "passage_augmenter", "passage_reranker", "passage_filter",
+            "passage_compressor", "prompt_maker", "generator",
+        ]
+        generation_node_types = {"prompt_maker", "generator"}
+        retrieval_metric_prefixes = ("retrieval_",)
+        generation_metric_names = {"bleu", "meteor", "rouge", "sem_score", "g_eval", "bert_score"}
+
+        all_metrics = list(self._metrics)
+        retrieval_metrics = [m for m in all_metrics if m.startswith(retrieval_metric_prefixes)]
+        generation_metrics = [m for m in all_metrics if m in generation_metric_names]
+        token_metrics = [m for m in all_metrics if m.startswith("token_")]
+
+        retrieve_nodes: list[NodeConfig] = []
+        post_retrieve_nodes_map: dict[str, NodeConfig] = {}
+
         for node_type, modules in self._node_configs.items():
+            if node_type in generation_node_types:
+                node_metrics = generation_metrics + token_metrics
+            else:
+                node_metrics = list(retrieval_metrics)
+
+            if not node_metrics:
+                node_metrics = (
+                    ["bleu"] if node_type in generation_node_types else ["retrieval_f1"]
+                )
+
             strategy = StrategyConfig(
-                metrics=list(self._metrics),
+                metrics=node_metrics,
                 speed_threshold=self._speed_threshold,
             )
             node = NodeConfig(
@@ -194,11 +225,23 @@ class PipelineConfigBuilder:
                 modules=list(modules),
                 top_k=self._top_k,
             )
-            node_line = NodeLineConfig(
-                node_line_name=f"{node_type}_line",
-                nodes=[node],
-            )
-            node_lines.append(node_line)
+            if node_type in retrieve_node_types:
+                retrieve_nodes.append(node)
+            else:
+                post_retrieve_nodes_map[node_type] = node
+
+        # post_retrieve 노드를 AutoRAG 실행 순서로 정렬
+        post_retrieve_nodes = [
+            post_retrieve_nodes_map[nt]
+            for nt in post_retrieve_order
+            if nt in post_retrieve_nodes_map
+        ]
+
+        node_lines: list[NodeLineConfig] = []
+        if retrieve_nodes:
+            node_lines.append(NodeLineConfig(node_line_name="retrieve_node_line", nodes=retrieve_nodes))
+        if post_retrieve_nodes:
+            node_lines.append(NodeLineConfig(node_line_name="post_retrieve_node_line", nodes=post_retrieve_nodes))
 
         return OptimizationYAMLConfig(
             node_lines=node_lines,

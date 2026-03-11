@@ -611,3 +611,100 @@ class TestCreateQAData:
             autorag_adapter.create_qa_data(qa_config_local)
 
         assert call_order == ["read", "chunk", "generate"]
+
+
+# ==============================================================================
+# 노드 타입 매핑: 내부 "retrieval" → AutoRAG 호환 노드 타입
+# ==============================================================================
+
+
+class TestNodeConfigToDicts:
+    """_node_config_to_dicts: retrieval 노드 → AutoRAG 호환 타입 분리 검증."""
+
+    def test_non_retrieval_node_passes_through(self) -> None:
+        """retrieval이 아닌 노드 타입은 그대로 전달된다."""
+        from core.adapters.autorag_adapter import ModuleConfig, NodeConfig, StrategyConfig
+
+        node = NodeConfig(
+            node_type="passage_reranker",
+            strategy=StrategyConfig(metrics=["retrieval_f1"]),
+            modules=[ModuleConfig(module_type="rankgpt", parameters={})],
+        )
+        result = AutoRAGAdapter._node_config_to_dicts(node)
+        assert len(result) == 1
+        assert result[0]["node_type"] == "passage_reranker"
+
+    def test_retrieval_bm25_maps_to_lexical(self) -> None:
+        """bm25 모듈은 lexical_retrieval 노드로 매핑된다."""
+        from core.adapters.autorag_adapter import ModuleConfig, NodeConfig, StrategyConfig
+
+        node = NodeConfig(
+            node_type="retrieval",
+            strategy=StrategyConfig(metrics=["retrieval_f1"]),
+            modules=[ModuleConfig(module_type="bm25", parameters={"top_k": 10})],
+        )
+        result = AutoRAGAdapter._node_config_to_dicts(node)
+        assert len(result) == 1
+        assert result[0]["node_type"] == "lexical_retrieval"
+        assert result[0]["modules"][0]["module_type"] == "bm25"
+
+    def test_retrieval_vectordb_maps_to_semantic(self) -> None:
+        """vectordb 모듈은 semantic_retrieval 노드로 매핑된다."""
+        from core.adapters.autorag_adapter import ModuleConfig, NodeConfig, StrategyConfig
+
+        node = NodeConfig(
+            node_type="retrieval",
+            strategy=StrategyConfig(metrics=["retrieval_f1"]),
+            modules=[ModuleConfig(module_type="vectordb", parameters={"top_k": 10})],
+        )
+        result = AutoRAGAdapter._node_config_to_dicts(node)
+        assert len(result) == 1
+        assert result[0]["node_type"] == "semantic_retrieval"
+
+    def test_retrieval_hybrid_maps_to_hybrid(self) -> None:
+        """hybrid_rrf, hybrid_cc 모듈은 hybrid_retrieval 노드로 매핑된다."""
+        from core.adapters.autorag_adapter import ModuleConfig, NodeConfig, StrategyConfig
+
+        node = NodeConfig(
+            node_type="retrieval",
+            strategy=StrategyConfig(metrics=["retrieval_f1"]),
+            modules=[
+                ModuleConfig(module_type="hybrid_rrf", parameters={"top_k": 10}),
+                ModuleConfig(module_type="hybrid_cc", parameters={"top_k": 10}),
+            ],
+        )
+        result = AutoRAGAdapter._node_config_to_dicts(node)
+        assert len(result) == 1
+        assert result[0]["node_type"] == "hybrid_retrieval"
+        assert len(result[0]["modules"]) == 2
+
+    def test_mixed_retrieval_splits_into_multiple_nodes(self) -> None:
+        """bm25 + vectordb가 함께 있으면 lexical + semantic 2개 노드로 분리된다."""
+        from core.adapters.autorag_adapter import ModuleConfig, NodeConfig, StrategyConfig
+
+        node = NodeConfig(
+            node_type="retrieval",
+            strategy=StrategyConfig(metrics=["retrieval_f1"]),
+            modules=[
+                ModuleConfig(module_type="bm25", parameters={"top_k": 10}),
+                ModuleConfig(module_type="vectordb", parameters={"top_k": 5}),
+            ],
+        )
+        result = AutoRAGAdapter._node_config_to_dicts(node)
+        assert len(result) == 2
+        node_types = {r["node_type"] for r in result}
+        assert node_types == {"lexical_retrieval", "semantic_retrieval"}
+
+    def test_strategy_and_top_k_preserved(self) -> None:
+        """전략 설정과 top_k가 분리된 노드에도 보존된다."""
+        from core.adapters.autorag_adapter import ModuleConfig, NodeConfig, StrategyConfig
+
+        node = NodeConfig(
+            node_type="retrieval",
+            strategy=StrategyConfig(metrics=["retrieval_f1"], speed_threshold=5.0),
+            modules=[ModuleConfig(module_type="bm25", parameters={})],
+            top_k=20,
+        )
+        result = AutoRAGAdapter._node_config_to_dicts(node)
+        assert result[0]["strategy"]["speed_threshold"] == 5.0
+        assert result[0]["top_k"] == 20

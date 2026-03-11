@@ -17,6 +17,7 @@ import csv
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from glob import glob as glob_files
@@ -250,12 +251,12 @@ class AutoRAGAdapter:
             if not config.project_dir or not config.project_dir.strip():
                 raise ValueError("project_dir가 비어 있습니다")
 
-            # config를 AutoRAG 호환 dict로 변환
+            # config를 AutoRAG 호환 dict로 변환 (retrieval → 세부 노드 타입 분리)
             yaml_dict: dict[str, Any] = {
                 "node_lines": [
                     {
                         "node_line_name": nl.node_line_name,
-                        "nodes": [self._node_config_to_dict(node) for node in nl.nodes],
+                        "nodes": [d for node in nl.nodes for d in self._node_config_to_dicts(node)],
                     }
                     for nl in config.node_lines
                 ],
@@ -282,27 +283,60 @@ class AutoRAGAdapter:
             self._handle_optimization_error("YAML_FAILED", e)
             return ""  # unreachable
 
+    # 내부 "retrieval" 노드 → AutoRAG 호환 노드 타입 매핑
+    _RETRIEVAL_MODULE_NODE_MAP: dict[str, str] = {
+        "bm25": "lexical_retrieval",
+        "vectordb": "semantic_retrieval",
+        "hybrid_rrf": "hybrid_retrieval",
+        "hybrid_cc": "hybrid_retrieval",
+    }
+
     @staticmethod
-    def _node_config_to_dict(node: NodeConfig) -> dict[str, Any]:
-        """NodeConfig를 AutoRAG 호환 dict로 변환한다."""
+    def _build_node_dict(
+        node_type: str,
+        strategy: StrategyConfig,
+        modules: list[ModuleConfig],
+        top_k: int | None = None,
+    ) -> dict[str, Any]:
+        """단일 AutoRAG 노드 dict를 생성한다."""
         result: dict[str, Any] = {
-            "node_type": node.node_type,
+            "node_type": node_type,
             "strategy": {
-                "metrics": node.strategy.metrics,
+                "metrics": strategy.metrics,
             },
             "modules": [
                 {
                     "module_type": m.module_type,
                     **m.parameters,
                 }
-                for m in node.modules
+                for m in modules
             ],
         }
-        if node.strategy.speed_threshold is not None:
-            result["strategy"]["speed_threshold"] = node.strategy.speed_threshold
-        if node.top_k is not None:
-            result["top_k"] = node.top_k
+        if strategy.speed_threshold is not None:
+            result["strategy"]["speed_threshold"] = strategy.speed_threshold
+        # AutoRAG는 대부분의 노드에서 top_k를 필수로 요구함
+        result["top_k"] = top_k if top_k is not None else 10
         return result
+
+    @classmethod
+    def _node_config_to_dicts(cls, node: NodeConfig) -> list[dict[str, Any]]:
+        """NodeConfig를 AutoRAG 호환 dict 리스트로 변환한다.
+
+        내부 "retrieval" 노드는 모듈별로 올바른 AutoRAG 노드 타입
+        (lexical_retrieval, semantic_retrieval, hybrid_retrieval)으로 분리한다.
+        """
+        if node.node_type != "retrieval":
+            return [cls._build_node_dict(node.node_type, node.strategy, node.modules, node.top_k)]
+
+        # retrieval 노드: 모듈을 AutoRAG 노드 타입별로 그룹화
+        groups: dict[str, list[ModuleConfig]] = {}
+        for m in node.modules:
+            target = cls._RETRIEVAL_MODULE_NODE_MAP.get(m.module_type, "lexical_retrieval")
+            groups.setdefault(target, []).append(m)
+
+        return [
+            cls._build_node_dict(autorag_type, node.strategy, mods, node.top_k) for autorag_type, mods in groups.items()
+        ]
 
     def parse_optimization_result(
         self,
@@ -452,6 +486,95 @@ class AutoRAGAdapter:
 
         return weak_points
 
+    def _download_and_prepare_data(self, qa_s3_path: str, corpus_s3_path: str, project_dir: str) -> tuple[str, str]:
+        """S3에서 QA/Corpus 데이터를 다운로드하고 AutoRAG parquet 형식으로 변환한다.
+
+        AutoRAG QA parquet 컬럼: qid, query, retrieval_gt, generation_gt
+        AutoRAG corpus parquet 컬럼: doc_id, contents, metadata
+
+        retrieval_gt는 corpus doc_id 리스트여야 하므로, corpus를 먼저 변환하고
+        context 텍스트 → doc_id 매핑을 생성한 뒤 QA 변환에서 활용한다.
+
+        Returns:
+            (local_qa_path, local_corpus_path) 튜플
+        """
+        Path(project_dir).mkdir(parents=True, exist_ok=True)
+
+        # --- 1. Corpus 변환 (먼저, doc_id 매핑 생성) ---
+        corpus_data = self._storage_adapter.download(self._default_bucket, corpus_s3_path)
+        local_corpus_path = os.path.join(os.path.abspath(project_dir), "corpus_data.parquet")
+
+        if corpus_s3_path.endswith(".parquet"):
+            Path(local_corpus_path).write_bytes(corpus_data)
+            corpus_df = pd.read_parquet(local_corpus_path)
+        else:
+            text = corpus_data.decode("utf-8", errors="replace")
+            paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
+            corpus_rows = [
+                {"doc_id": str(uuid4()), "contents": para, "metadata": {"source": corpus_s3_path}}
+                for para in paragraphs
+            ]
+            corpus_df = pd.DataFrame(corpus_rows)
+            corpus_df.to_parquet(local_corpus_path, index=False)
+
+        self._logger.info("corpus_data_converted_to_parquet", count=len(corpus_df), path=local_corpus_path)
+
+        # context 텍스트 → doc_id 매핑 (부분 매칭 지원)
+        content_to_docid: dict[str, str] = {}
+        for _, row in corpus_df.iterrows():
+            content_to_docid[row["contents"]] = row["doc_id"]
+
+        # --- 2. QA 변환 (corpus doc_id로 retrieval_gt 매핑) ---
+        qa_data = self._storage_adapter.download(self._default_bucket, qa_s3_path)
+        local_qa_path = os.path.join(os.path.abspath(project_dir), "qa_data.parquet")
+
+        if qa_s3_path.endswith(".parquet"):
+            Path(local_qa_path).write_bytes(qa_data)
+            self._logger.info("qa_data_converted_to_parquet", count="parquet", path=local_qa_path)
+            return local_qa_path, local_corpus_path
+
+        content = json.loads(qa_data)
+        test_cases = content.get("test_cases", content) if isinstance(content, dict) else content
+
+        rows = []
+        for tc in test_cases:
+            tc_input = tc.get("input", {})
+            tc_output = tc.get("expected_output", {})
+            query = tc_input.get("query", "")
+            contexts = tc_input.get("context", [])
+            response = tc_output.get("response", "") if isinstance(tc_output, dict) else str(tc_output)
+
+            # context 텍스트를 corpus doc_id로 매핑
+            matched_doc_ids = []
+            for ctx_text in contexts:
+                # 정확 매칭 시도
+                if ctx_text in content_to_docid:
+                    matched_doc_ids.append(content_to_docid[ctx_text])
+                else:
+                    # 부분 매칭: corpus에서 context를 포함하는 문서 찾기
+                    for corpus_content, doc_id in content_to_docid.items():
+                        if ctx_text[:100] in corpus_content or corpus_content[:100] in ctx_text:
+                            matched_doc_ids.append(doc_id)
+                            break
+
+            # 매칭 실패 시 전체 corpus doc_id 중 첫 번째 사용 (빈 리스트면 validation 실패)
+            if not matched_doc_ids and len(content_to_docid) > 0:
+                matched_doc_ids = [next(iter(content_to_docid.values()))]
+
+            rows.append(
+                {
+                    "qid": tc.get("id", str(uuid4())),
+                    "query": query,
+                    "retrieval_gt": [matched_doc_ids],
+                    "generation_gt": [response] if response else [""],
+                }
+            )
+
+        df = pd.DataFrame(rows)
+        df.to_parquet(local_qa_path, index=False)
+        self._logger.info("qa_data_converted_to_parquet", count=len(rows), path=local_qa_path)
+        return local_qa_path, local_corpus_path
+
     def run_optimization(
         self,
         config: OptimizationYAMLConfig,
@@ -474,12 +597,33 @@ class AutoRAGAdapter:
             if not config.project_dir or not config.project_dir.strip():
                 raise ValueError("project_dir가 비어 있습니다")
 
-            # YAML을 임시 파일에 저장
+            abs_project_dir = os.path.abspath(config.project_dir)
+            Path(abs_project_dir).mkdir(parents=True, exist_ok=True)
+
+            # 이전 실행의 캐시/인덱스 정리 (data/, resources/, trial dirs)
+            # AutoRAG가 이전 인덱스를 재사용하면 doc_id 불일치 에러 발생
+            for subdir in ("data", "resources"):
+                old_path = Path(abs_project_dir) / subdir
+                if old_path.exists():
+                    shutil.rmtree(old_path)
+                    self._logger.info("cleanup_old_cache", path=str(old_path))
+            # 이전 trial 디렉토리 (숫자 이름) 정리
+            for item in Path(abs_project_dir).iterdir():
+                if item.is_dir() and item.name.isdigit():
+                    shutil.rmtree(item)
+                    self._logger.info("cleanup_old_trial", path=str(item))
+
+            # S3에서 QA/Corpus 다운로드 → AutoRAG parquet 형식 변환
+            local_qa_path, local_corpus_path = self._download_and_prepare_data(
+                config.qa_data_path, config.corpus_data_path, abs_project_dir
+            )
+
+            # YAML을 임시 파일에 저장 (retrieval 노드는 AutoRAG 호환 타입으로 분리)
             yaml_dict: dict[str, Any] = {
                 "node_lines": [
                     {
                         "node_line_name": nl.node_line_name,
-                        "nodes": [self._node_config_to_dict(node) for node in nl.nodes],
+                        "nodes": [d for node in nl.nodes for d in self._node_config_to_dicts(node)],
                     }
                     for nl in config.node_lines
                 ],
@@ -495,22 +639,20 @@ class AutoRAGAdapter:
                 "--config",
                 yaml_path,
                 "--qa_data_path",
-                config.qa_data_path,
+                local_qa_path,
                 "--corpus_data_path",
-                config.corpus_data_path,
+                local_corpus_path,
                 "--project_dir",
-                config.project_dir,
+                abs_project_dir,
             ]
 
             self._logger.info("run_optimization_start", cmd=cmd, timeout=timeout)
-
-            Path(config.project_dir).mkdir(parents=True, exist_ok=True)
 
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 timeout=timeout,
-                cwd=config.project_dir,
+                cwd=abs_project_dir,
             )
 
             if result.returncode != 0:
@@ -519,10 +661,16 @@ class AutoRAGAdapter:
                     if isinstance(result.stderr, bytes)
                     else str(result.stderr)
                 )
-                raise RuntimeError(f"autorag evaluate 실패 (code={result.returncode}): {stderr_text[:500]}")
+                stdout_text = (
+                    result.stdout.decode("utf-8", errors="replace")
+                    if isinstance(result.stdout, bytes)
+                    else str(result.stdout)
+                )
+                combined = (stderr_text.strip() + "\n" + stdout_text.strip()).strip()
+                raise RuntimeError(f"autorag evaluate 실패 (code={result.returncode}): {combined[-5000:]}")
 
             # 결과 파싱
-            return self.parse_optimization_result(config.project_dir)
+            return self.parse_optimization_result(abs_project_dir)
 
         except OptimizationError:
             raise
@@ -557,16 +705,17 @@ class AutoRAGAdapter:
             OptimizationError: CLI 실행 실패 시
         """
         try:
-            # trial_path의 부모 디렉토리를 cwd로 사용
-            cwd = str(Path(trial_path).parent)
+            abs_trial_path = os.path.abspath(trial_path)
+            abs_output_path = os.path.abspath(output_path)
+            cwd = str(Path(abs_trial_path).parent)
 
             cmd = [
                 "autorag",
                 "extract_best_config",
                 "--trial_path",
-                trial_path,
+                abs_trial_path,
                 "--output_path",
-                output_path,
+                abs_output_path,
             ]
 
             self._logger.info("extract_best_config_start", cmd=cmd)
@@ -579,12 +728,18 @@ class AutoRAGAdapter:
                     if isinstance(result.stderr, bytes)
                     else str(result.stderr)
                 )
+                stdout_text = (
+                    result.stdout.decode("utf-8", errors="replace")
+                    if isinstance(result.stdout, bytes)
+                    else str(result.stdout)
+                )
+                combined = (stderr_text.strip() + "\n" + stdout_text.strip()).strip()
                 raise RuntimeError(
-                    f"autorag extract_best_config 실패 (code={result.returncode}): " f"{stderr_text[:500]}"
+                    f"autorag extract_best_config 실패 (code={result.returncode}): {combined[-3000:]}"
                 )
 
             # 추출된 YAML을 S3에 업로드
-            with open(output_path, "rb") as f:
+            with open(abs_output_path, "rb") as f:
                 yaml_bytes = f.read()
 
             s3_path = f"optimization/best_configs/{Path(output_path).name}"

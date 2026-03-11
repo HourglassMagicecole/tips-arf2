@@ -84,7 +84,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="prev_next_augmenter",
                 description="인접 패시지를 함께 반환",
-                default_parameters={"num_prev": 1, "num_next": 1},
+                default_parameters={"num_prev": 1, "num_next": 1, "top_k": 10},
             ),
         ],
         # 4. Passage Reranker (패시지 재정렬) — 16종
@@ -216,22 +216,31 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="fstring",
                 description="Python f-string 템플릿",
-                default_parameters={"prompt_template": ""},
+                default_parameters={
+                    "prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "
+                },
             ),
             ModuleInfo(
                 module_type="chat_fstring",
                 description="대화형 f-string 템플릿",
-                default_parameters={"prompt_template": ""},
+                default_parameters={
+                    "prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "
+                },
             ),
             ModuleInfo(
                 module_type="long_context_reorder",
                 description="긴 컨텍스트 재정렬 (Lost in the Middle 방지)",
-                default_parameters={"prompt_template": ""},
+                default_parameters={
+                    "prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "
+                },
             ),
             ModuleInfo(
                 module_type="window_replacement",
                 description="윈도우 기반 컨텍스트 교체",
-                default_parameters={"prompt_template": "", "window_size": 3},
+                default_parameters={
+                    "prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: ",
+                    "window_size": 3,
+                },
             ),
         ],
         # 8. Generator (생성기) — 4종
@@ -239,7 +248,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="llama_index_llm",
                 description="LlamaIndex 기반 LLM",
-                default_parameters={"llm": "openai", "model": "gpt-4"},
+                default_parameters={"llm": "openai", "model": "gpt-4o-mini"},
             ),
             ModuleInfo(
                 module_type="vllm",
@@ -249,7 +258,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="openai_llm",
                 description="OpenAI API",
-                default_parameters={"model": "gpt-4", "temperature": 0.7, "max_tokens": 512},
+                default_parameters={"llm": "gpt-4o-mini", "batch": 4},
             ),
             ModuleInfo(
                 module_type="vllm_api",

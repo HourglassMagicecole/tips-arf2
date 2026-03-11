@@ -126,11 +126,18 @@ class M3Service:
         for node_selection in config_request.nodes:
             builder.add_node(node_selection.node_type)
             for module_sel in node_selection.modules:
+                # 사용자 파라미터가 없으면 레지스트리 기본값 사용
+                params = dict(module_sel.parameters)
+                if not params:
+                    from modules.m3.pipeline_registry import PipelineNodeRegistry
+
+                    info = PipelineNodeRegistry.get_module_info(node_selection.node_type, module_sel.module_type)
+                    params = dict(info.default_parameters)
                 builder.add_module(
                     node_selection.node_type,
                     ModuleConfig(
                         module_type=module_sel.module_type,
-                        parameters=module_sel.parameters,
+                        parameters=params,
                     ),
                 )
         builder.set_metrics(config_request.metrics)

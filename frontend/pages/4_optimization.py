@@ -172,9 +172,33 @@ except ApiClientError as e:
     st.error(f"파이프라인 레지스트리 로드 실패: {e.message}")
 
 # 노드별 설정 폼
+# 기본 파이프라인: retrieval(필수) + prompt_maker + generator
+_REQUIRED_NODES = {"retrieval"}
+_DEFAULT_CHECKED_NODES = {"retrieval", "prompt_maker", "generator"}
+# BM25 lexical_retrieval과 비호환 노드 경고
+_INCOMPATIBLE_WARNINGS: dict[str, str] = {
+    "passage_augmenter": "BM25(lexical_retrieval)와 비호환 — 컬럼명 불일치로 에러 발생",
+}
 node_selections: dict = {}
 for node_type, modules in nodes_registry.items():
-    with st.expander(f"노드: {node_type}", expanded=False):
+    is_required = node_type in _REQUIRED_NODES
+    default_included = node_type in _DEFAULT_CHECKED_NODES
+    warning = _INCOMPATIBLE_WARNINGS.get(node_type)
+    label_suffix = " (필수)" if is_required else ""
+    if warning:
+        label_suffix += f" — {warning}"
+    with st.expander(f"노드: {node_type}{label_suffix}", expanded=False):
+        include_node = st.checkbox(
+            "파이프라인에 포함",
+            value=default_included,
+            key=f"m3_node_{node_type}_include",
+            disabled=is_required,
+        )
+
+        if not include_node:
+            st.caption("이 노드는 파이프라인에 포함되지 않습니다.")
+            continue
+
         module_names = [
             m.get("module_type", "") if isinstance(m, dict) else getattr(m, "module_type", "") for m in modules
         ]

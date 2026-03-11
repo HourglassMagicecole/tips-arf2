@@ -57,11 +57,12 @@ class TestPipelineConfigBuilderBasicFlow:
         assert "vectordb" in module_types
 
     def test_build_contains_metrics(self, configured_builder: PipelineConfigBuilder) -> None:
+        """retrieval 노드에는 retrieval 메트릭, generation 노드에는 generation 메트릭이 할당된다."""
         config = configured_builder.build()
+        # configured_builder는 retrieval 노드만 있으므로 retrieval 메트릭만
         for nl in config.node_lines:
             for node in nl.nodes:
                 assert "retrieval_f1" in node.strategy.metrics
-                assert "meteor" in node.strategy.metrics
 
     def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
         config = configured_builder.build()
@@ -213,18 +214,55 @@ class TestPipelineConfigBuilderHyperparameters:
 
 
 class TestPipelineConfigBuilderNodeLineStructure:
-    """Task 3: node_lines 구조 검증."""
+    """Task 3: node_lines 구조 검증 — AutoRAG 2-node-line 구조."""
 
     def test_node_line_name_format(self, configured_builder: PipelineConfigBuilder) -> None:
         config = configured_builder.build()
         for nl in config.node_lines:
             assert nl.node_line_name.endswith("_line")
 
-    def test_node_type_matches_line(self, configured_builder: PipelineConfigBuilder) -> None:
+    def test_retrieve_nodes_grouped_in_retrieve_line(self) -> None:
+        """query_expansion + retrieval은 retrieve_node_line에 그룹화된다."""
+        b = PipelineConfigBuilder()
+        b.add_node("query_expansion")
+        b.add_module("query_expansion", ModuleConfig(module_type="pass_query_expansion", parameters={}))
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.set_metrics(["retrieval_f1"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        retrieve_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        node_types = [n.node_type for n in retrieve_line.nodes]
+        assert "query_expansion" in node_types
+        assert "retrieval" in node_types
+
+    def test_post_retrieve_nodes_grouped(self) -> None:
+        """passage_reranker, generator는 post_retrieve_node_line에 순서대로 그룹화된다."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("passage_reranker")
+        b.add_module("passage_reranker", ModuleConfig(module_type="upr", parameters={}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
+        b.set_metrics(["retrieval_f1"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        assert len(config.node_lines) == 2
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        post_types = [n.node_type for n in post_line.nodes]
+        assert "passage_reranker" in post_types
+        assert "generator" in post_types
+        # passage_reranker가 generator 앞에 와야 함
+        assert post_types.index("passage_reranker") < post_types.index("generator")
+
+    def test_retrieval_only_produces_single_line(self, configured_builder: PipelineConfigBuilder) -> None:
+        """retrieval만 있으면 retrieve_node_line 1개만 생성된다."""
         config = configured_builder.build()
-        for nl in config.node_lines:
-            expected_type = nl.node_line_name.replace("_line", "")
-            assert nl.nodes[0].node_type == expected_type
+        assert len(config.node_lines) == 1
+        assert config.node_lines[0].node_line_name == "retrieve_node_line"
 
 
 class TestPipelineConfigBuilderStrategyOptions:
@@ -273,6 +311,7 @@ class TestPipelineConfigBuilderMultiNode:
         b.set_metrics(["retrieval_f1", "bleu"])
         b.set_project_config("/tmp/multi", "s3://qa", "s3://corpus")
         config = b.build()
-        assert len(config.node_lines) == 3
-        node_types = {nl.nodes[0].node_type for nl in config.node_lines}
-        assert node_types == {"query_expansion", "retrieval", "generator"}
+        # AutoRAG 2-node-line 구조: retrieve + post_retrieve
+        assert len(config.node_lines) == 2
+        all_node_types = {n.node_type for nl in config.node_lines for n in nl.nodes}
+        assert all_node_types == {"query_expansion", "retrieval", "generator"}
