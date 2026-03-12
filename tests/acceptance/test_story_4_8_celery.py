@@ -17,8 +17,24 @@ from uuid import uuid4
 
 import pytest
 
+from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.schemas.optimization_result import OptimizationResult, TrialResult
+
+# ==============================================================================
+# Helpers
+# ==============================================================================
+
+
+def _mock_async_session_factory():
+    """async with session_factory() as session: 패턴을 지원하는 mock."""
+    mock_session = AsyncMock()
+    mock_cm = AsyncMock()
+    mock_cm.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_cm.__aexit__ = AsyncMock(return_value=False)
+    factory = MagicMock(return_value=mock_cm)
+    return factory
+
 
 # ==============================================================================
 # Fixtures
@@ -57,6 +73,8 @@ def sample_optimization_result():
                 metrics={"retrieval_f1": 0.80, "bleu": 0.70},
                 duration_seconds=10.0,
                 status="completed",
+                project_dir="/tmp/trial_1",
+                local_trial_id=0,
             ),
             TrialResult(
                 trial_id=2,
@@ -64,6 +82,8 @@ def sample_optimization_result():
                 metrics={"retrieval_f1": 0.85, "bleu": 0.75},
                 duration_seconds=12.0,
                 status="completed",
+                project_dir="/tmp/trial_2",
+                local_trial_id=0,
             ),
             TrialResult(
                 trial_id=3,
@@ -71,6 +91,8 @@ def sample_optimization_result():
                 metrics={"retrieval_f1": 0.0, "bleu": 0.0},
                 duration_seconds=5.0,
                 status="failed",
+                project_dir="/tmp/trial_3",
+                local_trial_id=0,
             ),
         ],
         weak_points=[],
@@ -122,16 +144,23 @@ class TestAC1CeleryTrialProgressMeta:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -166,16 +195,23 @@ class TestAC1CeleryTrialProgressMeta:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -216,16 +252,23 @@ class TestAC1CeleryTrialProgressMeta:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -264,16 +307,23 @@ class TestAC1CeleryTrialProgressMeta:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -305,16 +355,23 @@ class TestAC1CeleryTrialProgressMeta:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -347,16 +404,23 @@ class TestAC1CeleryTrialProgressMeta:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -395,16 +459,23 @@ class TestAC1ExistingProgressCompatibility:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -442,16 +513,23 @@ class TestAC1ExistingProgressCompatibility:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -495,16 +573,23 @@ class TestAC4TrialMetricsParsing:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -540,16 +625,23 @@ class TestAC4TrialMetricsParsing:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 
@@ -586,16 +678,23 @@ class TestAC4TrialMetricsParsing:
             patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
             patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
             patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+            patch("core.tasks.m3_tasks._reevaluate_trials_with_m2", new_callable=AsyncMock) as mock_reeval,
+            patch(
+                "core.tasks.m3_tasks.get_evaluation_run_aggregate_metrics", new_callable=AsyncMock, return_value=None
+            ),
         ):
             mock_service = MagicMock()
             mock_service.run_optimization.return_value = sample_optimization_result
+            mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
             mock_storage.default_bucket = "tips-arf2"
             mock_deps.return_value = {
-                "session_factory": AsyncMock(),
+                "session_factory": _mock_async_session_factory(),
                 "service": mock_service,
                 "storage_adapter": mock_storage,
                 "cost_tracker": MagicMock(),
+                "autorag_adapter": MagicMock(spec=AutoRAGAdapter),
+                "m2_evaluator_factory": MagicMock(),
             }
             mock_create.return_value = "opt-run-123"
 

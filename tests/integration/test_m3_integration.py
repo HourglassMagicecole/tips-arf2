@@ -86,7 +86,7 @@ def _make_pipeline_config_request(
                 modules=[ModuleSelection(module_type=module_type, parameters={"top_k": 10})],
             )
         ],
-        metrics=["retrieval_f1"],
+        metrics=["faithfulness"],
         project_dir="/tmp/test_project",
         qa_data_path="s3://bucket/qa.parquet",
         corpus_data_path="s3://bucket/corpus.parquet",
@@ -103,14 +103,14 @@ def _make_optimization_result() -> OptimizationResult:
             TrialResult(
                 trial_id=0,
                 config={"retrieval": {"module_type": "bm25"}},
-                metrics={"retrieval_f1": 0.75},
+                metrics={"faithfulness": 0.75},
                 duration_seconds=120.0,
                 status="completed",
             ),
             TrialResult(
                 trial_id=1,
                 config={"retrieval": {"module_type": "vectordb"}},
-                metrics={"retrieval_f1": 0.82},
+                metrics={"faithfulness": 0.82},
                 duration_seconds=150.0,
                 status="completed",
             ),
@@ -316,7 +316,7 @@ class TestServicePipelineConfigIntegration:
                     modules=[ModuleSelection(module_type="openai_llm", parameters={"model": "gpt-4"})],
                 ),
             ],
-            metrics=["retrieval_f1", "bleu"],
+            metrics=["faithfulness", "context_precision"],
             project_dir="/tmp/test_multi",
             qa_data_path="s3://bucket/qa.parquet",
             corpus_data_path="s3://bucket/corpus.parquet",
@@ -336,7 +336,7 @@ class TestServicePipelineConfigIntegration:
                     modules=[ModuleSelection(module_type="bm25")],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_strategy",
             qa_data_path="s3://bucket/qa.parquet",
             corpus_data_path="s3://bucket/corpus.parquet",
@@ -360,7 +360,7 @@ class TestServicePipelineConfigIntegration:
                     modules=[ModuleSelection(module_type="bm25")],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://bucket/qa.parquet",
             corpus_data_path="s3://bucket/corpus.parquet",
@@ -377,7 +377,7 @@ class TestServicePipelineConfigIntegration:
                     modules=[ModuleSelection(module_type="nonexistent_module")],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://bucket/qa.parquet",
             corpus_data_path="s3://bucket/corpus.parquet",
@@ -444,7 +444,8 @@ class TestServiceOptimizationIntegration:
         mock_autorag.run_optimization.return_value = result_no_trials
 
         request = _make_pipeline_config_request()
-        with pytest.raises(OptimizationError, match="실행된 Trial 결과가 없습니다"):
+        # M3-D2: 조합별 실행 후 all_trials가 비면 ALL_COMBINATIONS_FAILED
+        with pytest.raises(OptimizationError, match="모든 모듈 조합 실행이 실패했습니다"):
             m3_service.run_optimization(
                 config_request=request,
                 evaluation_run_id=str(uuid4()),
@@ -454,7 +455,11 @@ class TestServiceOptimizationIntegration:
         mock_autorag.extract_best_config.assert_not_called()
 
     def test_run_optimization_adapter_error_propagates(self, m3_service, mock_autorag):
-        """AutoRAGAdapter error propagates as OptimizationError."""
+        """AutoRAGAdapter error propagates as OptimizationError.
+
+        M3-D2: 조합별 실행에서는 개별 조합 실패가 gracefully 처리되고,
+        모든 조합이 실패하면 ALL_COMBINATIONS_FAILED로 전파된다.
+        """
         mock_autorag.run_optimization.side_effect = OptimizationError(
             message="AutoRAG CLI failed",
             error_code="AUTORAG_OPTIMIZATION_RUN_FAILED",
@@ -462,7 +467,7 @@ class TestServiceOptimizationIntegration:
         )
 
         request = _make_pipeline_config_request()
-        with pytest.raises(OptimizationError, match="AutoRAG CLI failed"):
+        with pytest.raises(OptimizationError, match="모든 모듈 조합 실행이 실패했습니다"):
             m3_service.run_optimization(
                 config_request=request,
                 evaluation_run_id=str(uuid4()),
@@ -606,7 +611,7 @@ class TestPipelineRegistryIntegration:
         """get_pipeline_registry includes all 3 metric categories."""
         registry = m3_service.get_pipeline_registry()
 
-        assert set(registry.metrics.keys()) == {"retrieval", "token", "generation"}
+        assert set(registry.metrics.keys()) == {"ragas", "custom"}
 
     def test_registry_node_modules_not_empty(self, m3_service):
         """Each node type has at least one module."""
@@ -624,7 +629,7 @@ class TestPipelineRegistryIntegration:
         from core.adapters.autorag_adapter import ModuleConfig
 
         builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder.set_project_config(
             project_dir="/tmp/test",
             qa_data_path="s3://qa.parquet",
@@ -654,7 +659,7 @@ class TestAPIRegistryIntegration:
         assert "nodes" in body["data"]
         assert "metrics" in body["data"]
         assert len(body["data"]["nodes"]) == 8
-        assert len(body["data"]["metrics"]) == 3
+        assert len(body["data"]["metrics"]) == 2
 
     def test_create_pipeline_config_endpoint(self, m3_client):
         """POST /pipeline/config creates config and returns s3 path."""
@@ -665,7 +670,7 @@ class TestAPIRegistryIntegration:
                     "modules": [{"module_type": "bm25", "parameters": {"top_k": 10}}],
                 }
             ],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/tmp/test_project",
             "qa_data_path": "s3://bucket/qa.parquet",
             "corpus_data_path": "s3://bucket/corpus.parquet",
@@ -783,7 +788,7 @@ class TestErrorPropagationIntegration:
         """Invalid pipeline config request returns validation error via API."""
         payload = {
             "nodes": [],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/tmp/test",
             "qa_data_path": "s3://qa.parquet",
             "corpus_data_path": "s3://corpus.parquet",
@@ -941,7 +946,7 @@ class TestFullChainIntegration:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_chain",
             qa_data_path="s3://bucket/qa.parquet",
             corpus_data_path="s3://bucket/corpus.parquet",

@@ -46,8 +46,8 @@ class TestGetPipelineRegistry:
                     ModuleInfo(module_type="bm25", description="BM25", default_parameters={}),
                 ],
             },
-            metrics={"retrieval": ["retrieval_f1"]},
-            baseline_metrics=["retrieval_f1"],
+            metrics={"ragas": ["faithfulness"]},
+            baseline_metrics=["faithfulness"],
         )
         response = client.get("/api/v1/m3/pipeline/registry")
         assert response.status_code == 200
@@ -55,8 +55,8 @@ class TestGetPipelineRegistry:
     def test_returns_api_response_format(self, client: TestClient, mock_m3_service: MagicMock) -> None:
         mock_m3_service.get_pipeline_registry.return_value = PipelineRegistryResponse(
             nodes={"retrieval": []},
-            metrics={"retrieval": []},
-            baseline_metrics=["retrieval_f1"],
+            metrics={"ragas": []},
+            baseline_metrics=["faithfulness"],
         )
         response = client.get("/api/v1/m3/pipeline/registry")
         data = response.json()
@@ -70,8 +70,8 @@ class TestGetPipelineRegistry:
                     ModuleInfo(module_type="bm25", description="BM25", default_parameters={"top_k": 10}),
                 ],
             },
-            metrics={"retrieval": ["retrieval_f1"]},
-            baseline_metrics=["retrieval_f1"],
+            metrics={"ragas": ["faithfulness"]},
+            baseline_metrics=["faithfulness"],
         )
         response = client.get("/api/v1/m3/pipeline/registry")
         data = response.json()["data"]
@@ -92,7 +92,7 @@ class TestCreatePipelineConfig:
                     "modules": [{"module_type": "bm25", "parameters": {"top_k": 5}}],
                 },
             ],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/tmp/test",
             "qa_data_path": "s3://qa",
             "corpus_data_path": "s3://corpus",
@@ -109,7 +109,7 @@ class TestCreatePipelineConfig:
                     "modules": [{"module_type": "bm25", "parameters": {}}],
                 },
             ],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/tmp/test",
             "qa_data_path": "s3://qa",
             "corpus_data_path": "s3://corpus",
@@ -128,7 +128,7 @@ class TestCreatePipelineConfig:
                     "modules": [{"module_type": "bm25", "parameters": {}}],
                 },
             ],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/tmp/test",
             "qa_data_path": "s3://qa",
             "corpus_data_path": "s3://corpus",
@@ -211,14 +211,14 @@ class TestStartOptimization:
                         "modules": [{"module_type": "openai_llm", "parameters": {"llm": "gpt-4o-mini"}}],
                     },
                 ],
-                "metrics": ["retrieval_f1", "bleu"],
+                "metrics": ["faithfulness", "context_precision"],
                 "project_dir": "/tmp/test",
                 "qa_data_path": "s3://qa",
                 "corpus_data_path": "s3://corpus",
             },
             "evaluation_run_id": str(uuid4()),
             "experiment_id": str(uuid4()),
-            "objective_metrics": ["context_precision", "answer_relevancy"],
+            "objective_metric": "context_precision",
         }
 
     def test_returns_202(
@@ -257,7 +257,7 @@ class TestStartOptimization:
         assert "config_json" in call_kwargs
         assert call_kwargs["evaluation_run_id"] == valid_payload["evaluation_run_id"]
         assert call_kwargs["experiment_id"] == valid_payload["experiment_id"]
-        assert call_kwargs["objective_metrics"] == valid_payload["objective_metrics"]
+        assert call_kwargs["objective_metric"] == valid_payload["objective_metric"]
 
     def test_returns_api_response_format(
         self,
@@ -283,29 +283,23 @@ class TestStartOptimization:
         response = opt_client.post("/api/v1/m3/optimization/start", json=payload)
         assert response.status_code == 422
 
-    def test_generation_nodes_without_internal_generation_metrics_return_400(
+    def test_validation_error_returns_400(
         self,
         opt_client: TestClient,
         mock_m3_service: MagicMock,
         mock_run_optimization: MagicMock,
         valid_payload: dict,
     ) -> None:
-        """생성 노드에 내부 탐색용 generation/token 메트릭이 없으면 즉시 거부한다."""
-        payload = valid_payload | {
-            "config": {
-                **valid_payload["config"],
-                "metrics": ["retrieval_f1"],
-            }
-        }
+        """validate_optimization_request에서 OptimizationError가 발생하면 400을 반환한다."""
         mock_m3_service.validate_optimization_request.side_effect = OptimizationError(
-            message="generation 메트릭 필요",
-            error_code="GENERATION_METRIC_REQUIRED",
+            message="잘못된 조합",
+            error_code="MISSING_UPSTREAM_NODE",
         )
 
-        response = opt_client.post("/api/v1/m3/optimization/start", json=payload)
+        response = opt_client.post("/api/v1/m3/optimization/start", json=valid_payload)
 
         assert response.status_code == 400
-        assert response.json()["error"]["code"] == "GENERATION_METRIC_REQUIRED"
+        assert response.json()["error"]["code"] == "MISSING_UPSTREAM_NODE"
         mock_run_optimization.delay.assert_not_called()
 
 

@@ -248,26 +248,16 @@ class PipelineConfigBuilder:
             "prompt_maker",
             "generator",
         ]
-        generation_node_types = {"prompt_maker", "generator"}
-        retrieval_metric_prefixes = ("retrieval_",)
-        generation_metric_names = {"bleu", "meteor", "rouge", "sem_score", "g_eval", "bert_score"}
 
-        all_metrics = list(self._metrics)
-        retrieval_metrics = [m for m in all_metrics if m.startswith(retrieval_metric_prefixes)]
-        generation_metrics = [m for m in all_metrics if m in generation_metric_names]
-        token_metrics = [m for m in all_metrics if m.startswith("token_")]
+        # AutoRAG에는 더미 메트릭(bleu)만 전달, 실제 평가는 RAGAS가 전담
+        dummy_metrics = ["bleu"]
 
         retrieve_nodes: list[NodeConfig] = []
         post_retrieve_nodes_map: dict[str, NodeConfig] = {}
 
         for node_type, modules in expanded_node_configs.items():
-            if node_type in generation_node_types:
-                node_metrics = generation_metrics + token_metrics
-            else:
-                node_metrics = list(retrieval_metrics)
-
             strategy = StrategyConfig(
-                metrics=node_metrics,
+                metrics=dummy_metrics,
                 speed_threshold=self._speed_threshold,
             )
             node = NodeConfig(
@@ -297,4 +287,5 @@ class PipelineConfigBuilder:
             project_dir=self._project_dir,
             qa_data_path=self._qa_data_path,
             corpus_data_path=self._corpus_data_path,
+            ragas_metrics=list(self._metrics),
         )

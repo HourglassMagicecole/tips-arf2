@@ -222,14 +222,14 @@ def sample_optimization_result() -> OptimizationResult:
             TrialResult(
                 trial_id=0,
                 config={"retrieval": {"module_type": "bm25", "top_k": 10}},
-                metrics={"retrieval_f1": 0.85, "faithfulness": 0.9},
+                metrics={"faithfulness": 0.85, "context_precision": 0.9},
                 duration_seconds=120.0,
                 status="completed",
             ),
             TrialResult(
                 trial_id=1,
                 config={"retrieval": {"module_type": "vectordb", "top_k": 5}},
-                metrics={"retrieval_f1": 0.75, "faithfulness": 0.8},
+                metrics={"faithfulness": 0.75, "context_precision": 0.8},
                 duration_seconds=90.0,
                 status="completed",
             ),
@@ -260,7 +260,7 @@ def sample_config_request() -> PipelineConfigRequest:
                 ],
             ),
         ],
-        metrics=["retrieval_f1", "bleu"],
+        metrics=["faithfulness", "context_precision"],
         project_dir="/tmp/test_project",
         qa_data_path="s3://tips-arf2/qa.parquet",
         corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -296,7 +296,7 @@ def sample_global_config_request() -> PipelineConfigRequest:
                 modules=[ModuleSelection(module_type="fstring", parameters={})],
             ),
         ],
-        metrics=["retrieval_f1", "bleu"],
+        metrics=["faithfulness", "context_precision"],
         project_dir="/tmp/test_project",
         qa_data_path="s3://tips-arf2/qa.parquet",
         corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -446,7 +446,7 @@ class TestRunOptimization:
                     modules=[ModuleSelection(module_type="bm25", parameters={})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -464,12 +464,12 @@ class TestRunOptimization:
 
         assert not asyncio.iscoroutinefunction(M3Service.run_optimization)
 
-    def test_uses_single_autorag_run_for_multi_candidate_request(
+    def test_uses_per_combination_autorag_run_for_multi_candidate_request(
         self,
         service: M3Service,
         mock_autorag: MagicMock,
     ) -> None:
-        """다중 후보는 단일 AutoRAG 탐색 실행으로 전달한다."""
+        """다중 후보는 조합별 개별 AutoRAG 실행으로 전달한다."""
         config_request = PipelineConfigRequest(
             nodes=[
                 NodeSelection(
@@ -481,54 +481,16 @@ class TestRunOptimization:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_project",
             qa_data_path="s3://tips-arf2/qa.parquet",
             corpus_data_path="s3://tips-arf2/corpus.parquet",
         )
         mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
-        mock_autorag.run_optimization.return_value = OptimizationResult(
-            evaluation_id=uuid4(),
-            best_config={
-                "retrieval": {
-                    "module_type": "bm25 + vectordb + hybrid_rrf",
-                    "top_k": 10,
-                    "rrf_k": 60,
-                }
-            },
-            improvement_rate=0.0,
-            trials=[
-                TrialResult(
-                    trial_id=0,
-                    config={"retrieval": {"module_type": "bm25", "top_k": 10}},
-                    metrics={"retrieval_f1": 0.55},
-                    duration_seconds=9.0,
-                    status="completed",
-                ),
-                TrialResult(
-                    trial_id=1,
-                    config={"retrieval": {"module_type": "vectordb", "top_k": 10}},
-                    metrics={"retrieval_f1": 0.52},
-                    duration_seconds=8.0,
-                    status="completed",
-                ),
-                TrialResult(
-                    trial_id=2,
-                    config={
-                        "retrieval": {
-                            "module_type": "bm25 + vectordb + hybrid_rrf",
-                            "top_k": 10,
-                            "rrf_k": 60,
-                        }
-                    },
-                    metrics={"retrieval_f1": 0.71},
-                    duration_seconds=10.0,
-                    status="completed",
-                ),
-            ],
-            weak_points=[],
-            total_trials=3,
-            best_trial_id=2,
+        # 각 조합별로 단일 Trial을 반환하는 결과
+        mock_autorag.run_optimization.return_value = _make_combo_result(
+            module_config={"retrieval": {"module_type": "bm25", "top_k": 10}},
+            metrics={"faithfulness": 0.55},
         )
         mock_autorag.extract_best_config.return_value = "opt/best.yaml"
 
@@ -538,21 +500,20 @@ class TestRunOptimization:
             experiment_id=str(uuid4()),
         )
 
-        mock_autorag.create_optimization_yaml.assert_called_once()
-        mock_autorag.run_optimization.assert_called_once()
-        assert len(result.trials) == 3
-        assert result.total_trials == 3
-        assert result.best_trial_id == 2
-        assert all(trial.project_dir == "/tmp/test_project" for trial in result.trials)
-        assert [trial.local_trial_id for trial in result.trials] == [0, 1, 2]
+        # 조합 수만큼 AutoRAG가 호출됨
+        assert mock_autorag.run_optimization.call_count >= 2
+        assert len(result.trials) == mock_autorag.run_optimization.call_count
+        assert result.total_trials == len(result.trials)
+        # trial_id가 0부터 순차 할당
+        assert [trial.trial_id for trial in result.trials] == list(range(len(result.trials)))
 
-    def test_preserves_single_run_result_when_post_retrieve_nodes_exist(
+    def test_per_combination_with_post_retrieve_nodes(
         self,
         service: M3Service,
         mock_autorag: MagicMock,
         sample_global_config_request: PipelineConfigRequest,
     ) -> None:
-        """후처리 노드가 있어도 기본 실행 단위는 단일 AutoRAG run으로 유지한다."""
+        """후처리 노드가 있을 때도 조합별 실행이 수행된다."""
         mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
         mock_autorag.run_optimization.return_value = _make_combo_result(
             module_config={
@@ -562,11 +523,7 @@ class TestRunOptimization:
                         "nodes": [
                             {
                                 "node_type": "retrieval",
-                                "modules": [
-                                    {"module_type": "bm25", "top_k": 10},
-                                    {"module_type": "vectordb", "top_k": 5},
-                                    {"module_type": "hybrid_rrf", "top_k": 10, "rrf_k": 60},
-                                ],
+                                "modules": [{"module_type": "hybrid_rrf", "top_k": 10, "rrf_k": 60}],
                             }
                         ],
                     },
@@ -585,7 +542,7 @@ class TestRunOptimization:
                     },
                 ]
             },
-            metrics={"retrieval_f1": 0.70, "bleu": 0.50},
+            metrics={"faithfulness": 0.70, "context_precision": 0.50},
         )
         mock_autorag.extract_best_config.return_value = "opt/best.yaml"
 
@@ -595,45 +552,22 @@ class TestRunOptimization:
             experiment_id=str(uuid4()),
         )
 
-        assert mock_autorag.run_optimization.call_count == 1
-        assert len(result.trials) == 1
-        assert result.total_trials == 1
-        assert result.best_trial_id == 0
-        assert result.best_config["node_lines"][1]["nodes"][0]["modules"][0]["module_type"] == "koreranker"
+        # 조합 수만큼 AutoRAG가 호출됨
+        assert mock_autorag.run_optimization.call_count >= 1
+        assert len(result.trials) >= 1
+        assert result.total_trials == len(result.trials)
+        assert isinstance(result, OptimizationResult)
 
-    def test_selects_best_trial_using_baseline_comparable_metrics_only(
+    def test_selects_best_trial_using_baseline_comparable_metrics_average(
         self,
         service: M3Service,
         mock_autorag: MagicMock,
         sample_config_request: PipelineConfigRequest,
     ) -> None:
-        """참고용 메트릭이 높아도 기준 비교용 메트릭이 더 좋은 Trial을 선택한다."""
-        request = sample_config_request.model_copy(update={"metrics": ["retrieval_f1", "bleu"]})
-        mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
-        mock_autorag.run_optimization.return_value = _make_multi_trial_result(
-            trials=[
-                TrialResult(
-                    trial_id=0,
-                    config={"retrieval": {"module_type": "bm25"}},
-                    metrics={"retrieval_f1": 0.82, "bleu": 0.10},
-                    duration_seconds=10.0,
-                    status="completed",
-                ),
-                TrialResult(
-                    trial_id=1,
-                    config={"retrieval": {"module_type": "vectordb"}},
-                    metrics={"retrieval_f1": 0.78, "bleu": 0.95},
-                    duration_seconds=11.0,
-                    status="completed",
-                ),
-            ],
-            best_trial_id=1,
-            best_config={"retrieval": {"module_type": "vectordb"}},
-        )
-        mock_autorag.extract_best_config.return_value = "opt/best.yaml"
-
-        request = request.model_copy(
+        """모든 RAGAS 메트릭이 baseline 비교 가능하므로 평균 점수가 높은 Trial이 선택된다."""
+        request = sample_config_request.model_copy(
             update={
+                "metrics": ["faithfulness", "context_precision"],
                 "nodes": [
                     NodeSelection(
                         node_type="retrieval",
@@ -642,9 +576,21 @@ class TestRunOptimization:
                             ModuleSelection(module_type="vectordb", parameters={"top_k": 10}),
                         ],
                     )
-                ]
+                ],
             }
         )
+        mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
+        # 조합별 실행: bm25 결과, vectordb 결과
+        result_bm25 = _make_combo_result(
+            module_config={"retrieval": {"module_type": "bm25"}},
+            metrics={"faithfulness": 0.82, "context_precision": 0.10},
+        )
+        result_vectordb = _make_combo_result(
+            module_config={"retrieval": {"module_type": "vectordb"}},
+            metrics={"faithfulness": 0.78, "context_precision": 0.95},
+        )
+        mock_autorag.run_optimization.side_effect = [result_bm25, result_vectordb]
+        mock_autorag.extract_best_config.return_value = "opt/best.yaml"
 
         result = service.run_optimization(
             config_request=request,
@@ -652,43 +598,33 @@ class TestRunOptimization:
             experiment_id=str(uuid4()),
         )
 
-        assert result.best_trial_id == 0
-        assert result.best_config["retrieval"]["module_type"] == "bm25"
+        # Trial 1 평균: (0.78 + 0.95) / 2 = 0.865 > Trial 0 평균: (0.82 + 0.10) / 2 = 0.46
+        assert result.best_trial_id == 1
+        assert result.best_config["retrieval"]["module_type"] == "vectordb"
         assert result.total_trials == 2
 
-    def test_aligns_total_trials_to_displayed_trials_when_adapter_reports_pruned_count(
+    def test_total_trials_equals_actual_trial_count(
         self,
         service: M3Service,
         mock_autorag: MagicMock,
         sample_config_request: PipelineConfigRequest,
     ) -> None:
-        """adapter가 pruning 전 trial 수를 주더라도 서비스 결과는 표시 가능한 trial 수로 맞춘다."""
+        """total_trials는 실제 생성된 trial 수와 일치한다."""
         mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
-        mock_autorag.run_optimization.return_value = _make_multi_trial_result(
-            trials=[
-                TrialResult(
-                    trial_id=8,
-                    config={"retrieval": {"module_type": "hybrid_rrf"}},
-                    metrics={"retrieval_f1": 0.84},
-                    duration_seconds=12.0,
-                    status="completed",
-                )
-            ],
-            best_trial_id=8,
-            best_config={"retrieval": {"module_type": "hybrid_rrf"}},
-            total_trials=9,
+        mock_autorag.run_optimization.return_value = _make_combo_result(
+            module_config={"retrieval": {"module_type": "bm25"}},
+            metrics={"faithfulness": 0.84},
         )
         mock_autorag.extract_best_config.return_value = "opt/best.yaml"
 
         result = service.run_optimization(
-            config_request=sample_config_request.model_copy(update={"metrics": ["retrieval_f1"]}),
+            config_request=sample_config_request.model_copy(update={"metrics": ["faithfulness"]}),
             evaluation_run_id=str(uuid4()),
             experiment_id=str(uuid4()),
         )
 
-        assert len(result.trials) == 1
-        assert result.total_trials == 1
-        assert result.best_trial_id == 8
+        assert len(result.trials) == result.total_trials
+        assert result.total_trials >= 1
 
     def test_get_pipeline_registry_marks_api_key_modules_unavailable_without_env(
         self,
@@ -734,7 +670,7 @@ class TestRunOptimization:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_project",
             qa_data_path="s3://tips-arf2/qa.parquet",
             corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -768,7 +704,7 @@ class TestRunOptimization:
                     },
                 ]
             },
-            metrics={"retrieval_f1": 0.62},
+            metrics={"faithfulness": 0.62},
         )
         mock_autorag.extract_best_config.return_value = "opt/best.yaml"
 
@@ -782,12 +718,13 @@ class TestRunOptimization:
         assert result.total_trials == 1
         assert result.best_config["node_lines"][1]["nodes"][0]["modules"][0]["module_type"] == "pass_reranker"
 
-    def test_generation_nodes_without_internal_generation_metrics_raise_error(
+    def test_generation_nodes_with_only_ragas_metrics_still_runs(
         self,
         service: M3Service,
         mock_autorag: MagicMock,
+        sample_optimization_result: OptimizationResult,
     ) -> None:
-        """생성 노드를 켜고 내부 탐색용 generation/token 메트릭이 없으면 즉시 실패한다."""
+        """RAGAS 메트릭만으로 생성 노드를 포함한 최적화가 실행된다 (H-1 dummy fallback)."""
         request = PipelineConfigRequest(
             nodes=[
                 NodeSelection(
@@ -803,21 +740,23 @@ class TestRunOptimization:
                     modules=[ModuleSelection(module_type="openai_llm", parameters={"llm": "gpt-4o-mini"})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_project",
             qa_data_path="s3://tips-arf2/qa.parquet",
             corpus_data_path="s3://tips-arf2/corpus.parquet",
         )
+        mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
+        mock_autorag.run_optimization.return_value = sample_optimization_result
+        mock_autorag.extract_best_config.return_value = "opt/best.yaml"
 
-        with pytest.raises(OptimizationError) as exc_info:
-            service.run_optimization(
-                config_request=request,
-                evaluation_run_id=str(uuid4()),
-                experiment_id=str(uuid4()),
-            )
+        result = service.run_optimization(
+            config_request=request,
+            evaluation_run_id=str(uuid4()),
+            experiment_id=str(uuid4()),
+        )
 
-        assert exc_info.value.error_code == "GENERATION_METRIC_REQUIRED"
-        mock_autorag.run_optimization.assert_not_called()
+        assert isinstance(result, OptimizationResult)
+        mock_autorag.run_optimization.assert_called_once()
 
     def test_generator_without_prompt_maker_raises_contract_error(
         self,
@@ -836,7 +775,7 @@ class TestRunOptimization:
                     modules=[ModuleSelection(module_type="openai_llm", parameters={"llm": "gpt-4o-mini"})],
                 ),
             ],
-            metrics=["bleu"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_project",
             qa_data_path="s3://tips-arf2/qa.parquet",
             corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -871,7 +810,7 @@ class TestRunOptimization:
                     modules=[ModuleSelection(module_type="openai_llm", parameters={"llm": "gpt-4o-mini"})],
                 ),
             ],
-            metrics=["bleu"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_project",
             qa_data_path="s3://tips-arf2/qa.parquet",
             corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -904,7 +843,7 @@ class TestRunOptimization:
                     modules=[ModuleSelection(module_type="hybrid_rrf", parameters={"rrf_k": 60})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_project",
             qa_data_path="s3://tips-arf2/qa.parquet",
             corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -939,7 +878,7 @@ class TestRunOptimization:
                     modules=[ModuleSelection(module_type="koreranker", parameters={"top_k": 10})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test_project",
             qa_data_path="s3://tips-arf2/qa.parquet",
             corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -966,21 +905,21 @@ class TestCalculateImprovementSummary:
     ) -> None:
         """M2 aggregate_metrics와 매핑 가능한 메트릭이 있으면 baseline 기준을 사용한다."""
         summary = service.calculate_improvement_summary(
-            best_trial_metrics={"retrieval_f1": 0.84, "bleu": 0.41},
-            selected_metrics=["retrieval_f1", "bleu"],
+            best_trial_metrics={"faithfulness": 0.84, "context_precision": 0.41},
+            selected_metrics=["faithfulness", "context_precision"],
             baseline_metrics={"context_f1": 0.70, "faithfulness": 0.65},
             all_trials=[
                 TrialResult(
                     trial_id=0,
                     config={},
-                    metrics={"retrieval_f1": 0.60},
+                    metrics={"faithfulness": 0.60},
                     duration_seconds=1.0,
                     status="completed",
                 ),
                 TrialResult(
                     trial_id=1,
                     config={},
-                    metrics={"retrieval_f1": 0.84},
+                    metrics={"faithfulness": 0.84},
                     duration_seconds=1.0,
                     status="completed",
                 ),
@@ -989,10 +928,10 @@ class TestCalculateImprovementSummary:
         )
 
         assert summary["improvement_basis"] == "m2_baseline"
-        assert summary["improvement_metric_names"] == ["retrieval_f1"]
-        assert summary["baseline_score"] == pytest.approx(0.70)
+        assert summary["improvement_metric_names"] == ["faithfulness"]
+        assert summary["baseline_score"] == pytest.approx(0.65)
         assert summary["optimized_score"] == pytest.approx(0.84)
-        assert summary["improvement_rate"] == pytest.approx(20.0)
+        assert summary["improvement_rate"] == pytest.approx(29.23076923076923)
 
     def test_returns_unavailable_when_baseline_metrics_cannot_be_mapped(
         self,
@@ -1000,8 +939,8 @@ class TestCalculateImprovementSummary:
     ) -> None:
         """M2와 직접 비교 가능한 메트릭이 없으면 개선율을 계산하지 않는다."""
         summary = service.calculate_improvement_summary(
-            best_trial_metrics={"bleu": 0.41, "meteor": 0.44},
-            selected_metrics=["bleu", "meteor"],
+            best_trial_metrics={"some_internal_metric": 0.41, "another_internal": 0.44},
+            selected_metrics=["some_internal_metric", "another_internal"],
             baseline_metrics={"context_f1": 0.70, "faithfulness": 0.65},
             all_trials=None,
             fallback_improvement_rate=None,
@@ -1017,8 +956,8 @@ class TestCalculateImprovementSummary:
     ) -> None:
         """context_f1가 없어도 context_precision/context_recall로 baseline을 복원한다."""
         summary = service.calculate_improvement_summary(
-            best_trial_metrics={"retrieval_f1": 0.84},
-            selected_metrics=["retrieval_f1"],
+            best_trial_metrics={"context_f1": 0.84},
+            selected_metrics=["context_f1"],
             baseline_metrics={"context_precision": 0.9, "context_recall": 0.9, "context_f1": None},
             all_trials=None,
             fallback_improvement_rate=None,

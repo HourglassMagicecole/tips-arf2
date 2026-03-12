@@ -52,16 +52,12 @@ class M3Service:
     """
 
     _M3_TO_M2_BASELINE_METRIC_MAP: dict[str, str] = {
-        "retrieval_precision": "context_precision",
-        "retrieval_recall": "context_recall",
-        "retrieval_f1": "context_f1",
-        "retrieval_ndcg": "ndcg",
+        "faithfulness": "faithfulness",
+        "answer_relevancy": "answer_relevancy",
         "context_precision": "context_precision",
         "context_recall": "context_recall",
         "context_f1": "context_f1",
         "ndcg": "ndcg",
-        "answer_relevancy": "answer_relevancy",
-        "faithfulness": "faithfulness",
     }
 
     @dataclass(frozen=True)
@@ -318,18 +314,10 @@ class M3Service:
 
         return violations
 
-    @staticmethod
-    def _get_internal_generation_metric_names(selected_metrics: list[str]) -> set[str]:
-        """AutoRAG 생성 노드에 직접 전달되는 내부 메트릭 집합을 반환한다."""
-        return set(selected_metrics) & (
-            set(MetricRegistry.get_metrics_by_category("generation"))
-            | set(MetricRegistry.get_metrics_by_category("token"))
-        )
-
     def validate_optimization_request(
         self,
         config_request: PipelineConfigRequest,
-        objective_metrics: list[str] | None = None,
+        objective_metric: str | None = None,
     ) -> None:
         """최적화 실행 전에 런타임 요구사항을 검증한다."""
         contract_violations = self._collect_pipeline_contract_violations(config_request)
@@ -351,29 +339,8 @@ class M3Service:
                 },
             )
 
-        active_node_types = self._get_active_node_types(config_request)
-        internal_generation_metrics = self._get_internal_generation_metric_names(config_request.metrics)
-
-        if active_node_types & {"prompt_maker", "generator"} and not internal_generation_metrics:
-            raise OptimizationError(
-                message=(
-                    "prompt_maker/generator 노드를 포함하면 "
-                    "AutoRAG 내부 탐색용 generation 또는 token 메트릭을 최소 1개 선택해야 합니다."
-                ),
-                error_code="GENERATION_METRIC_REQUIRED",
-                details={
-                    "active_nodes": sorted(active_node_types),
-                    "selected_metrics": list(config_request.metrics),
-                },
-            )
-
-        selected_objective_metrics = list(dict.fromkeys(objective_metrics or []))
-        if selected_objective_metrics and "generator" not in active_node_types:
-            raise OptimizationError(
-                message="M2 기준 재평가를 사용하려면 generator 노드가 필요합니다.",
-                error_code="GENERATOR_REQUIRED_FOR_M2_OBJECTIVE",
-                details={"objective_metrics": selected_objective_metrics},
-            )
+        # RAGAS 평가가 필수 경로이므로 generator 노드 존재 여부는
+        # objective_metric 사용의 전제조건이 아니다 (M3-D2에서 삭제)
 
     def _build_yaml_config(
         self,
@@ -703,7 +670,7 @@ class M3Service:
         if baseline_value is not None:
             return baseline_value
 
-        if metric_name == "retrieval_f1":
+        if metric_name == "context_f1":
             precision = cls._coerce_metric_value(baseline_metrics.get("context_precision"))
             recall = cls._coerce_metric_value(baseline_metrics.get("context_recall"))
             if precision is None or recall is None:
@@ -820,53 +787,83 @@ class M3Service:
         """
         try:
             self.validate_optimization_request(config_request)
-            execution_request = self._build_execution_request(config_request)
-            config = self._build_yaml_config(execution_request)
-            self._autorag_adapter.create_optimization_yaml(config)
-            result = self._autorag_adapter.run_optimization(config)
+
+            # 조합별 개별 AutoRAG 실행
+            combination_requests = self._build_combination_requests(config_request)
+            if not combination_requests:
+                # fallback: _build_execution_request로 단일 실행
+                combination_requests = [self._build_execution_request(config_request)]
 
             self._logger.info(
                 "run_autorag_optimization_start",
-                node_count=len(execution_request.nodes),
+                combination_count=len(combination_requests),
                 project_dir=config_request.project_dir,
             )
-            objective_metric_names = self._resolve_objective_metric_names(config_request.metrics)
-            trials = [
-                trial.model_copy(
-                    update={
-                        "project_dir": config.project_dir,
-                        "local_trial_id": trial.trial_id,
-                    }
-                )
-                for trial in result.trials
-            ]
-            result = result.model_copy(update={"trials": trials})
-            displayed_trial_count = len(trials)
-            if result.total_trials != displayed_trial_count:
-                self._logger.info(
-                    "run_optimization_trial_count_aligned_to_displayed_trials",
-                    adapter_total_trials=result.total_trials,
-                    displayed_trial_count=displayed_trial_count,
-                    project_dir=config_request.project_dir,
+
+            all_trials: list[TrialResult] = []
+            global_trial_index = 0
+            first_result: OptimizationResult | None = None
+
+            for combo_index, combo_request in enumerate(combination_requests):
+                try:
+                    config = self._build_yaml_config(combo_request)
+                    self._autorag_adapter.create_optimization_yaml(config)
+                    combo_result = self._autorag_adapter.run_optimization(config)
+
+                    for trial in combo_result.trials:
+                        updated_trial = trial.model_copy(
+                            update={
+                                "trial_id": global_trial_index,
+                                "project_dir": config.project_dir,
+                                "local_trial_id": trial.trial_id,
+                            }
+                        )
+                        all_trials.append(updated_trial)
+                        global_trial_index += 1
+
+                    if first_result is None:
+                        first_result = combo_result
+
+                except OptimizationError as e:
+                    self._logger.warning(
+                        "combination_execution_failed",
+                        combination_index=combo_index,
+                        error_code=e.error_code,
+                        error_message=e.message,
+                    )
+                    continue
+
+            if not all_trials:
+                raise OptimizationError(
+                    message="모든 모듈 조합 실행이 실패했습니다.",
+                    error_code="ALL_COMBINATIONS_FAILED",
+                    details={"combination_count": len(combination_requests)},
                 )
 
+            objective_metric_names = self._resolve_objective_metric_names(config_request.metrics)
+
             best_trial = self._select_best_trial(
-                trials,
+                all_trials,
                 objective_metric_names=objective_metric_names,
-                fallback_best_trial_id=result.best_trial_id,
+                fallback_best_trial_id=0,
             )
-            result = result.model_copy(
-                update={
-                    "total_trials": displayed_trial_count,
-                    "best_trial_id": best_trial.trial_id,
-                    "best_config": best_trial.config,
-                }
+
+            result = OptimizationResult(
+                evaluation_id=first_result.evaluation_id if first_result else uuid4(),
+                best_config=best_trial.config,
+                improvement_rate=0.0,
+                trials=all_trials,
+                weak_points=first_result.weak_points if first_result else [],
+                suggested_testcases=first_result.suggested_testcases if first_result else [],
+                total_trials=len(all_trials),
+                best_trial_id=best_trial.trial_id,
+                candidate_comparisons=first_result.candidate_comparisons if first_result else [],
             )
 
             improvement_summary = self.calculate_improvement_summary(
                 best_trial_metrics=best_trial.metrics,
                 selected_metrics=config_request.metrics,
-                all_trials=trials,
+                all_trials=all_trials,
                 fallback_improvement_rate=result.improvement_rate,
             )
 
@@ -881,11 +878,11 @@ class M3Service:
                 }
             )
 
-            if result.best_trial_id is not None:
+            if result.best_trial_id is not None and best_trial.project_dir:
                 extract_trial_id = (
                     best_trial.local_trial_id if best_trial.local_trial_id is not None else result.best_trial_id
                 )
-                trial_path = f"{config.project_dir}/{extract_trial_id}"
+                trial_path = f"{best_trial.project_dir}/{extract_trial_id}"
                 output_path = f"{config_request.project_dir}/best_config.yaml"
                 self._autorag_adapter.extract_best_config(trial_path, output_path)
 

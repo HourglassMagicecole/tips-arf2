@@ -58,7 +58,7 @@ def valid_node():
 def valid_config_data(valid_node):
     return {
         "nodes": [valid_node],
-        "metrics": ["retrieval_f1", "bleu"],
+        "metrics": ["faithfulness", "context_precision"],
         "project_dir": "/data/project",
         "qa_data_path": "/data/qa.parquet",
         "corpus_data_path": "/data/corpus.parquet",
@@ -86,7 +86,7 @@ class TestExportConfig:
     def test_export_returns_yaml_string(self, svc, valid_node):
         req = OptConfigExportRequest(
             nodes=[valid_node],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/p",
             qa_data_path="/q",
             corpus_data_path="/c",
@@ -102,7 +102,7 @@ class TestExportConfig:
         """export → YAML 파싱 → 원본과 일치."""
         req = OptConfigExportRequest(
             nodes=[valid_node],
-            metrics=["retrieval_f1", "bleu"],
+            metrics=["faithfulness", "context_precision"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
             corpus_data_path="/data/corpus.parquet",
@@ -113,7 +113,7 @@ class TestExportConfig:
         result = svc.export_config(req)
         parsed = yaml.safe_load(result.yaml_content)
         assert parsed["name"] == "Roundtrip"
-        assert parsed["metrics"] == ["retrieval_f1", "bleu"]
+        assert parsed["metrics"] == ["faithfulness", "context_precision"]
         assert parsed["speed_threshold"] == 0.5
         assert parsed["top_k"] == 10
 
@@ -121,7 +121,7 @@ class TestExportConfig:
         """export 결과에서 PipelineConfigRequest를 재구성할 수 있다."""
         req = OptConfigExportRequest(
             nodes=[valid_node],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/p",
             qa_data_path="/q",
             corpus_data_path="/c",
@@ -141,7 +141,7 @@ class TestExportConfig:
             speed_threshold=parsed.get("speed_threshold"),
             top_k=parsed.get("top_k"),
         )
-        assert pipeline_req.metrics == ["retrieval_f1"]
+        assert pipeline_req.metrics == ["faithfulness"]
         assert pipeline_req.speed_threshold == 0.3
 
 
@@ -170,7 +170,7 @@ class TestImportConfig:
 
     @pytest.mark.asyncio
     async def test_import_missing_fields_validation_failed(self, svc):
-        incomplete = yaml.dump({"metrics": ["retrieval_f1"], "name": "Inc"})
+        incomplete = yaml.dump({"metrics": ["faithfulness"], "name": "Inc"})
         req = OptConfigImportRequest(yaml_content=incomplete)
         with pytest.raises(OptimizationError) as exc_info:
             await svc.import_config(req)
@@ -197,7 +197,7 @@ class TestImportConfig:
     async def test_import_unknown_node_warning(self, svc):
         data = {
             "nodes": [{"node_type": "unknown_node", "modules": [{"module_type": "x", "parameters": {}}]}],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/p",
             "qa_data_path": "/q",
             "corpus_data_path": "/c",
@@ -213,7 +213,7 @@ class TestImportConfig:
     async def test_import_unknown_module_warning(self, svc):
         data = {
             "nodes": [{"node_type": "query_expansion", "modules": [{"module_type": "fake_mod", "parameters": {}}]}],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/p",
             "qa_data_path": "/q",
             "corpus_data_path": "/c",
@@ -234,7 +234,7 @@ class TestImportConfig:
                     "modules": [{"module_type": "hybrid_rrf", "parameters": {}}],
                 }
             ],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/p",
             "qa_data_path": "/q",
             "corpus_data_path": "/c",

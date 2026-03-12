@@ -52,7 +52,7 @@ def configured_builder() -> PipelineConfigBuilder:
         "retrieval",
         ModuleConfig(module_type="vectordb", parameters={"top_k": 5}),
     )
-    b.set_metrics(["retrieval_f1", "meteor"])
+    b.set_metrics(["faithfulness", "context_recall"])
     b.set_project_config(
         project_dir="/tmp/test-project",
         qa_data_path="s3://bucket/qa.parquet",
@@ -97,12 +97,11 @@ class TestPipelineConfigBuilderBasicFlow:
         assert "vectordb" in module_types
 
     def test_build_contains_configured_metrics(self, configured_builder: PipelineConfigBuilder) -> None:
-        """build() 결과의 strategy.metrics에 설정된 지표가 포함된다."""
+        """build() 결과의 모든 노드에 더미 메트릭(bleu)만 할당된다."""
         config = configured_builder.build()
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert "retrieval_f1" in node.strategy.metrics
-                assert "meteor" not in node.strategy.metrics
+                assert node.strategy.metrics == ["bleu"]
 
     def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 project_dir가 설정된다."""
@@ -198,7 +197,7 @@ class TestPipelineConfigBuilderSetMetrics:
 
     def test_set_metrics_valid(self, builder: PipelineConfigBuilder) -> None:
         """유효한 지표 목록 설정은 예외 없이 성공한다."""
-        result = builder.set_metrics(["retrieval_f1", "meteor"])
+        result = builder.set_metrics(["faithfulness", "context_recall"])
         assert result is builder
 
     def test_set_metrics_empty_list_raises_error(self, builder: PipelineConfigBuilder) -> None:
@@ -210,7 +209,7 @@ class TestPipelineConfigBuilderSetMetrics:
     def test_set_metrics_invalid_metric_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """무효한 지표 포함 시 OptimizationError가 발생한다."""
         with pytest.raises(OptimizationError) as exc_info:
-            builder.set_metrics(["retrieval_f1", "nonexistent_metric"])
+            builder.set_metrics(["faithfulness", "nonexistent_metric"])
         assert exc_info.value.error_code == "INVALID_METRIC"
 
 
@@ -230,7 +229,7 @@ class TestPipelineConfigBuilderProjectConfig:
             "retrieval",
             ModuleConfig(module_type="bm25", parameters={}),
         )
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder.set_project_config(
             project_dir="/my/project",
             qa_data_path="s3://data/qa.parquet",
@@ -253,7 +252,7 @@ class TestPipelineConfigBuilderBuildErrors:
 
     def test_build_without_nodes_raises_error(self, builder: PipelineConfigBuilder) -> None:
         """노드 없이 build() 호출 시 OptimizationError가 발생한다."""
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder.set_project_config(
             project_dir="/tmp/project",
             qa_data_path="s3://qa",
@@ -284,7 +283,7 @@ class TestPipelineConfigBuilderBuildErrors:
             "retrieval",
             ModuleConfig(module_type="bm25", parameters={}),
         )
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         with pytest.raises(OptimizationError):
             builder.build()
 
@@ -352,12 +351,11 @@ class TestPipelineConfigBuilderNodeLineStructure:
                 }
 
     def test_strategy_metrics_in_each_node(self, configured_builder: PipelineConfigBuilder) -> None:
-        """각 노드는 자신과 관련된 지표만 strategy.metrics에 가진다."""
+        """각 노드는 strategy.metrics에 더미 메트릭(bleu)만 가진다."""
         config = configured_builder.build()
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert "retrieval_f1" in node.strategy.metrics
-                assert "meteor" not in node.strategy.metrics
+                assert node.strategy.metrics == ["bleu"]
 
     def test_modules_in_node(self, configured_builder: PipelineConfigBuilder) -> None:
         """노드의 modules에 추가한 모듈이 포함된다."""
@@ -390,7 +388,7 @@ class TestPipelineConfigBuilderStrategyOptions:
             "retrieval",
             ModuleConfig(module_type="bm25", parameters={}),
         )
-        b.set_metrics(["retrieval_f1"])
+        b.set_metrics(["faithfulness"])
         b.set_project_config(
             project_dir="/tmp/p",
             qa_data_path="s3://qa",
@@ -410,7 +408,7 @@ class TestPipelineConfigBuilderStrategyOptions:
             "retrieval",
             ModuleConfig(module_type="bm25", parameters={}),
         )
-        b.set_metrics(["retrieval_f1"])
+        b.set_metrics(["faithfulness"])
         b.set_project_config(
             project_dir="/tmp/p",
             qa_data_path="s3://qa",
@@ -455,7 +453,7 @@ class TestPipelineConfigBuilderMultiNode:
             "generator",
             ModuleConfig(module_type="openai_llm", parameters={"model": "gpt-4"}),
         )
-        b.set_metrics(["retrieval_f1", "bleu"])
+        b.set_metrics(["faithfulness", "context_f1"])
         b.set_project_config(
             project_dir="/tmp/multi",
             qa_data_path="s3://qa",

@@ -479,11 +479,11 @@ class TestParseOptimizationResultWeakPoints:
         adapter: AutoRAGAdapter,
         trial_result_dir: Path,
     ) -> None:
-        """WeakPoint.area가 retrieval 또는 generation 영역을 나타낸다."""
+        """WeakPoint.area가 메트릭 이름을 나타낸다 (M3-D3: 영역 분류 제거)."""
         result = adapter.parse_optimization_result(str(trial_result_dir))
-        valid_areas = {"retrieval", "generation", "security"}
         for wp in result.weak_points:
-            assert wp.area in valid_areas, f"Invalid area: {wp.area}"
+            assert isinstance(wp.area, str) and len(wp.area) > 0, f"Invalid area: {wp.area}"
+            assert wp.area == wp.metric_name, f"area({wp.area}) != metric_name({wp.metric_name})"
 
     def test_weak_point_metric_name_field(
         self,

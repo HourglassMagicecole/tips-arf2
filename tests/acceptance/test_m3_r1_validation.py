@@ -63,7 +63,7 @@ def _payload(nodes: list[dict], metrics: list[str] | None = None) -> dict:
     return {
         "config": {
             "nodes": nodes,
-            "metrics": metrics or ["retrieval_f1"],
+            "metrics": metrics or ["faithfulness"],
             "project_dir": "/tmp/test-project",
             "qa_data_path": "s3://bucket/qa.parquet",
             "corpus_data_path": "s3://bucket/corpus.parquet",
@@ -93,7 +93,7 @@ class TestM3R1ExecutionContractValidation:
                         "modules": [{"module_type": "openai_llm", "parameters": {"llm": "gpt-4o-mini"}}],
                     },
                 ],
-                metrics=["bleu"],
+                metrics=["faithfulness"],
             ),
         )
 
@@ -126,7 +126,7 @@ class TestM3R1ExecutionContractValidation:
                         "modules": [{"module_type": "openai_llm", "parameters": {"llm": "gpt-4o-mini"}}],
                     },
                 ],
-                metrics=["bleu"],
+                metrics=["faithfulness"],
             ),
         )
 
@@ -213,7 +213,7 @@ class TestM3R1ExecutionContractValidation:
                         "modules": [{"module_type": "openai_llm", "parameters": {"llm": "gpt-4o-mini"}}],
                     },
                 ],
-                metrics=["bleu"],
+                metrics=["faithfulness"],
             ),
         )
 

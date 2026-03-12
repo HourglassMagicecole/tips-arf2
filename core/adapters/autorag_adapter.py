@@ -124,6 +124,9 @@ class OptimizationYAMLConfig(BaseModel):
     project_dir: str = Field(..., description="AutoRAG 프로젝트 디렉토리")
     qa_data_path: str = Field(..., description="QA 데이터 경로 (S3)")
     corpus_data_path: str = Field(..., description="Corpus 데이터 경로 (S3)")
+    ragas_metrics: list[str] = Field(
+        default_factory=list, description="RAGAS 평가 메트릭 목록 (AutoRAG에 전달하지 않고 별도 보관)"
+    )
 
 
 def _to_python_list(value: object) -> list:
@@ -231,22 +234,6 @@ class AutoRAGAdapter:
     # 최적화 파이프라인 메서드 (Task 1, 2, 3)
     # ==========================================================================
 
-    # -- WeakPoint 추출 관련 메트릭 분류 --
-    _RETRIEVAL_METRICS = {
-        "retrieval_f1",
-        "retrieval_recall",
-        "retrieval_precision",
-        "retrieval_ndcg",
-        "retrieval_mrr",
-    }
-    _GENERATION_METRICS = {
-        "bleu",
-        "meteor",
-        "rouge",
-        "sem_score",
-        "g_eval",
-        "bert_score",
-    }
     _NODE_SUMMARY_NON_METRIC_FIELDS = {
         "filename",
         "module_name",
@@ -724,27 +711,6 @@ class AutoRAGAdapter:
                 continue
         return duration
 
-    @classmethod
-    def _classify_metric_area(cls, metric_name: str) -> str | None:
-        """AutoRAG 메트릭 이름을 retrieval/generation 영역으로 분류한다."""
-        base_name = metric_name.rsplit(".", 1)[-1]
-        for prefix in (
-            "passage_augmenter_",
-            "passage_reranker_",
-            "passage_filter_",
-            "passage_compressor_",
-            "prompt_maker_",
-        ):
-            if base_name.startswith(prefix):
-                base_name = base_name[len(prefix) :]
-                break
-
-        if base_name in cls._RETRIEVAL_METRICS:
-            return "retrieval"
-        if base_name in cls._GENERATION_METRICS or base_name.startswith("token_"):
-            return "generation"
-        return None
-
     def parse_optimization_result(
         self,
         result_dir: str,
@@ -882,28 +848,23 @@ class AutoRAGAdapter:
         metrics: dict[str, float],
         threshold: float,
     ) -> list[WeakPoint]:
-        """메트릭 점수에서 임계값 미만인 약점을 추출한다."""
+        """메트릭 점수에서 임계값 미만인 약점을 추출한다.
+
+        모든 메트릭을 대상으로 WeakPoint를 추출하며,
+        area 필드에는 메트릭 이름 자체를 사용한다.
+        """
         weak_points: list[WeakPoint] = []
         for metric_name, score in metrics.items():
-            # 영역 분류
-            area = self._classify_metric_area(metric_name)
-            if area is None:
-                continue  # 미분류 메트릭은 건너뜀
-
-            normalized_score = score
-            if area == "generation" and score > 1.0:
-                normalized_score = score / 100.0
-            if normalized_score >= threshold:
+            if score >= threshold:
                 continue
 
             weak_points.append(
                 WeakPoint(
-                    area=area,
+                    area=metric_name,
                     metric_name=metric_name,
-                    current_score=normalized_score,
+                    current_score=score,
                     target_score=threshold,
-                    description=f"{area} 영역의 {metric_name} 점수({normalized_score:.2f})가 "
-                    f"임계값({threshold:.2f}) 미만입니다",
+                    description=f"{metric_name} 점수({score:.2f})가 " f"임계값({threshold:.2f}) 미만입니다",
                 )
             )
 
@@ -1323,15 +1284,17 @@ class AutoRAGAdapter:
             df = pd.read_parquet(trial_output_path)
             if "generated_texts" not in df.columns:
                 raise ValueError(f"generated_texts 컬럼 누락: {trial_output_path}")
-            if "retrieved_contents" not in df.columns:
-                raise ValueError(f"retrieved_contents 컬럼 누락: {trial_output_path}")
 
             test_cases = self._dataframe_to_testcases(df)
             actual_outputs = [str(value) if value is not None else "" for value in df["generated_texts"].tolist()]
-            retrieved_contexts = [
-                [str(item) for item in (_to_python_list(value) if value is not None else []) if item]
-                for value in df["retrieved_contents"].tolist()
-            ]
+            rc_column = self._find_retrieved_contents_column(df)
+            if rc_column is not None:
+                retrieved_contexts = [
+                    [str(item) for item in (_to_python_list(value) if value is not None else []) if item]
+                    for value in df[rc_column].tolist()
+                ]
+            else:
+                retrieved_contexts = [[] for _ in range(len(df))]
             return TrialEvaluationBatch(
                 test_cases=test_cases,
                 actual_outputs=actual_outputs,
@@ -1349,6 +1312,20 @@ class AutoRAGAdapter:
                 },
             )
             return TrialEvaluationBatch()  # unreachable
+
+    @staticmethod
+    def _find_retrieved_contents_column(df: pd.DataFrame) -> str | None:
+        """parquet DataFrame에서 retrieved_contents 컬럼을 찾는다.
+
+        우선순위:
+        1. ``retrieved_contents`` (hybrid retrieval이 생성하는 통합 컬럼)
+        2. ``retrieved_contents_*`` 접미사 컬럼 중 마지막 (개별 retrieval 모듈)
+        3. 없으면 None
+        """
+        if "retrieved_contents" in df.columns:
+            return "retrieved_contents"
+        suffixed = sorted(c for c in df.columns if c.startswith("retrieved_contents_"))
+        return suffixed[-1] if suffixed else None
 
     def create_qa_data(self, config: QACreationConfig) -> str:
         """AutoRAG Data Creation 파이프라인을 실행한다.

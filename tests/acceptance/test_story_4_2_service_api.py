@@ -4,7 +4,7 @@ RED 상태: 구현 전 실패해야 함.
 M3Service에 새 메서드가 없고, API 엔드포인트와 스키마가 미구현이므로 실패한다.
 
 Tests verify:
-  - M3Service.get_pipeline_registry() -> 8개 노드 + 3개 카테고리 지표
+  - M3Service.get_pipeline_registry() -> 8개 노드 + 2개 카테고리 지표
   - M3Service.create_pipeline_config(request) -> S3 경로 반환
   - M3Service.create_pipeline_config: 잘못된 입력 -> OptimizationError
   - API GET /api/v1/m3/pipeline/registry -> 200 + APIResponse
@@ -103,13 +103,13 @@ class TestM3ServiceGetPipelineRegistry:
         result = service.get_pipeline_registry()
         assert len(result.nodes) == 8
 
-    def test_get_pipeline_registry_has_3_metric_categories(
+    def test_get_pipeline_registry_has_2_metric_categories(
         self,
         mock_autorag_adapter: MagicMock,
         mock_storage_adapter: MagicMock,
         mock_analyzer: MagicMock,
     ) -> None:
-        """get_pipeline_registry() 결과에 3개 지표 카테고리가 포함된다."""
+        """get_pipeline_registry() 결과에 2개 지표 카테고리가 포함된다."""
         from modules.m3.service import M3Service
 
         service = M3Service(
@@ -118,8 +118,8 @@ class TestM3ServiceGetPipelineRegistry:
             analyzer=mock_analyzer,
         )
         result = service.get_pipeline_registry()
-        assert len(result.metrics) == 3
-        assert set(result.metrics.keys()) == {"retrieval", "token", "generation"}
+        assert len(result.metrics) == 2
+        assert set(result.metrics.keys()) == {"ragas", "custom"}
 
 
 # ==============================================================================
@@ -164,7 +164,7 @@ class TestM3ServiceCreatePipelineConfig:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -199,7 +199,7 @@ class TestM3ServiceCreatePipelineConfig:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -231,7 +231,7 @@ class TestM3ServiceCreatePipelineConfig:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -308,13 +308,13 @@ class TestPipelineConfigRequestSchema:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
         )
         assert len(request.nodes) == 1
-        assert request.metrics == ["retrieval_f1"]
+        assert request.metrics == ["faithfulness"]
         assert request.project_dir == "/tmp/test"
 
     def test_empty_nodes_raises_validation_error(self) -> None:
@@ -326,7 +326,7 @@ class TestPipelineConfigRequestSchema:
         with pytest.raises(PydanticValidationError):
             PipelineConfigRequest(
                 nodes=[],
-                metrics=["retrieval_f1"],
+                metrics=["faithfulness"],
                 project_dir="/tmp/test",
                 qa_data_path="s3://qa",
                 corpus_data_path="s3://corpus",
@@ -366,7 +366,7 @@ class TestPipelineConfigRequestSchema:
                         modules=[ModuleSelection(module_type="bm25", parameters={})],
                     ),
                 ],
-                metrics=["retrieval_f1"],
+                metrics=["faithfulness"],
                 # project_dir 누락
                 qa_data_path="s3://qa",
                 corpus_data_path="s3://corpus",
@@ -383,7 +383,7 @@ class TestPipelineConfigRequestSchema:
                     modules=[ModuleSelection(module_type="bm25", parameters={})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -420,11 +420,11 @@ class TestPipelineRegistryResponseSchema:
                 ],
             },
             metrics={
-                "retrieval": ["retrieval_f1", "retrieval_recall"],
+                "ragas": ["faithfulness", "context_recall"],
             },
         )
         assert "retrieval" in response.nodes
-        assert "retrieval" in response.metrics
+        assert "ragas" in response.metrics
 
 
 # ==============================================================================

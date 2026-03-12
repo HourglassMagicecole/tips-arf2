@@ -502,6 +502,51 @@ class TestExtractTrialEvaluationBatch:
         assert result.actual_outputs == ["실제 응답"]
         assert result.retrieved_contexts == [["문맥 1", "문맥 2"]]
 
+    def test_fallback_to_suffixed_retrieved_contents(self, autorag_adapter, tmp_path) -> None:
+        """retrieved_contents가 없으면 retrieved_contents_* 컬럼에서 fallback한다."""
+        generator_dir = tmp_path / "trial_0" / "0" / "post_retrieve_node_line" / "generator"
+        generator_dir.mkdir(parents=True)
+        df = pd.DataFrame(
+            {
+                "qid": [str(uuid4())],
+                "query": ["질문"],
+                "retrieval_gt": [[["doc-1"]]],
+                "generation_gt": [["정답"]],
+                "retrieved_contents_lexical": [["lexical 문맥"]],
+                "retrieved_contents_semantic": [["semantic 문맥 1", "semantic 문맥 2"]],
+                "generated_texts": ["실제 응답"],
+            }
+        )
+        df.to_parquet(generator_dir / "best_0.parquet", index=False, engine="pyarrow")
+
+        result = autorag_adapter.extract_trial_evaluation_batch(str(tmp_path / "trial_0"), 0)
+
+        assert isinstance(result, TrialEvaluationBatch)
+        assert result.actual_outputs == ["실제 응답"]
+        # 마지막 retrieved_contents_* 컬럼(semantic)에서 가져옴
+        assert result.retrieved_contexts == [["semantic 문맥 1", "semantic 문맥 2"]]
+
+    def test_empty_contexts_when_no_retrieved_contents_at_all(self, autorag_adapter, tmp_path) -> None:
+        """retrieved_contents 계열 컬럼이 전혀 없으면 빈 컨텍스트를 반환한다."""
+        generator_dir = tmp_path / "trial_0" / "0" / "post_retrieve_node_line" / "generator"
+        generator_dir.mkdir(parents=True)
+        df = pd.DataFrame(
+            {
+                "qid": [str(uuid4())],
+                "query": ["질문"],
+                "retrieval_gt": [[["doc-1"]]],
+                "generation_gt": [["정답"]],
+                "generated_texts": ["실제 응답"],
+            }
+        )
+        df.to_parquet(generator_dir / "best_0.parquet", index=False, engine="pyarrow")
+
+        result = autorag_adapter.extract_trial_evaluation_batch(str(tmp_path / "trial_0"), 0)
+
+        assert isinstance(result, TrialEvaluationBatch)
+        assert result.actual_outputs == ["실제 응답"]
+        assert result.retrieved_contexts == [[]]
+
 
 # ==============================================================================
 # Task 4.3: create_qa_data 테스트
@@ -762,3 +807,56 @@ class TestNodeConfigToDicts:
         result = AutoRAGAdapter._node_config_to_dicts(node)
         assert result[0]["strategy"]["speed_threshold"] == 5.0
         assert result[0]["top_k"] == 20
+
+
+# ==============================================================================
+# Task 8: AutoRAG 어댑터 메트릭 상수/로직 제거 검증
+# ==============================================================================
+
+
+class TestAutoRAGAdapterMetricCleanup:
+    """Task 8: _RETRIEVAL_METRICS, _GENERATION_METRICS, _classify_metric_area 제거 검증."""
+
+    def test_no_retrieval_metrics_attr(self) -> None:
+        """AutoRAGAdapter에 _RETRIEVAL_METRICS 클래스 속성이 없다."""
+        assert not hasattr(AutoRAGAdapter, "_RETRIEVAL_METRICS")
+
+    def test_no_generation_metrics_attr(self) -> None:
+        """AutoRAGAdapter에 _GENERATION_METRICS 클래스 속성이 없다."""
+        assert not hasattr(AutoRAGAdapter, "_GENERATION_METRICS")
+
+    def test_no_classify_metric_area_method(self) -> None:
+        """AutoRAGAdapter에 _classify_metric_area 메서드가 없다."""
+        assert not hasattr(AutoRAGAdapter, "_classify_metric_area")
+
+    def test_extract_weak_points_processes_all_metrics(self) -> None:
+        """_extract_weak_points()가 모든 메트릭을 대상으로 WeakPoint를 추출한다."""
+        from unittest.mock import create_autospec
+
+        mock_storage = create_autospec(StorageAdapter, instance=True)
+        adapter = AutoRAGAdapter(storage_adapter=mock_storage)
+
+        metrics = {"faithfulness": 0.3, "bleu": 0.2, "context_precision": 0.5}
+        weak_points = adapter._extract_weak_points(metrics, 0.7)
+
+        # 3개 모두 임계값 미만이므로 3개의 WeakPoint
+        assert len(weak_points) == 3
+        metric_names = {wp.metric_name for wp in weak_points}
+        assert metric_names == {"faithfulness", "bleu", "context_precision"}
+
+    def test_extract_weak_points_uses_metric_name_as_area(self) -> None:
+        """_extract_weak_points()가 area에 메트릭 이름 자체를 사용한다."""
+        from unittest.mock import create_autospec
+
+        mock_storage = create_autospec(StorageAdapter, instance=True)
+        adapter = AutoRAGAdapter(storage_adapter=mock_storage)
+
+        metrics = {"faithfulness": 0.3, "bleu": 0.2}
+        weak_points = adapter._extract_weak_points(metrics, 0.7)
+
+        areas = {wp.area for wp in weak_points}
+        # "retrieval"/"generation" 분류가 아닌 메트릭 이름 자체
+        assert "faithfulness" in areas
+        assert "bleu" in areas
+        assert "retrieval" not in areas
+        assert "generation" not in areas

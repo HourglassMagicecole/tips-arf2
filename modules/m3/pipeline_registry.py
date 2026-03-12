@@ -1,7 +1,7 @@
 """8개 RAG 파이프라인 노드/모듈 레지스트리 및 평가 지표 레지스트리.
 
 PipelineNodeRegistry: AutoRAG v0.3.21이 지원하는 8개 노드별 사용 가능 모듈 관리.
-MetricRegistry: 3개 카테고리(Retrieval, Token, Generation) 평가 지표 관리.
+MetricRegistry: 2개 카테고리(ragas, custom) 평가 지표 관리.
 
 사용 규칙:
     - 외부 라이브러리 의존 없음 — 순수 Python 레지스트리
@@ -463,39 +463,25 @@ class PipelineNodeRegistry:
 
 
 class MetricRegistry:
-    """AutoRAG 평가 지표 레지스트리.
+    """RAGAS + 커스텀 평가 지표 레지스트리.
 
-    3개 카테고리(Retrieval, Token, Generation)의 지표를 관리한다.
+    2개 카테고리(ragas, custom)의 지표를 관리한다.
+    RAGAS 4대 메트릭과 M2 커스텀 메트릭(context_f1, ndcg)을 포함하며,
+    모든 메트릭이 M2와 직접 비교 가능하다.
     """
 
     _METRICS: dict[str, list[str]] = {
-        "retrieval": [
-            "retrieval_f1",
-            "retrieval_recall",
-            "retrieval_precision",
-            "retrieval_ndcg",
-            "retrieval_mrr",
+        "ragas": [
+            "faithfulness",
+            "answer_relevancy",
+            "context_precision",
+            "context_recall",
         ],
-        "token": [
-            "token_f1",
-            "token_recall",
-            "token_precision",
-        ],
-        "generation": [
-            "bleu",
-            "meteor",
-            "rouge",
-            "sem_score",
-            "g_eval",
-            "bert_score",
+        "custom": [
+            "context_f1",
+            "ndcg",
         ],
     }
-    _BASELINE_COMPARABLE_METRICS = (
-        "retrieval_precision",
-        "retrieval_recall",
-        "retrieval_f1",
-        "retrieval_ndcg",
-    )
 
     @classmethod
     def get_all_categories(cls) -> list[str]:
@@ -536,12 +522,15 @@ class MetricRegistry:
 
     @classmethod
     def get_baseline_comparable_metrics(cls, metrics: list[str] | None = None) -> list[str]:
-        """M2 baseline과 직접 비교 가능한 M3 지표 목록을 반환한다."""
-        comparable = list(cls._BASELINE_COMPARABLE_METRICS)
+        """M2 baseline과 직접 비교 가능한 M3 지표 목록을 반환한다.
+
+        모든 메트릭이 RAGAS/커스텀이므로 전체가 M2와 직접 비교 가능하다.
+        """
+        all_metrics = cls.get_all_metrics()
         if metrics is None:
-            return comparable
+            return all_metrics
         requested = set(metrics)
-        return [metric for metric in comparable if metric in requested]
+        return [metric for metric in all_metrics if metric in requested]
 
     @classmethod
     def validate_metrics(cls, metrics: list[str]) -> None:

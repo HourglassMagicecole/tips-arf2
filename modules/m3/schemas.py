@@ -59,7 +59,7 @@ class OptimizationStartRequest(BaseModel):
     config: PipelineConfigRequest
     evaluation_run_id: str | None = None
     experiment_id: str
-    objective_metrics: list[str] = Field(default_factory=list)
+    objective_metric: str | None = None
 
 
 class OptimizationStartResponse(BaseModel):

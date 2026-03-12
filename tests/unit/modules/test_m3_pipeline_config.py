@@ -28,7 +28,7 @@ def configured_builder() -> PipelineConfigBuilder:
     b.add_node("retrieval")
     b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={"top_k": [3, 5, 10]}))
     b.add_module("retrieval", ModuleConfig(module_type="vectordb", parameters={"top_k": 5}))
-    b.set_metrics(["retrieval_f1", "meteor"])
+    b.set_metrics(["faithfulness", "context_recall"])
     b.set_project_config(
         project_dir="/tmp/test-project",
         qa_data_path="s3://bucket/qa.parquet",
@@ -57,12 +57,11 @@ class TestPipelineConfigBuilderBasicFlow:
         assert "vectordb" in module_types
 
     def test_build_contains_metrics(self, configured_builder: PipelineConfigBuilder) -> None:
-        """retrieval 노드에는 retrieval 메트릭, generation 노드에는 generation 메트릭이 할당된다."""
+        """모든 노드에 더미 메트릭(bleu)만 할당된다."""
         config = configured_builder.build()
-        # configured_builder는 retrieval 노드만 있으므로 retrieval 메트릭만
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert "retrieval_f1" in node.strategy.metrics
+                assert node.strategy.metrics == ["bleu"]
 
     def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
         config = configured_builder.build()
@@ -119,7 +118,7 @@ class TestPipelineConfigBuilderSetMetrics:
     """Task 3: set_metrics 동작 검증."""
 
     def test_set_metrics_returns_self(self, builder: PipelineConfigBuilder) -> None:
-        result = builder.set_metrics(["retrieval_f1"])
+        result = builder.set_metrics(["faithfulness"])
         assert result is builder
 
     def test_set_metrics_empty_raises_error(self, builder: PipelineConfigBuilder) -> None:
@@ -143,7 +142,7 @@ class TestPipelineConfigBuilderSetProjectConfig:
     def test_project_config_reflected_in_build(self, builder: PipelineConfigBuilder) -> None:
         builder.add_node("retrieval")
         builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder.set_project_config("/my/proj", "s3://qa.parquet", "s3://corpus.parquet")
         config = builder.build()
         assert config.project_dir == "/my/proj"
@@ -161,7 +160,7 @@ class TestPipelineConfigBuilderBuildErrors:
     """Task 3: build 전제 조건 검증."""
 
     def test_build_without_nodes_raises_error(self, builder: PipelineConfigBuilder) -> None:
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         with pytest.raises(OptimizationError) as exc_info:
             builder.build()
@@ -178,7 +177,7 @@ class TestPipelineConfigBuilderBuildErrors:
     def test_build_without_project_dir_raises_error(self, builder: PipelineConfigBuilder) -> None:
         builder.add_node("retrieval")
         builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         with pytest.raises(OptimizationError) as exc_info:
             builder.build()
         assert exc_info.value.error_code == "NO_PROJECT_CONFIG"
@@ -186,7 +185,7 @@ class TestPipelineConfigBuilderBuildErrors:
     def test_build_without_qa_data_path_raises_error(self, builder: PipelineConfigBuilder) -> None:
         builder.add_node("retrieval")
         builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder._project_dir = "/tmp/p"
         with pytest.raises(OptimizationError) as exc_info:
             builder.build()
@@ -195,7 +194,7 @@ class TestPipelineConfigBuilderBuildErrors:
     def test_build_without_corpus_data_path_raises_error(self, builder: PipelineConfigBuilder) -> None:
         builder.add_node("retrieval")
         builder.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder._project_dir = "/tmp/p"
         builder._qa_data_path = "s3://qa"
         with pytest.raises(OptimizationError) as exc_info:
@@ -205,7 +204,7 @@ class TestPipelineConfigBuilderBuildErrors:
     def test_build_auto_expands_hybrid_retrieval_prerequisites(self, builder: PipelineConfigBuilder) -> None:
         builder.add_node("retrieval")
         builder.add_module("retrieval", ModuleConfig(module_type="hybrid_rrf", parameters={"weight": 60}))
-        builder.set_metrics(["retrieval_f1"])
+        builder.set_metrics(["faithfulness"])
         builder.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         config = builder.build()
         retrieval_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
@@ -238,7 +237,7 @@ class TestPipelineConfigBuilderNodeLineStructure:
         b.add_module("query_expansion", ModuleConfig(module_type="pass_query_expansion", parameters={}))
         b.add_node("retrieval")
         b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        b.set_metrics(["retrieval_f1"])
+        b.set_metrics(["faithfulness"])
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         config = b.build()
 
@@ -256,7 +255,7 @@ class TestPipelineConfigBuilderNodeLineStructure:
         b.add_module("passage_reranker", ModuleConfig(module_type="upr", parameters={}))
         b.add_node("generator")
         b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
-        b.set_metrics(["retrieval_f1"])
+        b.set_metrics(["faithfulness"])
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         config = b.build()
 
@@ -274,8 +273,8 @@ class TestPipelineConfigBuilderNodeLineStructure:
         assert len(config.node_lines) == 1
         assert config.node_lines[0].node_line_name == "retrieve_node_line"
 
-    def test_generation_nodes_do_not_inject_bleu_when_not_selected(self) -> None:
-        """generation 지표를 선택하지 않았으면 bleu를 기본값으로 넣지 않는다."""
+    def test_all_nodes_use_dummy_metrics(self) -> None:
+        """모든 노드 타입에 더미 메트릭(bleu)만 설정된다."""
         b = PipelineConfigBuilder()
         b.add_node("retrieval")
         b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
@@ -283,16 +282,13 @@ class TestPipelineConfigBuilderNodeLineStructure:
         b.add_module("prompt_maker", ModuleConfig(module_type="fstring", parameters={}))
         b.add_node("generator")
         b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
-        b.set_metrics(["retrieval_f1"])
+        b.set_metrics(["faithfulness"])
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
 
         config = b.build()
-        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
-        prompt_node = next(node for node in post_line.nodes if node.node_type == "prompt_maker")
-        generator_node = next(node for node in post_line.nodes if node.node_type == "generator")
-
-        assert prompt_node.strategy.metrics == []
-        assert generator_node.strategy.metrics == []
+        for nl in config.node_lines:
+            for node in nl.nodes:
+                assert node.strategy.metrics == ["bleu"]
 
 
 class TestPipelineConfigBuilderStrategyOptions:
@@ -302,7 +298,7 @@ class TestPipelineConfigBuilderStrategyOptions:
         b = PipelineConfigBuilder()
         b.add_node("retrieval")
         b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        b.set_metrics(["retrieval_f1"])
+        b.set_metrics(["faithfulness"])
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         b.set_strategy_options(speed_threshold=10.0)
         config = b.build()
@@ -314,7 +310,7 @@ class TestPipelineConfigBuilderStrategyOptions:
         b = PipelineConfigBuilder()
         b.add_node("retrieval")
         b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
-        b.set_metrics(["retrieval_f1"])
+        b.set_metrics(["faithfulness"])
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         b.set_strategy_options(top_k=20)
         config = b.build()
@@ -338,10 +334,113 @@ class TestPipelineConfigBuilderMultiNode:
         b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={"top_k": 5}))
         b.add_node("generator")
         b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={"model": "gpt-4"}))
-        b.set_metrics(["retrieval_f1", "bleu"])
+        b.set_metrics(["faithfulness", "context_f1"])
         b.set_project_config("/tmp/multi", "s3://qa", "s3://corpus")
         config = b.build()
         # AutoRAG 2-node-line 구조: retrieve + post_retrieve
         assert len(config.node_lines) == 2
         all_node_types = {n.node_type for nl in config.node_lines for n in nl.nodes}
         assert all_node_types == {"query_expansion", "retrieval", "generator"}
+
+
+class TestPipelineConfigBuilderNoTokenMetrics:
+    """Regression: generator 노드에 token_* 메트릭이 포함되지 않아야 한다.
+
+    AutoRAG v0.3.21 generator는 token_f1, token_recall, token_precision을 지원하지 않아
+    KeyError가 발생한다. 이 테스트는 해당 메트릭이 재도입되지 않도록 방지한다.
+    """
+
+    def test_generator_node_metrics_never_contain_token_prefix(self) -> None:
+        """generator 노드의 strategy.metrics에 token_ 접두사 메트릭이 없어야 한다.
+
+        모든 노드에 더미 메트릭(bleu)만 설정되므로 token 메트릭은 자연 배제된다.
+        """
+        from modules.m3.pipeline_registry import MetricRegistry
+
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
+        b.set_metrics(MetricRegistry.get_all_metrics())
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+
+        config = b.build()
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        generator_node = next(node for node in post_line.nodes if node.node_type == "generator")
+
+        # 더미 메트릭(bleu)만 설정되므로 token 메트릭이 자연 배제됨
+        assert generator_node.strategy.metrics == ["bleu"]
+        token_metrics = [m for m in generator_node.strategy.metrics if m.startswith("token_")]
+        assert token_metrics == [], f"generator 노드에 지원되지 않는 token 메트릭 발견: {token_metrics}"
+
+    def test_token_metrics_not_in_registry(self) -> None:
+        """MetricRegistry에 token 카테고리가 존재하지 않아야 한다."""
+        from modules.m3.pipeline_registry import MetricRegistry
+
+        all_metrics = MetricRegistry.get_all_metrics()
+        token_metrics = [m for m in all_metrics if m.startswith("token_")]
+        assert token_metrics == [], f"레지스트리에 지원되지 않는 token 메트릭 존재: {token_metrics}"
+
+        categories = MetricRegistry.get_all_categories()
+        assert "token" not in categories, "token 카테고리가 레지스트리에 존재하면 안 됨"
+
+
+class TestPipelineConfigBuilderNoMetricAssignment:
+    """Task 7: 모든 노드에 더미 메트릭(bleu)만 설정되고, RAGAS 메트릭은 ragas_metrics 필드에 보관."""
+
+    def test_single_node_all_metrics_are_bleu(self) -> None:
+        """retrieval 단일 노드 build() 시 strategy.metrics == ["bleu"]."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.set_metrics(["faithfulness", "context_precision"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        for nl in config.node_lines:
+            for node in nl.nodes:
+                assert node.strategy.metrics == [
+                    "bleu"
+                ], f"노드 {node.node_type}의 metrics가 ['bleu']이어야 하지만 {node.strategy.metrics}"
+
+    def test_multi_node_all_metrics_are_bleu(self) -> None:
+        """retrieval + prompt_maker + generator 멀티노드에서도 모든 노드에 ["bleu"]만."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("prompt_maker")
+        b.add_module("prompt_maker", ModuleConfig(module_type="fstring", parameters={}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
+        b.set_metrics(["faithfulness", "context_f1"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        for nl in config.node_lines:
+            for node in nl.nodes:
+                assert node.strategy.metrics == [
+                    "bleu"
+                ], f"노드 {node.node_type}의 metrics가 ['bleu']이어야 하지만 {node.strategy.metrics}"
+
+    def test_ragas_metrics_field_exists_and_populated(self) -> None:
+        """build() 결과에 ragas_metrics 필드가 있고 사용자 설정 메트릭이 보관된다."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.set_metrics(["faithfulness", "context_precision"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        assert hasattr(config, "ragas_metrics")
+        assert set(config.ragas_metrics) == {"faithfulness", "context_precision"}
+
+    def test_ragas_metrics_default_empty_list(self) -> None:
+        """OptimizationYAMLConfig의 ragas_metrics 기본값은 빈 리스트."""
+        config = OptimizationYAMLConfig(
+            node_lines=[],
+            project_dir="/tmp",
+            qa_data_path="s3://qa",
+            corpus_data_path="s3://corpus",
+        )
+        assert config.ragas_metrics == []

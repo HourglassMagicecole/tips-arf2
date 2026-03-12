@@ -76,9 +76,15 @@ async def _reevaluate_trials_with_m2(
     result: OptimizationResult,
     objective_metrics: list[str],
 ) -> OptimizationResult:
-    """AutoRAG Trial 결과를 M2 방식으로 다시 평가해 결과를 갱신한다."""
-    if not objective_metrics:
-        return result
+    """AutoRAG Trial 결과를 M2 방식으로 다시 평가해 결과를 갱신한다.
+
+    빈 메트릭 리스트가 전달되면 평가 없이 결과 사본을 반환한다.
+    호출자(_async_execute_optimization)에서 빈 메트릭은 사전 검증하므로
+    이 경로는 방어적 처리이다.
+    """
+    if len(objective_metrics) == 0:
+        # 방어적 처리: 빈 메트릭이면 평가 수행 불가, 결과 사본 반환
+        return result.model_copy()
 
     session_factory = deps["session_factory"]
     autorag_adapter = deps["autorag_adapter"]
@@ -197,7 +203,7 @@ def run_optimization(
     config_json: dict,
     evaluation_run_id: str | None,
     experiment_id: str,
-    objective_metrics: list[str] | None = None,
+    objective_metric: str | None = None,
 ) -> dict:
     """M3 최적화 실행 Celery 작업.
 
@@ -206,6 +212,7 @@ def run_optimization(
         config_json: PipelineConfigRequest 직렬화 dict.
         evaluation_run_id: 기반 평가 실행 UUID (str) 또는 None.
         experiment_id: 실험 UUID (str).
+        objective_metric: 목표 메트릭 (단일값, str | None).
 
     Returns:
         dict: 최적화 결과 요약.
@@ -224,7 +231,7 @@ def run_optimization(
                 config_json,
                 evaluation_run_id,
                 experiment_id,
-                objective_metrics or [],
+                objective_metric=objective_metric,
             )
         )
         return result
@@ -267,7 +274,7 @@ async def _async_execute_optimization(
     config_json,
     evaluation_run_id,
     experiment_id,
-    objective_metrics=None,
+    objective_metric=None,
 ):
     """비동기 최적화 실행 로직 (Celery task에서 asyncio.run()으로 단일 호출).
 
@@ -291,8 +298,7 @@ async def _async_execute_optimization(
 
     # 2. PipelineConfigRequest 역직렬화
     request_config = PipelineConfigRequest(**config_json)
-    objective_metric_names = list(dict.fromkeys(objective_metrics or []))
-    service.validate_optimization_request(request_config, objective_metric_names)
+    service.validate_optimization_request(request_config, objective_metric)
 
     # 3. DB: OptimizationRunRecord 생성 (status="running")
     optimization_run_id = await create_optimization_run(session_factory, experiment_id, evaluation_run_id)
@@ -317,14 +323,35 @@ async def _async_execute_optimization(
             evaluation_run_id=evaluation_run_id,
             experiment_id=experiment_id,
         )
-        if objective_metric_names:
-            result = await _reevaluate_trials_with_m2(
-                deps=deps,
-                result=result,
-                objective_metrics=objective_metric_names,
+        # RAGAS 평가는 항상 수행 (objective_metric 유무 무관)
+        ragas_metrics = config_json.get("metrics", [])
+        if not ragas_metrics:
+            raise OptimizationError(
+                message="RAGAS 평가 메트릭이 비어있습니다. config의 metrics를 확인해주세요.",
+                error_code="EMPTY_RAGAS_METRICS",
+                details={"config_metrics": ragas_metrics},
             )
+        result = await _reevaluate_trials_with_m2(
+            deps=deps,
+            result=result,
+            objective_metrics=ragas_metrics,
+        )
+        # best Trial 선정: objective_metric 지정 시 해당 메트릭, 미지정 시 전체 메트릭 평균
+        if objective_metric:
+            best_trial_candidate = _select_best_trial(result.trials, [objective_metric])
+        else:
+            best_trial_candidate = _select_best_trial(result.trials, ragas_metrics)
+        if best_trial_candidate is not None:
+            result = result.model_copy(
+                update={
+                    "best_trial_id": best_trial_candidate.trial_id,
+                    "best_config": best_trial_candidate.config,
+                }
+            )
+
         baseline_metrics = None
-        if evaluation_run_id and objective_metric_names:
+        selected_metrics = [objective_metric] if objective_metric else ragas_metrics
+        if evaluation_run_id and selected_metrics:
             baseline_metrics = await get_evaluation_run_aggregate_metrics(session_factory, evaluation_run_id)
 
         if result.best_trial_id is not None:
@@ -334,7 +361,7 @@ async def _async_execute_optimization(
         if best_trial is not None:
             improvement_summary = service.calculate_improvement_summary(
                 best_trial_metrics=best_trial.metrics,
-                selected_metrics=objective_metric_names or request_config.metrics,
+                selected_metrics=selected_metrics or request_config.metrics,
                 baseline_metrics=baseline_metrics,
                 all_trials=result.trials if baseline_metrics is None else None,
                 fallback_improvement_rate=result.improvement_rate,

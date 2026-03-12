@@ -555,12 +555,72 @@ class TestParseOptimizationResult:
         assert any(candidate.is_selected for candidate in reranker_candidates)
 
     def test_weak_points_extracted(self, adapter: AutoRAGAdapter, trial_dir: Path) -> None:
-        """임계값 미만 메트릭이 weak_points에 포함된다."""
+        """임계값 미만 메트릭이 weak_points에 포함된다.
+
+        Note: bleu=33.8은 임계값(0.7) 이상이므로 WeakPoint가 아님.
+              retrieval_f1=0.82도 0.7 이상. 기존 정규화 로직 제거 후 WeakPoint 0건이 정상.
+              임계값 미만 메트릭으로 테스트하려면 fixture 별도 구성 필요.
+        """
+        # 기본 fixture의 메트릭(bleu=33.8, retrieval_f1=0.82)은 모두 임계값(0.7) 이상
         result = adapter.parse_optimization_result(str(trial_dir))
+        for wp in result.weak_points:
+            assert isinstance(wp, WeakPoint)
+            assert wp.current_score < 0.7
+
+    def test_weak_points_extracted_with_low_scores(self, adapter: AutoRAGAdapter, tmp_path: Path) -> None:
+        """임계값 미만 메트릭이 있으면 WeakPoint에 포함된다."""
+        trial = tmp_path / "0"
+        trial.mkdir()
+
+        with open(trial / "summary.csv", "w", newline="") as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=[
+                    "node_line_name",
+                    "node_type",
+                    "best_module_filename",
+                    "best_module_name",
+                    "best_module_params",
+                    "best_execution_time",
+                ],
+            )
+            writer.writeheader()
+            writer.writerow(
+                {
+                    "node_line_name": "post_retrieve_node_line",
+                    "node_type": "generator",
+                    "best_module_filename": "0.parquet",
+                    "best_module_name": "LlamaIndexLLM",
+                    "best_module_params": "{'llm': 'openai'}",
+                    "best_execution_time": "0.5",
+                }
+            )
+
+        generator_dir = trial / "post_retrieve_node_line" / "generator"
+        generator_dir.mkdir(parents=True)
+        with open(generator_dir / "summary.csv", "w", newline="") as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=["filename", "module_name", "module_params", "execution_time", "bleu", "is_best"],
+            )
+            writer.writeheader()
+            writer.writerow(
+                {
+                    "filename": "0.parquet",
+                    "module_name": "LlamaIndexLLM",
+                    "module_params": "{'llm': 'openai'}",
+                    "execution_time": "0.5",
+                    "bleu": "0.35",
+                    "is_best": "True",
+                }
+            )
+
+        result = adapter.parse_optimization_result(str(tmp_path))
         assert len(result.weak_points) > 0
         for wp in result.weak_points:
             assert isinstance(wp, WeakPoint)
             assert wp.current_score < 0.7
+            assert wp.area == wp.metric_name  # area는 메트릭 이름 자체
 
     def test_empty_dir_raises_error(self, adapter: AutoRAGAdapter, tmp_path: Path) -> None:
         """빈 디렉토리 -> OptimizationError."""

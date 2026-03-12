@@ -241,44 +241,42 @@ class TestPipelineNodeRegistryErrors:
 class TestMetricRegistryCategories:
     """Task 2: 카테고리 목록 검증."""
 
-    def test_returns_3_categories(self) -> None:
-        """3개 카테고리가 반환된다."""
-        assert len(MetricRegistry.get_all_categories()) == 3
+    def test_returns_2_categories(self) -> None:
+        """2개 카테고리가 반환된다."""
+        assert len(MetricRegistry.get_all_categories()) == 2
 
     def test_contains_expected_categories(self) -> None:
-        """retrieval, token, generation 카테고리가 포함된다."""
-        assert set(MetricRegistry.get_all_categories()) == {"retrieval", "token", "generation"}
+        """ragas, custom 카테고리가 포함된다."""
+        assert set(MetricRegistry.get_all_categories()) == {"ragas", "custom"}
 
 
 class TestMetricRegistryByCategory:
     """Task 2: 카테고리별 지표 검증."""
 
-    def test_retrieval_has_5_metrics(self) -> None:
-        metrics = MetricRegistry.get_metrics_by_category("retrieval")
-        assert len(metrics) == 5
+    def test_ragas_has_4_metrics(self) -> None:
+        metrics = MetricRegistry.get_metrics_by_category("ragas")
+        assert len(metrics) == 4
 
-    def test_retrieval_metric_values(self) -> None:
-        metrics = set(MetricRegistry.get_metrics_by_category("retrieval"))
-        expected = {"retrieval_f1", "retrieval_recall", "retrieval_precision", "retrieval_ndcg", "retrieval_mrr"}
+    def test_ragas_metric_values(self) -> None:
+        metrics = set(MetricRegistry.get_metrics_by_category("ragas"))
+        expected = {"faithfulness", "answer_relevancy", "context_precision", "context_recall"}
         assert metrics == expected
 
-    def test_token_has_3_metrics(self) -> None:
-        metrics = MetricRegistry.get_metrics_by_category("token")
-        assert len(metrics) == 3
+    def test_custom_has_2_metrics(self) -> None:
+        metrics = MetricRegistry.get_metrics_by_category("custom")
+        assert len(metrics) == 2
 
-    def test_token_metric_values(self) -> None:
-        metrics = set(MetricRegistry.get_metrics_by_category("token"))
-        expected = {"token_f1", "token_recall", "token_precision"}
+    def test_custom_metric_values(self) -> None:
+        metrics = set(MetricRegistry.get_metrics_by_category("custom"))
+        expected = {"context_f1", "ndcg"}
         assert metrics == expected
 
-    def test_generation_has_6_metrics(self) -> None:
-        metrics = MetricRegistry.get_metrics_by_category("generation")
-        assert len(metrics) == 6
-
-    def test_generation_metric_values(self) -> None:
-        metrics = set(MetricRegistry.get_metrics_by_category("generation"))
-        expected = {"bleu", "meteor", "rouge", "sem_score", "g_eval", "bert_score"}
-        assert metrics == expected
+    def test_old_categories_removed(self) -> None:
+        """retrieval, generation, token 카테고리는 제거되어 OptimizationError가 발생한다."""
+        for category in ("retrieval", "generation", "token"):
+            with pytest.raises(OptimizationError) as exc_info:
+                MetricRegistry.get_metrics_by_category(category)
+            assert exc_info.value.error_code == "INVALID_METRIC_CATEGORY"
 
     def test_invalid_category_raises_optimization_error(self) -> None:
         with pytest.raises(OptimizationError) as exc_info:
@@ -289,8 +287,8 @@ class TestMetricRegistryByCategory:
 class TestMetricRegistryAllMetrics:
     """Task 2: 전체 지표 목록 검증."""
 
-    def test_returns_14_metrics(self) -> None:
-        assert len(MetricRegistry.get_all_metrics()) == 14
+    def test_returns_6_metrics(self) -> None:
+        assert len(MetricRegistry.get_all_metrics()) == 6
 
     def test_superset_of_all_categories(self) -> None:
         all_metrics = set(MetricRegistry.get_all_metrics())
@@ -299,27 +297,30 @@ class TestMetricRegistryAllMetrics:
             assert category_metrics.issubset(all_metrics)
 
     def test_returns_baseline_comparable_metrics(self) -> None:
+        """모든 메트릭이 baseline 비교 가능하다."""
         comparable = MetricRegistry.get_baseline_comparable_metrics()
-        assert comparable == [
-            "retrieval_precision",
-            "retrieval_recall",
-            "retrieval_f1",
-            "retrieval_ndcg",
-        ]
+        assert set(comparable) == {
+            "faithfulness",
+            "answer_relevancy",
+            "context_precision",
+            "context_recall",
+            "context_f1",
+            "ndcg",
+        }
 
     def test_filters_requested_metrics_for_baseline_comparable_subset(self) -> None:
-        comparable = MetricRegistry.get_baseline_comparable_metrics(["retrieval_f1", "bleu", "meteor"])
-        assert comparable == ["retrieval_f1"]
+        comparable = MetricRegistry.get_baseline_comparable_metrics(["context_f1", "faithfulness", "ndcg"])
+        assert set(comparable) == {"context_f1", "faithfulness", "ndcg"}
 
 
 class TestMetricRegistryValidation:
     """Task 2: 지표 유효성 검증."""
 
     def test_valid_metrics_pass(self) -> None:
-        MetricRegistry.validate_metrics(["retrieval_f1", "meteor"])
+        MetricRegistry.validate_metrics(["faithfulness", "context_f1"])
 
     def test_single_metric_valid(self) -> None:
-        MetricRegistry.validate_metrics(["bleu"])
+        MetricRegistry.validate_metrics(["ndcg"])
 
     def test_empty_list_raises_error(self) -> None:
         with pytest.raises(OptimizationError) as exc_info:
@@ -328,7 +329,7 @@ class TestMetricRegistryValidation:
 
     def test_invalid_metric_raises_error(self) -> None:
         with pytest.raises(OptimizationError) as exc_info:
-            MetricRegistry.validate_metrics(["retrieval_f1", "nonexistent"])
+            MetricRegistry.validate_metrics(["faithfulness", "nonexistent"])
         assert exc_info.value.error_code == "INVALID_METRIC"
 
     def test_all_invalid_raises_error(self) -> None:

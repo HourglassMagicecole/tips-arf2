@@ -63,19 +63,19 @@ class TestPipelineConfigRequest:
                     modules=[ModuleSelection(module_type="bm25", parameters={"top_k": 5})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
         )
         assert len(request.nodes) == 1
-        assert request.metrics == ["retrieval_f1"]
+        assert request.metrics == ["faithfulness"]
 
     def test_empty_nodes_raises_validation_error(self) -> None:
         with pytest.raises(PydanticValidationError):
             PipelineConfigRequest(
                 nodes=[],
-                metrics=["retrieval_f1"],
+                metrics=["faithfulness"],
                 project_dir="/tmp/test",
                 qa_data_path="s3://qa",
                 corpus_data_path="s3://corpus",
@@ -105,7 +105,7 @@ class TestPipelineConfigRequest:
                         modules=[ModuleSelection(module_type="bm25", parameters={})],
                     ),
                 ],
-                metrics=["retrieval_f1"],
+                metrics=["faithfulness"],
                 qa_data_path="s3://qa",
                 corpus_data_path="s3://corpus",
             )
@@ -118,7 +118,7 @@ class TestPipelineConfigRequest:
                     modules=[ModuleSelection(module_type="bm25", parameters={})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -136,7 +136,7 @@ class TestPipelineConfigRequest:
                     modules=[ModuleSelection(module_type="bm25", parameters={})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -160,11 +160,11 @@ class TestPipelineRegistryResponse:
                 ],
             },
             metrics={
-                "retrieval": ["retrieval_f1", "retrieval_recall"],
+                "ragas": ["faithfulness", "context_recall"],
             },
         )
         assert "retrieval" in response.nodes
-        assert "retrieval" in response.metrics
+        assert "ragas" in response.metrics
         assert len(response.nodes["retrieval"]) == 1
 
 
@@ -184,7 +184,7 @@ class TestOptimizationStartRequest:
                     modules=[ModuleSelection(module_type="bm25", parameters={})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -213,7 +213,7 @@ class TestOptimizationStartRequest:
                     modules=[ModuleSelection(module_type="bm25", parameters={})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -232,7 +232,7 @@ class TestOptimizationStartRequest:
                     modules=[ModuleSelection(module_type="bm25", parameters={})],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
@@ -379,8 +379,8 @@ class TestOptimizationReportResponse:
                     node_type="retrieval",
                     module_type="bm25",
                     parameters={"top_k": 10},
-                    metric_scores={"retrieval_f1": 0.82},
-                    primary_metric_name="retrieval_f1",
+                    metric_scores={"faithfulness": 0.82},
+                    primary_metric_name="faithfulness",
                     improvement_vs_worst_pct=11.1,
                     is_selected=True,
                 )

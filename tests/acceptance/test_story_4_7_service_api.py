@@ -58,7 +58,7 @@ def valid_config_data(valid_node_selection):
     """유효한 OptimizationConfigYAML 데이터 딕셔너리."""
     return {
         "nodes": [valid_node_selection],
-        "metrics": ["retrieval_f1", "bleu"],
+        "metrics": ["faithfulness", "context_precision"],
         "project_dir": "/data/projects/my_project",
         "qa_data_path": "/data/qa/qa.parquet",
         "corpus_data_path": "/data/corpus/corpus.parquet",
@@ -122,7 +122,7 @@ class TestAC2Export:
 
         request = OptConfigExportRequest(
             nodes=[valid_node_selection],
-            metrics=["retrieval_f1", "bleu"],
+            metrics=["faithfulness", "context_precision"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
             corpus_data_path="/data/corpus.parquet",
@@ -147,7 +147,7 @@ class TestAC2Export:
 
         request = OptConfigExportRequest(
             nodes=[valid_node_selection],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
             corpus_data_path="/data/corpus.parquet",
@@ -219,7 +219,7 @@ class TestAC3Import:
                     "modules": [{"module_type": "some_module", "parameters": {}}],
                 }
             ],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/data/project",
             "qa_data_path": "/data/qa.parquet",
             "corpus_data_path": "/data/corpus.parquet",
@@ -251,7 +251,7 @@ class TestAC3Import:
                     "modules": [{"module_type": "nonexistent_module", "parameters": {}}],
                 }
             ],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/data/project",
             "qa_data_path": "/data/qa.parquet",
             "corpus_data_path": "/data/corpus.parquet",
@@ -279,7 +279,7 @@ class TestAC3Import:
         # 1. Export
         export_req = OptConfigExportRequest(
             nodes=[valid_node_selection],
-            metrics=["retrieval_f1", "bleu"],
+            metrics=["faithfulness", "context_precision"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
             corpus_data_path="/data/corpus.parquet",
@@ -297,7 +297,7 @@ class TestAC3Import:
 
         # 3. 비교
         assert import_result.config.name == "Roundtrip Config"
-        assert import_result.config.metrics == ["retrieval_f1", "bleu"]
+        assert import_result.config.metrics == ["faithfulness", "context_precision"]
         assert import_result.config.project_dir == "/data/project"
         assert import_result.config.qa_data_path == "/data/qa.parquet"
         assert import_result.config.corpus_data_path == "/data/corpus.parquet"
@@ -319,7 +319,7 @@ class TestAC3Import:
 
         export_req = OptConfigExportRequest(
             nodes=[valid_node_selection],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
             corpus_data_path="/data/corpus.parquet",
@@ -347,7 +347,7 @@ class TestAC3Import:
         )
 
         assert len(pipeline_req.nodes) == 1
-        assert pipeline_req.metrics == ["retrieval_f1"]
+        assert pipeline_req.metrics == ["faithfulness"]
         assert pipeline_req.project_dir == "/data/project"
         assert pipeline_req.speed_threshold == 0.3
         assert pipeline_req.top_k == 5
@@ -391,7 +391,7 @@ class TestAC4ErrorHandling:
         from modules.m3.schemas import OptConfigImportRequest
 
         incomplete_data = {
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "name": "Incomplete",
             "project_dir": "/data/project",
             "qa_data_path": "/data/qa.parquet",
@@ -461,7 +461,7 @@ class TestAC4ErrorHandling:
                     "modules": [{"module_type": "query_decompose", "parameters": {}}],
                 }
             ],
-            "metrics": ["retrieval_f1", "totally_fake_metric"],
+            "metrics": ["faithfulness", "totally_fake_metric"],
             "project_dir": "/data/project",
             "qa_data_path": "/data/qa.parquet",
             "corpus_data_path": "/data/corpus.parquet",
@@ -663,7 +663,7 @@ class TestAPIExportConfig:
                     "/api/v1/m3/config/export",
                     json={
                         "nodes": [valid_node_selection],
-                        "metrics": ["retrieval_f1"],
+                        "metrics": ["faithfulness"],
                         "project_dir": "/data/project",
                         "qa_data_path": "/data/qa.parquet",
                         "corpus_data_path": "/data/corpus.parquet",
@@ -699,7 +699,7 @@ class TestAPIExportConfig:
                     "/api/v1/m3/config/export",
                     json={
                         "nodes": [valid_node_selection],
-                        "metrics": ["retrieval_f1"],
+                        "metrics": ["faithfulness"],
                         "project_dir": "/data/project",
                         "qa_data_path": "/data/qa.parquet",
                         "corpus_data_path": "/data/corpus.parquet",
@@ -739,7 +739,7 @@ class TestAPIImportConfig:
                     "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}],
                 }
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
             corpus_data_path="/data/corpus.parquet",
@@ -817,7 +817,7 @@ class TestAPIImportErrors:
         from app.main import app
         from core.exceptions import OptimizationError
 
-        incomplete_yaml = yaml.dump({"metrics": ["retrieval_f1"]})
+        incomplete_yaml = yaml.dump({"metrics": ["faithfulness"]})
 
         with patch("app.api.v1.m3.get_m3_service") as mock_get_svc:
             mock_svc = AsyncMock(spec=M3Service)
@@ -934,7 +934,7 @@ class TestAPISaveConfig:
         config_id = uuid4()
         config_body = {
             "nodes": [valid_node_selection],
-            "metrics": ["retrieval_f1"],
+            "metrics": ["faithfulness"],
             "project_dir": "/data/project",
             "qa_data_path": "/data/qa.parquet",
             "corpus_data_path": "/data/corpus.parquet",
@@ -1027,7 +1027,7 @@ class TestAPIGetConfig:
                     "modules": [{"module_type": "query_decompose", "parameters": {"llm": "openai"}}],
                 }
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/data/project",
             qa_data_path="/data/qa.parquet",
             corpus_data_path="/data/corpus.parquet",

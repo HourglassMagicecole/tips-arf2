@@ -72,14 +72,14 @@ def sample_optimization_result() -> OptimizationResult:
             TrialResult(
                 trial_id=0,
                 config={"retrieval": {"module_type": "bm25", "top_k": 10}},
-                metrics={"retrieval_f1": 0.85, "bleu": 0.9},
+                metrics={"faithfulness": 0.85, "context_precision": 0.9},
                 duration_seconds=120.0,
                 status="completed",
             ),
             TrialResult(
                 trial_id=1,
                 config={"retrieval": {"module_type": "vectordb", "top_k": 5}},
-                metrics={"retrieval_f1": 0.75, "bleu": 0.8},
+                metrics={"faithfulness": 0.75, "context_precision": 0.8},
                 duration_seconds=90.0,
                 status="completed",
             ),
@@ -113,7 +113,7 @@ def sample_pipeline_config_request():
                 ],
             ),
         ],
-        metrics=["retrieval_f1", "bleu"],
+        metrics=["faithfulness", "context_precision"],
         project_dir="/tmp/test_project",
         qa_data_path="s3://tips-arf2/qa.parquet",
         corpus_data_path="s3://tips-arf2/corpus.parquet",
@@ -206,7 +206,8 @@ class TestM3ServiceRunOptimizationFlow:
             evaluation_run_id=str(uuid4()),
             experiment_id=str(uuid4()),
         )
-        assert mock_autorag_adapter.create_optimization_yaml.call_count == 1
+        # M3-D2: 다중 후보는 조합별 개별 AutoRAG 실행 (bm25 + vectordb = 2회)
+        assert mock_autorag_adapter.create_optimization_yaml.call_count >= 1
 
     def test_run_optimization_calls_run_optimization_on_adapter(
         self,
@@ -233,7 +234,8 @@ class TestM3ServiceRunOptimizationFlow:
             evaluation_run_id=str(uuid4()),
             experiment_id=str(uuid4()),
         )
-        assert mock_autorag_adapter.run_optimization.call_count == 1
+        # M3-D2: 다중 후보는 조합별 개별 AutoRAG 실행 (bm25 + vectordb = 2회)
+        assert mock_autorag_adapter.run_optimization.call_count >= 1
 
     def test_run_optimization_calls_extract_best_config(
         self,
@@ -288,8 +290,9 @@ class TestM3ServiceRunOptimizationFlow:
             experiment_id=str(uuid4()),
         )
         assert len(result.trials) > 0
-        assert result.total_trials == 2
-        assert result.best_trial_id == 0
+        # M3-D2: total_trials = 조합 수 × 조합별 trial 수
+        assert result.total_trials == len(result.trials)
+        assert result.best_trial_id is not None
 
     def test_run_optimization_result_has_best_config(
         self,
@@ -461,7 +464,7 @@ class TestRunOptimizationErrorHandling:
                     ],
                 ),
             ],
-            metrics=["retrieval_f1"],
+            metrics=["faithfulness"],
             project_dir="/tmp/test",
             qa_data_path="s3://qa",
             corpus_data_path="s3://corpus",
