@@ -2,7 +2,7 @@
 
 tips-arf2 프로젝트의 비동기 작업 처리를 위한 Celery 인스턴스를 정의한다.
 4개 큐(default, generation, evaluation, optimization)로 작업을 분리하고,
-장기 실행 작업에 대한 rate_limit/time_limit 어노테이션을 설정한다.
+장기 실행 작업에 대한 time_limit 어노테이션을 설정한다.
 
 데이터 전달 규칙 (fatal_implications #4):
     - Celery 작업 인자로 대용량 데이터를 직접 전달하지 않는다.
@@ -27,6 +27,19 @@ _redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
 # urllib.parse로 path(DB 번호)만 교체하여 쿼리 파라미터를 보존한다.
 _parsed = urlparse(_redis_url)
 _result_backend_url = urlunparse(_parsed._replace(path="/1"))
+
+
+def _build_m3_optimize_annotations() -> dict[str, str | int]:
+    """m3.optimize task annotation을 환경변수 기반으로 구성한다."""
+    annotations: dict[str, str | int] = {
+        "time_limit": 86400,
+        "soft_time_limit": 72000,
+    }
+    rate_limit = os.getenv("M3_OPTIMIZATION_RATE_LIMIT", "").strip()
+    if rate_limit:
+        annotations["rate_limit"] = rate_limit
+    return annotations
+
 
 celery_app = Celery(
     "tips_arf2",
@@ -55,11 +68,7 @@ celery_app.conf.update(
     },
     # 장기 실행 작업 제한 어노테이션
     task_annotations={
-        "m3.optimize": {
-            "rate_limit": "1/h",
-            "time_limit": 86400,
-            "soft_time_limit": 72000,
-        },
+        "m3.optimize": _build_m3_optimize_annotations(),
         "m2.redteam": {
             "time_limit": 7200,
             "soft_time_limit": 6000,

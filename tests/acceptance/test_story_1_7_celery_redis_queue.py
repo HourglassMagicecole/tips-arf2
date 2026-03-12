@@ -248,9 +248,9 @@ class TestAC3QueueRoutingRules:
 class TestAC4TaskAnnotations:
     """AC-4: Task annotations for m3.optimize and m2.redteam.
 
-    Given: Long-running tasks need rate/time limits
+    Given: Long-running tasks need time limits and optional rate limits
     When: task_annotations is configured
-    Then: m3.optimize has rate_limit, time_limit, soft_time_limit;
+    Then: m3.optimize has time_limit, soft_time_limit and optional rate_limit;
           m2.redteam has time_limit, soft_time_limit
     """
 
@@ -270,12 +270,12 @@ class TestAC4TaskAnnotations:
         annotations = celery_app.conf.task_annotations
         assert "m3.optimize" in annotations, "task_annotations must contain 'm3.optimize'"
 
-    def test_ac4_m3_optimize_rate_limit(self) -> None:
-        """AC-4: m3.optimize rate_limit is '1/h' (max 1 per hour)."""
+    def test_ac4_m3_optimize_rate_limit_optional(self) -> None:
+        """AC-4: m3.optimize rate_limit은 선택 설정이다."""
         from core.tasks.celery_app import celery_app
 
         m3_opt = celery_app.conf.task_annotations["m3.optimize"]
-        assert m3_opt["rate_limit"] == "1/h", f"m3.optimize rate_limit must be '1/h', got: {m3_opt.get('rate_limit')}"
+        assert "rate_limit" not in m3_opt or isinstance(m3_opt.get("rate_limit"), str)
 
     def test_ac4_m3_optimize_time_limit(self) -> None:
         """AC-4: m3.optimize time_limit is 86400 (24h hard limit)."""

@@ -188,6 +188,8 @@ class TestAC1RunEvaluation:
             patch.object(adapter, "_ensure_imports"),
             patch.object(adapter, "testcases_to_dataset", return_value=MagicMock()),
             patch("core.adapters.ragas_adapter.evaluate", mock_evaluate, create=True),
+            patch("langchain_openai.ChatOpenAI", return_value=MagicMock()),
+            patch("ragas.llms.base.LangchainLLMWrapper", return_value=MagicMock()),
         ):
             result = adapter.run_evaluation(sample_test_cases)
         mock_evaluate.assert_called_once()

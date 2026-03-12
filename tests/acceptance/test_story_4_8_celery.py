@@ -334,6 +334,44 @@ class TestAC1CeleryTrialProgressMeta:
                 assert meta["optimization_run_id"] == "opt-run-123"
                 break
 
+    def test_service_receives_run_scoped_project_dir(self, sample_optimization_result, sample_config_json):
+        """[P0] Given optimization_run_id가 생성된 후
+        Then service.run_optimization에는 run ID가 붙은 project_dir가 전달된다.
+        """
+        from core.tasks.m3_tasks import _async_execute_optimization
+
+        mock_task = MagicMock()
+        mock_task.update_state = MagicMock()
+
+        with (
+            patch("core.tasks.m3_tasks.init_m3_worker_deps") as mock_deps,
+            patch("core.tasks.m3_tasks.create_optimization_run", new_callable=AsyncMock) as mock_create,
+            patch("core.tasks.m3_tasks.update_optimization_run", new_callable=AsyncMock),
+        ):
+            mock_service = MagicMock()
+            mock_service.run_optimization.return_value = sample_optimization_result
+            mock_storage = MagicMock(spec=StorageAdapter)
+            mock_storage.default_bucket = "tips-arf2"
+            mock_deps.return_value = {
+                "session_factory": AsyncMock(),
+                "service": mock_service,
+                "storage_adapter": mock_storage,
+                "cost_tracker": MagicMock(),
+            }
+            mock_create.return_value = "opt-run-123"
+
+            asyncio.run(
+                _async_execute_optimization(
+                    mock_task,
+                    sample_config_json,
+                    "eval-run-1",
+                    "exp-1",
+                )
+            )
+
+        config_request = mock_service.run_optimization.call_args.kwargs["config_request"]
+        assert config_request.project_dir == "/data/project/opt-run-123"
+
 
 # ==============================================================================
 # AC-1: 기존 5단계 progress 호환성 검증

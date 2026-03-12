@@ -9,6 +9,16 @@ Mock: AutoRAGAdapter, StorageAdapter, DB 세션 (외부 서비스 -- autospec=Tr
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+
+import pytest
+
+from core.schemas.evaluation_result import MetricScores
+from core.schemas.optimization_result import OptimizationResult, TrialEvaluationBatch, TrialResult
+from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput
+from modules.m3.analyzer import M3Analyzer
+from modules.m3.service import M3Service
 
 # ==============================================================================
 # Task 3: DB CRUD 독립 함수 검증
@@ -152,3 +162,184 @@ class TestAsyncExecuteOptimization:
         from core.tasks.m3_tasks import _async_execute_optimization
 
         assert asyncio.iscoroutinefunction(_async_execute_optimization)
+
+
+class TestRunScopedConfig:
+    """최적화 실행별 project_dir 분리 검증."""
+
+    def test_build_run_scoped_config_json_appends_optimization_run_id(self) -> None:
+        from core.tasks.m3_tasks import _build_run_scoped_config_json
+
+        config_json = {
+            "project_dir": "autorag/test-suite",
+            "qa_data_path": "qa.json",
+            "corpus_data_path": "corpus.txt",
+        }
+
+        result = _build_run_scoped_config_json(config_json, "opt-run-123")
+
+        assert result["project_dir"] == "autorag/test-suite/opt-run-123"
+        assert result["qa_data_path"] == "qa.json"
+        assert result["corpus_data_path"] == "corpus.txt"
+        assert config_json["project_dir"] == "autorag/test-suite"
+
+
+class TestReevaluateTrialsWithM2:
+    """M2 재평가 helper 검증."""
+
+    @pytest.mark.asyncio
+    async def test_updates_trial_metrics_and_best_trial_using_objective_metrics(self) -> None:
+        from core.tasks.m3_tasks import _reevaluate_trials_with_m2
+
+        test_case = TestCase(
+            input=TestCaseInput(query="질문", context=["원본 문맥"]),
+            expected_output=TestCaseExpectedOutput(response="정답", retrieval_gt=["doc-1"]),
+        )
+        batch = TrialEvaluationBatch(
+            test_cases=[test_case],
+            actual_outputs=["실제 응답"],
+            retrieved_contexts=[["재검색 문맥"]],
+        )
+        initial_result = OptimizationResult(
+            evaluation_id=uuid4(),
+            best_config={"retrieval": {"module_type": "bm25"}},
+            improvement_rate=0.0,
+            trials=[
+                TrialResult(
+                    trial_id=0,
+                    config={"retrieval": {"module_type": "bm25"}},
+                    metrics={"retrieval_f1": 0.9},
+                    duration_seconds=1.0,
+                    status="completed",
+                    project_dir="/tmp/trial_0",
+                    local_trial_id=0,
+                ),
+                TrialResult(
+                    trial_id=1,
+                    config={"retrieval": {"module_type": "vectordb"}},
+                    metrics={"retrieval_f1": 0.8},
+                    duration_seconds=1.0,
+                    status="completed",
+                    project_dir="/tmp/trial_1",
+                    local_trial_id=0,
+                ),
+            ],
+            candidate_comparisons=[],
+            weak_points=[],
+            total_trials=2,
+            best_trial_id=0,
+        )
+
+        mock_session = AsyncMock()
+        mock_session_manager = MagicMock()
+        mock_session_manager.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session_manager.__aexit__ = AsyncMock(return_value=None)
+        session_factory = MagicMock(return_value=mock_session_manager)
+
+        deps = {
+            "session_factory": session_factory,
+            "storage_adapter": MagicMock(),
+            "ragas_adapter": MagicMock(),
+            "cost_tracker": MagicMock(),
+            "autorag_adapter": MagicMock(),
+            "service": M3Service(
+                autorag_adapter=MagicMock(),
+                storage_adapter=MagicMock(),
+                analyzer=M3Analyzer(threshold=0.7),
+            ),
+        }
+        deps["autorag_adapter"].extract_trial_evaluation_batch.return_value = batch
+
+        evaluation_results = [
+            MagicMock(metric_scores=MetricScores(answer_relevancy=0.6)),
+            MagicMock(metric_scores=MetricScores(answer_relevancy=0.9)),
+        ]
+        mock_evaluator = MagicMock()
+        mock_evaluator.run_evaluation_with_outputs = AsyncMock(side_effect=evaluation_results)
+        deps["m2_evaluator_factory"] = MagicMock(return_value=mock_evaluator)
+
+        result = await _reevaluate_trials_with_m2(
+            deps=deps,
+            result=initial_result,
+            objective_metrics=["answer_relevancy"],
+        )
+
+        assert result.best_trial_id == 1
+        assert result.best_config == {"retrieval": {"module_type": "vectordb"}}
+        assert result.trials[0].metrics == {"answer_relevancy": 0.6}
+        assert result.trials[1].metrics == {"answer_relevancy": 0.9}
+        assert result.candidate_comparisons == []
+        assert result.weak_points == []
+        assert result.suggested_testcases == []
+
+    @pytest.mark.asyncio
+    async def test_rebuilds_feedback_from_best_trial_metrics(self) -> None:
+        from core.tasks.m3_tasks import _reevaluate_trials_with_m2
+
+        test_case = TestCase(
+            input=TestCaseInput(query="질문", context=["원본 문맥"]),
+            expected_output=TestCaseExpectedOutput(response="정답", retrieval_gt=["doc-1"]),
+        )
+        batch = TrialEvaluationBatch(
+            test_cases=[test_case],
+            actual_outputs=["실제 응답"],
+            retrieved_contexts=[["재검색 문맥"]],
+        )
+        initial_result = OptimizationResult(
+            evaluation_id=uuid4(),
+            best_config={"generator": {"module_type": "openaillm"}},
+            improvement_rate=0.0,
+            trials=[
+                TrialResult(
+                    trial_id=0,
+                    config={"generator": {"module_type": "openaillm"}},
+                    metrics={"answer_relevancy": 0.4},
+                    duration_seconds=1.0,
+                    status="completed",
+                    project_dir="/tmp/trial_0",
+                    local_trial_id=0,
+                ),
+            ],
+            candidate_comparisons=[],
+            weak_points=[],
+            suggested_testcases=[],
+            total_trials=1,
+            best_trial_id=0,
+        )
+
+        mock_session = AsyncMock()
+        mock_session_manager = MagicMock()
+        mock_session_manager.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session_manager.__aexit__ = AsyncMock(return_value=None)
+        session_factory = MagicMock(return_value=mock_session_manager)
+
+        deps = {
+            "session_factory": session_factory,
+            "storage_adapter": MagicMock(),
+            "ragas_adapter": MagicMock(),
+            "cost_tracker": MagicMock(),
+            "autorag_adapter": MagicMock(),
+            "service": M3Service(
+                autorag_adapter=MagicMock(),
+                storage_adapter=MagicMock(),
+                analyzer=M3Analyzer(threshold=0.7),
+            ),
+        }
+        deps["autorag_adapter"].extract_trial_evaluation_batch.return_value = batch
+
+        evaluation_result = MagicMock(metric_scores=MetricScores(answer_relevancy=0.4))
+        mock_evaluator = MagicMock()
+        mock_evaluator.run_evaluation_with_outputs = AsyncMock(return_value=evaluation_result)
+        deps["m2_evaluator_factory"] = MagicMock(return_value=mock_evaluator)
+
+        result = await _reevaluate_trials_with_m2(
+            deps=deps,
+            result=initial_result,
+            objective_metrics=["answer_relevancy"],
+        )
+
+        assert len(result.weak_points) == 1
+        assert result.weak_points[0].metric_name == "answer_relevancy"
+        assert result.weak_points[0].area == "generation"
+        assert len(result.suggested_testcases) == 1
+        assert result.suggested_testcases[0].focus_area == "generation"

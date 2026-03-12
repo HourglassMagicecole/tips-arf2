@@ -576,6 +576,7 @@ class TestRedTeamPromptfooIntegration:
     ):
         """RED팀 테스트 전체 흐름: 설정 생성 → 실행 → 결과 변환 → 카테고리 요약."""
         mock_promptfoo_adapter.create_redteam_config.return_value = "/tmp/config.yaml"
+        mock_promptfoo_adapter.generate_redteam_tests.return_value = "/tmp/generated_tests.yaml"
         findings = [
             SecurityFinding(
                 category="pii",
@@ -602,7 +603,7 @@ class TestRedTeamPromptfooIntegration:
                 passed=False,
             ),
         ]
-        mock_promptfoo_adapter.run_redteam.return_value = findings
+        mock_promptfoo_adapter.evaluate_redteam_tests.return_value = findings
 
         runner = M2RedTeamRunner(
             session=mock_session,

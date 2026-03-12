@@ -90,6 +90,7 @@ class TestMeasureTime:
             async with measure_time("test_op") as _timer:
                 pass
             call_kwargs = mock_logger.info.call_args[1]
+            assert "category" in call_kwargs
 
     @pytest.mark.asyncio
     async def test_default_category_is_system(self) -> None:
@@ -98,14 +99,16 @@ class TestMeasureTime:
             async with measure_time("test_op") as _timer:
                 pass
             call_kwargs = mock_logger.info.call_args[1]
+            assert call_kwargs["category"] == "system"
 
     @pytest.mark.asyncio
     async def test_category_llm_recorded_correctly(self) -> None:
         """category 'llm' 지정 시 올바르게 기록되는지 검증."""
         with patch("core.middleware.performance.logger") as mock_logger:
-            async with measure_time("llm_call") as _timer:
+            async with measure_time("llm_call", category="llm") as _timer:
                 pass
             call_kwargs = mock_logger.info.call_args[1]
+            assert call_kwargs["category"] == "llm"
 
 
 class TestMeasurePerformanceDecorator:
@@ -156,7 +159,7 @@ class TestMeasurePerformanceDecorator:
 
             await async_func()
             mock_logger.info.assert_called_once()
-            call_kwargs = mock_logger.info.call_args[1]
+            assert mock_logger.info.call_args[1]["operation"] == "async_op"
 
     def test_sync_exception_still_logs(self) -> None:
         """동기 함수에서 예외 발생 시에도 시간 측정이 기록되는지 검증."""

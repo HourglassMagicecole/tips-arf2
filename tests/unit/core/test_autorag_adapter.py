@@ -18,6 +18,7 @@ import pytest
 from core.adapters.autorag_adapter import AutoRAGAdapter, QACreationConfig, _to_python_list
 from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import DataGenerationError
+from core.schemas.optimization_result import TrialEvaluationBatch
 from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
@@ -470,6 +471,39 @@ class TestParquetToTestcases:
 
 
 # ==============================================================================
+# Trial 결과 추출 테스트
+# ==============================================================================
+
+
+class TestExtractTrialEvaluationBatch:
+    """extract_trial_evaluation_batch() 검증."""
+
+    def test_extracts_generated_outputs_and_contexts(self, autorag_adapter, tmp_path) -> None:
+        """generator best parquet에서 M2 재평가 입력을 추출한다."""
+        generator_dir = tmp_path / "trial_0" / "0" / "post_retrieve_node_line" / "generator"
+        generator_dir.mkdir(parents=True)
+        df = pd.DataFrame(
+            {
+                "qid": [str(uuid4())],
+                "query": ["질문"],
+                "retrieval_gt": [[["doc-1"]]],
+                "generation_gt": [["정답"]],
+                "retrieved_contents": [["문맥 1", "문맥 2"]],
+                "generated_texts": ["실제 응답"],
+            }
+        )
+        df.to_parquet(generator_dir / "best_0.parquet", index=False, engine="pyarrow")
+
+        result = autorag_adapter.extract_trial_evaluation_batch(str(tmp_path / "trial_0"), 0)
+
+        assert isinstance(result, TrialEvaluationBatch)
+        assert len(result.test_cases) == 1
+        assert result.test_cases[0].input.context == ["문맥 1", "문맥 2"]
+        assert result.actual_outputs == ["실제 응답"]
+        assert result.retrieved_contexts == [["문맥 1", "문맥 2"]]
+
+
+# ==============================================================================
 # Task 4.3: create_qa_data 테스트
 # ==============================================================================
 
@@ -694,6 +728,26 @@ class TestNodeConfigToDicts:
         assert len(result) == 2
         node_types = {r["node_type"] for r in result}
         assert node_types == {"lexical_retrieval", "semantic_retrieval"}
+
+    def test_hybrid_retrieval_is_ordered_after_lexical_and_semantic(self) -> None:
+        """hybrid는 lexical/semantic 뒤에 배치되어 prerequisite 결과를 받는다."""
+        from core.adapters.autorag_adapter import ModuleConfig, NodeConfig, StrategyConfig
+
+        node = NodeConfig(
+            node_type="retrieval",
+            strategy=StrategyConfig(metrics=["retrieval_f1"]),
+            modules=[
+                ModuleConfig(module_type="hybrid_rrf", parameters={"weight": 60}),
+                ModuleConfig(module_type="vectordb", parameters={"top_k": 10}),
+                ModuleConfig(module_type="bm25", parameters={"top_k": 10}),
+            ],
+        )
+        result = AutoRAGAdapter._node_config_to_dicts(node)
+        assert [entry["node_type"] for entry in result] == [
+            "lexical_retrieval",
+            "semantic_retrieval",
+            "hybrid_retrieval",
+        ]
 
     def test_strategy_and_top_k_preserved(self) -> None:
         """전략 설정과 top_k가 분리된 노드에도 보존된다."""

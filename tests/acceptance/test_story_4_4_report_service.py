@@ -35,24 +35,29 @@ def sample_best_config() -> dict:
     return {
         "node_lines": [
             {
-                "node_type": "query_expansion",
-                "strategy": {"metrics": ["retrieval_f1"]},
-                "modules": [
+                "node_line_name": "retrieve_node_line",
+                "nodes": [
                     {
-                        "module_type": "query_decompose",
-                        "llm": "openai",
-                        "temperature": 0.2,
-                    }
-                ],
-            },
-            {
-                "node_type": "retrieval",
-                "strategy": {"metrics": ["retrieval_f1"]},
-                "modules": [
+                        "node_type": "query_expansion",
+                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "modules": [
+                            {
+                                "module_type": "query_decompose",
+                                "llm": "openai",
+                                "temperature": 0.2,
+                            }
+                        ],
+                    },
                     {
-                        "module_type": "bm25",
-                        "top_k": 10,
-                    }
+                        "node_type": "retrieval",
+                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "modules": [
+                            {
+                                "module_type": "bm25",
+                                "top_k": 10,
+                            }
+                        ],
+                    },
                 ],
             },
         ]
@@ -69,10 +74,43 @@ def completed_report_kwargs(sample_best_config: dict) -> dict:
         "best_trial_id": 3,
         "improvement_rate": 12.5,
         "best_config": sample_best_config,
+        "candidate_comparisons": [
+            {
+                "node_type": "retrieval",
+                "module_type": "bm25",
+                "parameters": {"top_k": 10},
+                "metric_scores": {"retrieval_f1": 0.82},
+                "primary_metric_name": "retrieval_f1",
+                "improvement_vs_worst_pct": 11.1,
+                "is_selected": True,
+            }
+        ],
         "weak_points": [{"area": "retrieval", "metric_name": "context_recall"}],
         "artifact_path": "s3://results/opt.json",
         "started_at": "2026-03-01T10:00:00",
         "completed_at": "2026-03-01T11:00:00",
+    }
+
+
+@pytest.fixture
+def composite_retrieval_config() -> dict:
+    """retrieval에 여러 모듈이 함께 선택된 best_config."""
+    return {
+        "node_lines": [
+            {
+                "node_line_name": "retrieve_node_line",
+                "nodes": [
+                    {
+                        "node_type": "retrieval",
+                        "modules": [
+                            {"module_type": "bm25", "top_k": 10},
+                            {"module_type": "vectordb", "top_k": 10, "embedding_model": "openai"},
+                            {"module_type": "hybrid_rrf", "top_k": 10, "rrf_k": 60},
+                        ],
+                    }
+                ],
+            }
+        ]
     }
 
 
@@ -180,6 +218,15 @@ class TestGenerateReportNormalFlow:
         assert len(result.weak_points) == 1
         assert result.weak_points[0]["area"] == "retrieval"
 
+    def test_candidate_comparisons_in_report(self, completed_report_kwargs: dict) -> None:
+        """후보 비교 결과가 리포트에 포함된다."""
+        from modules.m3.report_service import M3ReportService
+
+        service = M3ReportService()
+        result = service.generate_report(**completed_report_kwargs)
+        assert len(result.candidate_comparisons) == 1
+        assert result.candidate_comparisons[0].module_type == "bm25"
+
     def test_artifact_path_in_report(self, completed_report_kwargs: dict) -> None:
         """리포트에 artifact_path가 포함된다."""
         from modules.m3.report_service import M3ReportService
@@ -260,6 +307,26 @@ class TestNodeConfigsParsing:
         module_types = [nc.module_type for nc in result.node_configs]
         assert "query_decompose" in module_types
         assert "bm25" in module_types
+
+    def test_composite_retrieval_is_rendered_as_combined_module_type(self, composite_retrieval_config: dict) -> None:
+        """복합 retrieval은 bm25 + vectordb + hybrid_rrf 형태로 묶여야 한다."""
+        from modules.m3.report_service import M3ReportService
+
+        service = M3ReportService()
+        result = service.generate_report(
+            optimization_run_id="run-composite",
+            status="completed",
+            total_trials=9,
+            best_trial_id=8,
+            improvement_rate=12.5,
+            best_config=composite_retrieval_config,
+            weak_points=None,
+            artifact_path=None,
+            started_at=None,
+            completed_at=None,
+        )
+        assert result.node_configs[0].module_type == "bm25 + vectordb + hybrid_rrf"
+        assert result.node_configs[0].parameters["hybrid_rrf.rrf_k"] == 60
 
     def test_node_config_parameters_extracted(self, completed_report_kwargs: dict) -> None:
         """NodeConfigDetail의 parameters가 module_type 외 키에서 추출된다."""

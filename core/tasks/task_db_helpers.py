@@ -93,6 +93,30 @@ async def update_optimization_run(
         await session.commit()
 
 
+async def get_evaluation_run_aggregate_metrics(
+    session_factory,
+    evaluation_run_id: str,
+) -> dict | None:
+    """EvaluationRunRecord의 aggregate_metrics를 조회한다."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.evaluation_run import EvaluationRunRecord
+
+    async with session_factory() as session:
+        stmt = select(EvaluationRunRecord).where(EvaluationRunRecord.id == UUID(evaluation_run_id))
+        result = await session.execute(stmt)
+        record = result.scalar_one_or_none()
+        if record is None:
+            logger.warning(
+                "evaluation_run_not_found_for_optimization",
+                evaluation_run_id=evaluation_run_id,
+            )
+            return None
+        return dict(record.aggregate_metrics or {})
+
+
 # ==============================================================================
 # PipelineRunRecord CRUD (from pipeline_tasks.py)
 # ==============================================================================

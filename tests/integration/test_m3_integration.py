@@ -429,14 +429,10 @@ class TestServiceOptimizationIntegration:
         assert isinstance(result, OptimizationResult)
         assert result.total_trials == 2
         assert result.best_trial_id == 1
-        assert result.improvement_rate == 7.5
+        assert result.improvement_rate == pytest.approx(9.333333333333327)
 
-    def test_run_optimization_no_best_trial_skips_extract(self, m3_service, mock_autorag):
-        """When result has empty trials and best_trial_id is sentinel, extract is skipped."""
-        # OptimizationResult.best_trial_id is int (non-optional).
-        # M3Service skips extract_best_config when `result.trials` is falsy
-        # or `result.best_trial_id is None`. Since best_trial_id must be int,
-        # we test the `not result.trials` branch by providing empty trials.
+    def test_run_optimization_empty_trials_raises_error(self, m3_service, mock_autorag):
+        """실행 가능한 Trial이 없으면 OptimizationError로 처리한다."""
         result_no_trials = OptimizationResult(
             evaluation_id=uuid4(),
             best_config={},
@@ -448,15 +444,14 @@ class TestServiceOptimizationIntegration:
         mock_autorag.run_optimization.return_value = result_no_trials
 
         request = _make_pipeline_config_request()
-        result = m3_service.run_optimization(
-            config_request=request,
-            evaluation_run_id=str(uuid4()),
-            experiment_id=str(uuid4()),
-        )
+        with pytest.raises(OptimizationError, match="실행된 Trial 결과가 없습니다"):
+            m3_service.run_optimization(
+                config_request=request,
+                evaluation_run_id=str(uuid4()),
+                experiment_id=str(uuid4()),
+            )
 
-        # trials is empty (falsy), so extract_best_config should not be called
         mock_autorag.extract_best_config.assert_not_called()
-        assert result.total_trials == 0
 
     def test_run_optimization_adapter_error_propagates(self, m3_service, mock_autorag):
         """AutoRAGAdapter error propagates as OptimizationError."""

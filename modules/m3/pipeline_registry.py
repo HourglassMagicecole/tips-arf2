@@ -23,6 +23,9 @@ class ModuleInfo(BaseModel):
     module_type: str
     description: str
     default_parameters: dict[str, Any] = Field(default_factory=dict)
+    required_env_vars: list[str] = Field(default_factory=list)
+    missing_env_vars: list[str] = Field(default_factory=list)
+    is_available: bool = True
 
 
 class PipelineNodeRegistry:
@@ -79,15 +82,20 @@ class PipelineNodeRegistry:
                 default_parameters={"top_k": 10, "weight": 0.5},
             ),
         ],
-        # 3. Passage Augmenter (패시지 증강) — 1종
+        # 3. Passage Augmenter (패시지 증강) — 2종
         "passage_augmenter": [
             ModuleInfo(
                 module_type="prev_next_augmenter",
                 description="인접 패시지를 함께 반환",
                 default_parameters={"num_prev": 1, "num_next": 1, "top_k": 10},
             ),
+            ModuleInfo(
+                module_type="pass_passage_augmenter",
+                description="패시지 증강 없이 그대로 통과",
+                default_parameters={},
+            ),
         ],
-        # 4. Passage Reranker (패시지 재정렬) — 16종
+        # 4. Passage Reranker (패시지 재정렬) — 17종
         "passage_reranker": [
             ModuleInfo(
                 module_type="upr",
@@ -105,8 +113,13 @@ class PipelineNodeRegistry:
                 default_parameters={},
             ),
             ModuleInfo(
-                module_type="ko_reranker",
+                module_type="koreranker",
                 description="한국어 특화 Reranker",
+                default_parameters={},
+            ),
+            ModuleInfo(
+                module_type="pass_reranker",
+                description="재정렬 없이 그대로 통과",
                 default_parameters={},
             ),
             ModuleInfo(
@@ -165,13 +178,18 @@ class PipelineNodeRegistry:
                 default_parameters={},
             ),
             ModuleInfo(
-                module_type="mixedbread_reranker",
+                module_type="mixedbreadai_reranker",
                 description="Mixedbread AI Reranker",
                 default_parameters={},
             ),
         ],
-        # 5. Passage Filter (패시지 필터링) — 4종
+        # 5. Passage Filter (패시지 필터링) — 6종
         "passage_filter": [
+            ModuleInfo(
+                module_type="pass_passage_filter",
+                description="패시지 필터링 없이 그대로 통과",
+                default_parameters={},
+            ),
             ModuleInfo(
                 module_type="similarity_threshold_cutoff",
                 description="유사도 임계값 미만 패시지 제거",
@@ -192,13 +210,23 @@ class PipelineNodeRegistry:
                 description="점수 임계값 기반 필터링",
                 default_parameters={"threshold": 0.5},
             ),
+            ModuleInfo(
+                module_type="percentile_cutoff",
+                description="점수 백분위 기준 필터링",
+                default_parameters={"percentile": 0.5},
+            ),
         ],
-        # 6. Passage Compressor (패시지 압축) — 3종
+        # 6. Passage Compressor (패시지 압축) — 4종
         "passage_compressor": [
             ModuleInfo(
                 module_type="tree_summarize",
                 description="LlamaIndex 기반 재귀 요약",
                 default_parameters={"llm": "openai", "chat_model": "gpt-4"},
+            ),
+            ModuleInfo(
+                module_type="pass_compressor",
+                description="패시지 압축 없이 그대로 통과",
+                default_parameters={},
             ),
             ModuleInfo(
                 module_type="refine",
@@ -272,6 +300,21 @@ class PipelineNodeRegistry:
         ],
     }
 
+    _MODULE_ALIASES: dict[str, dict[str, str]] = {
+        "passage_reranker": {
+            "ko_reranker": "koreranker",
+            "mixedbread_reranker": "mixedbreadai_reranker",
+        },
+    }
+    _HYBRID_RETRIEVAL_MODULES = {"hybrid_rrf", "hybrid_cc"}
+    _HYBRID_RETRIEVAL_PREREQUISITES = {"bm25", "vectordb"}
+    _MODULE_ENV_REQUIREMENTS: dict[tuple[str, str], tuple[tuple[str, ...], ...]] = {
+        ("passage_reranker", "cohere_reranker"): (("COHERE_API_KEY", "CO_API_KEY"),),
+        ("passage_reranker", "jina_reranker"): (("JINAAI_API_KEY",),),
+        ("passage_reranker", "voyageai_reranker"): (("VOYAGE_API_KEY",),),
+        ("passage_reranker", "mixedbreadai_reranker"): (("MXBAI_API_KEY",),),
+    }
+
     @classmethod
     def get_all_node_types(cls) -> list[str]:
         """등록된 모든 노드 타입을 반환한다."""
@@ -294,6 +337,31 @@ class PipelineNodeRegistry:
         return [m.module_type for m in cls._REGISTRY[node_type]]
 
     @classmethod
+    def expand_node_modules(cls, node_type: str, module_types: list[str]) -> list[str]:
+        """모듈 선택을 실행 가능한 조합으로 확장/정렬한다.
+
+        retrieval에서 hybrid 모듈은 bm25 + vectordb를 선행 결과로 사용하므로
+        사용자가 hybrid만 선택해도 내부적으로 prerequisite 모듈을 함께 포함한다.
+        """
+        cls.validate_node_type(node_type)
+
+        normalized_modules = {
+            cls.normalize_module_type(node_type, module_type) for module_type in module_types if module_type
+        }
+        if node_type == "retrieval" and normalized_modules & cls._HYBRID_RETRIEVAL_MODULES:
+            normalized_modules.update(cls._HYBRID_RETRIEVAL_PREREQUISITES)
+
+        return [
+            module_type for module_type in cls.get_available_modules(node_type) if module_type in normalized_modules
+        ]
+
+    @classmethod
+    def normalize_module_type(cls, node_type: str, module_type: str) -> str:
+        """호환용 별칭을 실제 AutoRAG 모듈 이름으로 정규화한다."""
+        cls.validate_node_type(node_type)
+        return cls._MODULE_ALIASES.get(node_type, {}).get(module_type, module_type)
+
+    @classmethod
     def get_module_info(cls, node_type: str, module_type: str) -> ModuleInfo:
         """지정한 노드/모듈의 상세 정보를 반환한다.
 
@@ -308,6 +376,7 @@ class PipelineNodeRegistry:
             OptimizationError: 유효하지 않은 노드 타입 또는 모듈 타입
         """
         cls.validate_node_type(node_type)
+        module_type = cls.normalize_module_type(node_type, module_type)
         for module_info in cls._REGISTRY[node_type]:
             if module_info.module_type == module_type:
                 return module_info
@@ -349,17 +418,48 @@ class PipelineNodeRegistry:
             OptimizationError: 유효하지 않은 노드 타입 또는 모듈 타입
         """
         cls.validate_node_type(node_type)
+        normalized_module_type = cls.normalize_module_type(node_type, module_type)
         valid_modules = [m.module_type for m in cls._REGISTRY[node_type]]
-        if module_type not in valid_modules:
+        if normalized_module_type not in valid_modules:
             raise OptimizationError(
                 message=f"유효하지 않은 모듈 타입: {module_type} (노드: {node_type})",
                 error_code="INVALID_MODULE_TYPE",
                 details={
                     "node_type": node_type,
                     "module_type": module_type,
+                    "normalized_module_type": normalized_module_type,
                     "valid_modules": valid_modules,
                 },
             )
+
+    @classmethod
+    def validate_pipeline_compatibility(cls, node_modules: dict[str, list[str]]) -> None:
+        """노드 간 조합 제약을 검증한다."""
+        retrieval_modules = {
+            cls.normalize_module_type("retrieval", module_type) for module_type in node_modules.get("retrieval", [])
+        }
+        if not retrieval_modules:
+            return
+
+        hybrid_modules = retrieval_modules & cls._HYBRID_RETRIEVAL_MODULES
+        if hybrid_modules and not cls._HYBRID_RETRIEVAL_PREREQUISITES.issubset(retrieval_modules):
+            raise OptimizationError(
+                message=("hybrid retrieval 모듈은 bm25와 vectordb 결과를 함께 필요로 합니다"),
+                error_code="INCOMPATIBLE_PIPELINE_SELECTION",
+                details={
+                    "node_type": "retrieval",
+                    "retrieval_modules": sorted(retrieval_modules),
+                    "required_retrieval_modules": sorted(cls._HYBRID_RETRIEVAL_PREREQUISITES),
+                    "hybrid_modules": sorted(hybrid_modules),
+                },
+            )
+
+    @classmethod
+    def get_module_env_requirements(cls, node_type: str, module_type: str) -> tuple[tuple[str, ...], ...]:
+        """모듈 실행에 필요한 환경변수 대안을 반환한다."""
+        cls.validate_node_type(node_type)
+        normalized_module_type = cls.normalize_module_type(node_type, module_type)
+        return cls._MODULE_ENV_REQUIREMENTS.get((node_type, normalized_module_type), ())
 
 
 class MetricRegistry:
@@ -390,6 +490,12 @@ class MetricRegistry:
             "bert_score",
         ],
     }
+    _BASELINE_COMPARABLE_METRICS = (
+        "retrieval_precision",
+        "retrieval_recall",
+        "retrieval_f1",
+        "retrieval_ndcg",
+    )
 
     @classmethod
     def get_all_categories(cls) -> list[str]:
@@ -427,6 +533,15 @@ class MetricRegistry:
         for metrics in cls._METRICS.values():
             all_metrics.extend(metrics)
         return all_metrics
+
+    @classmethod
+    def get_baseline_comparable_metrics(cls, metrics: list[str] | None = None) -> list[str]:
+        """M2 baseline과 직접 비교 가능한 M3 지표 목록을 반환한다."""
+        comparable = list(cls._BASELINE_COMPARABLE_METRICS)
+        if metrics is None:
+            return comparable
+        requested = set(metrics)
+        return [metric for metric in comparable if metric in requested]
 
     @classmethod
     def validate_metrics(cls, metrics: list[str]) -> None:

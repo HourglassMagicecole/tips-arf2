@@ -14,6 +14,7 @@ No Redis connection required — pure configuration verification.
 No Mocks used — tests verify real Celery instance attributes.
 """
 
+import importlib
 from pathlib import Path
 
 import pytest
@@ -178,10 +179,23 @@ class TestCeleryAnnotationsConfig:
 
         assert isinstance(celery_app.conf.task_annotations, dict)
 
-    def test_m3_optimize_rate_limit(self) -> None:
+    def test_m3_optimize_rate_limit_disabled_by_default(self) -> None:
         from core.tasks.celery_app import celery_app
 
-        assert celery_app.conf.task_annotations["m3.optimize"]["rate_limit"] == "1/h"
+        assert "rate_limit" not in celery_app.conf.task_annotations["m3.optimize"]
+
+    def test_m3_optimize_rate_limit_can_be_enabled_via_env(self, monkeypatch) -> None:
+        celery_module = importlib.import_module("core.tasks.celery_app")
+        tasks_module = importlib.import_module("core.tasks")
+
+        monkeypatch.setenv("M3_OPTIMIZATION_RATE_LIMIT", "1/h")
+        importlib.reload(celery_module)
+        importlib.reload(tasks_module)
+        assert celery_module.celery_app.conf.task_annotations["m3.optimize"]["rate_limit"] == "1/h"
+
+        monkeypatch.delenv("M3_OPTIMIZATION_RATE_LIMIT", raising=False)
+        importlib.reload(celery_module)
+        importlib.reload(tasks_module)
 
     def test_m3_optimize_time_limit(self) -> None:
         from core.tasks.celery_app import celery_app

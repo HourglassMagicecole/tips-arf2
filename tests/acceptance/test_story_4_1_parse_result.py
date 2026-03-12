@@ -185,6 +185,183 @@ def multi_trial_dir(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.fixture
+def pruned_trial_dir(tmp_path: Path) -> Path:
+    """루트 trial.json에는 여러 trial이 있지만 디렉토리는 최적 trial만 남은 구조."""
+    trial_dir = tmp_path / "8"
+    trial_dir.mkdir()
+
+    summary_path = trial_dir / "summary.csv"
+    with open(summary_path, "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=[
+                "node_line_name",
+                "node_type",
+                "best_module_filename",
+                "best_module_name",
+                "best_module_params",
+                "best_execution_time",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "node_line_name": "retrieve_node_line",
+                "node_type": "lexical_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "BM25",
+                "best_module_params": "{'top_k': 10}",
+                "best_execution_time": "0.001",
+            }
+        )
+
+    (trial_dir / "trial.json").write_text(
+        json.dumps(
+            {
+                "trial_id": 8,
+                "status": "completed",
+                "duration_seconds": 10.0,
+                "config": {"retrieval": {"module_type": "bm25", "top_k": 10}},
+                "metrics": {"retrieval_f1": 0.82},
+            }
+        )
+    )
+
+    (tmp_path / "trial.json").write_text(
+        json.dumps(
+            [
+                {"trial_name": "0"},
+                {"trial_name": "1"},
+                {"trial_name": "2"},
+                {"trial_name": "3"},
+                {"trial_name": "4"},
+                {"trial_name": "5"},
+                {"trial_name": "6"},
+                {"trial_name": "7"},
+                {"trial_name": "8"},
+            ]
+        )
+    )
+
+    return tmp_path
+
+
+@pytest.fixture
+def single_run_with_candidate_ranges(tmp_path: Path) -> Path:
+    """한 번의 실행 안에서 node summary 후보 비교가 남아 있는 결과 디렉토리."""
+    trial_dir = tmp_path / "9"
+    trial_dir.mkdir()
+
+    summary_path = trial_dir / "summary.csv"
+    with open(summary_path, "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=[
+                "node_line_name",
+                "node_type",
+                "best_module_filename",
+                "best_module_name",
+                "best_module_params",
+                "best_execution_time",
+            ],
+        )
+        writer.writeheader()
+        for row in (
+            {
+                "node_line_name": "retrieve_node_line",
+                "node_type": "lexical_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "BM25",
+                "best_module_params": "{'top_k': 10}",
+                "best_execution_time": "0.001",
+            },
+            {
+                "node_line_name": "retrieve_node_line",
+                "node_type": "semantic_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "VectorDB",
+                "best_module_params": "{'top_k': 10, 'embedding_model': 'openai'}",
+                "best_execution_time": "0.058",
+            },
+            {
+                "node_line_name": "retrieve_node_line",
+                "node_type": "hybrid_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "HybridRRF",
+                "best_module_params": "{'top_k': 10, 'rrf_k': 60, 'weight': 4.0}",
+                "best_execution_time": "0.118",
+            },
+        ):
+            writer.writerow(row)
+
+    (trial_dir / "trial.json").write_text(
+        json.dumps({"trial_id": 9, "status": "completed", "metrics": {}, "config": {}, "duration_seconds": 10.0})
+    )
+
+    for node_type, score in (
+        ("lexical_retrieval", "0.18"),
+        ("semantic_retrieval", "0.15"),
+        ("hybrid_retrieval", "0.18"),
+    ):
+        node_dir = trial_dir / "retrieve_node_line" / node_type
+        node_dir.mkdir(parents=True)
+        with open(node_dir / "summary.csv", "w", newline="") as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=["filename", "module_name", "module_params", "execution_time", "retrieval_f1", "is_best"],
+            )
+            writer.writeheader()
+            writer.writerow(
+                {
+                    "filename": "0.parquet",
+                    "module_name": node_type,
+                    "module_params": "{'top_k': 10}",
+                    "execution_time": "0.01",
+                    "retrieval_f1": score,
+                    "is_best": "True",
+                }
+            )
+
+    reranker_dir = trial_dir / "post_retrieve_node_line" / "passage_reranker"
+    reranker_dir.mkdir(parents=True)
+    with open(reranker_dir / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=[
+                "filename",
+                "module_name",
+                "module_params",
+                "execution_time",
+                "passage_reranker_retrieval_f1",
+                "is_best",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "filename": "0.parquet",
+                "module_name": "KoReranker",
+                "module_params": "{'top_k': 10}",
+                "execution_time": "1.2",
+                "passage_reranker_retrieval_f1": "0.18",
+                "is_best": "True",
+            }
+        )
+        writer.writerow(
+            {
+                "filename": "1.parquet",
+                "module_name": "PassReranker",
+                "module_params": "{'top_k': 10}",
+                "execution_time": "0.001",
+                "passage_reranker_retrieval_f1": "0.18",
+                "is_best": "False",
+            }
+        )
+
+    return tmp_path
+
+
 # ==============================================================================
 # Tests: parse_optimization_result 정상 동작
 # ==============================================================================
@@ -251,6 +428,27 @@ class TestParseOptimizationResult:
         # best_trial_id는 trials 중 하나의 trial_id여야 함
         trial_ids = [t.trial_id for t in result.trials]
         assert result.best_trial_id in trial_ids
+
+    def test_total_trials_matches_parsed_trials_when_trials_are_pruned(
+        self,
+        adapter: AutoRAGAdapter,
+        pruned_trial_dir: Path,
+    ) -> None:
+        """trial registry가 더 크더라도 total_trials는 실제 파싱된 trial 수와 맞춘다."""
+        result = adapter.parse_optimization_result(str(pruned_trial_dir))
+        assert len(result.trials) == 1
+        assert result.total_trials == 1
+        assert result.best_trial_id == 8
+
+    def test_single_run_improvement_uses_node_candidate_comparison(
+        self,
+        adapter: AutoRAGAdapter,
+        single_run_with_candidate_ranges: Path,
+    ) -> None:
+        """숫자 폴더가 하나여도 node summary 비교 결과로 개선율이 계산된다."""
+        result = adapter.parse_optimization_result(str(single_run_with_candidate_ranges))
+        assert result.improvement_rate == pytest.approx(10.0)
+        assert len(result.candidate_comparisons) >= 4
 
 
 # ==============================================================================

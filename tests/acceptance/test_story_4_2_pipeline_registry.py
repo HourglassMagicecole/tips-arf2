@@ -8,10 +8,10 @@ Tests verify:
   - PipelineNodeRegistry.get_available_modules(node_type) -> 노드별 모듈 목록
     - query_expansion: 4종
     - retrieval: 4종
-    - passage_augmenter: 1종
-    - passage_reranker: 16종
-    - passage_filter: 4종
-    - passage_compressor: 3종
+    - passage_augmenter: 2종
+    - passage_reranker: 17종
+    - passage_filter: 6종
+    - passage_compressor: 4종
     - prompt_maker: 4종
     - generator: 4종
   - PipelineNodeRegistry.get_module_info() -> ModuleInfo (description, default_parameters)
@@ -95,36 +95,36 @@ class TestPipelineNodeRegistryModules:
         expected = {"bm25", "vectordb", "hybrid_rrf", "hybrid_cc"}
         assert modules == expected
 
-    def test_passage_augmenter_has_1_module(self) -> None:
-        """passage_augmenter 노드는 1종 모듈을 제공한다."""
+    def test_passage_augmenter_has_2_modules(self) -> None:
+        """passage_augmenter 노드는 2종 모듈을 제공한다."""
         modules = PipelineNodeRegistry.get_available_modules("passage_augmenter")
-        assert len(modules) == 1
+        assert len(modules) == 2
 
     def test_passage_augmenter_module_type(self) -> None:
-        """passage_augmenter 모듈 타입은 prev_next_augmenter이다."""
+        """passage_augmenter 모듈 타입이 정확하다."""
         modules = PipelineNodeRegistry.get_available_modules("passage_augmenter")
-        assert "prev_next_augmenter" in modules
+        assert set(modules) == {"prev_next_augmenter", "pass_passage_augmenter"}
 
-    def test_passage_reranker_has_16_modules(self) -> None:
-        """passage_reranker 노드는 16종 모듈을 제공한다."""
+    def test_passage_reranker_has_17_modules(self) -> None:
+        """passage_reranker 노드는 17종 모듈을 제공한다."""
         modules = PipelineNodeRegistry.get_available_modules("passage_reranker")
-        assert len(modules) == 16
+        assert len(modules) == 17
 
     def test_passage_reranker_contains_key_modules(self) -> None:
         """passage_reranker에 핵심 모듈이 포함된다."""
         modules = set(PipelineNodeRegistry.get_available_modules("passage_reranker"))
-        key_modules = {"upr", "monot5", "ko_reranker", "cohere_reranker", "rankgpt"}
+        key_modules = {"upr", "monot5", "koreranker", "cohere_reranker", "rankgpt", "pass_reranker"}
         assert key_modules.issubset(modules)
 
-    def test_passage_filter_has_4_modules(self) -> None:
-        """passage_filter 노드는 4종 모듈을 제공한다."""
+    def test_passage_filter_has_6_modules(self) -> None:
+        """passage_filter 노드는 6종 모듈을 제공한다."""
         modules = PipelineNodeRegistry.get_available_modules("passage_filter")
-        assert len(modules) == 4
+        assert len(modules) == 6
 
-    def test_passage_compressor_has_3_modules(self) -> None:
-        """passage_compressor 노드는 3종 모듈을 제공한다."""
+    def test_passage_compressor_has_4_modules(self) -> None:
+        """passage_compressor 노드는 4종 모듈을 제공한다."""
         modules = PipelineNodeRegistry.get_available_modules("passage_compressor")
-        assert len(modules) == 3
+        assert len(modules) == 4
 
     def test_prompt_maker_has_4_modules(self) -> None:
         """prompt_maker 노드는 4종 모듈을 제공한다."""
@@ -215,3 +215,14 @@ class TestPipelineNodeRegistryErrors:
         with pytest.raises(OptimizationError) as exc_info:
             PipelineNodeRegistry.validate_module_type("retrieval", "nonexistent")
         assert exc_info.value.error_code == "INVALID_MODULE_TYPE"
+
+    def test_hybrid_retrieval_requires_bm25_and_vectordb(self) -> None:
+        """hybrid retrieval 단독 선택은 실행 전 거부된다."""
+        with pytest.raises(OptimizationError) as exc_info:
+            PipelineNodeRegistry.validate_pipeline_compatibility({"retrieval": ["hybrid_rrf"]})
+        assert exc_info.value.error_code == "INCOMPATIBLE_PIPELINE_SELECTION"
+
+    def test_expand_node_modules_adds_hybrid_prerequisites(self) -> None:
+        """hybrid_rrf 선택 시 bm25, vectordb가 자동 포함된다."""
+        expanded = PipelineNodeRegistry.expand_node_modules("retrieval", ["hybrid_rrf"])
+        assert expanded == ["bm25", "vectordb", "hybrid_rrf"]

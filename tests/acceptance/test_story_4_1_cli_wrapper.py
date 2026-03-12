@@ -143,7 +143,14 @@ class TestRunOptimization:
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         # parse_optimization_result도 Mock해야 함 (결과 디렉토리가 실제로 없으므로)
-        with patch.object(adapter, "parse_optimization_result") as mock_parse:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
             mock_parse.return_value = MagicMock(spec=OptimizationResult)
             adapter.run_optimization(valid_optimization_config)
 
@@ -164,7 +171,14 @@ class TestRunOptimization:
         """성공 시 OptimizationResult를 반환한다."""
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
-        with patch.object(adapter, "parse_optimization_result") as mock_parse:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
             expected = MagicMock(spec=OptimizationResult)
             mock_parse.return_value = expected
             result = adapter.run_optimization(valid_optimization_config)
@@ -181,7 +195,14 @@ class TestRunOptimization:
         """timeout 인자가 subprocess.run에 전달된다."""
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
-        with patch.object(adapter, "parse_optimization_result") as mock_parse:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
             mock_parse.return_value = MagicMock(spec=OptimizationResult)
             adapter.run_optimization(valid_optimization_config, timeout=3600)
 
@@ -213,7 +234,14 @@ class TestRunOptimizationErrors:
             stderr=b"Error: config validation failed",
         )
 
-        with pytest.raises(OptimizationError) as exc_info:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            pytest.raises(OptimizationError) as exc_info,
+        ):
             adapter.run_optimization(valid_optimization_config)
 
         assert exc_info.value.error_code in (
@@ -231,7 +259,14 @@ class TestRunOptimizationErrors:
         """TimeoutExpired 시 OptimizationError가 발생한다."""
         mock_run.side_effect = subprocess.TimeoutExpired(cmd="autorag", timeout=7200)
 
-        with pytest.raises(OptimizationError) as exc_info:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            pytest.raises(OptimizationError) as exc_info,
+        ):
             adapter.run_optimization(valid_optimization_config)
 
         assert "timeout" in exc_info.value.error_code.lower() or "TIMEOUT" in exc_info.value.error_code
@@ -246,7 +281,14 @@ class TestRunOptimizationErrors:
         """autorag CLI 미설치(FileNotFoundError) 시 OptimizationError가 발생한다."""
         mock_run.side_effect = FileNotFoundError("autorag: command not found")
 
-        with pytest.raises(OptimizationError) as exc_info:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            pytest.raises(OptimizationError) as exc_info,
+        ):
             adapter.run_optimization(valid_optimization_config)
 
         assert "NOT_INSTALLED" in exc_info.value.error_code or "NOT_FOUND" in exc_info.value.error_code

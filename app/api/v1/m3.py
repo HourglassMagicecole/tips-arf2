@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import structlog
@@ -29,7 +30,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db_session, get_m3_report_service, get_m3_service
+from app.dependencies import get_db_session, get_m3_report_service, get_m3_service, get_storage_adapter
 from core.exceptions import OptimizationError
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
@@ -101,10 +102,13 @@ def start_optimization(
     Returns:
         APIResponse[OptimizationStartResponse] (HTTP 202).
     """
+    service = get_m3_service()
+    service.validate_optimization_request(request.config, request.objective_metrics)
     task = run_optimization.delay(
         config_json=request.config.model_dump(mode="json"),
         evaluation_run_id=request.evaluation_run_id,
         experiment_id=request.experiment_id,
+        objective_metrics=request.objective_metrics,
     )
     return APIResponse(
         status="success",
@@ -232,6 +236,7 @@ def get_optimization_status(
 async def get_optimization_report(
     optimization_run_id: str,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter=Depends(get_storage_adapter),  # noqa: B008
 ) -> APIResponse[OptimizationReportResponse]:
     """최적 파라미터 조합 리포트를 조회한다.
 
@@ -263,6 +268,76 @@ async def get_optimization_report(
         raise HTTPException(status_code=404, detail="최적화 실행 기록을 찾을 수 없습니다")
 
     report_service = get_m3_report_service()
+    m3_service = get_m3_service()
+    candidate_comparisons = None
+    trial_results = None
+    improvement_basis = None
+    baseline_score = None
+    optimized_score = None
+    improvement_metric_names = None
+    weak_points = record.weak_points
+    suggested_testcases = None
+    if record.artifact_path:
+        try:
+            artifact_bytes = storage_adapter.download(storage_adapter.default_bucket, record.artifact_path)
+            artifact_data = json.loads(artifact_bytes.decode("utf-8"))
+            if isinstance(artifact_data, dict):
+                candidate_comparisons = artifact_data.get("candidate_comparisons")
+                trial_results = artifact_data.get("trials")
+                improvement_basis = artifact_data.get("improvement_basis")
+                baseline_score = artifact_data.get("baseline_score")
+                optimized_score = artifact_data.get("optimized_score")
+                improvement_metric_names = artifact_data.get("improvement_metric_names")
+                if "weak_points" in artifact_data:
+                    weak_points = artifact_data.get("weak_points")
+                if "suggested_testcases" in artifact_data:
+                    suggested_testcases = artifact_data.get("suggested_testcases")
+        except Exception as exc:
+            logger.warning(
+                "optimization_artifact_load_failed",
+                optimization_run_id=optimization_run_id,
+                artifact_path=record.artifact_path,
+                error=str(exc),
+            )
+
+    improvement_rate = record.improvement_rate
+    if record.evaluation_run_id is not None and trial_results:
+        from core.models.evaluation_run import EvaluationRunRecord
+
+        evaluation_record = await session.get(EvaluationRunRecord, record.evaluation_run_id)
+        best_trial_metrics: dict[str, float] | None = None
+        if isinstance(trial_results, list):
+            for trial in trial_results:
+                if not isinstance(trial, dict):
+                    continue
+                if trial.get("trial_id") == record.best_trial_id:
+                    raw_metrics = trial.get("metrics")
+                    if isinstance(raw_metrics, dict):
+                        best_trial_metrics = raw_metrics
+                    break
+
+        if evaluation_record is not None and best_trial_metrics:
+            if isinstance(improvement_metric_names, list) and improvement_metric_names:
+                improvement_summary = m3_service.calculate_improvement_summary(
+                    best_trial_metrics=best_trial_metrics,
+                    selected_metrics=list(improvement_metric_names),
+                    baseline_metrics=dict(evaluation_record.aggregate_metrics or {}),
+                    all_trials=None,
+                    fallback_improvement_rate=None,
+                )
+            else:
+                improvement_summary = {
+                    "improvement_rate": None,
+                    "improvement_basis": "unavailable",
+                    "baseline_score": None,
+                    "optimized_score": None,
+                    "improvement_metric_names": [],
+                }
+            improvement_rate = improvement_summary["improvement_rate"]
+            improvement_basis = improvement_summary["improvement_basis"]
+            baseline_score = improvement_summary["baseline_score"]
+            optimized_score = improvement_summary["optimized_score"]
+            improvement_metric_names = improvement_summary["improvement_metric_names"]
 
     # ORM datetime을 str로 변환 (이미 str인 경우 방어적 처리)
     started_at_raw = record.started_at
@@ -282,9 +357,16 @@ async def get_optimization_report(
         status=record.status,
         total_trials=record.total_trials,
         best_trial_id=record.best_trial_id,
-        improvement_rate=record.improvement_rate,
+        improvement_rate=improvement_rate,
+        improvement_basis=improvement_basis,
+        baseline_score=baseline_score,
+        optimized_score=optimized_score,
+        improvement_metric_names=improvement_metric_names,
         best_config=record.best_config,
-        weak_points=record.weak_points,
+        candidate_comparisons=candidate_comparisons,
+        trial_results=trial_results,
+        weak_points=weak_points,
+        suggested_testcases=suggested_testcases,
         artifact_path=record.artifact_path,
         started_at=started_at_str,
         completed_at=completed_at_str,

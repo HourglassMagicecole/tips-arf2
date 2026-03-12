@@ -50,6 +50,7 @@ class PipelineRegistryResponse(BaseModel):
 
     nodes: dict[str, list[ModuleInfo]]
     metrics: dict[str, list[str]]
+    baseline_metrics: list[str] = Field(default_factory=list)
 
 
 class OptimizationStartRequest(BaseModel):
@@ -58,6 +59,7 @@ class OptimizationStartRequest(BaseModel):
     config: PipelineConfigRequest
     evaluation_run_id: str | None = None
     experiment_id: str
+    objective_metrics: list[str] = Field(default_factory=list)
 
 
 class OptimizationStartResponse(BaseModel):
@@ -98,6 +100,31 @@ class NodeConfigDetail(BaseModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
+class CandidateComparisonDetail(BaseModel):
+    """리포트용 노드별 후보 비교 상세."""
+
+    node_type: str
+    module_type: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    metric_scores: dict[str, float] = Field(default_factory=dict)
+    primary_metric_name: str | None = None
+    improvement_vs_worst_pct: float | None = None
+    is_selected: bool = False
+
+
+class TrialComparisonDetail(BaseModel):
+    """리포트용 Trial별 조합 비교 상세."""
+
+    trial_id: int
+    node_configs: list[NodeConfigDetail] = Field(default_factory=list)
+    metrics: dict[str, float] = Field(default_factory=dict)
+    average_score: float | None = None
+    improvement_vs_worst_pct: float | None = None
+    duration_seconds: float
+    status: str
+    is_selected: bool = False
+
+
 class OptimizationReportResponse(BaseModel):
     """최적 파라미터 조합 리포트 응답.
 
@@ -110,10 +137,18 @@ class OptimizationReportResponse(BaseModel):
     total_trials: int
     best_trial_id: int | None = None
     improvement_rate: float | None = None
+    improvement_basis: str | None = None
+    baseline_score: float | None = None
+    optimized_score: float | None = None
+    improvement_metric_names: list[str] = Field(default_factory=list)
+    improvement_reference: str | None = None
     meets_improvement_target: bool
     improvement_target_pct: float = 5.0  # NFR-P06
     node_configs: list[NodeConfigDetail] = Field(default_factory=list)
+    candidate_comparisons: list[CandidateComparisonDetail] = Field(default_factory=list)
+    trial_comparisons: list[TrialComparisonDetail] = Field(default_factory=list)
     weak_points: list[dict] | None = None
+    suggested_testcases: list[dict] | None = None
     artifact_path: str | None = None
     started_at: str | None = None
     completed_at: str | None = None

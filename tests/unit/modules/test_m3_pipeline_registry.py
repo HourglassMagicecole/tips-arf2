@@ -53,10 +53,10 @@ class TestPipelineNodeRegistryModules:
         [
             ("query_expansion", 4),
             ("retrieval", 4),
-            ("passage_augmenter", 1),
-            ("passage_reranker", 16),
-            ("passage_filter", 4),
-            ("passage_compressor", 3),
+            ("passage_augmenter", 2),
+            ("passage_reranker", 17),
+            ("passage_filter", 6),
+            ("passage_compressor", 4),
             ("prompt_maker", 4),
             ("generator", 4),
         ],
@@ -78,6 +78,12 @@ class TestPipelineNodeRegistryModules:
         expected = {"bm25", "vectordb", "hybrid_rrf", "hybrid_cc"}
         assert modules == expected
 
+    def test_passage_augmenter_module_types(self) -> None:
+        """passage_augmenter 모듈 타입이 정확하다."""
+        modules = set(PipelineNodeRegistry.get_available_modules("passage_augmenter"))
+        expected = {"prev_next_augmenter", "pass_passage_augmenter"}
+        assert modules == expected
+
     def test_passage_reranker_contains_key_modules(self) -> None:
         """passage_reranker에 핵심 모듈들이 포함된다."""
         modules = set(PipelineNodeRegistry.get_available_modules("passage_reranker"))
@@ -85,7 +91,8 @@ class TestPipelineNodeRegistryModules:
             "upr",
             "tart",
             "monot5",
-            "ko_reranker",
+            "koreranker",
+            "pass_reranker",
             "cohere_reranker",
             "rankgpt",
             "jina_reranker",
@@ -97,9 +104,19 @@ class TestPipelineNodeRegistryModules:
             "time_reranker",
             "openvino_reranker",
             "voyageai_reranker",
-            "mixedbread_reranker",
+            "mixedbreadai_reranker",
         }
         assert modules == key_modules
+
+    def test_passage_filter_contains_passthrough_modules(self) -> None:
+        """passage_filter에 pass/filter cutoff 계열 모듈이 포함된다."""
+        modules = set(PipelineNodeRegistry.get_available_modules("passage_filter"))
+        assert {"pass_passage_filter", "percentile_cutoff"}.issubset(modules)
+
+    def test_passage_compressor_contains_passthrough_module(self) -> None:
+        """passage_compressor에 pass_compressor가 포함된다."""
+        modules = set(PipelineNodeRegistry.get_available_modules("passage_compressor"))
+        assert "pass_compressor" in modules
 
     def test_return_type_is_list_of_str(self) -> None:
         """반환 타입이 list[str]이다."""
@@ -136,6 +153,11 @@ class TestPipelineNodeRegistryModuleInfo:
         info = PipelineNodeRegistry.get_module_info("retrieval", "bm25")
         assert "top_k" in info.default_parameters
 
+    def test_cohere_reranker_has_required_env_requirement(self) -> None:
+        """cohere_reranker는 API 키 환경변수 요구사항을 가진다."""
+        env_requirements = PipelineNodeRegistry.get_module_env_requirements("passage_reranker", "cohere_reranker")
+        assert env_requirements == (("COHERE_API_KEY", "CO_API_KEY"),)
+
 
 class TestPipelineNodeRegistryErrors:
     """Task 1: 에러 처리 검증."""
@@ -166,6 +188,10 @@ class TestPipelineNodeRegistryErrors:
         """유효한 모듈 조합은 예외 없이 통과한다."""
         PipelineNodeRegistry.validate_module_type("retrieval", "bm25")
 
+    def test_validate_module_type_alias_is_accepted(self) -> None:
+        """이전 alias 이름도 정규화되어 허용된다."""
+        PipelineNodeRegistry.validate_module_type("passage_reranker", "ko_reranker")
+
     def test_validate_module_type_invalid(self) -> None:
         """유효하지 않은 module_type에 OptimizationError가 발생한다."""
         with pytest.raises(OptimizationError) as exc_info:
@@ -177,6 +203,34 @@ class TestPipelineNodeRegistryErrors:
         with pytest.raises(OptimizationError) as exc_info:
             PipelineNodeRegistry.get_module_info("bad_node", "bm25")
         assert exc_info.value.error_code == "INVALID_NODE_TYPE"
+
+    def test_normalize_module_type_alias(self) -> None:
+        """별칭 module_type은 실제 AutoRAG 이름으로 정규화된다."""
+        normalized = PipelineNodeRegistry.normalize_module_type("passage_reranker", "mixedbread_reranker")
+        assert normalized == "mixedbreadai_reranker"
+
+    def test_expand_node_modules_auto_includes_hybrid_prerequisites(self) -> None:
+        """hybrid retrieval 선택 시 bm25, vectordb가 자동 포함된다."""
+        expanded = PipelineNodeRegistry.expand_node_modules("retrieval", ["hybrid_rrf"])
+        assert expanded == ["bm25", "vectordb", "hybrid_rrf"]
+
+    def test_validate_pipeline_compatibility_rejects_hybrid_without_prerequisites(self) -> None:
+        """hybrid retrieval 단독 조합은 거부된다."""
+        with pytest.raises(OptimizationError) as exc_info:
+            PipelineNodeRegistry.validate_pipeline_compatibility(
+                {
+                    "retrieval": ["hybrid_rrf"],
+                }
+            )
+        assert exc_info.value.error_code == "INCOMPATIBLE_PIPELINE_SELECTION"
+
+    def test_validate_pipeline_compatibility_accepts_hybrid_with_prerequisites(self) -> None:
+        """hybrid retrieval + prerequisite 조합은 허용된다."""
+        PipelineNodeRegistry.validate_pipeline_compatibility(
+            {
+                "retrieval": ["bm25", "vectordb", "hybrid_rrf"],
+            }
+        )
 
 
 # ==============================================================================
@@ -243,6 +297,19 @@ class TestMetricRegistryAllMetrics:
         for category in MetricRegistry.get_all_categories():
             category_metrics = set(MetricRegistry.get_metrics_by_category(category))
             assert category_metrics.issubset(all_metrics)
+
+    def test_returns_baseline_comparable_metrics(self) -> None:
+        comparable = MetricRegistry.get_baseline_comparable_metrics()
+        assert comparable == [
+            "retrieval_precision",
+            "retrieval_recall",
+            "retrieval_f1",
+            "retrieval_ndcg",
+        ]
+
+    def test_filters_requested_metrics_for_baseline_comparable_subset(self) -> None:
+        comparable = MetricRegistry.get_baseline_comparable_metrics(["retrieval_f1", "bleu", "meteor"])
+        assert comparable == ["retrieval_f1"]
 
 
 class TestMetricRegistryValidation:

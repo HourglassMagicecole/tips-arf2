@@ -202,6 +202,16 @@ class TestPipelineConfigBuilderBuildErrors:
             builder.build()
         assert exc_info.value.error_code == "NO_CORPUS_DATA_PATH"
 
+    def test_build_auto_expands_hybrid_retrieval_prerequisites(self, builder: PipelineConfigBuilder) -> None:
+        builder.add_node("retrieval")
+        builder.add_module("retrieval", ModuleConfig(module_type="hybrid_rrf", parameters={"weight": 60}))
+        builder.set_metrics(["retrieval_f1"])
+        builder.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = builder.build()
+        retrieval_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        retrieval_modules = [module.module_type for module in retrieval_line.nodes[0].modules]
+        assert retrieval_modules == ["bm25", "vectordb", "hybrid_rrf"]
+
 
 class TestPipelineConfigBuilderHyperparameters:
     """Task 3: 하이퍼파라미터 리스트 보존."""
@@ -263,6 +273,26 @@ class TestPipelineConfigBuilderNodeLineStructure:
         config = configured_builder.build()
         assert len(config.node_lines) == 1
         assert config.node_lines[0].node_line_name == "retrieve_node_line"
+
+    def test_generation_nodes_do_not_inject_bleu_when_not_selected(self) -> None:
+        """generation 지표를 선택하지 않았으면 bleu를 기본값으로 넣지 않는다."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("prompt_maker")
+        b.add_module("prompt_maker", ModuleConfig(module_type="fstring", parameters={}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
+        b.set_metrics(["retrieval_f1"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+
+        config = b.build()
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        prompt_node = next(node for node in post_line.nodes if node.node_type == "prompt_maker")
+        generator_node = next(node for node in post_line.nodes if node.node_type == "generator")
+
+        assert prompt_node.strategy.metrics == []
+        assert generator_node.strategy.metrics == []
 
 
 class TestPipelineConfigBuilderStrategyOptions:

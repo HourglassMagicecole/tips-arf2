@@ -12,15 +12,135 @@ DB 기록(OptimizationRunRecord 생성/갱신)은 core.tasks.task_db_helpers의 
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
+from uuid import uuid4
 
 import structlog
 
 from core.exceptions import OptimizationError
+from core.schemas.evaluation_result import EvaluationResult, MetricScores
+from core.schemas.optimization_result import OptimizationResult, TrialResult
 from core.tasks.celery_app import celery_app
-from core.tasks.task_db_helpers import create_optimization_run, update_optimization_run
+from core.tasks.task_db_helpers import (
+    create_optimization_run,
+    get_evaluation_run_aggregate_metrics,
+    update_optimization_run,
+)
 from core.tasks.worker_deps import init_m3_worker_deps
 
 logger = structlog.get_logger(__name__)
+
+
+def _build_run_scoped_config_json(config_json: dict, optimization_run_id: str) -> dict:
+    """최적화 실행마다 고유한 project_dir를 사용하도록 config를 복제한다."""
+    scoped_config = dict(config_json)
+    project_dir = str(scoped_config.get("project_dir", "")).strip()
+    if project_dir:
+        scoped_config["project_dir"] = str(Path(project_dir) / optimization_run_id)
+    return scoped_config
+
+
+def _average_metric_score(metrics: dict[str, float], metric_names: list[str]) -> float:
+    """지정한 메트릭 집합 평균 점수를 계산한다."""
+    if not metric_names:
+        return 0.0
+    scores = [float(metrics[name]) for name in metric_names if name in metrics]
+    if not scores:
+        return 0.0
+    return sum(scores) / len(scores)
+
+
+def _select_best_trial(trials: list[TrialResult], objective_metrics: list[str]) -> TrialResult | None:
+    """목표 메트릭 평균이 가장 높은 Trial을 선택한다."""
+    if not trials:
+        return None
+    return max(trials, key=lambda trial: _average_metric_score(trial.metrics, objective_metrics))
+
+
+def _rebuild_feedback_from_best_trial(deps: dict, best_trial: TrialResult) -> tuple[list, list]:
+    """재평가 후 선택된 Trial 메트릭으로 feedback 데이터를 다시 생성한다."""
+    service = deps["service"]
+    evaluation_result = EvaluationResult(
+        testcase_id=uuid4(),
+        actual_output="",
+        metrics=MetricScores(**best_trial.metrics),
+        pass_status=True,
+        latency_ms=0.0,
+    )
+    return service.analyze_targets([evaluation_result])
+
+
+async def _reevaluate_trials_with_m2(
+    *,
+    deps: dict,
+    result: OptimizationResult,
+    objective_metrics: list[str],
+) -> OptimizationResult:
+    """AutoRAG Trial 결과를 M2 방식으로 다시 평가해 결과를 갱신한다."""
+    if not objective_metrics:
+        return result
+
+    session_factory = deps["session_factory"]
+    autorag_adapter = deps["autorag_adapter"]
+    evaluator_factory = deps.get("m2_evaluator_factory")
+    if evaluator_factory is None:
+        raise OptimizationError(
+            message="M2 재평가 의존성이 초기화되지 않았습니다.",
+            error_code="M2_EVALUATOR_FACTORY_MISSING",
+            details={"objective_metrics": objective_metrics},
+        )
+
+    reevaluated_trials: list[TrialResult] = []
+    async with session_factory() as session:
+        evaluator = evaluator_factory(session)
+        for trial in result.trials:
+            if not trial.project_dir or trial.local_trial_id is None:
+                raise OptimizationError(
+                    message="M2 재평가에 필요한 Trial 경로 정보가 없습니다.",
+                    error_code="TRIAL_REEVALUATION_PATH_MISSING",
+                    details={
+                        "trial_id": trial.trial_id,
+                        "project_dir": trial.project_dir,
+                        "local_trial_id": trial.local_trial_id,
+                    },
+                )
+
+            batch = autorag_adapter.extract_trial_evaluation_batch(trial.project_dir, trial.local_trial_id)
+            evaluation_response = await evaluator.run_evaluation_with_outputs(
+                test_cases=batch.test_cases,
+                metric_names=objective_metrics,
+                actual_outputs=batch.actual_outputs,
+                retrieved_contexts=batch.retrieved_contexts,
+            )
+            metric_scores = evaluation_response.metric_scores.model_dump(exclude_none=True)
+            reevaluated_trials.append(
+                trial.model_copy(
+                    update={
+                        "metrics": metric_scores,
+                    }
+                )
+            )
+
+    best_trial = _select_best_trial(reevaluated_trials, objective_metrics)
+    if best_trial is None:
+        raise OptimizationError(
+            message="M2 재평가 후 유효한 Trial 결과가 없습니다.",
+            error_code="NO_REEVALUATED_TRIALS",
+            details={"objective_metrics": objective_metrics},
+        )
+    weak_points, suggested_testcases = _rebuild_feedback_from_best_trial(deps, best_trial)
+
+    return result.model_copy(
+        update={
+            "trials": reevaluated_trials,
+            "best_trial_id": best_trial.trial_id,
+            "best_config": best_trial.config,
+            # trial별 재선정 뒤에는 기존 AutoRAG node 비교 정보가 다른 best 조합과 어긋날 수 있어 비운다.
+            "candidate_comparisons": [],
+            "weak_points": weak_points,
+            "suggested_testcases": suggested_testcases,
+        }
+    )
 
 
 # ==============================================================================
@@ -77,6 +197,7 @@ def run_optimization(
     config_json: dict,
     evaluation_run_id: str | None,
     experiment_id: str,
+    objective_metrics: list[str] | None = None,
 ) -> dict:
     """M3 최적화 실행 Celery 작업.
 
@@ -97,7 +218,15 @@ def run_optimization(
         meta={"step": "initializing", "completed": 0, "total": 5},
     )
     try:
-        result = asyncio.run(_async_execute_optimization(self, config_json, evaluation_run_id, experiment_id))
+        result = asyncio.run(
+            _async_execute_optimization(
+                self,
+                config_json,
+                evaluation_run_id,
+                experiment_id,
+                objective_metrics or [],
+            )
+        )
         return result
     except (ConnectionError, TimeoutError):
         logger.warning(
@@ -133,7 +262,13 @@ run_optimization = celery_app.tasks[run_optimization.name]  # type: ignore[assig
 # ==============================================================================
 
 
-async def _async_execute_optimization(task_self, config_json, evaluation_run_id, experiment_id):
+async def _async_execute_optimization(
+    task_self,
+    config_json,
+    evaluation_run_id,
+    experiment_id,
+    objective_metrics=None,
+):
     """비동기 최적화 실행 로직 (Celery task에서 asyncio.run()으로 단일 호출).
 
     DB 기록의 유일한 호출자이다. M3Service.run_optimization()은 순수 최적화
@@ -155,11 +290,14 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
     )
 
     # 2. PipelineConfigRequest 역직렬화
-    config_request = PipelineConfigRequest(**config_json)
+    request_config = PipelineConfigRequest(**config_json)
+    objective_metric_names = list(dict.fromkeys(objective_metrics or []))
+    service.validate_optimization_request(request_config, objective_metric_names)
 
     # 3. DB: OptimizationRunRecord 생성 (status="running")
     optimization_run_id = await create_optimization_run(session_factory, experiment_id, evaluation_run_id)
     await update_optimization_run(session_factory, optimization_run_id, status="running")
+    run_config_json = _build_run_scoped_config_json(config_json, optimization_run_id)
     # optimization_run_id를 task meta에 저장 (on_failure 보상에서 참조)
     task_self.update_state(
         state="PROGRESS",
@@ -175,10 +313,41 @@ async def _async_execute_optimization(task_self, config_json, evaluation_run_id,
         # 4. 최적화 실행 (동기) — 시간 측정
         sys_start = time.perf_counter()
         result = service.run_optimization(
-            config_request=config_request,
+            config_request=PipelineConfigRequest(**run_config_json),
             evaluation_run_id=evaluation_run_id,
             experiment_id=experiment_id,
         )
+        if objective_metric_names:
+            result = await _reevaluate_trials_with_m2(
+                deps=deps,
+                result=result,
+                objective_metrics=objective_metric_names,
+            )
+        baseline_metrics = None
+        if evaluation_run_id and objective_metric_names:
+            baseline_metrics = await get_evaluation_run_aggregate_metrics(session_factory, evaluation_run_id)
+
+        if result.best_trial_id is not None:
+            best_trial = next((trial for trial in result.trials if trial.trial_id == result.best_trial_id), None)
+        else:
+            best_trial = None
+        if best_trial is not None:
+            improvement_summary = service.calculate_improvement_summary(
+                best_trial_metrics=best_trial.metrics,
+                selected_metrics=objective_metric_names or request_config.metrics,
+                baseline_metrics=baseline_metrics,
+                all_trials=result.trials if baseline_metrics is None else None,
+                fallback_improvement_rate=result.improvement_rate,
+            )
+            result = result.model_copy(
+                update={
+                    "improvement_rate": improvement_summary["improvement_rate"],
+                    "improvement_basis": improvement_summary["improvement_basis"],
+                    "baseline_score": improvement_summary["baseline_score"],
+                    "optimized_score": improvement_summary["optimized_score"],
+                    "improvement_metric_names": improvement_summary["improvement_metric_names"],
+                }
+            )
         sys_elapsed = time.perf_counter() - sys_start
         task_self.update_state(
             state="PROGRESS",

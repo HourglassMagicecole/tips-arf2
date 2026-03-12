@@ -28,24 +28,29 @@ def sample_best_config_node_lines() -> dict:
     return {
         "node_lines": [
             {
-                "node_type": "query_expansion",
-                "strategy": {"metrics": ["retrieval_f1"]},
-                "modules": [
+                "node_line_name": "retrieve_node_line",
+                "nodes": [
                     {
-                        "module_type": "query_decompose",
-                        "llm": "openai",
-                        "temperature": 0.2,
-                    }
-                ],
-            },
-            {
-                "node_type": "retrieval",
-                "strategy": {"metrics": ["retrieval_f1"]},
-                "modules": [
+                        "node_type": "query_expansion",
+                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "modules": [
+                            {
+                                "module_type": "query_decompose",
+                                "llm": "openai",
+                                "temperature": 0.2,
+                            }
+                        ],
+                    },
                     {
-                        "module_type": "bm25",
-                        "top_k": 10,
-                    }
+                        "node_type": "retrieval",
+                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "modules": [
+                            {
+                                "module_type": "bm25",
+                                "top_k": 10,
+                            }
+                        ],
+                    },
                 ],
             },
         ]
@@ -69,6 +74,28 @@ def sample_best_config_flat() -> dict:
 
 
 @pytest.fixture
+def sample_best_config_composite_retrieval() -> dict:
+    """retrieval에 여러 모듈이 함께 선택된 best_config."""
+    return {
+        "node_lines": [
+            {
+                "node_line_name": "retrieve_node_line",
+                "nodes": [
+                    {
+                        "node_type": "retrieval",
+                        "modules": [
+                            {"module_type": "bm25", "top_k": 10},
+                            {"module_type": "vectordb", "top_k": 10, "embedding_model": "openai"},
+                            {"module_type": "hybrid_rrf", "top_k": 10, "rrf_k": 60, "weight": 4.0},
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+
+
+@pytest.fixture
 def completed_kwargs(sample_best_config_node_lines: dict) -> dict:
     """generate_report()에 전달할 완료 상태 kwargs."""
     return {
@@ -78,7 +105,58 @@ def completed_kwargs(sample_best_config_node_lines: dict) -> dict:
         "best_trial_id": 3,
         "improvement_rate": 12.5,
         "best_config": sample_best_config_node_lines,
+        "candidate_comparisons": [
+            {
+                "node_type": "retrieval",
+                "module_type": "bm25",
+                "parameters": {"top_k": 10},
+                "metric_scores": {"retrieval_f1": 0.82},
+                "primary_metric_name": "retrieval_f1",
+                "improvement_vs_worst_pct": 11.1,
+                "is_selected": True,
+            }
+        ],
+        "trial_results": [
+            {
+                "trial_id": 2,
+                "config": {
+                    "node_lines": [
+                        {
+                            "node_line_name": "retrieve_node_line",
+                            "nodes": [{"node_type": "retrieval", "modules": [{"module_type": "bm25", "top_k": 10}]}],
+                        }
+                    ]
+                },
+                "metrics": {"retrieval_f1": 0.72, "bleu": 0.31},
+                "duration_seconds": 11.0,
+                "status": "completed",
+            },
+            {
+                "trial_id": 3,
+                "config": {
+                    "node_lines": [
+                        {
+                            "node_line_name": "retrieve_node_line",
+                            "nodes": [
+                                {
+                                    "node_type": "retrieval",
+                                    "modules": [
+                                        {"module_type": "bm25", "top_k": 10},
+                                        {"module_type": "vectordb", "top_k": 10, "embedding_model": "openai"},
+                                        {"module_type": "hybrid_rrf", "top_k": 10, "rrf_k": 60, "weight": 4.0},
+                                    ],
+                                }
+                            ],
+                        }
+                    ]
+                },
+                "metrics": {"retrieval_f1": 0.82, "bleu": 0.36},
+                "duration_seconds": 14.0,
+                "status": "completed",
+            },
+        ],
         "weak_points": [{"area": "retrieval", "metric_name": "recall"}],
+        "suggested_testcases": [{"test_type": "retrieval_optimization", "focus_area": "retrieval"}],
         "artifact_path": "s3://results/opt.json",
         "started_at": "2026-03-01T10:00:00",
         "completed_at": "2026-03-01T11:00:00",
@@ -115,6 +193,53 @@ class TestGenerateReportNormalFlow:
         assert result.weak_points is not None
         assert len(result.weak_points) == 1
         assert result.weak_points[0]["area"] == "retrieval"
+
+    def test_suggested_testcases_included(self, service: M3ReportService, completed_kwargs: dict) -> None:
+        result = service.generate_report(**completed_kwargs)
+        assert result.suggested_testcases is not None
+        assert len(result.suggested_testcases) == 1
+        assert result.suggested_testcases[0]["focus_area"] == "retrieval"
+
+    def test_candidate_comparisons_included(self, service: M3ReportService, completed_kwargs: dict) -> None:
+        result = service.generate_report(**completed_kwargs)
+        assert len(result.candidate_comparisons) == 1
+        assert result.candidate_comparisons[0].module_type == "bm25"
+        assert result.candidate_comparisons[0].improvement_vs_worst_pct == 11.1
+
+    def test_trial_comparisons_included(self, service: M3ReportService, completed_kwargs: dict) -> None:
+        result = service.generate_report(**completed_kwargs)
+        assert len(result.trial_comparisons) == 2
+        assert result.trial_comparisons[1].trial_id == 3
+        assert result.trial_comparisons[1].is_selected is True
+        assert result.trial_comparisons[1].improvement_vs_worst_pct is not None
+        assert result.trial_comparisons[1].node_configs[0].module_type == "bm25 + vectordb + hybrid_rrf"
+
+    def test_trial_average_score_uses_improvement_metric_names_only(
+        self,
+        service: M3ReportService,
+        completed_kwargs: dict,
+    ) -> None:
+        result = service.generate_report(
+            **completed_kwargs,
+            improvement_metric_names=["retrieval_f1"],
+        )
+
+        assert result.trial_comparisons[0].average_score == pytest.approx(0.72)
+        assert result.trial_comparisons[1].average_score == pytest.approx(0.82)
+
+    def test_trial_average_score_is_empty_when_improvement_metrics_are_unavailable(
+        self,
+        service: M3ReportService,
+        completed_kwargs: dict,
+    ) -> None:
+        result = service.generate_report(
+            **completed_kwargs,
+            improvement_basis="unavailable",
+            improvement_metric_names=[],
+        )
+
+        assert result.trial_comparisons[0].average_score is None
+        assert result.trial_comparisons[1].average_score is None
 
     def test_improvement_target_pct(self, service: M3ReportService, completed_kwargs: dict) -> None:
         result = service.generate_report(**completed_kwargs)
@@ -326,6 +451,51 @@ class TestParseNodeConfigsFlatDict:
         node_types = [nc.node_type for nc in result.node_configs]
         assert "query_expansion" in node_types
         assert "retrieval" in node_types
+
+
+class TestParseNodeConfigsCompositeModules:
+    """복합 retrieval 조합 표시 검증."""
+
+    def test_module_types_are_combined_for_multi_module_node(
+        self,
+        service: M3ReportService,
+        sample_best_config_composite_retrieval: dict,
+    ) -> None:
+        result = service.generate_report(
+            optimization_run_id="r",
+            status="completed",
+            total_trials=9,
+            best_trial_id=8,
+            improvement_rate=10.0,
+            best_config=sample_best_config_composite_retrieval,
+            weak_points=None,
+            artifact_path=None,
+            started_at=None,
+            completed_at=None,
+        )
+        assert result.node_configs[0].module_type == "bm25 + vectordb + hybrid_rrf"
+
+    def test_parameters_are_prefixed_by_module_for_multi_module_node(
+        self,
+        service: M3ReportService,
+        sample_best_config_composite_retrieval: dict,
+    ) -> None:
+        result = service.generate_report(
+            optimization_run_id="r",
+            status="completed",
+            total_trials=9,
+            best_trial_id=8,
+            improvement_rate=10.0,
+            best_config=sample_best_config_composite_retrieval,
+            weak_points=None,
+            artifact_path=None,
+            started_at=None,
+            completed_at=None,
+        )
+        retrieval_node = result.node_configs[0]
+        assert retrieval_node.parameters["bm25.top_k"] == 10
+        assert retrieval_node.parameters["vectordb.embedding_model"] == "openai"
+        assert retrieval_node.parameters["hybrid_rrf.rrf_k"] == 60
 
 
 class TestParseNodeConfigsEdgeCases:

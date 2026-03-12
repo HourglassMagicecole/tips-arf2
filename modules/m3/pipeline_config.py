@@ -59,7 +59,13 @@ class PipelineConfigBuilder:
         if modules:
             for mc in modules:
                 PipelineNodeRegistry.validate_module_type(node_type, mc.module_type)
-            self._node_configs[node_type].extend(modules)
+                normalized_module_type = PipelineNodeRegistry.normalize_module_type(node_type, mc.module_type)
+                self._node_configs[node_type].append(
+                    ModuleConfig(
+                        module_type=normalized_module_type,
+                        parameters=dict(mc.parameters),
+                    )
+                )
         return self
 
     def add_module(self, node_type: str, module_config: ModuleConfig) -> PipelineConfigBuilder:
@@ -82,7 +88,13 @@ class PipelineConfigBuilder:
                 details={"node_type": node_type},
             )
         PipelineNodeRegistry.validate_module_type(node_type, module_config.module_type)
-        self._node_configs[node_type].append(module_config)
+        normalized_module_type = PipelineNodeRegistry.normalize_module_type(node_type, module_config.module_type)
+        self._node_configs[node_type].append(
+            ModuleConfig(
+                module_type=normalized_module_type,
+                parameters=dict(module_config.parameters),
+            )
+        )
         return self
 
     def set_metrics(self, metrics: list[str]) -> PipelineConfigBuilder:
@@ -140,6 +152,34 @@ class PipelineConfigBuilder:
         self._top_k = top_k
         return self
 
+    def _expand_module_configs(
+        self,
+        node_type: str,
+        modules: list[ModuleConfig],
+    ) -> list[ModuleConfig]:
+        """노드별 모듈 목록을 실행 가능한 조합으로 확장한다."""
+        expanded_module_types = PipelineNodeRegistry.expand_node_modules(
+            node_type,
+            [module.module_type for module in modules],
+        )
+        existing_modules = {module.module_type: module for module in modules}
+
+        expanded_modules: list[ModuleConfig] = []
+        for module_type in expanded_module_types:
+            existing = existing_modules.get(module_type)
+            if existing is not None:
+                expanded_modules.append(existing)
+                continue
+
+            default_parameters = dict(PipelineNodeRegistry.get_module_info(node_type, module_type).default_parameters)
+            expanded_modules.append(
+                ModuleConfig(
+                    module_type=module_type,
+                    parameters=default_parameters,
+                )
+            )
+        return expanded_modules
+
     def build(self) -> OptimizationYAMLConfig:
         """설정된 노드/모듈/지표/프로젝트 정보로 OptimizationYAMLConfig를 생성한다.
 
@@ -181,6 +221,18 @@ class PipelineConfigBuilder:
                 details={},
             )
 
+        expanded_node_configs = {
+            node_type: self._expand_module_configs(node_type, modules)
+            for node_type, modules in self._node_configs.items()
+        }
+
+        PipelineNodeRegistry.validate_pipeline_compatibility(
+            {
+                node_type: [module.module_type for module in modules]
+                for node_type, modules in expanded_node_configs.items()
+            }
+        )
+
         # AutoRAG v0.3.21 표준 구조: 2개 node_line
         #   retrieve_node_line: query_expansion + retrieval (검색 계열만)
         #   post_retrieve_node_line: passage_augmenter → reranker → filter →
@@ -189,8 +241,12 @@ class PipelineConfigBuilder:
         retrieve_node_types = {"query_expansion", "retrieval"}
         # post_retrieve 노드 순서 (AutoRAG 실행 순서)
         post_retrieve_order = [
-            "passage_augmenter", "passage_reranker", "passage_filter",
-            "passage_compressor", "prompt_maker", "generator",
+            "passage_augmenter",
+            "passage_reranker",
+            "passage_filter",
+            "passage_compressor",
+            "prompt_maker",
+            "generator",
         ]
         generation_node_types = {"prompt_maker", "generator"}
         retrieval_metric_prefixes = ("retrieval_",)
@@ -204,16 +260,11 @@ class PipelineConfigBuilder:
         retrieve_nodes: list[NodeConfig] = []
         post_retrieve_nodes_map: dict[str, NodeConfig] = {}
 
-        for node_type, modules in self._node_configs.items():
+        for node_type, modules in expanded_node_configs.items():
             if node_type in generation_node_types:
                 node_metrics = generation_metrics + token_metrics
             else:
                 node_metrics = list(retrieval_metrics)
-
-            if not node_metrics:
-                node_metrics = (
-                    ["bleu"] if node_type in generation_node_types else ["retrieval_f1"]
-                )
 
             strategy = StrategyConfig(
                 metrics=node_metrics,
@@ -232,9 +283,7 @@ class PipelineConfigBuilder:
 
         # post_retrieve 노드를 AutoRAG 실행 순서로 정렬
         post_retrieve_nodes = [
-            post_retrieve_nodes_map[nt]
-            for nt in post_retrieve_order
-            if nt in post_retrieve_nodes_map
+            post_retrieve_nodes_map[nt] for nt in post_retrieve_order if nt in post_retrieve_nodes_map
         ]
 
         node_lines: list[NodeLineConfig] = []

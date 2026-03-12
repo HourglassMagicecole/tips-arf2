@@ -206,6 +206,33 @@ class TestAC4NodeConfigTable:
         content = page_path.read_text()
         assert "node_configs" in content, "페이지에 node_configs 참조 코드가 없습니다"
 
+    def test_page_has_candidate_comparison_table(self) -> None:
+        """[P0] 페이지에 노드별 후보 비교 테이블 코드가 있다."""
+        page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
+        if not page_path.exists():
+            pytest.skip("4_optimization.py not yet created")
+        content = page_path.read_text()
+        assert "candidate_comparisons" in content, "페이지에 candidate_comparisons 참조 코드가 없습니다"
+        assert "노드별 후보 비교" in content, "페이지에 노드별 후보 비교 섹션이 없습니다"
+
+    def test_page_has_trial_comparison_table(self) -> None:
+        """[P0] 페이지에 Trial별 조합 비교 테이블 코드가 있다."""
+        page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
+        if not page_path.exists():
+            pytest.skip("4_optimization.py not yet created")
+        content = page_path.read_text()
+        assert "trial_comparisons" in content, "페이지에 trial_comparisons 참조 코드가 없습니다"
+        assert "Trial별 조합 비교" in content, "페이지에 Trial별 조합 비교 섹션이 없습니다"
+
+    def test_page_has_unavailable_module_warning(self) -> None:
+        """[P0] 페이지에 API 키 부족 모듈 안내 코드가 있다."""
+        page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
+        if not page_path.exists():
+            pytest.skip("4_optimization.py not yet created")
+        content = page_path.read_text()
+        assert "missing_env_vars" in content, "페이지에 missing_env_vars 참조 코드가 없습니다"
+        assert "필요한 API 키가 없어 제외된 모듈" in content, "페이지에 unavailable module 안내 문구가 없습니다"
+
 
 # ==============================================================================
 # AC-4: OptimizationReportResponse UI 연동 검증
@@ -220,7 +247,8 @@ class TestAC4ReportResponseIntegration:
         """[P0] OptimizationReportResponse에 대시보드 표시에 필요한 필드가 존재한다.
 
         필수: optimization_run_id, total_trials, best_trial_id,
-              improvement_rate, meets_improvement_target, node_configs.
+              improvement_rate, meets_improvement_target, node_configs,
+              candidate_comparisons.
         """
         from modules.m3.schemas import OptimizationReportResponse
 
@@ -232,6 +260,8 @@ class TestAC4ReportResponseIntegration:
             "improvement_rate",
             "meets_improvement_target",
             "node_configs",
+            "candidate_comparisons",
+            "trial_comparisons",
         ]
         for field_name in required_for_ui:
             assert field_name in fields, f"OptimizationReportResponse에 '{field_name}' 필드가 없습니다"

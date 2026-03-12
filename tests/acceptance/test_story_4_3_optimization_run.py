@@ -206,7 +206,7 @@ class TestM3ServiceRunOptimizationFlow:
             evaluation_run_id=str(uuid4()),
             experiment_id=str(uuid4()),
         )
-        mock_autorag_adapter.create_optimization_yaml.assert_called_once()
+        assert mock_autorag_adapter.create_optimization_yaml.call_count == 1
 
     def test_run_optimization_calls_run_optimization_on_adapter(
         self,
@@ -233,7 +233,7 @@ class TestM3ServiceRunOptimizationFlow:
             evaluation_run_id=str(uuid4()),
             experiment_id=str(uuid4()),
         )
-        mock_autorag_adapter.run_optimization.assert_called_once()
+        assert mock_autorag_adapter.run_optimization.call_count == 1
 
     def test_run_optimization_calls_extract_best_config(
         self,

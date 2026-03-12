@@ -563,6 +563,69 @@ class TestRunEvaluationWithAgent:
         assert result.system_time_ms < result.agent_time_ms
 
 
+class TestRunEvaluationWithOutputs:
+    """run_evaluation_with_outputs() 테스트."""
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_with_outputs_uses_provided_outputs_and_contexts(
+        self, mock_deps, sample_test_suite, cost_record_mock
+    ) -> None:
+        """Agent 호출 없이 전달된 응답/컨텍스트로 배치 평가한다."""
+        session, storage, ragas, cost_tracker = mock_deps
+        ragas.run_evaluation.return_value = [
+            MetricScores(answer_relevancy=0.91, faithfulness=0.87),
+            MetricScores(answer_relevancy=0.82, faithfulness=0.8),
+            MetricScores(answer_relevancy=0.95, faithfulness=0.92),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        result = await evaluator.run_evaluation_with_outputs(
+            test_cases=sample_test_suite.test_cases,
+            metric_names=["answer_relevancy", "faithfulness"],
+            actual_outputs=["응답 1", "응답 2", "응답 3"],
+            retrieved_contexts=[["ctx-1"], ["ctx-2"], ["ctx-3"]],
+        )
+
+        ragas.run_evaluation.assert_called_once()
+        ragas_call_args = ragas.run_evaluation.call_args.args
+        assert ragas_call_args[1] == ["answer_relevancy", "faithfulness"]
+        assert ragas_call_args[2] == ["응답 1", "응답 2", "응답 3"]
+        assert ragas_call_args[0][0].input.context == ["ctx-1"]
+        assert result.metric_scores.answer_relevancy == pytest.approx(0.893, abs=0.001)
+        assert result.metric_scores.faithfulness == pytest.approx(0.863, abs=0.001)
+        assert result.results[0]["actual_output"] == "응답 1"
+        assert result.agent_time_ms == 0.0
+        cost_tracker.track_call.assert_awaited_once()
+        assert cost_tracker.track_call.call_args.kwargs["operation"] == "ragas_evaluation_m3_trial"
+
+    @pytest.mark.asyncio
+    async def test_run_evaluation_with_outputs_rejects_length_mismatch(self, mock_deps, sample_test_suite) -> None:
+        """실제 응답/컨텍스트 개수가 안 맞으면 EvaluationError가 발생한다."""
+        session, storage, ragas, cost_tracker = mock_deps
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await evaluator.run_evaluation_with_outputs(
+                test_cases=sample_test_suite.test_cases,
+                metric_names=["answer_relevancy"],
+                actual_outputs=["응답 1"],
+                retrieved_contexts=[["ctx-1"]],
+            )
+
+        assert exc_info.value.error_code == "OUTPUT_COUNT_MISMATCH"
+
+
 # ==============================================================================
 # Story 3.3: validate_metric_selection 커스텀 메트릭 테스트
 # ==============================================================================

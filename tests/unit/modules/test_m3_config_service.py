@@ -225,6 +225,27 @@ class TestImportConfig:
         assert len(result.validation_warnings) > 0
         assert any("fake_mod" in w for w in result.validation_warnings)
 
+    @pytest.mark.asyncio
+    async def test_import_hybrid_retrieval_warns_about_auto_included_prerequisites(self, svc):
+        data = {
+            "nodes": [
+                {
+                    "node_type": "retrieval",
+                    "modules": [{"module_type": "hybrid_rrf", "parameters": {}}],
+                }
+            ],
+            "metrics": ["retrieval_f1"],
+            "project_dir": "/p",
+            "qa_data_path": "/q",
+            "corpus_data_path": "/c",
+            "name": "Hybrid Config",
+        }
+        yaml_str = yaml.dump(data, default_flow_style=False)
+        req = OptConfigImportRequest(yaml_content=yaml_str)
+        result = await svc.import_config(req)
+
+        assert any("자동 포함" in warning for warning in result.validation_warnings)
+
 
 # ==============================================================================
 # save_config

@@ -218,65 +218,264 @@ class TestCreateOptimizationYaml:
 
 @pytest.fixture
 def trial_dir(tmp_path: Path) -> Path:
-    """Single trial result directory."""
+    """실제 AutoRAG 출력 구조를 닮은 단일 trial result directory."""
     trial = tmp_path / "0"
     trial.mkdir()
 
-    # summary.csv
+    # trial summary.csv (실제 AutoRAG 컬럼명)
     with open(trial / "summary.csv", "w", newline="") as f:
         writer = csv.DictWriter(
             f,
-            fieldnames=["node_type", "best_module", "best_params", "bleu", "meteor", "rouge"],
+            fieldnames=[
+                "node_line_name",
+                "node_type",
+                "best_module_filename",
+                "best_module_name",
+                "best_module_params",
+                "best_execution_time",
+            ],
         )
         writer.writeheader()
         writer.writerow(
             {
-                "node_type": "semantic_retrieval",
-                "best_module": "vectordb",
-                "best_params": json.dumps({"top_k": 10}),
-                "bleu": "0.85",
-                "meteor": "0.90",
-                "rouge": "0.80",
+                "node_line_name": "retrieve_node_line",
+                "node_type": "lexical_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "BM25",
+                "best_module_params": "{'top_k': 10}",
+                "best_execution_time": "0.001",
             }
         )
         writer.writerow(
             {
-                "node_type": "generation",
-                "best_module": "gpt-4",
-                "best_params": json.dumps({"temperature": 0.7}),
-                "bleu": "0.60",
-                "meteor": "0.55",
-                "rouge": "0.50",
+                "node_line_name": "post_retrieve_node_line",
+                "node_type": "generator",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "LlamaIndexLLM",
+                "best_module_params": "{'llm': 'openai', 'model': 'gpt-4o-mini'}",
+                "best_execution_time": "0.75",
             }
         )
 
-    # trial.json
+    retrieve_dir = trial / "retrieve_node_line" / "lexical_retrieval"
+    retrieve_dir.mkdir(parents=True)
+    with open(retrieve_dir / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["filename", "module_name", "module_params", "execution_time", "retrieval_f1", "is_best"],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "filename": "0.parquet",
+                "module_name": "BM25",
+                "module_params": "{'top_k': 10}",
+                "execution_time": "0.001",
+                "retrieval_f1": "0.82",
+                "is_best": "True",
+            }
+        )
+
+    generator_dir = trial / "post_retrieve_node_line" / "generator"
+    generator_dir.mkdir(parents=True)
+    with open(generator_dir / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=[
+                "filename",
+                "module_name",
+                "module_params",
+                "execution_time",
+                "average_output_token",
+                "bleu",
+                "is_best",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "filename": "0.parquet",
+                "module_name": "LlamaIndexLLM",
+                "module_params": "{'llm': 'openai', 'model': 'gpt-4o-mini'}",
+                "execution_time": "0.75",
+                "average_output_token": "128",
+                "bleu": "33.8",
+                "is_best": "True",
+            }
+        )
+
+    return tmp_path
+
+
+@pytest.fixture
+def trial_dir_with_root_registry(trial_dir: Path) -> Path:
+    """루트 trial.json이 실제 총 trial 수를 알려주는 결과 디렉토리."""
+    (trial_dir / "trial.json").write_text(
+        json.dumps(
+            [
+                {"trial_name": "0", "start_time": "2026-03-11 02:59:33"},
+                {"trial_name": "1", "start_time": "2026-03-11 03:03:37"},
+                {"trial_name": "2", "start_time": "2026-03-11 03:05:29"},
+            ]
+        )
+    )
+    return trial_dir
+
+
+@pytest.fixture
+def single_trial_with_candidate_ranges(tmp_path: Path) -> Path:
+    """단일 실행이지만 node summary 안에 여러 후보가 있는 결과 디렉토리."""
+    trial = tmp_path / "9"
+    trial.mkdir()
+
+    with open(trial / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=[
+                "node_line_name",
+                "node_type",
+                "best_module_filename",
+                "best_module_name",
+                "best_module_params",
+                "best_execution_time",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "node_line_name": "retrieve_node_line",
+                "node_type": "lexical_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "BM25",
+                "best_module_params": "{'top_k': 10}",
+                "best_execution_time": "0.001",
+            }
+        )
+        writer.writerow(
+            {
+                "node_line_name": "retrieve_node_line",
+                "node_type": "semantic_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "VectorDB",
+                "best_module_params": "{'top_k': 10, 'embedding_model': 'openai'}",
+                "best_execution_time": "0.058",
+            }
+        )
+        writer.writerow(
+            {
+                "node_line_name": "retrieve_node_line",
+                "node_type": "hybrid_retrieval",
+                "best_module_filename": "0.parquet",
+                "best_module_name": "HybridRRF",
+                "best_module_params": "{'top_k': 10, 'rrf_k': 60, 'weight': 4.0}",
+                "best_execution_time": "0.118",
+            }
+        )
+
     (trial / "trial.json").write_text(
         json.dumps(
             {
-                "trial_id": 0,
-                "start_time": "2024-01-15T10:00:00Z",
-                "end_time": "2024-01-15T10:30:00Z",
-                "duration_seconds": 1800.0,
+                "trial_id": 9,
                 "status": "completed",
-                "config": {
-                    "semantic_retrieval": {"module_type": "vectordb", "top_k": 10},
-                    "generation": {"module_type": "gpt-4", "temperature": 0.7},
-                },
-                "metrics": {
-                    "bleu": 0.72,
-                    "meteor": 0.73,
-                    "rouge": 0.65,
-                    "context_precision": 0.85,
-                    "context_recall": 0.60,
-                    "answer_relevancy": 0.55,
-                    "faithfulness": 0.90,
-                },
+                "duration_seconds": 10.0,
+                "config": {},
+                "metrics": {},
             }
         )
     )
-    (trial / "semantic_retrieval").mkdir()
-    (trial / "generation").mkdir()
+
+    lexical_dir = trial / "retrieve_node_line" / "lexical_retrieval"
+    lexical_dir.mkdir(parents=True)
+    with open(lexical_dir / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["filename", "module_name", "module_params", "execution_time", "retrieval_f1", "is_best"],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "filename": "0.parquet",
+                "module_name": "BM25",
+                "module_params": "{'top_k': 10}",
+                "execution_time": "0.001",
+                "retrieval_f1": "0.18",
+                "is_best": "True",
+            }
+        )
+
+    semantic_dir = trial / "retrieve_node_line" / "semantic_retrieval"
+    semantic_dir.mkdir(parents=True)
+    with open(semantic_dir / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["filename", "module_name", "module_params", "execution_time", "retrieval_f1", "is_best"],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "filename": "0.parquet",
+                "module_name": "VectorDB",
+                "module_params": "{'top_k': 10, 'embedding_model': 'openai'}",
+                "execution_time": "0.058",
+                "retrieval_f1": "0.15",
+                "is_best": "True",
+            }
+        )
+
+    hybrid_dir = trial / "retrieve_node_line" / "hybrid_retrieval"
+    hybrid_dir.mkdir(parents=True)
+    with open(hybrid_dir / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["filename", "module_name", "module_params", "execution_time", "retrieval_f1", "is_best"],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "filename": "0.parquet",
+                "module_name": "HybridRRF",
+                "module_params": "{'top_k': 10, 'rrf_k': 60, 'weight': 4.0}",
+                "execution_time": "0.118",
+                "retrieval_f1": "0.18",
+                "is_best": "True",
+            }
+        )
+
+    reranker_dir = trial / "post_retrieve_node_line" / "passage_reranker"
+    reranker_dir.mkdir(parents=True)
+    with open(reranker_dir / "summary.csv", "w", newline="") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=[
+                "filename",
+                "module_name",
+                "module_params",
+                "execution_time",
+                "passage_reranker_retrieval_f1",
+                "is_best",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "filename": "0.parquet",
+                "module_name": "KoReranker",
+                "module_params": "{'top_k': 10}",
+                "execution_time": "1.2",
+                "passage_reranker_retrieval_f1": "0.18",
+                "is_best": "True",
+            }
+        )
+        writer.writerow(
+            {
+                "filename": "1.parquet",
+                "module_name": "PassReranker",
+                "module_params": "{'top_k': 10}",
+                "execution_time": "0.001",
+                "passage_reranker_retrieval_f1": "0.18",
+                "is_best": "False",
+            }
+        )
 
     return tmp_path
 
@@ -294,6 +493,14 @@ class TestParseOptimizationResult:
         result = adapter.parse_optimization_result(str(trial_dir))
         assert isinstance(result.best_config, dict)
         assert len(result.best_config) > 0
+        assert "node_lines" in result.best_config
+
+    def test_best_config_normalizes_autorag_names(self, adapter: AutoRAGAdapter, trial_dir: Path) -> None:
+        """AutoRAG class/node 이름이 내부 표준 이름으로 정규화된다."""
+        result = adapter.parse_optimization_result(str(trial_dir))
+        node_lines = result.best_config["node_lines"]
+        retrieval_node = next(node for line in node_lines for node in line["nodes"] if node["node_type"] == "retrieval")
+        assert retrieval_node["modules"][0]["module_type"] == "bm25"
 
     def test_trials_populated(self, adapter: AutoRAGAdapter, trial_dir: Path) -> None:
         """trials 리스트가 채워진다."""
@@ -301,10 +508,51 @@ class TestParseOptimizationResult:
         assert len(result.trials) == 1
         assert isinstance(result.trials[0], TrialResult)
 
+    def test_metrics_extracted_from_node_summaries(self, adapter: AutoRAGAdapter, trial_dir: Path) -> None:
+        """노드별 summary.csv에서 메트릭이 추출된다."""
+        result = adapter.parse_optimization_result(str(trial_dir))
+        assert result.trials[0].metrics["retrieval_f1"] == pytest.approx(0.82)
+        assert result.trials[0].metrics["bleu"] == pytest.approx(33.8)
+
+    def test_candidate_comparisons_extracted_from_node_summaries(
+        self, adapter: AutoRAGAdapter, trial_dir: Path
+    ) -> None:
+        """후보 비교 결과가 node summary.csv에서 생성된다."""
+        result = adapter.parse_optimization_result(str(trial_dir))
+        assert len(result.candidate_comparisons) == 2
+        retrieval_candidate = next(
+            candidate for candidate in result.candidate_comparisons if candidate.node_type == "retrieval"
+        )
+        assert retrieval_candidate.module_type == "bm25"
+        assert retrieval_candidate.metric_scores["retrieval_f1"] == pytest.approx(0.82)
+
     def test_total_trials_matches(self, adapter: AutoRAGAdapter, trial_dir: Path) -> None:
         """total_trials == len(trials)."""
         result = adapter.parse_optimization_result(str(trial_dir))
         assert result.total_trials == len(result.trials)
+
+    def test_total_trials_matches_displayable_trials_when_root_registry_is_larger(
+        self,
+        adapter: AutoRAGAdapter,
+        trial_dir_with_root_registry: Path,
+    ) -> None:
+        """루트 trial.json이 더 크더라도 total_trials는 실제 표시 가능한 trial 수와 맞춘다."""
+        result = adapter.parse_optimization_result(str(trial_dir_with_root_registry))
+        assert len(result.trials) == 1
+        assert result.total_trials == 1
+
+    def test_single_trial_improvement_uses_candidate_ranges(
+        self,
+        adapter: AutoRAGAdapter,
+        single_trial_with_candidate_ranges: Path,
+    ) -> None:
+        """숫자 폴더가 하나여도 node summary 후보 비교가 있으면 개선율이 계산된다."""
+        result = adapter.parse_optimization_result(str(single_trial_with_candidate_ranges))
+        assert result.total_trials == 1
+        assert result.improvement_rate == pytest.approx(10.0)
+        reranker_candidates = [c for c in result.candidate_comparisons if c.node_type == "passage_reranker"]
+        assert len(reranker_candidates) == 2
+        assert any(candidate.is_selected for candidate in reranker_candidates)
 
     def test_weak_points_extracted(self, adapter: AutoRAGAdapter, trial_dir: Path) -> None:
         """임계값 미만 메트릭이 weak_points에 포함된다."""
@@ -352,7 +600,14 @@ class TestRunOptimization:
     ) -> None:
         """subprocess가 올바른 CLI 명령으로 호출된다."""
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        with patch.object(adapter, "parse_optimization_result") as mock_parse:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
             mock_parse.return_value = MagicMock(spec=OptimizationResult)
             adapter.run_optimization(valid_config)
 
@@ -371,7 +626,14 @@ class TestRunOptimization:
     ) -> None:
         """OptimizationResult를 반환한다."""
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        with patch.object(adapter, "parse_optimization_result") as mock_parse:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
             expected = MagicMock(spec=OptimizationResult)
             mock_parse.return_value = expected
             result = adapter.run_optimization(valid_config)
@@ -386,7 +648,14 @@ class TestRunOptimization:
     ) -> None:
         """timeout이 subprocess에 전달된다."""
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
-        with patch.object(adapter, "parse_optimization_result") as mock_parse:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
             mock_parse.return_value = MagicMock(spec=OptimizationResult)
             adapter.run_optimization(valid_config, timeout=3600)
         assert mock_run.call_args[1].get("timeout") == 3600
@@ -400,7 +669,14 @@ class TestRunOptimization:
     ) -> None:
         """returncode != 0 -> OptimizationError."""
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr=b"Error: config validation failed")
-        with pytest.raises(OptimizationError):
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            pytest.raises(OptimizationError),
+        ):
             adapter.run_optimization(valid_config)
 
     @patch("core.adapters.autorag_adapter.subprocess.run")
@@ -412,7 +688,14 @@ class TestRunOptimization:
     ) -> None:
         """TimeoutExpired -> OptimizationError."""
         mock_run.side_effect = subprocess.TimeoutExpired(cmd="autorag", timeout=7200)
-        with pytest.raises(OptimizationError) as exc_info:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            pytest.raises(OptimizationError) as exc_info,
+        ):
             adapter.run_optimization(valid_config)
         assert "TIMEOUT" in exc_info.value.error_code
 
@@ -425,7 +708,14 @@ class TestRunOptimization:
     ) -> None:
         """FileNotFoundError -> OptimizationError."""
         mock_run.side_effect = FileNotFoundError("autorag not found")
-        with pytest.raises(OptimizationError) as exc_info:
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            pytest.raises(OptimizationError) as exc_info,
+        ):
             adapter.run_optimization(valid_config)
         assert "NOT_INSTALLED" in exc_info.value.error_code
 

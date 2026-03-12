@@ -13,6 +13,7 @@ AutoRAG v0.3.21의 Data Creation 파이프라인 및 최적화 파이프라인�
 
 from __future__ import annotations
 
+import ast
 import csv
 import io
 import json
@@ -34,7 +35,9 @@ from pydantic import BaseModel, Field
 from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import DataGenerationError, OptimizationError
 from core.schemas.optimization_result import (
+    CandidateComparison,
     OptimizationResult,
+    TrialEvaluationBatch,
     TrialResult,
     WeakPoint,
 )
@@ -229,8 +232,82 @@ class AutoRAGAdapter:
     # ==========================================================================
 
     # -- WeakPoint 추출 관련 메트릭 분류 --
-    _RETRIEVAL_METRICS = {"context_precision", "context_recall", "context_f1"}
-    _GENERATION_METRICS = {"answer_relevancy", "faithfulness"}
+    _RETRIEVAL_METRICS = {
+        "retrieval_f1",
+        "retrieval_recall",
+        "retrieval_precision",
+        "retrieval_ndcg",
+        "retrieval_mrr",
+    }
+    _GENERATION_METRICS = {
+        "bleu",
+        "meteor",
+        "rouge",
+        "sem_score",
+        "g_eval",
+        "bert_score",
+    }
+    _NODE_SUMMARY_NON_METRIC_FIELDS = {
+        "filename",
+        "module_name",
+        "module_params",
+        "execution_time",
+        "is_best",
+        "average_prompt_token",
+        "average_output_token",
+    }
+    _AUTORAG_TO_INTERNAL_NODE_TYPE = {
+        "lexical_retrieval": "retrieval",
+        "semantic_retrieval": "retrieval",
+        "hybrid_retrieval": "retrieval",
+    }
+    _AUTORAG_CLASS_TO_MODULE_TYPE = {
+        "querydecompose": "query_decompose",
+        "hyde": "hyde",
+        "passqueryexpansion": "pass_query_expansion",
+        "multiqueryexpansion": "multi_query_expansion",
+        "bm25": "bm25",
+        "vectordb": "vectordb",
+        "hybridrrf": "hybrid_rrf",
+        "hybridcc": "hybrid_cc",
+        "prevnextpassageaugmenter": "prev_next_augmenter",
+        "passpassageaugmenter": "pass_passage_augmenter",
+        "monot5": "monot5",
+        "tart": "tart",
+        "upr": "upr",
+        "koreranker": "koreranker",
+        "passreranker": "pass_reranker",
+        "coherereranker": "cohere_reranker",
+        "rankgpt": "rankgpt",
+        "jinareranker": "jina_reranker",
+        "colbertreranker": "colbert_reranker",
+        "sentencetransformerreranker": "sentence_transformer_reranker",
+        "flagembeddingreranker": "flag_embedding_reranker",
+        "flagembeddingllmreranker": "flag_embedding_llm_reranker",
+        "timereranker": "time_reranker",
+        "openvinoreranker": "openvino_reranker",
+        "voyageaireranker": "voyageai_reranker",
+        "mixedbreadaireranker": "mixedbreadai_reranker",
+        "flashrankreranker": "flashrank_reranker",
+        "passpassagefilter": "pass_passage_filter",
+        "similaritythresholdcutoff": "similarity_threshold_cutoff",
+        "similaritypercentilecutoff": "similarity_percentile_cutoff",
+        "recencyfilter": "recency_filter",
+        "thresholdcutoff": "threshold_cutoff",
+        "percentilecutoff": "percentile_cutoff",
+        "treesummarize": "tree_summarize",
+        "passcompressor": "pass_compressor",
+        "refine": "refine",
+        "longllmlingua": "longllmlingua",
+        "fstring": "fstring",
+        "chatfstring": "chat_fstring",
+        "longcontextreorder": "long_context_reorder",
+        "windowreplacement": "window_replacement",
+        "llamaindexllm": "llama_index_llm",
+        "openailllm": "openai_llm",
+        "vllm": "vllm",
+        "vllmapi": "vllm_api",
+    }
     _DEFAULT_WEAK_THRESHOLD = 0.7
 
     def create_optimization_yaml(self, config: OptimizationYAMLConfig) -> str:
@@ -290,6 +367,11 @@ class AutoRAGAdapter:
         "hybrid_rrf": "hybrid_retrieval",
         "hybrid_cc": "hybrid_retrieval",
     }
+    _RETRIEVAL_NODE_ORDER = (
+        "lexical_retrieval",
+        "semantic_retrieval",
+        "hybrid_retrieval",
+    )
 
     @staticmethod
     def _build_node_dict(
@@ -335,8 +417,333 @@ class AutoRAGAdapter:
             groups.setdefault(target, []).append(m)
 
         return [
-            cls._build_node_dict(autorag_type, node.strategy, mods, node.top_k) for autorag_type, mods in groups.items()
+            cls._build_node_dict(autorag_type, node.strategy, groups[autorag_type], node.top_k)
+            for autorag_type in cls._RETRIEVAL_NODE_ORDER
+            if autorag_type in groups
         ]
+
+    @classmethod
+    def _normalize_internal_node_type(cls, node_type: str) -> str:
+        """AutoRAG 노드 이름을 내부 M3 노드 이름으로 정규화한다."""
+        return cls._AUTORAG_TO_INTERNAL_NODE_TYPE.get(node_type, node_type)
+
+    @classmethod
+    def _normalize_module_type(cls, module_name: str) -> str:
+        """AutoRAG 클래스 이름 또는 module_type을 내부 표준 module_type으로 정규화한다."""
+        normalized = module_name.strip()
+        if not normalized:
+            return ""
+
+        lowered = normalized.lower()
+        if lowered in cls._AUTORAG_CLASS_TO_MODULE_TYPE.values():
+            return lowered
+
+        lookup_key = lowered.replace("_", "")
+        return cls._AUTORAG_CLASS_TO_MODULE_TYPE.get(lookup_key, lowered)
+
+    @staticmethod
+    def _parse_module_params(raw_value: Any) -> dict[str, Any]:
+        """summary.csv의 파라미터 문자열을 dict로 변환한다."""
+        if isinstance(raw_value, dict):
+            return raw_value
+        if raw_value in (None, "", "{}"):
+            return {}
+
+        if isinstance(raw_value, str):
+            for parser in (ast.literal_eval, json.loads):
+                try:
+                    parsed = parser(raw_value)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except (ValueError, SyntaxError, json.JSONDecodeError, TypeError):
+                    continue
+        return {}
+
+    @staticmethod
+    def _coerce_float(value: Any) -> float | None:
+        """CSV 값을 float로 안전하게 변환한다."""
+        try:
+            if value in (None, ""):
+                return None
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    @classmethod
+    def _build_trial_config_from_summary(cls, summary_path: Path) -> dict[str, Any]:
+        """trial summary.csv를 내부 best_config 구조로 변환한다."""
+        with open(summary_path, newline="") as f:
+            rows = list(csv.DictReader(f))
+
+        node_lines: dict[str, dict[str, dict[str, Any]]] = {}
+        for row in rows:
+            node_line_name = row.get("node_line_name", "default_node_line")
+            actual_node_type = row.get("node_type", "unknown")
+            node_type = cls._normalize_internal_node_type(actual_node_type)
+            module_name = row.get("best_module_name") or row.get("best_module") or ""
+            module_type = cls._normalize_module_type(module_name)
+            module_params = cls._parse_module_params(row.get("best_module_params") or row.get("best_params"))
+
+            line_nodes = node_lines.setdefault(node_line_name, {})
+            node_config = line_nodes.setdefault(
+                node_type,
+                {"node_type": node_type, "modules": []},
+            )
+            module_config = {"module_type": module_type, **module_params}
+            node_config["modules"].append(module_config)
+
+        return {
+            "node_lines": [
+                {
+                    "node_line_name": node_line_name,
+                    "nodes": list(nodes.values()),
+                }
+                for node_line_name, nodes in node_lines.items()
+            ]
+        }
+
+    @classmethod
+    def _extract_trial_metrics(cls, trial_path: Path) -> dict[str, float]:
+        """trial 디렉토리의 node summary.csv들에서 선택된 메트릭을 추출한다."""
+        metrics: dict[str, float] = {}
+        for summary_path in sorted(trial_path.glob("*/*/summary.csv")):
+            actual_node_type = summary_path.parent.name
+            with open(summary_path, newline="") as f:
+                rows = list(csv.DictReader(f))
+            if not rows:
+                continue
+
+            best_row = next(
+                (row for row in rows if str(row.get("is_best", "")).strip().lower() == "true"),
+                rows[0],
+            )
+
+            for key, value in best_row.items():
+                if key in cls._NODE_SUMMARY_NON_METRIC_FIELDS:
+                    continue
+                score = cls._coerce_float(value)
+                if score is None:
+                    continue
+
+                metric_name = key
+                if metric_name in metrics:
+                    metric_name = f"{actual_node_type}.{metric_name}"
+                metrics[metric_name] = score
+
+        return metrics
+
+    @classmethod
+    def _extract_selected_modules_by_node(cls, config: dict[str, Any]) -> dict[str, set[str]]:
+        """best_config에서 노드별 최종 선택 모듈 목록을 추출한다."""
+        selected: dict[str, set[str]] = {}
+
+        node_lines = config.get("node_lines")
+        if isinstance(node_lines, list):
+            for node_line in node_lines:
+                if not isinstance(node_line, dict):
+                    continue
+                nodes = node_line.get("nodes")
+                if not isinstance(nodes, list):
+                    continue
+                for node in nodes:
+                    if not isinstance(node, dict):
+                        continue
+                    node_type = cls._normalize_internal_node_type(str(node.get("node_type", "")).strip())
+                    if not node_type:
+                        continue
+                    for module in node.get("modules", []):
+                        if not isinstance(module, dict):
+                            continue
+                        module_type = str(module.get("module_type", "")).strip()
+                        if not module_type:
+                            continue
+                        selected.setdefault(node_type, set()).add(module_type)
+            if selected:
+                return selected
+
+        for node_type, value in config.items():
+            if not isinstance(value, dict):
+                continue
+            module_type = str(value.get("module_type", "")).strip()
+            if not module_type:
+                continue
+            normalized_node_type = cls._normalize_internal_node_type(node_type)
+            selected.setdefault(normalized_node_type, set()).add(module_type)
+
+        return selected
+
+    @classmethod
+    def _extract_candidate_comparisons(
+        cls,
+        trial_path: Path,
+        best_config: dict[str, Any],
+    ) -> list[CandidateComparison]:
+        """단일 실행 디렉토리의 노드별 후보 비교 결과를 추출한다."""
+        selected_modules_by_node = cls._extract_selected_modules_by_node(best_config)
+        grouped: dict[str, list[CandidateComparison]] = {}
+
+        for summary_path in sorted(trial_path.glob("*/*/summary.csv")):
+            actual_node_type = summary_path.parent.name
+            node_type = cls._normalize_internal_node_type(actual_node_type)
+            with open(summary_path, newline="") as f:
+                rows = list(csv.DictReader(f))
+
+            for row in rows:
+                module_name = row.get("module_name") or row.get("best_module_name") or ""
+                module_type = cls._normalize_module_type(module_name)
+                if not module_type:
+                    continue
+
+                metric_scores: dict[str, float] = {}
+                for key, value in row.items():
+                    if key in cls._NODE_SUMMARY_NON_METRIC_FIELDS:
+                        continue
+                    score = cls._coerce_float(value)
+                    if score is None:
+                        continue
+                    metric_scores[key] = score
+
+                selected_modules = selected_modules_by_node.get(node_type, set())
+                is_selected = module_type in selected_modules or str(row.get("is_best", "")).strip().lower() == "true"
+                grouped.setdefault(node_type, []).append(
+                    CandidateComparison(
+                        node_type=node_type,
+                        module_type=module_type,
+                        parameters=cls._parse_module_params(row.get("module_params") or row.get("best_module_params")),
+                        metric_scores=metric_scores,
+                        is_selected=is_selected,
+                    )
+                )
+
+        for candidates in grouped.values():
+            primary_metric_name = cls._pick_primary_metric_name(candidates)
+            if primary_metric_name is None:
+                continue
+
+            scored_candidates = [c for c in candidates if primary_metric_name in c.metric_scores]
+            if not scored_candidates:
+                continue
+
+            worst_score = min(candidate.metric_scores[primary_metric_name] for candidate in scored_candidates)
+            for candidate in scored_candidates:
+                candidate.primary_metric_name = primary_metric_name
+                if len(scored_candidates) > 1:
+                    candidate.improvement_vs_worst_pct = (
+                        (candidate.metric_scores[primary_metric_name] - worst_score) / max(abs(worst_score), 1e-9)
+                    ) * 100
+
+        return [candidate for candidates in grouped.values() for candidate in candidates]
+
+    @staticmethod
+    def _pick_primary_metric_name(candidates: list[CandidateComparison]) -> str | None:
+        """후보 비교에서 대표로 표시할 메트릭 이름을 고른다."""
+        for candidate in candidates:
+            for metric_name in candidate.metric_scores:
+                return metric_name
+        return None
+
+    @staticmethod
+    def _load_reported_trial_ids(result_path: Path) -> list[int]:
+        """루트 trial.json에 기록된 trial ID 목록을 읽는다."""
+        registry_path = result_path / "trial.json"
+        if not registry_path.exists():
+            return []
+
+        try:
+            with open(registry_path) as f:
+                payload = json.load(f)
+        except (OSError, TypeError, json.JSONDecodeError):
+            return []
+
+        if not isinstance(payload, list):
+            return []
+
+        trial_ids: list[int] = []
+        for entry in payload:
+            if not isinstance(entry, dict):
+                continue
+
+            raw_trial_id = entry.get("trial_id", entry.get("trial_name"))
+            if isinstance(raw_trial_id, int):
+                trial_ids.append(raw_trial_id)
+                continue
+            if isinstance(raw_trial_id, str) and raw_trial_id.isdigit():
+                trial_ids.append(int(raw_trial_id))
+
+        return trial_ids
+
+    @classmethod
+    def _calculate_single_trial_improvement(cls, trial_path: Path) -> float:
+        """단일 실행 디렉토리 안의 후보 비교 결과를 기반으로 개선율을 계산한다."""
+        metric_groups: dict[tuple[str, str], list[float]] = {}
+
+        for summary_path in sorted(trial_path.glob("*/*/summary.csv")):
+            actual_node_type = summary_path.parent.name
+            node_type = cls._normalize_internal_node_type(actual_node_type)
+
+            with open(summary_path, newline="") as f:
+                rows = list(csv.DictReader(f))
+
+            for row in rows:
+                for key, value in row.items():
+                    if key in cls._NODE_SUMMARY_NON_METRIC_FIELDS:
+                        continue
+
+                    score = cls._coerce_float(value)
+                    if score is None:
+                        continue
+
+                    metric_groups.setdefault((node_type, key), []).append(score)
+
+        improvements: list[float] = []
+        for scores in metric_groups.values():
+            if len(scores) < 2:
+                continue
+
+            best_score = max(scores)
+            worst_score = min(scores)
+            improvements.append(((best_score - worst_score) / max(abs(worst_score), 1e-9)) * 100)
+
+        if not improvements:
+            return 0.0
+
+        return sum(improvements) / len(improvements)
+
+    @staticmethod
+    def _estimate_trial_duration(summary_path: Path) -> float:
+        """trial summary.csv의 best_execution_time 합으로 trial 시간을 추정한다."""
+        with open(summary_path, newline="") as f:
+            rows = list(csv.DictReader(f))
+
+        duration = 0.0
+        for row in rows:
+            execution_time = row.get("best_execution_time") or row.get("execution_time")
+            try:
+                duration += float(execution_time or 0.0)
+            except (TypeError, ValueError):
+                continue
+        return duration
+
+    @classmethod
+    def _classify_metric_area(cls, metric_name: str) -> str | None:
+        """AutoRAG 메트릭 이름을 retrieval/generation 영역으로 분류한다."""
+        base_name = metric_name.rsplit(".", 1)[-1]
+        for prefix in (
+            "passage_augmenter_",
+            "passage_reranker_",
+            "passage_filter_",
+            "passage_compressor_",
+            "prompt_maker_",
+        ):
+            if base_name.startswith(prefix):
+                base_name = base_name[len(prefix) :]
+                break
+
+        if base_name in cls._RETRIEVAL_METRICS:
+            return "retrieval"
+        if base_name in cls._GENERATION_METRICS or base_name.startswith("token_"):
+            return "generation"
+        return None
 
     def parse_optimization_result(
         self,
@@ -359,6 +766,8 @@ class AutoRAGAdapter:
             result_path = Path(result_dir)
             if not result_path.exists():
                 raise FileNotFoundError(f"결과 디렉토리가 존재하지 않습니다: {result_dir}")
+
+            reported_trial_ids = self._load_reported_trial_ids(result_path)
 
             # trial 디렉토리 찾기 (숫자 이름 디렉토리)
             trial_dirs = sorted(
@@ -387,18 +796,39 @@ class AutoRAGAdapter:
                 best_avg = sum(best_trial.metrics.values()) / max(len(best_trial.metrics), 1)
                 improvement_rate = ((best_avg - worst_avg) / max(worst_avg, 1e-9)) * 100
             else:
-                improvement_rate = 0.0
+                improvement_rate = self._calculate_single_trial_improvement(trial_dirs[0])
 
             # WeakPoint 추출
             weak_points = self._extract_weak_points(best_trial.metrics, weak_threshold)
+            displayed_trial_count = len(trials)
+            reported_trial_count = len(reported_trial_ids)
+            total_trials = displayed_trial_count
+            best_trial_path = next(
+                (
+                    trial_path
+                    for trial_path, trial in zip(trial_dirs, trials, strict=False)
+                    if trial.trial_id == best_trial.trial_id
+                ),
+                trial_dirs[0],
+            )
+            candidate_comparisons = self._extract_candidate_comparisons(best_trial_path, best_trial.config)
+
+            if reported_trial_ids and displayed_trial_count != reported_trial_count:
+                self._logger.info(
+                    "parse_optimization_result_trial_registry_mismatch",
+                    result_dir=result_dir,
+                    displayed_trial_count=displayed_trial_count,
+                    reported_trial_count=reported_trial_count,
+                )
 
             return OptimizationResult(
                 evaluation_id=uuid4(),
                 best_config=best_trial.config,
                 improvement_rate=improvement_rate,
                 trials=trials,
+                candidate_comparisons=candidate_comparisons,
                 weak_points=weak_points,
-                total_trials=len(trials),
+                total_trials=total_trials,
                 best_trial_id=best_trial.trial_id,
             )
 
@@ -424,32 +854,25 @@ class AutoRAGAdapter:
             meta = {}
 
         trial_id = meta.get("trial_id", int(trial_path.name))
-        duration = meta.get("duration_seconds", 0.0)
+        duration = meta.get("duration_seconds")
         status = meta.get("status", "completed")
         config = meta.get("config", {})
         metrics = meta.get("metrics", {})
 
-        # summary.csv에서 노드별 최적 모듈 정보 읽기 (config 보강)
+        # 실제 AutoRAG trial 출력 또는 레거시 테스트 fixture 모두 지원한다.
         if not config:
-            with open(summary_path, newline="") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    node_type = row.get("node_type", "unknown")
-                    best_module = row.get("best_module", "")
-                    best_params_str = row.get("best_params", "{}")
-                    try:
-                        best_params = json.loads(best_params_str)
-                    except (json.JSONDecodeError, TypeError):
-                        best_params = {}
-                    config[node_type] = {
-                        "module_type": best_module,
-                        **best_params,
-                    }
+            config = self._build_trial_config_from_summary(summary_path)
+        if not metrics:
+            metrics = self._extract_trial_metrics(trial_path)
+        if duration is None:
+            duration = self._estimate_trial_duration(summary_path)
 
         return TrialResult(
             trial_id=trial_id,
             config=config,
-            metrics={k: float(v) for k, v in metrics.items()},
+            metrics={
+                key: score for key, raw_value in metrics.items() if (score := self._coerce_float(raw_value)) is not None
+            },
             duration_seconds=float(duration),
             status=status,
         )
@@ -462,24 +885,24 @@ class AutoRAGAdapter:
         """메트릭 점수에서 임계값 미만인 약점을 추출한다."""
         weak_points: list[WeakPoint] = []
         for metric_name, score in metrics.items():
-            if score >= threshold:
-                continue
-
             # 영역 분류
-            if metric_name in self._RETRIEVAL_METRICS:
-                area = "retrieval"
-            elif metric_name in self._GENERATION_METRICS:
-                area = "generation"
-            else:
+            area = self._classify_metric_area(metric_name)
+            if area is None:
                 continue  # 미분류 메트릭은 건너뜀
+
+            normalized_score = score
+            if area == "generation" and score > 1.0:
+                normalized_score = score / 100.0
+            if normalized_score >= threshold:
+                continue
 
             weak_points.append(
                 WeakPoint(
                     area=area,
                     metric_name=metric_name,
-                    current_score=score,
+                    current_score=normalized_score,
                     target_score=threshold,
-                    description=f"{area} 영역의 {metric_name} 점수({score:.2f})가 "
+                    description=f"{area} 영역의 {metric_name} 점수({normalized_score:.2f})가 "
                     f"임계값({threshold:.2f}) 미만입니다",
                 )
             )
@@ -734,9 +1157,7 @@ class AutoRAGAdapter:
                     else str(result.stdout)
                 )
                 combined = (stderr_text.strip() + "\n" + stdout_text.strip()).strip()
-                raise RuntimeError(
-                    f"autorag extract_best_config 실패 (code={result.returncode}): {combined[-3000:]}"
-                )
+                raise RuntimeError(f"autorag extract_best_config 실패 (code={result.returncode}): {combined[-3000:]}")
 
             # 추출된 YAML을 S3에 업로드
             with open(abs_output_path, "rb") as f:
@@ -799,87 +1220,78 @@ class AutoRAGAdapter:
             self._handle_error("PARQUET_EXPORT", e)
             return ""  # unreachable, for type checker
 
+    def _dataframe_to_testcases(self, df: pd.DataFrame) -> list[TestCase]:
+        """AutoRAG parquet DataFrame을 TestCase 리스트로 변환한다."""
+        required_columns = {"qid", "query", "retrieval_gt", "generation_gt"}
+        missing = required_columns - set(df.columns)
+        if missing:
+            raise ValueError(f"필수 컬럼 누락: {missing}")
+
+        test_cases: list[TestCase] = []
+        for _, row in df.iterrows():
+            qid = row["qid"]
+            try:
+                tc_id = UUID(str(qid))
+            except (ValueError, AttributeError):
+                tc_id = uuid4()
+                self._logger.warning(
+                    "non-UUID qid found, generating new UUID",
+                    original_qid=qid,
+                )
+
+            retrieval_gt_raw = _to_python_list(row["retrieval_gt"])
+            if isinstance(retrieval_gt_raw, list) and len(retrieval_gt_raw) > 0:
+                first = retrieval_gt_raw[0]
+                retrieval_gt = first if isinstance(first, list) else retrieval_gt_raw
+            else:
+                retrieval_gt = []
+
+            generation_gt_raw = _to_python_list(row["generation_gt"])
+            if isinstance(generation_gt_raw, list) and len(generation_gt_raw) > 0:
+                response = str(generation_gt_raw[0])
+                if len(generation_gt_raw) > 1:
+                    self._logger.warning(
+                        "generation_gt has multiple values, using first",
+                        qid=str(qid),
+                        count=len(generation_gt_raw),
+                    )
+            else:
+                response = str(generation_gt_raw) if generation_gt_raw else ""
+
+            tc_metadata_kwargs: dict = {}
+            if "_llm_ms" in row:
+                tc_metadata_kwargs["llm_ms"] = int(row["_llm_ms"])
+            if "_sys_us" in row:
+                tc_metadata_kwargs["sys_us"] = int(row["_sys_us"])
+
+            context_value: list[str] = []
+            if "context" in row and row["context"]:
+                context_value = [str(row["context"])]
+            elif "retrieved_contents" in row and row["retrieved_contents"] is not None:
+                retrieved_contents_raw = _to_python_list(row["retrieved_contents"])
+                if isinstance(retrieved_contents_raw, list):
+                    context_value = [str(item) for item in retrieved_contents_raw if item]
+
+            tc = TestCase(
+                id=tc_id,
+                input=TestCaseInput(query=row["query"], context=context_value),
+                expected_output=TestCaseExpectedOutput(
+                    response=response,
+                    retrieval_gt=retrieval_gt,
+                ),
+                validation_status=ValidationStatus.PENDING,
+                metadata=TestCaseMetadata(**tc_metadata_kwargs) if tc_metadata_kwargs else TestCaseMetadata(),
+            )
+            test_cases.append(tc)
+
+        return test_cases
+
     def parquet_to_testcases(self, path: str) -> list[TestCase]:
-        """S3에서 AutoRAG qa.parquet을 다운로드하고 TestCase 리스트로 변환한다.
-
-        Args:
-            path: S3 객체 키 (경로)
-
-        Returns:
-            변환된 TestCase 리스트
-
-        Raises:
-            DataGenerationError: 다운로드 또는 변환 실패 시
-        """
+        """S3에서 AutoRAG qa.parquet을 다운로드하고 TestCase 리스트로 변환한다."""
         try:
             data = self._storage_adapter.download(self._default_bucket, path)
             df = pd.read_parquet(io.BytesIO(data))
-
-            required_columns = {"qid", "query", "retrieval_gt", "generation_gt"}
-            missing = required_columns - set(df.columns)
-            if missing:
-                raise ValueError(f"필수 컬럼 누락: {missing}")
-
-            test_cases: list[TestCase] = []
-            for _, row in df.iterrows():
-                # qid → UUID 변환
-                qid = row["qid"]
-                try:
-                    tc_id = UUID(str(qid))
-                except (ValueError, AttributeError):
-                    tc_id = uuid4()
-                    self._logger.warning(
-                        "non-UUID qid found, generating new UUID",
-                        original_qid=qid,
-                    )
-
-                # retrieval_gt 평탄화: 2D → 1D
-                # Parquet에서 읽으면 numpy array가 될 수 있으므로 Python list로 변환
-                retrieval_gt_raw = _to_python_list(row["retrieval_gt"])
-                if isinstance(retrieval_gt_raw, list) and len(retrieval_gt_raw) > 0:
-                    first = retrieval_gt_raw[0]
-                    retrieval_gt = first if isinstance(first, list) else retrieval_gt_raw
-                else:
-                    retrieval_gt = []
-
-                # generation_gt 추출: list → str
-                generation_gt_raw = _to_python_list(row["generation_gt"])
-                if isinstance(generation_gt_raw, list) and len(generation_gt_raw) > 0:
-                    response = str(generation_gt_raw[0])
-                    if len(generation_gt_raw) > 1:
-                        self._logger.warning(
-                            "generation_gt has multiple values, using first",
-                            qid=str(qid),
-                            count=len(generation_gt_raw),
-                        )
-                else:
-                    response = str(generation_gt_raw) if generation_gt_raw else ""
-
-                # 건당 타이밍 정보 (있으면 metadata에 포함)
-                tc_metadata_kwargs: dict = {}
-                if "_llm_ms" in row:
-                    tc_metadata_kwargs["llm_ms"] = int(row["_llm_ms"])
-                if "_sys_us" in row:
-                    tc_metadata_kwargs["sys_us"] = int(row["_sys_us"])
-
-                # context: QA 생성 시 사용된 원본 청크 텍스트
-                # RAGAS faithfulness 평가에 필수 (컨텍스트 없으면 점수 0)
-                context_value = []
-                if "context" in row and row["context"]:
-                    context_value = [str(row["context"])]
-
-                tc = TestCase(
-                    id=tc_id,
-                    input=TestCaseInput(query=row["query"], context=context_value),
-                    expected_output=TestCaseExpectedOutput(
-                        response=response,
-                        retrieval_gt=retrieval_gt,
-                    ),
-                    validation_status=ValidationStatus.PENDING,
-                    metadata=TestCaseMetadata(**tc_metadata_kwargs) if tc_metadata_kwargs else TestCaseMetadata(),
-                )
-                test_cases.append(tc)
-
+            test_cases = self._dataframe_to_testcases(df)
             self._logger.info(
                 "parquet_to_testcases_success",
                 count=len(test_cases),
@@ -891,6 +1303,52 @@ class AutoRAGAdapter:
         except Exception as e:
             self._handle_error("PARQUET_IMPORT", e)
             return []  # unreachable, for type checker
+
+    def extract_trial_evaluation_batch(
+        self,
+        project_dir: str,
+        local_trial_id: int,
+    ) -> TrialEvaluationBatch:
+        """Trial 결과 parquet를 M2 재평가 입력으로 변환한다."""
+        try:
+            trial_dir = Path(project_dir) / str(local_trial_id)
+            generator_paths = [
+                trial_dir / "post_retrieve_node_line" / "generator" / "best_0.parquet",
+                trial_dir / "post_retrieve_node_line" / "generator" / "0.parquet",
+            ]
+            trial_output_path = next((path for path in generator_paths if path.exists()), None)
+            if trial_output_path is None:
+                raise FileNotFoundError(f"generator trial output을 찾을 수 없습니다: {trial_dir}")
+
+            df = pd.read_parquet(trial_output_path)
+            if "generated_texts" not in df.columns:
+                raise ValueError(f"generated_texts 컬럼 누락: {trial_output_path}")
+            if "retrieved_contents" not in df.columns:
+                raise ValueError(f"retrieved_contents 컬럼 누락: {trial_output_path}")
+
+            test_cases = self._dataframe_to_testcases(df)
+            actual_outputs = [str(value) if value is not None else "" for value in df["generated_texts"].tolist()]
+            retrieved_contexts = [
+                [str(item) for item in (_to_python_list(value) if value is not None else []) if item]
+                for value in df["retrieved_contents"].tolist()
+            ]
+            return TrialEvaluationBatch(
+                test_cases=test_cases,
+                actual_outputs=actual_outputs,
+                retrieved_contexts=retrieved_contexts,
+            )
+        except OptimizationError:
+            raise
+        except Exception as e:
+            self._handle_optimization_error(
+                "TRIAL_OUTPUT_PARSE_FAILED",
+                e,
+                details={
+                    "project_dir": project_dir,
+                    "local_trial_id": local_trial_id,
+                },
+            )
+            return TrialEvaluationBatch()  # unreachable
 
     def create_qa_data(self, config: QACreationConfig) -> str:
         """AutoRAG Data Creation 파이프라인을 실행한다.

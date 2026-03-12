@@ -31,7 +31,7 @@ from core.exceptions import DataGenerationError, EvaluationError, StorageError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.evaluation_result import MetricScores
-from core.schemas.test_case import TestSuite
+from core.schemas.test_case import TestCase, TestSuite
 from modules.m2.custom_metrics import CustomMetrics
 from modules.m2.schemas import (
     AVAILABLE_METRICS,
@@ -270,45 +270,44 @@ class M2Evaluator:
             evaluated_at=datetime.now(timezone.utc),
         )
 
-    async def run_evaluation_with_agent(
+    async def _evaluate_with_prepared_outputs(
         self,
+        *,
         suite_id: UUID,
-        metric_names: list[str],
-        agent_url: str,
+        test_suite: TestSuite,
+        validated_metrics: list[str],
+        actual_outputs: list[str],
+        retrieved_contexts: list[list[str]],
+        agent_time_ms: float = 0.0,
         progress_callback: ProgressCallback | None = None,
+        total_progress_units: int | None = None,
+        cost_operation: str = "ragas_evaluation_batch",
     ) -> EvaluationResponse:
-        """TestSuite 전체를 실제 Agent 응답 기준으로 배치 평가한다.
-
-        TestSuite를 한 번만 로딩하고, Agent 응답을 제한된 동시성으로 수집한 뒤
-        RAGAS를 배치로 한 번 실행한다. UI는 이 메서드를 비동기 Celery task에서 사용한다.
-        """
-        if not metric_names:
+        """이미 수집된 응답/컨텍스트로 배치 평가를 실행한다."""
+        if len(actual_outputs) != len(test_suite.test_cases):
             raise EvaluationError(
-                message="평가할 메트릭을 하나 이상 지정해야 합니다.",
-                error_code="EMPTY_METRIC_SELECTION",
-                details={"metric_names": metric_names},
+                message="실제 응답 개수와 TestCase 개수가 일치하지 않습니다.",
+                error_code="OUTPUT_COUNT_MISMATCH",
+                details={
+                    "test_cases": len(test_suite.test_cases),
+                    "actual_outputs": len(actual_outputs),
+                },
+            )
+        if len(retrieved_contexts) != len(test_suite.test_cases):
+            raise EvaluationError(
+                message="검색 컨텍스트 개수와 TestCase 개수가 일치하지 않습니다.",
+                error_code="CONTEXT_COUNT_MISMATCH",
+                details={
+                    "test_cases": len(test_suite.test_cases),
+                    "retrieved_contexts": len(retrieved_contexts),
+                },
             )
 
-        validated_metrics = self.validate_metric_selection(metric_names)
         total_start = time.monotonic()
-        test_suite = await self._load_test_suite(suite_id)
-        total_progress_units = len(test_suite.test_cases) + 2
-        await self._emit_progress(progress_callback, "loading_suite", 0, total_progress_units)
-
         test_suite_for_eval = test_suite.model_copy(deep=True)
-        agent_start = time.monotonic()
-        actual_responses, retrieved_contexts = await self._collect_agent_outputs(
-            test_suite=test_suite,
-            agent_url=agent_url,
-            total_progress_units=total_progress_units,
-            progress_callback=progress_callback,
-        )
-        agent_end = time.monotonic()
-        agent_time_ms = (agent_end - agent_start) * 1000
-
         for index, contexts in enumerate(retrieved_contexts):
             if contexts:
-                test_suite_for_eval.test_cases[index].input.context = contexts
+                test_suite_for_eval.test_cases[index].input.context = list(contexts)
 
         ragas_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "ragas"]
         custom_metrics = [m for m in validated_metrics if self._get_metric_source(m) == "custom"]
@@ -319,19 +318,20 @@ class M2Evaluator:
                     ragas_metrics.append(dep)
 
         if ragas_metrics:
-            await self._emit_progress(
-                progress_callback,
-                "evaluating",
-                len(test_suite_for_eval.test_cases) + 1,
-                total_progress_units,
-            )
+            if progress_callback is not None and total_progress_units is not None:
+                await self._emit_progress(
+                    progress_callback,
+                    "evaluating",
+                    len(test_suite_for_eval.test_cases) + 1,
+                    total_progress_units,
+                )
             llm_start = time.monotonic()
             try:
                 per_case_scores = await asyncio.to_thread(
                     self._ragas_adapter.run_evaluation,
                     test_suite_for_eval.test_cases,
                     ragas_metrics,
-                    actual_responses,
+                    actual_outputs,
                 )
             except DataGenerationError as e:
                 raise EvaluationError(
@@ -363,7 +363,7 @@ class M2Evaluator:
 
                 cost_record = await self._cost_tracker.track_call(
                     module="m2",
-                    operation="ragas_evaluation_batch",
+                    operation=cost_operation,
                     provider="openai",
                     model=get_settings().default_llm_model,
                     input_tokens=0,
@@ -380,7 +380,7 @@ class M2Evaluator:
         case_results = self._build_case_results(
             test_suite_for_eval,
             per_case_scores,
-            actual_outputs=actual_responses,
+            actual_outputs=actual_outputs,
         )
 
         return EvaluationResponse(
@@ -395,6 +395,84 @@ class M2Evaluator:
             agent_time_ms=agent_time_ms,
             llm_time_ms=llm_time_ms,
             evaluated_at=datetime.now(timezone.utc),
+        )
+
+    async def run_evaluation_with_outputs(
+        self,
+        test_cases: list[TestCase],
+        metric_names: list[str],
+        actual_outputs: list[str],
+        retrieved_contexts: list[list[str]],
+        suite_id: UUID | None = None,
+    ) -> EvaluationResponse:
+        """이미 생성된 응답/컨텍스트를 이용해 배치 평가를 실행한다."""
+        if not metric_names:
+            raise EvaluationError(
+                message="평가할 메트릭을 하나 이상 지정해야 합니다.",
+                error_code="EMPTY_METRIC_SELECTION",
+                details={"metric_names": metric_names},
+            )
+        if not test_cases:
+            raise EvaluationError(
+                message="평가할 TestCase가 없습니다.",
+                error_code="EMPTY_TEST_CASES",
+                details={},
+            )
+
+        validated_metrics = self.validate_metric_selection(metric_names)
+        test_suite = TestSuite(
+            name="m3-trial-evaluation",
+            test_cases=[test_case.model_copy(deep=True) for test_case in test_cases],
+        )
+        return await self._evaluate_with_prepared_outputs(
+            suite_id=suite_id or uuid4(),
+            test_suite=test_suite,
+            validated_metrics=validated_metrics,
+            actual_outputs=list(actual_outputs),
+            retrieved_contexts=[list(contexts) for contexts in retrieved_contexts],
+            cost_operation="ragas_evaluation_m3_trial",
+        )
+
+    async def run_evaluation_with_agent(
+        self,
+        suite_id: UUID,
+        metric_names: list[str],
+        agent_url: str,
+        progress_callback: ProgressCallback | None = None,
+    ) -> EvaluationResponse:
+        """TestSuite 전체를 실제 Agent 응답 기준으로 배치 평가한다."""
+        if not metric_names:
+            raise EvaluationError(
+                message="평가할 메트릭을 하나 이상 지정해야 합니다.",
+                error_code="EMPTY_METRIC_SELECTION",
+                details={"metric_names": metric_names},
+            )
+
+        validated_metrics = self.validate_metric_selection(metric_names)
+        test_suite = await self._load_test_suite(suite_id)
+        total_progress_units = len(test_suite.test_cases) + 2
+        await self._emit_progress(progress_callback, "loading_suite", 0, total_progress_units)
+
+        agent_start = time.monotonic()
+        actual_responses, retrieved_contexts = await self._collect_agent_outputs(
+            test_suite=test_suite,
+            agent_url=agent_url,
+            total_progress_units=total_progress_units,
+            progress_callback=progress_callback,
+        )
+        agent_end = time.monotonic()
+        agent_time_ms = (agent_end - agent_start) * 1000
+
+        return await self._evaluate_with_prepared_outputs(
+            suite_id=suite_id,
+            test_suite=test_suite,
+            validated_metrics=validated_metrics,
+            actual_outputs=actual_responses,
+            retrieved_contexts=retrieved_contexts,
+            agent_time_ms=agent_time_ms,
+            progress_callback=progress_callback,
+            total_progress_units=total_progress_units,
+            cost_operation="ragas_evaluation_batch",
         )
 
     @staticmethod

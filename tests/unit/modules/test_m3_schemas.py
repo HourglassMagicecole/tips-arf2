@@ -357,7 +357,7 @@ class TestOptimizationReportResponse:
 
     def test_valid_full_creation(self) -> None:
         """모든 필드를 지정하여 생성할 수 있다."""
-        from modules.m3.schemas import NodeConfigDetail, OptimizationReportResponse
+        from modules.m3.schemas import CandidateComparisonDetail, NodeConfigDetail, OptimizationReportResponse
 
         report = OptimizationReportResponse(
             optimization_run_id="run-abc",
@@ -374,7 +374,19 @@ class TestOptimizationReportResponse:
                     parameters={"top_k": 10},
                 ),
             ],
+            candidate_comparisons=[
+                CandidateComparisonDetail(
+                    node_type="retrieval",
+                    module_type="bm25",
+                    parameters={"top_k": 10},
+                    metric_scores={"retrieval_f1": 0.82},
+                    primary_metric_name="retrieval_f1",
+                    improvement_vs_worst_pct=11.1,
+                    is_selected=True,
+                )
+            ],
             weak_points=[{"area": "retrieval"}],
+            suggested_testcases=[{"focus_area": "retrieval"}],
             artifact_path="s3://path",
             started_at="2026-03-01T10:00:00",
             completed_at="2026-03-01T11:00:00",
@@ -382,6 +394,8 @@ class TestOptimizationReportResponse:
         assert report.optimization_run_id == "run-abc"
         assert report.total_trials == 10
         assert report.meets_improvement_target is True
+        assert report.candidate_comparisons[0].module_type == "bm25"
+        assert report.suggested_testcases == [{"focus_area": "retrieval"}]
 
     def test_improvement_target_pct_default_5(self) -> None:
         """improvement_target_pct 기본값이 5.0이다."""
@@ -415,6 +429,7 @@ class TestOptimizationReportResponse:
             meets_improvement_target=False,
         )
         assert report.node_configs == []
+        assert report.candidate_comparisons == []
 
     def test_optional_fields_default_none(self) -> None:
         """선택적 필드는 기본값이 None이다."""
@@ -428,6 +443,7 @@ class TestOptimizationReportResponse:
         assert report.best_trial_id is None
         assert report.improvement_rate is None
         assert report.weak_points is None
+        assert report.suggested_testcases is None
         assert report.artifact_path is None
         assert report.started_at is None
         assert report.completed_at is None

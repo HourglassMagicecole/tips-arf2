@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from core.exceptions import OptimizationError
 from modules.m3.pipeline_registry import ModuleInfo
 from modules.m3.schemas import PipelineRegistryResponse
 from modules.m3.service import M3Service
@@ -46,6 +47,7 @@ class TestGetPipelineRegistry:
                 ],
             },
             metrics={"retrieval": ["retrieval_f1"]},
+            baseline_metrics=["retrieval_f1"],
         )
         response = client.get("/api/v1/m3/pipeline/registry")
         assert response.status_code == 200
@@ -54,6 +56,7 @@ class TestGetPipelineRegistry:
         mock_m3_service.get_pipeline_registry.return_value = PipelineRegistryResponse(
             nodes={"retrieval": []},
             metrics={"retrieval": []},
+            baseline_metrics=["retrieval_f1"],
         )
         response = client.get("/api/v1/m3/pipeline/registry")
         data = response.json()
@@ -68,11 +71,13 @@ class TestGetPipelineRegistry:
                 ],
             },
             metrics={"retrieval": ["retrieval_f1"]},
+            baseline_metrics=["retrieval_f1"],
         )
         response = client.get("/api/v1/m3/pipeline/registry")
         data = response.json()["data"]
         assert "nodes" in data
         assert "metrics" in data
+        assert "baseline_metrics" in data
 
 
 class TestCreatePipelineConfig:
@@ -197,14 +202,23 @@ class TestStartOptimization:
                         "node_type": "retrieval",
                         "modules": [{"module_type": "bm25", "parameters": {"top_k": 10}}],
                     },
+                    {
+                        "node_type": "prompt_maker",
+                        "modules": [{"module_type": "fstring", "parameters": {}}],
+                    },
+                    {
+                        "node_type": "generator",
+                        "modules": [{"module_type": "openai_llm", "parameters": {"llm": "gpt-4o-mini"}}],
+                    },
                 ],
-                "metrics": ["retrieval_f1"],
+                "metrics": ["retrieval_f1", "bleu"],
                 "project_dir": "/tmp/test",
                 "qa_data_path": "s3://qa",
                 "corpus_data_path": "s3://corpus",
             },
             "evaluation_run_id": str(uuid4()),
             "experiment_id": str(uuid4()),
+            "objective_metrics": ["context_precision", "answer_relevancy"],
         }
 
     def test_returns_202(
@@ -243,6 +257,7 @@ class TestStartOptimization:
         assert "config_json" in call_kwargs
         assert call_kwargs["evaluation_run_id"] == valid_payload["evaluation_run_id"]
         assert call_kwargs["experiment_id"] == valid_payload["experiment_id"]
+        assert call_kwargs["objective_metrics"] == valid_payload["objective_metrics"]
 
     def test_returns_api_response_format(
         self,
@@ -267,6 +282,31 @@ class TestStartOptimization:
         payload = {"evaluation_run_id": "abc"}
         response = opt_client.post("/api/v1/m3/optimization/start", json=payload)
         assert response.status_code == 422
+
+    def test_generation_nodes_without_internal_generation_metrics_return_400(
+        self,
+        opt_client: TestClient,
+        mock_m3_service: MagicMock,
+        mock_run_optimization: MagicMock,
+        valid_payload: dict,
+    ) -> None:
+        """생성 노드에 내부 탐색용 generation/token 메트릭이 없으면 즉시 거부한다."""
+        payload = valid_payload | {
+            "config": {
+                **valid_payload["config"],
+                "metrics": ["retrieval_f1"],
+            }
+        }
+        mock_m3_service.validate_optimization_request.side_effect = OptimizationError(
+            message="generation 메트릭 필요",
+            error_code="GENERATION_METRIC_REQUIRED",
+        )
+
+        response = opt_client.post("/api/v1/m3/optimization/start", json=payload)
+
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "GENERATION_METRIC_REQUIRED"
+        mock_run_optimization.delay.assert_not_called()
 
 
 class TestGetOptimizationRun:
@@ -340,6 +380,233 @@ class TestGetOptimizationRun:
                 assert response.status_code == 404
         finally:
             app.dependency_overrides.pop(get_db_session, None)
+
+
+class TestGetOptimizationReport:
+    """GET /api/v1/m3/optimization/{id}/report 검증."""
+
+    def test_returns_candidate_comparisons_from_artifact(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session, get_storage_adapter
+
+        run_id = str(uuid4())
+        mock_record = MagicMock()
+        mock_record.id = run_id
+        mock_record.status = "completed"
+        mock_record.total_trials = 1
+        mock_record.best_trial_id = 0
+        mock_record.improvement_rate = 5.6
+        mock_record.best_config = {"retrieval": {"module_type": "bm25"}}
+        mock_record.weak_points = []
+        mock_record.artifact_path = "optimizations/run/result.json"
+        mock_record.started_at = datetime.now(UTC)
+        mock_record.completed_at = datetime.now(UTC)
+
+        mock_session = AsyncMock()
+        mock_session.get = AsyncMock(return_value=mock_record)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        mock_storage = MagicMock()
+        mock_storage.default_bucket = "tips-arf2"
+        mock_storage.download.return_value = (
+            b'{"candidate_comparisons":[{"node_type":"retrieval","module_type":"bm25","parameters":{"top_k":10},'
+            b'"metric_scores":{"retrieval_f1":0.82},"primary_metric_name":"retrieval_f1",'
+            b'"improvement_vs_worst_pct":11.1,"is_selected":true}],'
+            b'"trials":[{"trial_id":0,"config":{"node_lines":[{"node_line_name":"retrieve_node_line","nodes":[{"node_type":"retrieval","modules":[{"module_type":"bm25","top_k":10}]}]}]},"metrics":{"retrieval_f1":0.82},"duration_seconds":12.5,"status":"completed"}]}'
+        )
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        app.dependency_overrides[get_storage_adapter] = lambda: mock_storage
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/optimization/{run_id}/report")
+                assert response.status_code == 200
+                data = response.json()["data"]
+                assert data["candidate_comparisons"][0]["module_type"] == "bm25"
+                assert data["candidate_comparisons"][0]["improvement_vs_worst_pct"] == 11.1
+                assert data["trial_comparisons"][0]["trial_id"] == 0
+                assert data["trial_comparisons"][0]["node_configs"][0]["module_type"] == "bm25"
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+            app.dependency_overrides.pop(get_storage_adapter, None)
+
+    def test_prefers_artifact_feedback_fields_over_db_snapshot(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session, get_storage_adapter
+
+        run_id = str(uuid4())
+        mock_record = MagicMock()
+        mock_record.id = run_id
+        mock_record.status = "completed"
+        mock_record.total_trials = 1
+        mock_record.best_trial_id = 0
+        mock_record.improvement_rate = None
+        mock_record.best_config = {"retrieval": {"module_type": "bm25"}}
+        mock_record.weak_points = [{"area": "retrieval", "metric_name": "stale"}]
+        mock_record.artifact_path = "optimizations/run/result.json"
+        mock_record.evaluation_run_id = None
+        mock_record.started_at = datetime.now(UTC)
+        mock_record.completed_at = datetime.now(UTC)
+
+        mock_session = AsyncMock()
+        mock_session.get = AsyncMock(return_value=mock_record)
+
+        async def override_get_db_session():
+            yield mock_session
+
+        mock_storage = MagicMock()
+        mock_storage.default_bucket = "tips-arf2"
+        mock_storage.download.return_value = (
+            b'{"weak_points":[{"area":"generation","metric_name":"faithfulness"}],'
+            b'"suggested_testcases":[{"test_type":"generation_optimization","focus_area":"generation"}],'
+            b'"candidate_comparisons":[],"trials":[],"improvement_basis":"unavailable","improvement_metric_names":[]}'
+        )
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        app.dependency_overrides[get_storage_adapter] = lambda: mock_storage
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/optimization/{run_id}/report")
+                assert response.status_code == 200
+                data = response.json()["data"]
+                assert data["weak_points"] == [{"area": "generation", "metric_name": "faithfulness"}]
+                assert data["suggested_testcases"] == [
+                    {"test_type": "generation_optimization", "focus_area": "generation"}
+                ]
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+            app.dependency_overrides.pop(get_storage_adapter, None)
+
+    def test_recomputes_improvement_rate_from_m2_baseline(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session, get_storage_adapter
+
+        run_id = str(uuid4())
+        mock_record = MagicMock()
+        mock_record.id = run_id
+        mock_record.status = "completed"
+        mock_record.total_trials = 2
+        mock_record.best_trial_id = 1
+        mock_record.improvement_rate = 5.6
+        mock_record.best_config = {"retrieval": {"module_type": "bm25"}}
+        mock_record.weak_points = []
+        mock_record.artifact_path = "optimizations/run/result.json"
+        mock_record.evaluation_run_id = uuid4()
+        mock_record.started_at = datetime.now(UTC)
+        mock_record.completed_at = datetime.now(UTC)
+
+        mock_evaluation_record = MagicMock()
+        mock_evaluation_record.aggregate_metrics = {"context_f1": 0.70}
+
+        mock_session = AsyncMock()
+        mock_session.get = AsyncMock(side_effect=[mock_record, mock_evaluation_record])
+
+        async def override_get_db_session():
+            yield mock_session
+
+        mock_storage = MagicMock()
+        mock_storage.default_bucket = "tips-arf2"
+        mock_storage.download.return_value = (
+            b'{"candidate_comparisons":[],"improvement_metric_names":["retrieval_f1"],"trials":['
+            b'{"trial_id":0,"config":{"node_lines":[{"node_line_name":"retrieve_node_line","nodes":[{"node_type":"retrieval","modules":[{"module_type":"bm25","top_k":10}]}]}]},"metrics":{"retrieval_f1":0.75},"duration_seconds":12.5,"status":"completed"},'
+            b'{"trial_id":1,"config":{"node_lines":[{"node_line_name":"retrieve_node_line","nodes":[{"node_type":"retrieval","modules":[{"module_type":"vectordb","top_k":10}]}]}]},"metrics":{"retrieval_f1":0.84},"duration_seconds":11.0,"status":"completed"}]}'
+        )
+
+        mock_m3_service.calculate_improvement_summary.return_value = {
+            "improvement_rate": 20.0,
+            "improvement_basis": "m2_baseline",
+            "baseline_score": 0.70,
+            "optimized_score": 0.84,
+            "improvement_metric_names": ["retrieval_f1"],
+        }
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        app.dependency_overrides[get_storage_adapter] = lambda: mock_storage
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/optimization/{run_id}/report")
+                assert response.status_code == 200
+                data = response.json()["data"]
+                assert data["improvement_rate"] == pytest.approx(20.0)
+                assert data["improvement_basis"] == "m2_baseline"
+                assert data["baseline_score"] == pytest.approx(0.70)
+                assert data["optimized_score"] == pytest.approx(0.84)
+                assert data["improvement_metric_names"] == ["retrieval_f1"]
+                assert "M2 baseline" in data["improvement_reference"]
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+            app.dependency_overrides.pop(get_storage_adapter, None)
+
+    def test_marks_improvement_unavailable_when_metric_contract_is_missing(
+        self,
+        mock_m3_service: MagicMock,
+    ) -> None:
+        from unittest.mock import AsyncMock
+
+        from app.dependencies import get_db_session, get_storage_adapter
+
+        run_id = str(uuid4())
+        mock_record = MagicMock()
+        mock_record.id = run_id
+        mock_record.status = "completed"
+        mock_record.total_trials = 1
+        mock_record.best_trial_id = 0
+        mock_record.improvement_rate = 5.6
+        mock_record.best_config = {"retrieval": {"module_type": "bm25"}}
+        mock_record.weak_points = []
+        mock_record.artifact_path = "optimizations/run/result.json"
+        mock_record.evaluation_run_id = str(uuid4())
+        mock_record.started_at = datetime.now(UTC)
+        mock_record.completed_at = datetime.now(UTC)
+
+        mock_evaluation_record = MagicMock()
+        mock_evaluation_record.aggregate_metrics = {"context_f1": 0.70}
+
+        mock_session = AsyncMock()
+        mock_session.get = AsyncMock(side_effect=[mock_record, mock_evaluation_record])
+
+        async def override_get_db_session():
+            yield mock_session
+
+        mock_storage = MagicMock()
+        mock_storage.default_bucket = "tips-arf2"
+        mock_storage.download.return_value = (
+            b'{"candidate_comparisons":[],"trials":['
+            b'{"trial_id":0,"config":{"node_lines":[{"node_line_name":"retrieve_node_line","nodes":[{"node_type":"retrieval","modules":[{"module_type":"bm25","top_k":10}]}]}]},"metrics":{"retrieval_f1":0.84,"bleu":0.31},"duration_seconds":12.5,"status":"completed"}]}'
+        )
+
+        app.dependency_overrides[get_db_session] = override_get_db_session
+        app.dependency_overrides[get_storage_adapter] = lambda: mock_storage
+        try:
+            with patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service):
+                client = TestClient(app)
+                response = client.get(f"/api/v1/m3/optimization/{run_id}/report")
+                assert response.status_code == 200
+                data = response.json()["data"]
+                assert data["improvement_rate"] is None
+                assert data["improvement_basis"] == "unavailable"
+                assert data["improvement_metric_names"] == []
+                assert "개선율을 계산하지 못했습니다" in data["improvement_reference"]
+        finally:
+            app.dependency_overrides.pop(get_db_session, None)
+            app.dependency_overrides.pop(get_storage_adapter, None)
 
 
 class TestGetOptimizationStatus:

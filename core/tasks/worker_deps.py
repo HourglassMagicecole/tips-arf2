@@ -84,9 +84,11 @@ def init_m3_worker_deps() -> dict:
     """M3 Worker 의존성: 공통 + AutoRAG + M3Service.
 
     Returns:
-        dict: session_factory, service, storage_adapter, cost_tracker
+        dict: session_factory, service, storage_adapter, cost_tracker, autorag_adapter, ragas_adapter,
+            m2_evaluator_factory
     """
     from core.adapters.autorag_adapter import AutoRAGAdapter
+    from core.adapters.ragas_adapter import RAGASAdapter
     from modules.m3.analyzer import M3Analyzer
     from modules.m3.service import M3Service
 
@@ -95,15 +97,31 @@ def init_m3_worker_deps() -> dict:
         storage_adapter=common["storage_adapter"],
         default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
     )
+    ragas_adapter = RAGASAdapter()
     analyzer = M3Analyzer()
     service = M3Service(
         autorag_adapter=autorag_adapter,
         storage_adapter=common["storage_adapter"],
         analyzer=analyzer,
     )
+
+    def m2_evaluator_factory(session):
+        """필요 시점에만 M2 evaluator를 생성한다."""
+        from modules.m2.evaluator import M2Evaluator
+
+        return M2Evaluator(
+            session=session,
+            storage_adapter=common["storage_adapter"],
+            ragas_adapter=ragas_adapter,
+            cost_tracker=common["cost_tracker"],
+        )
+
     return {
         **common,
+        "autorag_adapter": autorag_adapter,
+        "ragas_adapter": ragas_adapter,
         "service": service,
+        "m2_evaluator_factory": m2_evaluator_factory,
     }
 
 

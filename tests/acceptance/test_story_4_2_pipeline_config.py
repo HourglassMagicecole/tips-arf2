@@ -102,7 +102,7 @@ class TestPipelineConfigBuilderBasicFlow:
         for nl in config.node_lines:
             for node in nl.nodes:
                 assert "retrieval_f1" in node.strategy.metrics
-                assert "meteor" in node.strategy.metrics
+                assert "meteor" not in node.strategy.metrics
 
     def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 project_dir가 설정된다."""
@@ -334,20 +334,30 @@ class TestPipelineConfigBuilderNodeLineStructure:
             assert nl.node_line_name.endswith("_line")
 
     def test_node_type_matches_line(self, configured_builder: PipelineConfigBuilder) -> None:
-        """nodes[0].node_type이 설정한 노드 타입과 일치한다."""
+        """node_line은 AutoRAG 2-line 구조 이름을 사용하고 내부 노드는 올바른 타입을 가진다."""
         config = configured_builder.build()
         for nl in config.node_lines:
             assert len(nl.nodes) >= 1
-            expected_type = nl.node_line_name.replace("_line", "")
-            assert nl.nodes[0].node_type == expected_type
+            assert nl.node_line_name in {"retrieve_node_line", "post_retrieve_node_line"}
+            for node in nl.nodes:
+                assert node.node_type in {
+                    "query_expansion",
+                    "retrieval",
+                    "passage_augmenter",
+                    "passage_reranker",
+                    "passage_filter",
+                    "passage_compressor",
+                    "prompt_maker",
+                    "generator",
+                }
 
     def test_strategy_metrics_in_each_node(self, configured_builder: PipelineConfigBuilder) -> None:
-        """각 노드의 strategy.metrics에 설정한 지표가 포함된다."""
+        """각 노드는 자신과 관련된 지표만 strategy.metrics에 가진다."""
         config = configured_builder.build()
         for nl in config.node_lines:
             for node in nl.nodes:
                 assert "retrieval_f1" in node.strategy.metrics
-                assert "meteor" in node.strategy.metrics
+                assert "meteor" not in node.strategy.metrics
 
     def test_modules_in_node(self, configured_builder: PipelineConfigBuilder) -> None:
         """노드의 modules에 추가한 모듈이 포함된다."""
@@ -428,7 +438,7 @@ class TestPipelineConfigBuilderMultiNode:
     """AC-1 시나리오 2: 여러 노드를 포함한 파이프라인 구성."""
 
     def test_multi_node_build(self) -> None:
-        """여러 노드를 추가하고 build하면 각각 별도 node_line으로 생성된다."""
+        """여러 노드를 추가하고 build하면 AutoRAG 2-line 구조로 생성된다."""
         b = PipelineConfigBuilder()
         b.add_node("query_expansion")
         b.add_module(
@@ -452,6 +462,8 @@ class TestPipelineConfigBuilderMultiNode:
             corpus_data_path="s3://corpus",
         )
         config = b.build()
-        assert len(config.node_lines) == 3
-        node_types = {nl.nodes[0].node_type for nl in config.node_lines}
-        assert node_types == {"query_expansion", "retrieval", "generator"}
+        assert len(config.node_lines) == 2
+        retrieve_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        assert {node.node_type for node in retrieve_line.nodes} == {"query_expansion", "retrieval"}
+        assert {node.node_type for node in post_line.nodes} == {"generator"}
