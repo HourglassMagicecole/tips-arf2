@@ -3,7 +3,7 @@
 Story: M3-D1
 목표:
     - MetricRegistry가 RAGAS 메트릭(ragas/custom) 기반으로 재정의되었는지 검증
-    - OptimizationStartRequest.objective_metric이 str | None 타입인지 검증
+    - OptimizationStartRequest.objective_metrics이 list[str] | None 타입인지 검증
     - M3Service 메트릭 매핑이 간소화되었는지 검증
     - PipelineConfigBuilder가 RAGAS 메트릭을 방어적으로 처리하는지 검증
 
@@ -188,26 +188,26 @@ class TestAC4BaselineComparableMetrics:
 
 
 # ==============================================================================
-# AC-5: OptimizationStartRequest.objective_metric이 str | None 타입
+# AC-5: OptimizationStartRequest.objective_metrics이 list[str] | None 타입
 # ==============================================================================
 
 
 @pytest.mark.acceptance
-class TestAC5ObjectiveMetricSchema:
-    """AC-5: OptimizationStartRequest.objective_metric이 str | None 타입."""
+class TestAC5ObjectiveMetricsSchema:
+    """AC-5: OptimizationStartRequest.objective_metrics이 list[str] | None 타입."""
 
-    def test_objective_metric_field_exists(self) -> None:
-        """objective_metric 필드가 존재한다."""
+    def test_objective_metrics_field_exists(self) -> None:
+        """objective_metrics 필드가 존재한다."""
         fields = OptimizationStartRequest.model_fields
-        assert "objective_metric" in fields
+        assert "objective_metrics" in fields
 
-    def test_objective_metric_singular_is_primary(self) -> None:
-        """주 필드는 objective_metric (단수형, str | None)이다. 하위 호환용 복수형도 공존."""
+    def test_objective_metrics_is_primary(self) -> None:
+        """주 필드는 objective_metrics (list[str] | None)이다."""
         fields = OptimizationStartRequest.model_fields
-        assert "objective_metric" in fields
+        assert "objective_metrics" in fields
 
-    def test_objective_metric_accepts_none(self) -> None:
-        """objective_metric=None으로 생성 가능하다."""
+    def test_objective_metrics_accepts_none(self) -> None:
+        """objective_metrics=None으로 생성 가능하다."""
         from modules.m3.schemas import ModuleSelection, NodeSelection, PipelineConfigRequest
 
         config = PipelineConfigRequest(
@@ -225,12 +225,12 @@ class TestAC5ObjectiveMetricSchema:
         request = OptimizationStartRequest(
             config=config,
             experiment_id="exp-123",
-            objective_metric=None,
+            objective_metrics=None,
         )
-        assert request.objective_metric is None
+        assert request.objective_metrics is None
 
-    def test_objective_metric_accepts_string(self) -> None:
-        """objective_metric='faithfulness'로 생성 가능하다."""
+    def test_objective_metrics_accepts_list(self) -> None:
+        """objective_metrics=['faithfulness']로 생성 가능하다."""
         from modules.m3.schemas import ModuleSelection, NodeSelection, PipelineConfigRequest
 
         config = PipelineConfigRequest(
@@ -248,12 +248,12 @@ class TestAC5ObjectiveMetricSchema:
         request = OptimizationStartRequest(
             config=config,
             experiment_id="exp-123",
-            objective_metric="faithfulness",
+            objective_metrics=["faithfulness"],
         )
-        assert request.objective_metric == "faithfulness"
+        assert request.objective_metrics == ["faithfulness"]
 
-    def test_default_objective_metric_is_none(self) -> None:
-        """objective_metric의 기본값은 None이다."""
+    def test_default_objective_metrics_is_none(self) -> None:
+        """objective_metrics의 기본값은 None이다."""
         from modules.m3.schemas import ModuleSelection, NodeSelection, PipelineConfigRequest
 
         config = PipelineConfigRequest(
@@ -272,7 +272,7 @@ class TestAC5ObjectiveMetricSchema:
             config=config,
             experiment_id="exp-123",
         )
-        assert request.objective_metric is None
+        assert request.objective_metrics is None
 
 
 # ==============================================================================
@@ -281,54 +281,25 @@ class TestAC5ObjectiveMetricSchema:
 
 
 @pytest.mark.acceptance
-class TestAC6BaselineMetricMapSimplified:
-    """AC-6: _M3_TO_M2_BASELINE_METRIC_MAP에 retrieval_* 키 없음, RAGAS 6개 1:1 매핑만 존재."""
+class TestAC6BaselineMetricMapRemoved:
+    """AC-6: _M3_TO_M2_BASELINE_METRIC_MAP이 제거되고 직접 조회로 대체되었다 (M3-D5)."""
 
-    def test_no_retrieval_prefix_keys(self) -> None:
-        """매핑에 retrieval_ 접두사 키가 없다."""
-        metric_map = M3Service._M3_TO_M2_BASELINE_METRIC_MAP
-        retrieval_keys = [k for k in metric_map if k.startswith("retrieval_")]
-        assert retrieval_keys == [], f"retrieval_* 키가 여전히 존재: {retrieval_keys}"
+    def test_baseline_metric_map_removed(self) -> None:
+        """_M3_TO_M2_BASELINE_METRIC_MAP이 M3Service에서 제거되었다."""
+        assert not hasattr(
+            M3Service, "_M3_TO_M2_BASELINE_METRIC_MAP"
+        ), "_M3_TO_M2_BASELINE_METRIC_MAP이 아직 존재한다. M3-D5에서 직접 조회로 대체됨."
 
-    def test_no_retrieval_precision_key(self) -> None:
-        """retrieval_precision 키가 없다."""
-        assert "retrieval_precision" not in M3Service._M3_TO_M2_BASELINE_METRIC_MAP
+    def test_resolve_baseline_uses_direct_lookup(self) -> None:
+        """_resolve_baseline_metric_value()가 직접 조회만 수행한다."""
+        for metric in ["faithfulness", "answer_relevancy", "context_precision", "context_recall", "context_f1", "ndcg"]:
+            result = M3Service._resolve_baseline_metric_value(metric, {metric: 0.85})
+            assert result == 0.85, f"{metric} 직접 조회 실패"
 
-    def test_no_retrieval_recall_key(self) -> None:
-        """retrieval_recall 키가 없다."""
-        assert "retrieval_recall" not in M3Service._M3_TO_M2_BASELINE_METRIC_MAP
-
-    def test_no_retrieval_f1_key(self) -> None:
-        """retrieval_f1 키가 없다."""
-        assert "retrieval_f1" not in M3Service._M3_TO_M2_BASELINE_METRIC_MAP
-
-    def test_no_retrieval_ndcg_key(self) -> None:
-        """retrieval_ndcg 키가 없다."""
-        assert "retrieval_ndcg" not in M3Service._M3_TO_M2_BASELINE_METRIC_MAP
-
-    def test_exactly_six_identity_mappings(self) -> None:
-        """매핑이 정확히 6개 엔트리다."""
-        metric_map = M3Service._M3_TO_M2_BASELINE_METRIC_MAP
-        assert len(metric_map) == 6
-
-    def test_all_mappings_are_identity(self) -> None:
-        """모든 매핑이 key == value인 identity 매핑이다."""
-        metric_map = M3Service._M3_TO_M2_BASELINE_METRIC_MAP
-        for key, value in metric_map.items():
-            assert key == value, f"non-identity 매핑 발견: {key} -> {value}"
-
-    def test_contains_all_ragas_and_custom_metrics(self) -> None:
-        """매핑에 RAGAS 4개 + 커스텀 2개 메트릭이 모두 존재한다."""
-        metric_map = M3Service._M3_TO_M2_BASELINE_METRIC_MAP
-        expected_keys = {
-            "faithfulness",
-            "answer_relevancy",
-            "context_precision",
-            "context_recall",
-            "context_f1",
-            "ndcg",
-        }
-        assert set(metric_map.keys()) == expected_keys
+    def test_no_retrieval_prefix_in_resolve(self) -> None:
+        """retrieval_* 메트릭은 baseline에서 조회되지 않는다 (존재하지 않으면 None)."""
+        result = M3Service._resolve_baseline_metric_value("retrieval_f1", {"faithfulness": 0.8, "context_f1": 0.7})
+        assert result is None
 
 
 # ==============================================================================

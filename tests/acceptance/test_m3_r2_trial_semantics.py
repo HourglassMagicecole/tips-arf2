@@ -34,14 +34,14 @@ def _single_autorag_search_result() -> OptimizationResult:
             TrialResult(
                 trial_id=0,
                 config={"retrieval": {"module_type": "bm25", "top_k": 10}},
-                metrics={"retrieval_f1": 0.61},
+                metrics={"faithfulness": 0.61},
                 duration_seconds=9.0,
                 status="completed",
             ),
             TrialResult(
                 trial_id=1,
                 config={"retrieval": {"module_type": "vectordb", "top_k": 10}},
-                metrics={"retrieval_f1": 0.58},
+                metrics={"faithfulness": 0.58},
                 duration_seconds=8.5,
                 status="completed",
             ),
@@ -54,7 +54,7 @@ def _single_autorag_search_result() -> OptimizationResult:
                         "rrf_k": 60,
                     }
                 },
-                metrics={"retrieval_f1": 0.74},
+                metrics={"faithfulness": 0.74},
                 duration_seconds=10.5,
                 status="completed",
             ),

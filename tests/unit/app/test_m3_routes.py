@@ -218,7 +218,7 @@ class TestStartOptimization:
             },
             "evaluation_run_id": str(uuid4()),
             "experiment_id": str(uuid4()),
-            "objective_metric": "context_precision",
+            "objective_metrics": ["context_precision"],
         }
 
     def test_returns_202(
@@ -257,7 +257,7 @@ class TestStartOptimization:
         assert "config_json" in call_kwargs
         assert call_kwargs["evaluation_run_id"] == valid_payload["evaluation_run_id"]
         assert call_kwargs["experiment_id"] == valid_payload["experiment_id"]
-        assert call_kwargs["objective_metric"] == valid_payload["objective_metric"]
+        assert call_kwargs["objective_metrics"] == valid_payload["objective_metrics"]
 
     def test_returns_api_response_format(
         self,
@@ -301,6 +301,77 @@ class TestStartOptimization:
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "MISSING_UPSTREAM_NODE"
         mock_run_optimization.delay.assert_not_called()
+
+
+class TestOptimizationStartEndpointRedesign:
+    """M3-D4 Task 9: objective_metrics 리스트 전달 검증."""
+
+    @pytest.fixture
+    def mock_run_optimization(self) -> MagicMock:
+        mock_task = MagicMock()
+        mock_task.delay.return_value = MagicMock(id="celery-task-redesign")
+        return mock_task
+
+    @pytest.fixture
+    def opt_client(self, mock_m3_service: MagicMock, mock_run_optimization: MagicMock) -> TestClient:
+        with (
+            patch("app.api.v1.m3.get_m3_service", return_value=mock_m3_service),
+            patch("app.api.v1.m3.run_optimization", mock_run_optimization),
+        ):
+            yield TestClient(app)
+
+    def _build_payload(self, objective_metrics: list[str] | None = None) -> dict:
+        return {
+            "config": {
+                "nodes": [
+                    {"node_type": "retrieval", "modules": [{"module_type": "bm25", "parameters": {}}]},
+                ],
+                "metrics": ["faithfulness"],
+                "project_dir": "/tmp/test",
+                "qa_data_path": "/tmp/qa",
+                "corpus_data_path": "/tmp/corpus",
+            },
+            "experiment_id": str(uuid4()),
+            "objective_metrics": objective_metrics,
+        }
+
+    def test_objective_metrics_list_returns_202(self, opt_client: TestClient, mock_run_optimization: MagicMock) -> None:
+        """objective_metrics=['faithfulness']로 HTTP 202 반환."""
+        response = opt_client.post(
+            "/api/v1/m3/optimization/start",
+            json=self._build_payload(objective_metrics=["faithfulness"]),
+        )
+        assert response.status_code == 202
+
+    def test_objective_metrics_none_returns_202(self, opt_client: TestClient, mock_run_optimization: MagicMock) -> None:
+        """objective_metrics=None으로 HTTP 202 반환."""
+        response = opt_client.post(
+            "/api/v1/m3/optimization/start",
+            json=self._build_payload(objective_metrics=None),
+        )
+        assert response.status_code == 202
+
+    def test_celery_receives_objective_metrics_list(
+        self, opt_client: TestClient, mock_run_optimization: MagicMock
+    ) -> None:
+        """Celery delay()에 objective_metrics 리스트가 전달된다."""
+        opt_client.post(
+            "/api/v1/m3/optimization/start",
+            json=self._build_payload(objective_metrics=["context_precision"]),
+        )
+        call_kwargs = mock_run_optimization.delay.call_args[1]
+        assert call_kwargs["objective_metrics"] == ["context_precision"]
+
+    def test_celery_receives_objective_metrics_none(
+        self, opt_client: TestClient, mock_run_optimization: MagicMock
+    ) -> None:
+        """Celery delay()에 objective_metrics=None이 전달된다."""
+        opt_client.post(
+            "/api/v1/m3/optimization/start",
+            json=self._build_payload(objective_metrics=None),
+        )
+        call_kwargs = mock_run_optimization.delay.call_args[1]
+        assert call_kwargs["objective_metrics"] is None
 
 
 class TestGetOptimizationRun:
@@ -543,7 +614,7 @@ class TestGetOptimizationReport:
                 assert data["baseline_score"] == pytest.approx(0.70)
                 assert data["optimized_score"] == pytest.approx(0.84)
                 assert data["improvement_metric_names"] == ["retrieval_f1"]
-                assert "M2 baseline" in data["improvement_reference"]
+                assert "M2 평가 테스트 케이스 평균(baseline)" in data["improvement_reference"]
         finally:
             app.dependency_overrides.pop(get_db_session, None)
             app.dependency_overrides.pop(get_storage_adapter, None)

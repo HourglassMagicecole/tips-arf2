@@ -83,15 +83,15 @@ class TestAC4ResultDashboard:
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "create_trial_comparison_chart" in content, "페이지에 create_trial_comparison_chart 호출이 없습니다"
+        assert "create_trial_comparison_charts" in content, "페이지에 create_trial_comparison_charts 호출이 없습니다"
 
-    def test_page_has_parameter_impact_chart(self) -> None:
-        """[P0] 페이지에 파라미터 영향도 차트 호출이 있다 (AC-3)."""
+    def test_page_has_metric_comparison_charts(self) -> None:
+        """[P0] 페이지에 메트릭별 Trial 비교 차트 호출이 있다."""
         page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
         if not page_path.exists():
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
-        assert "create_parameter_impact_chart" in content, "페이지에 create_parameter_impact_chart 호출이 없습니다"
+        assert "create_trial_comparison_charts" in content, "페이지에 create_trial_comparison_charts 호출이 없습니다"
 
 
 # ==============================================================================
@@ -159,25 +159,21 @@ class TestAC4InteractiveCharts:
         content = page_path.read_text()
         assert "use_container_width" in content, "st.plotly_chart에 use_container_width 설정이 없습니다"
 
-    def test_trial_comparison_chart_has_hover(self) -> None:
+    def test_trial_comparison_charts_have_hover(self) -> None:
         """[P0] Trial 비교 차트에 hover 정보가 설정된다.
 
-        create_trial_comparison_chart가 반환하는 Figure의 trace에
+        create_trial_comparison_charts가 반환하는 Figure의 trace에
         hover 관련 설정이 존재하는지 검증.
-        Plotly 기본 hover가 활성화되어 있으면 충족.
         """
-        from frontend.components.charts import create_trial_comparison_chart
+        from frontend.components.charts import create_trial_comparison_charts
 
         trials_data = [
             {"trial_id": 1, "metric_scores": {"precision": 0.85, "recall": 0.72}},
         ]
-        fig = create_trial_comparison_chart(trials_data)
+        figs = create_trial_comparison_charts(trials_data)
 
-        # Plotly는 기본적으로 hover가 활성화됨
-        # hovertemplate 또는 hoverinfo가 명시적으로 설정되어 있으면 더 좋지만,
-        # 기본 hover도 AC-4 요건을 충족
-        # Plotly의 기본 barmode에 hover는 항상 포함됨
-        assert len(fig.data) >= 1, "차트에 데이터 트레이스가 없습니다"
+        assert len(figs) >= 1, "차트가 생성되지 않았습니다"
+        assert len(figs[0].data) >= 1, "차트에 데이터 트레이스가 없습니다"
 
 
 # ==============================================================================
@@ -197,23 +193,6 @@ class TestAC4NodeConfigTable:
         content = page_path.read_text()
         has_table = "dataframe" in content or "st.table" in content
         assert has_table, "페이지에 노드 설정 테이블 표시 코드가 없습니다"
-
-    def test_page_has_node_configs_reference(self) -> None:
-        """[P0] 페이지에 node_configs 데이터를 참조하는 코드가 있다."""
-        page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
-        if not page_path.exists():
-            pytest.skip("4_optimization.py not yet created")
-        content = page_path.read_text()
-        assert "node_configs" in content, "페이지에 node_configs 참조 코드가 없습니다"
-
-    def test_page_has_candidate_comparison_table(self) -> None:
-        """[P0] 페이지에 노드별 후보 비교 테이블 코드가 있다."""
-        page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
-        if not page_path.exists():
-            pytest.skip("4_optimization.py not yet created")
-        content = page_path.read_text()
-        assert "candidate_comparisons" in content, "페이지에 candidate_comparisons 참조 코드가 없습니다"
-        assert "노드별 후보 비교" in content, "페이지에 노드별 후보 비교 섹션이 없습니다"
 
     def test_page_has_trial_comparison_table(self) -> None:
         """[P0] 페이지에 Trial별 조합 비교 테이블 코드가 있다."""
@@ -339,8 +318,7 @@ class TestAC234ChartImportsInPage:
             pytest.skip("4_optimization.py not yet created")
         content = page_path.read_text()
         chart_functions = [
-            "create_trial_comparison_chart",
-            "create_parameter_impact_chart",
+            "create_trial_comparison_charts",
             "create_improvement_gauge",
         ]
         for func_name in chart_functions:

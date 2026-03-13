@@ -17,8 +17,7 @@ import streamlit as st
 from frontend.api_client import ApiClientError, M2ApiClient, M3ApiClient
 from frontend.components.charts import (
     create_improvement_gauge,
-    create_parameter_impact_chart,
-    create_trial_comparison_chart,
+    create_trial_comparison_charts,
     create_trial_progress_chart,
 )
 from frontend.components.m3_config_utils import (
@@ -27,6 +26,7 @@ from frontend.components.m3_config_utils import (
     build_node_widget_state_updates,
     format_metric_scores,
     format_parameter_value,
+    get_pipeline_auto_adjust_info,
     get_pipeline_contract_warning,
     normalize_node_selections,
     resolve_parameter_input,
@@ -50,7 +50,7 @@ _SESSION_DEFAULTS = {
     "m3_selected_evaluation_run_id": None,
     "m3_node_selections": {},
     "m3_selected_metrics": [],
-    "m3_selected_objective_metrics": [],
+    "m3_objective_metrics": None,
     "m3_project_dir": "",
     "m3_qa_data_path": "",
     "m3_corpus_data_path": "",
@@ -172,7 +172,6 @@ if current_experiment_id:
 
 nodes_registry: dict = {}
 metrics_registry: dict = {}
-objective_metrics_registry: dict[str, list[str]] = {}
 
 try:
     registry_response = m3_client.get_pipeline_registry()
@@ -182,18 +181,6 @@ try:
         metrics_registry = reg_data.get("metrics", {})
 except ApiClientError as e:
     st.error(f"파이프라인 레지스트리 로드 실패: {e.message}")
-
-try:
-    m2_metrics_response = m2_client.get_available_metrics()
-    m2_metrics = m2_metrics_response.get("data", [])
-    for metric in m2_metrics:
-        category = str(metric.get("category", "other"))
-        metric_name = str(metric.get("name", ""))
-        if not metric_name or category == "security":
-            continue
-        objective_metrics_registry.setdefault(category, []).append(metric_name)
-except ApiClientError as e:
-    st.warning(f"M2 메트릭 목록 로드 실패: {e.message}")
 
 # ==============================================================================
 # M2 baseline 평가 선택
@@ -406,36 +393,20 @@ for node_type, modules in nodes_registry.items():
             for param_name in param_names:
                 raw_default_value = saved_params.get(param_name, default_params.get(param_name, ""))
                 candidate_input_default = ""
-                fixed_default_value = raw_default_value
                 if isinstance(raw_default_value, list) and raw_default_value:
                     candidate_input_default = ", ".join(str(value) for value in raw_default_value)
-                    fixed_default_value = raw_default_value[0]
+                elif raw_default_value != "":
+                    candidate_input_default = str(raw_default_value)
 
-                param_key = f"m3_param_{node_type}_{selected_module}_{param_name}"
                 candidate_key = f"m3_param_candidates_{node_type}_{selected_module}_{param_name}"
-                if isinstance(fixed_default_value, (int, float)):
-                    fixed_value = st.number_input(
-                        param_name,
-                        value=fixed_default_value,
-                        key=param_key,
-                    )
-                else:
-                    fixed_value = st.text_input(
-                        param_name,
-                        value=str(fixed_default_value),
-                        key=param_key,
-                    )
                 candidate_input = st.text_input(
-                    f"{param_name} 탐색 후보 (쉼표 구분, 선택)",
+                    f"{param_name} — 탐색 후보 (쉼표 구분)",
                     value=candidate_input_default,
                     placeholder="예: 5, 10, 20",
                     key=candidate_key,
                 )
-                params[param_name] = resolve_parameter_input(fixed_value, candidate_input)
-                mode_label = "탐색 후보" if isinstance(params[param_name], list) else "고정값"
-                st.caption(
-                    f"{param_name} 입력 모드: {mode_label} | 현재 값: {format_parameter_value(params[param_name])}"
-                )
+                params[param_name] = resolve_parameter_input(param_name, candidate_input)
+                st.caption(f"{param_name}: {format_parameter_value(params[param_name])}")
 
             selected_module_configs.append(
                 {
@@ -449,47 +420,45 @@ for node_type, modules in nodes_registry.items():
 st.session_state["m3_node_selections"] = node_selections
 
 # ==============================================================================
-# 평가 지표 선택 체크박스 (AC-1)
+# 평가 메트릭 선택 (RAGAS 기반 단일 통합)
 # ==============================================================================
-st.subheader("평가 지표 선택")
+st.subheader("평가 메트릭 선택")
 
-selected_metrics: list[str] = []
-selected_objective_metrics: list[str] = []
+# RAGAS 4개 + custom 2개 메트릭 옵션
+_AVAILABLE_METRICS = [
+    "faithfulness",
+    "answer_relevancy",
+    "context_precision",
+    "context_recall",
+    "context_f1",
+    "ndcg",
+]
+_DEFAULT_METRICS = [
+    "faithfulness",
+    "answer_relevancy",
+    "context_precision",
+    "context_recall",
+]
 
-if objective_metrics_registry:
-    st.caption("최종 `best trial` 선택과 headline 개선율은 아래 M2 메트릭으로 계산합니다.")
-    objective_cols = st.columns(max(len(objective_metrics_registry), 1))
-    for idx, (category, metric_list) in enumerate(objective_metrics_registry.items()):
-        with objective_cols[idx]:
-            st.write(f"**최종 평가용 / M2 {category}**")
-            for metric_name in metric_list:
-                if st.checkbox(
-                    metric_name,
-                    key=f"m3_objective_metric_{category}_{metric_name}",
-                ):
-                    selected_objective_metrics.append(metric_name)
-else:
-    st.info("M2 메트릭 정보를 불러오지 못했습니다.")
-
-st.divider()
-
-if metrics_registry:
-    st.caption("아래 AutoRAG 메트릭은 내부 탐색용입니다. prompt/generator를 비교하려면 generation 메트릭이 필요합니다.")
-    internal_cols = st.columns(max(len(metrics_registry), 1))
-    for idx, (category, metric_list) in enumerate(metrics_registry.items()):
-        with internal_cols[idx]:
-            st.write(f"**내부 탐색용 / AutoRAG {category}**")
-            for metric_name in metric_list:
-                if st.checkbox(
-                    metric_name,
-                    key=f"m3_metric_{category}_{metric_name}",
-                ):
-                    selected_metrics.append(metric_name)
-else:
-    st.info("레지스트리에서 지표 정보를 로드할 수 없습니다.")
-
+selected_metrics = st.multiselect(
+    "평가 메트릭",
+    options=_AVAILABLE_METRICS,
+    default=_DEFAULT_METRICS,
+    key="m3_metrics_multiselect",
+    help="RAGAS 4개 + custom 2개 메트릭 중 선택합니다.",
+)
 st.session_state["m3_selected_metrics"] = selected_metrics
-st.session_state["m3_selected_objective_metrics"] = selected_objective_metrics
+
+# 기준 메트릭 (objective_metrics) — 복수 선택 multiselect
+selected_objective_metrics = st.multiselect(
+    "기준 메트릭",
+    options=selected_metrics,
+    default=selected_metrics,
+    key="m3_objective_metrics_multiselect",
+    help="best trial 선택과 개선율 계산에 사용할 기준 메트릭입니다. 미선택 시 전체 평가 메트릭의 평균을 사용합니다.",
+)
+objective_metrics_value = selected_objective_metrics if selected_objective_metrics else None
+st.session_state["m3_objective_metrics"] = objective_metrics_value
 
 # ==============================================================================
 # 설정 관리 (Story 4.7 — YAML 내보내기/불러오기)
@@ -617,11 +586,6 @@ with st.expander("설정 관리", expanded=False):
                     st.session_state["m3_corpus_data_path_input"] = config_data.get("corpus_data_path", "")
                     for key, value in build_node_widget_state_updates(normalized_nodes).items():
                         st.session_state[key] = value
-                    for category, metric_list in metrics_registry.items():
-                        for metric_name in metric_list:
-                            st.session_state[f"m3_metric_{category}_{metric_name}"] = metric_name in config_data.get(
-                                "metrics", []
-                            )
 
                     st.success("설정을 불러왔습니다")
 
@@ -671,11 +635,6 @@ with st.expander("설정 관리", expanded=False):
                         st.session_state["m3_corpus_data_path_input"] = config_data.get("corpus_data_path", "")
                         for key, value in build_node_widget_state_updates(normalized_nodes).items():
                             st.session_state[key] = value
-                        for category, metric_list in metrics_registry.items():
-                            for metric_name in metric_list:
-                                st.session_state[f"m3_metric_{category}_{metric_name}"] = (
-                                    metric_name in config_data.get("metrics", [])
-                                )
                         st.success("설정을 불러왔습니다")
                         st.rerun()
                     else:
@@ -722,13 +681,13 @@ with col_corpus:
 # 실행 전 비교 대상 요약
 # ==============================================================================
 st.subheader("비교 대상 요약")
-st.caption("파라미터 입력 안내: 값만 입력하면 고정값으로 처리되고, 쉼표로 여러 값을 넣으면 탐색 후보로 처리됩니다.")
 
 summary_rows = build_candidate_summary_rows(node_selections)
 summary_col1, summary_col2, summary_col3 = st.columns(3)
 summary_col1.metric("비교 노드 수", len(summary_rows))
-summary_col2.metric("최종 평가용 메트릭 수", len(selected_objective_metrics))
-summary_col3.metric("내부 탐색용 메트릭 수", len(selected_metrics))
+summary_col2.metric("평가 메트릭 수", len(selected_metrics))
+objective_metrics_display = ", ".join(objective_metrics_value) if objective_metrics_value else "전체 평균"
+summary_col3.metric("기준 메트릭", objective_metrics_display)
 
 if selected_evaluation_run_id:
     st.caption(f"Baseline 상태: 연결됨 ({selected_evaluation_run_id})")
@@ -750,17 +709,10 @@ if summary_rows:
 else:
     st.info("아직 선택된 비교 노드가 없습니다.")
 
-if selected_objective_metrics or selected_metrics:
-    objective_text = ", ".join(selected_objective_metrics) if selected_objective_metrics else "없음"
-    internal_text = ", ".join(selected_metrics) if selected_metrics else "없음"
-    st.markdown(
-        "\n".join(
-            [
-                f"- 최종 평가용 메트릭: {objective_text}",
-                f"- 내부 탐색용 메트릭: {internal_text}",
-            ]
-        )
-    )
+if selected_metrics:
+    metrics_text = ", ".join(selected_metrics)
+    st.markdown(f"- 평가 메트릭: {metrics_text}")
+    st.markdown(f"- 기준 메트릭: {objective_metrics_display}")
 
 # ==============================================================================
 # "최적화 시작" 버튼 + 진행 상태 폴링 (AC-1)
@@ -770,29 +722,23 @@ st.divider()
 if st.button("최적화 시작", key="m3_start_optimization_btn", type="primary"):
     # 입력 검증
     active_nodes = {k: v for k, v in node_selections.items() if v.get("modules")}
-    selected_internal_generation_metrics = set(metrics_registry.get("generation", [])) & set(selected_metrics)
-    uses_generation_nodes = any(node_type in active_nodes for node_type in ("prompt_maker", "generator"))
-    uses_generation_objectives = bool({"answer_relevancy", "faithfulness"} & set(selected_objective_metrics))
     pipeline_contract_warning = get_pipeline_contract_warning(active_nodes)
+    auto_adjust_info = get_pipeline_auto_adjust_info(active_nodes)
     if not active_nodes:
         st.warning("최소 1개 노드를 설정해주세요.")
     elif "retrieval" not in active_nodes:
         st.warning("retrieval 노드에서 최소 1개 모듈을 선택해주세요.")
     elif not selected_metrics:
-        st.warning("AutoRAG 내부 탐색용 메트릭을 최소 1개 선택해주세요.")
-    elif not selected_objective_metrics:
-        st.warning("M2 최종 평가용 메트릭을 최소 1개 선택해주세요.")
+        st.warning("평가 메트릭을 최소 1개 선택해주세요.")
     elif pipeline_contract_warning:
         st.warning(pipeline_contract_warning)
-    elif uses_generation_nodes and not selected_internal_generation_metrics:
-        st.warning("prompt/generator 노드를 포함하면 AutoRAG generation 메트릭을 최소 1개 선택해야 합니다.")
-    elif uses_generation_objectives and "generator" not in active_nodes:
-        st.warning("answer_relevancy/faithfulness를 평가하려면 generator 노드를 포함해야 합니다.")
     elif not st.session_state.get("m3_selected_evaluation_run_id"):
         st.warning("M2 baseline 비교를 위해 완료된 M2 평가를 선택해주세요.")
     elif not project_dir or not qa_data_path or not corpus_data_path:
         st.warning("모든 필수 경로를 입력해주세요.")
     else:
+        if auto_adjust_info:
+            st.info(f"자동 보정: {auto_adjust_info}")
         try:
             # 1단계: 파이프라인 구성 생성
             config_request = {
@@ -814,7 +760,7 @@ if st.button("최적화 시작", key="m3_start_optimization_btn", type="primary"
                 "config": config_request,
                 "evaluation_run_id": st.session_state.get("m3_selected_evaluation_run_id"),
                 "experiment_id": experiment_id or "",
-                "objective_metrics": selected_objective_metrics,
+                "objective_metrics": st.session_state.get("m3_objective_metrics"),
             }
 
             with st.spinner("최적화 작업 시작 중..."):
@@ -934,10 +880,27 @@ if run_id:
                 "비교 불가: baseline 또는 비교 가능한 최종 평가용 메트릭이 없어 성능 개선율을 계산할 수 없습니다."
             )
 
+        improvement_basis = report_data.get("improvement_basis")
+        with st.expander("성능 개선율 산출 방식", expanded=False):
+            if improvement_basis == "m2_baseline":
+                st.markdown(
+                    "- **Baseline 평균점수**: M2 평가에서 각 테스트 케이스별로 계산된 RAGAS 메트릭을 "
+                    "**케이스 전체 평균**한 값(aggregate\\_metrics)에서, 비교 대상 메트릭들의 값을 다시 평균한 점수\n"
+                    "- **최적 Trial 평균점수**: M3 최적화 best trial의 동일 메트릭 값들의 평균\n"
+                    "- **개선율**: (최적 Trial 평균 - Baseline 평균) / |Baseline 평균| × 100%"
+                )
+            elif improvement_basis == "trial_relative":
+                st.markdown(
+                    "- M2 baseline과 비교 가능한 메트릭이 없어, **이번 최적화 내부 Trial 간 상대 비교**를 사용합니다\n"
+                    "- **최저 Trial 평균점수**: 전체 Trial 중 선택 메트릭 평균이 가장 낮은 Trial\n"
+                    "- **개선율**: (최적 Trial 평균 - 최저 Trial 평균) / |최저 Trial 평균| × 100%"
+                )
+            else:
+                st.markdown("비교 가능한 메트릭이 없어 개선율을 산출하지 못했습니다.")
+
         if trial_comparisons:
-            st.caption("아래 표는 이번 최적화에서 실제로 평가된 Trial 결과입니다.")
-            st.caption("표 기준: 최종 평가용 메트릭 / 참고용 메트릭 / 선택 기준 평균")
             st.subheader("Trial별 조합 비교")
+            st.caption("아래 표는 이번 최적화에서 실제로 평가된 Trial 결과입니다.")
             trial_rows = []
             improvement_metric_names = report_data.get("improvement_metric_names", [])
             for row in trial_comparisons:
@@ -982,49 +945,7 @@ if run_id:
             if not trial_df.empty:
                 st.dataframe(trial_df, use_container_width=True, hide_index=True)
 
-        if candidate_comparisons:
-            with st.expander("참고: 노드별 후보 비교", expanded=False):
-                comparison_rows = []
-                for row in candidate_comparisons:
-                    params = row.get("parameters", {})
-                    metric_scores = row.get("metric_scores", {})
-                    primary_metric = row.get("primary_metric_name") or next(iter(metric_scores), "")
-                    primary_score = metric_scores.get(primary_metric) if primary_metric else None
-                    params_str = ", ".join(f"{k}={v}" for k, v in params.items()) if params else "-"
-                    all_scores_str = (
-                        ", ".join(f"{key}={value:.4f}" for key, value in metric_scores.items())
-                        if metric_scores
-                        else "-"
-                    )
-                    improvement_vs_worst = row.get("improvement_vs_worst_pct")
-                    comparison_rows.append(
-                        {
-                            "노드": row.get("node_type", ""),
-                            "모듈": row.get("module_type", ""),
-                            "파라미터": params_str,
-                            "대표 메트릭": primary_metric or "-",
-                            "대표 점수": f"{primary_score:.4f}" if isinstance(primary_score, (int, float)) else "-",
-                            "최저 후보 대비 개선율": (
-                                f"{improvement_vs_worst:.1f}%"
-                                if isinstance(improvement_vs_worst, (int, float))
-                                else "-"
-                            ),
-                            "전체 메트릭": all_scores_str,
-                            "최종 선택": "선택됨" if row.get("is_selected") else "-",
-                        }
-                    )
-
-                comparison_df = pd.DataFrame(comparison_rows)
-                if not comparison_df.empty:
-                    st.dataframe(comparison_df, use_container_width=True, hide_index=True)
-
-        # 개선율 게이지 차트
-        improvement_target_pct = report_data.get("improvement_target_pct", 5.0)
-        gauge_fig = create_improvement_gauge(improvement_rate, improvement_target_pct)
-        st.plotly_chart(gauge_fig, use_container_width=True)
-
-        # Trial 비교 차트 (AC-2)
-        node_configs = report_data.get("node_configs", [])
+        # 메트릭별 Trial 점수 비교 차트
         if trial_comparisons:
             trials_for_chart = [
                 {
@@ -1033,36 +954,20 @@ if run_id:
                 }
                 for row in trial_comparisons
             ]
-            if trials_for_chart:
-                trial_fig = create_trial_comparison_chart(trials_for_chart)
-                st.plotly_chart(trial_fig, use_container_width=True)
+            metric_figs = create_trial_comparison_charts(trials_for_chart)
+            if metric_figs:
+                st.subheader("메트릭별 Trial 점수 비교")
+                # 메트릭 차트를 2열 그리드로 배치
+                for i in range(0, len(metric_figs), 2):
+                    cols = st.columns(2)
+                    cols[0].plotly_chart(metric_figs[i], use_container_width=True)
+                    if i + 1 < len(metric_figs):
+                        cols[1].plotly_chart(metric_figs[i + 1], use_container_width=True)
 
-        # 파라미터 영향도 차트 (AC-3)
-        if node_configs:
-            # 대표 메트릭 점수 구성
-            metric_scores_for_chart: dict[str, float] = {}
-            if improvement_rate is not None:
-                metric_scores_for_chart["improvement_rate"] = improvement_rate / 100.0
-
-            impact_fig = create_parameter_impact_chart(node_configs, metric_scores_for_chart)
-            st.plotly_chart(impact_fig, use_container_width=True)
-
-        # 노드별 최적 설정 테이블
-        if node_configs:
-            st.subheader("노드별 최적 설정")
-            config_rows = []
-            for nc in node_configs:
-                params = nc.get("parameters", {})
-                params_str = ", ".join(f"{k}={v}" for k, v in params.items()) if params else "-"
-                config_rows.append(
-                    {
-                        "노드": nc.get("node_type", ""),
-                        "모듈": nc.get("module_type", ""),
-                        "파라미터": params_str,
-                    }
-                )
-            config_df = pd.DataFrame(config_rows)
-            st.dataframe(config_df, use_container_width=True)
+        # 개선율 게이지 차트
+        improvement_target_pct = report_data.get("improvement_target_pct", 5.0)
+        gauge_fig = create_improvement_gauge(improvement_rate, improvement_target_pct)
+        st.plotly_chart(gauge_fig, use_container_width=True)
 
         # 약점 영역 표시
         weak_points = report_data.get("weak_points")

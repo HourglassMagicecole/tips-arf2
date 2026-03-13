@@ -13,51 +13,54 @@ import plotly.graph_objects as go
 from frontend.components.charts import (
     create_improvement_gauge,
     create_parameter_impact_chart,
-    create_trial_comparison_chart,
+    create_trial_comparison_charts,
 )
 
 # ==============================================================================
-# create_trial_comparison_chart 테스트
+# create_trial_comparison_charts 테스트
 # ==============================================================================
 
 
-class TestTrialComparisonChart:
-    """create_trial_comparison_chart 검증."""
+class TestTrialComparisonCharts:
+    """create_trial_comparison_charts 검증."""
 
-    def test_returns_go_figure(self) -> None:
-        """go.Figure를 반환한다."""
+    def test_returns_list_of_figures(self) -> None:
+        """메트릭 수만큼 Figure 리스트를 반환한다."""
         trials = [{"trial_id": 1, "metric_scores": {"precision": 0.85}}]
-        fig = create_trial_comparison_chart(trials)
-        assert isinstance(fig, go.Figure)
+        figs = create_trial_comparison_charts(trials)
+        assert len(figs) == 1
+        assert isinstance(figs[0], go.Figure)
 
-    def test_trace_count_matches_metrics(self) -> None:
-        """트레이스 수가 메트릭 수와 일치한다."""
+    def test_figure_count_matches_metrics(self) -> None:
+        """Figure 수가 메트릭 수와 일치한다."""
         trials = [
             {"trial_id": 1, "metric_scores": {"precision": 0.85, "recall": 0.7}},
             {"trial_id": 2, "metric_scores": {"precision": 0.9, "recall": 0.65}},
         ]
-        fig = create_trial_comparison_chart(trials)
-        assert len(fig.data) == 2  # precision, recall
+        figs = create_trial_comparison_charts(trials)
+        assert len(figs) == 2  # precision, recall
 
     def test_empty_input(self) -> None:
-        """빈 리스트 입력 시 빈 Figure를 반환한다."""
-        fig = create_trial_comparison_chart([])
-        assert isinstance(fig, go.Figure)
-        assert len(fig.data) == 0
+        """빈 리스트 입력 시 빈 리스트를 반환한다."""
+        figs = create_trial_comparison_charts([])
+        assert figs == []
 
-    def test_single_trial_three_metrics(self) -> None:
-        """Trial 1개, 메트릭 3개 정상 처리."""
+    def test_each_figure_has_trial_bars(self) -> None:
+        """각 Figure의 bar 수가 Trial 수와 일치한다."""
         trials = [
-            {"trial_id": 1, "metric_scores": {"a": 0.8, "b": 0.6, "c": 0.9}},
+            {"trial_id": 1, "metric_scores": {"a": 0.8, "b": 0.6}},
+            {"trial_id": 2, "metric_scores": {"a": 0.9, "b": 0.5}},
         ]
-        fig = create_trial_comparison_chart(trials)
-        assert len(fig.data) == 3
+        figs = create_trial_comparison_charts(trials)
+        # 각 메트릭 차트에 Trial 2개분의 bar가 하나의 trace에 들어감
+        assert len(figs[0].data) == 1
+        assert list(figs[0].data[0].y) == [0.8, 0.9]
 
     def test_y_values_match_input(self) -> None:
         """차트의 y값이 입력 점수와 일치한다."""
         trials = [{"trial_id": 1, "metric_scores": {"precision": 0.85}}]
-        fig = create_trial_comparison_chart(trials)
-        assert fig.data[0].y == (0.85,) or list(fig.data[0].y) == [0.85]
+        figs = create_trial_comparison_charts(trials)
+        assert list(figs[0].data[0].y) == [0.85]
 
 
 # ==============================================================================

@@ -137,12 +137,12 @@ class TestM3R1ExecutionContractValidation:
         assert body["error"]["details"]["violations"][0]["error_code"] == "EMPTY_NODE_SELECTION"
         mock_run_optimization.delay.assert_not_called()
 
-    def test_rejects_hybrid_without_bm25_and_vectordb(
+    def test_accepts_hybrid_without_bm25_and_vectordb(
         self,
         client: TestClient,
         mock_run_optimization: MagicMock,
     ):
-        """hybrid_rrf 단독 후보는 실행 전에 차단해야 한다."""
+        """hybrid_rrf 단독 선택은 빌더가 bm25/vectordb를 자동 추가하므로 통과한다."""
         response = client.post(
             "/api/v1/m3/optimization/start",
             json=_payload(
@@ -155,19 +155,15 @@ class TestM3R1ExecutionContractValidation:
             ),
         )
 
-        assert response.status_code == 400
-        body = response.json()
-        assert body["error"]["code"] == "INVALID_PIPELINE_COMBINATION"
-        assert "bm25" in body["error"]["message"]
-        assert "vectordb" in body["error"]["message"]
-        mock_run_optimization.delay.assert_not_called()
+        assert response.status_code == 202
+        mock_run_optimization.delay.assert_called_once()
 
-    def test_rejects_reranker_with_unsupported_retrieval(
+    def test_accepts_reranker_with_non_hybrid_retrieval(
         self,
         client: TestClient,
         mock_run_optimization: MagicMock,
     ):
-        """reranker가 bm25 단독 retrieval과 결합되면 실행 전에 차단해야 한다."""
+        """middle node + non-hybrid는 빌더가 hybrid를 자동 추가하므로 통과한다."""
         response = client.post(
             "/api/v1/m3/optimization/start",
             json=_payload(
@@ -184,11 +180,8 @@ class TestM3R1ExecutionContractValidation:
             ),
         )
 
-        assert response.status_code == 400
-        body = response.json()
-        assert body["error"]["code"] == "UNSUPPORTED_AUTORAG_COMBINATION"
-        assert "passage_reranker" in body["error"]["message"]
-        mock_run_optimization.delay.assert_not_called()
+        assert response.status_code == 202
+        mock_run_optimization.delay.assert_called_once()
 
     def test_allows_prompt_maker_and_generator_when_contract_is_satisfied(
         self,

@@ -51,15 +51,6 @@ class M3Service:
         - 모든 예외는 OptimizationError로 변환
     """
 
-    _M3_TO_M2_BASELINE_METRIC_MAP: dict[str, str] = {
-        "faithfulness": "faithfulness",
-        "answer_relevancy": "answer_relevancy",
-        "context_precision": "context_precision",
-        "context_recall": "context_recall",
-        "context_f1": "context_f1",
-        "ndcg": "ndcg",
-    }
-
     @dataclass(frozen=True)
     class _PipelineContractViolation:
         """실행 전 차단할 파이프라인 계약 위반 정보."""
@@ -149,20 +140,30 @@ class M3Service:
             module_infos = []
             for module_type in PipelineNodeRegistry.get_available_modules(node_type):
                 module_info = PipelineNodeRegistry.get_module_info(node_type, module_type)
-                missing_env_vars = self._get_missing_module_env_vars(
-                    node_type=node_type,
-                    module_type=module_type,
-                    parameters={},
-                )
-                module_infos.append(
-                    module_info.model_copy(
-                        update={
-                            "required_env_vars": self._get_required_env_vars(node_type, module_type),
-                            "missing_env_vars": missing_env_vars,
-                            "is_available": not missing_env_vars,
-                        }
+                # 레지스트리에서 이미 unavailable (GPU 등)이면 그대로 유지
+                if not module_info.is_available:
+                    module_infos.append(
+                        module_info.model_copy(
+                            update={
+                                "required_env_vars": self._get_required_env_vars(node_type, module_type),
+                            }
+                        )
                     )
-                )
+                else:
+                    missing_env_vars = self._get_missing_module_env_vars(
+                        node_type=node_type,
+                        module_type=module_type,
+                        parameters={},
+                    )
+                    module_infos.append(
+                        module_info.model_copy(
+                            update={
+                                "required_env_vars": self._get_required_env_vars(node_type, module_type),
+                                "missing_env_vars": missing_env_vars,
+                                "is_available": not missing_env_vars,
+                            }
+                        )
+                    )
             nodes[node_type] = module_infos
 
         metrics: dict[str, list[str]] = {}
@@ -270,54 +271,15 @@ class M3Service:
                 )
             )
 
-        retrieval_modules = node_modules.get("retrieval", set())
-        hybrid_modules = retrieval_modules & {"hybrid_rrf", "hybrid_cc"}
-        if hybrid_modules:
-            missing_retrieval_modules = sorted({"bm25", "vectordb"} - retrieval_modules)
-            if missing_retrieval_modules:
-                hybrid_list = sorted(hybrid_modules)
-                violations.append(
-                    cls._PipelineContractViolation(
-                        error_code="INVALID_PIPELINE_COMBINATION",
-                        message=(
-                            f"{', '.join(hybrid_list)}를 사용하려면 "
-                            "retrieval 노드에서 bm25와 vectordb를 함께 선택해야 합니다."
-                        ),
-                        details={
-                            "node_type": "retrieval",
-                            "module_types": hybrid_list,
-                            "required_module_types": ["bm25", "vectordb"],
-                            "missing_module_types": missing_retrieval_modules,
-                            "selected_module_types": sorted(retrieval_modules),
-                        },
-                    )
-                )
-
-        post_retrieve_node_types = sorted(
-            active_node_types & {"passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"}
-        )
-        if post_retrieve_node_types and not hybrid_modules:
-            violations.append(
-                cls._PipelineContractViolation(
-                    error_code="UNSUPPORTED_AUTORAG_COMBINATION",
-                    message=(
-                        f"{', '.join(post_retrieve_node_types)} 노드를 사용하려면 "
-                        "retrieval 노드에 hybrid_rrf 또는 hybrid_cc를 포함해야 합니다."
-                    ),
-                    details={
-                        "node_types": post_retrieve_node_types,
-                        "required_retrieval_modules": ["hybrid_rrf", "hybrid_cc"],
-                        "selected_retrieval_modules": sorted(retrieval_modules),
-                    },
-                )
-            )
+        # hybrid prerequisite(bm25, vectordb)와 middle node용 hybrid 자동 주입은
+        # PipelineConfigBuilder.build()에서 자동 보정하므로 여기서 검증하지 않는다.
 
         return violations
 
     def validate_optimization_request(
         self,
         config_request: PipelineConfigRequest,
-        objective_metric: str | None = None,
+        objective_metrics: list[str] | None = None,
     ) -> None:
         """최적화 실행 전에 런타임 요구사항을 검증한다."""
         contract_violations = self._collect_pipeline_contract_violations(config_request)
@@ -504,11 +466,41 @@ class M3Service:
         config_request: PipelineConfigRequest,
     ) -> list[PipelineConfigRequest]:
         """선택한 후보를 전체 파이프라인 조합으로 펼친다."""
+        middle_node_types = {
+            "passage_augmenter",
+            "passage_reranker",
+            "passage_filter",
+            "passage_compressor",
+        }
+        has_middle_nodes = any(ns.node_type in middle_node_types for ns in config_request.nodes)
+
+        # long_context_reorder/window_replacement도 표준 컬럼 필요 → hybrid 자동 주입 대상
+        prompt_maker_needs_standard = {"long_context_reorder", "window_replacement"}
+        has_prompt_needing_hybrid = any(
+            ns.node_type == "prompt_maker" and any(m.module_type in prompt_maker_needs_standard for m in ns.modules)
+            for ns in config_request.nodes
+        )
+        needs_hybrid_dedup = has_middle_nodes or has_prompt_needing_hybrid
+
         node_candidates: list[tuple[str, list[list[ModuleSelection]]]] = []
         for node_selection in config_request.nodes:
             candidates = self._expand_node_candidates(node_selection)
             if not candidates:
                 continue
+            # hybrid 자동 주입 대상이면 retrieval 후보 중 non-hybrid 단독 그룹 제거
+            # (빌더가 hybrid를 자동 주입하므로 결과적으로 동일한 파이프라인이 됨)
+            if needs_hybrid_dedup and node_selection.node_type == "retrieval":
+                hybrid_modules = PipelineNodeRegistry._HYBRID_RETRIEVAL_MODULES
+                candidates = [group for group in candidates if any(m.module_type in hybrid_modules for m in group)]
+                if not candidates:
+                    # hybrid가 없으면 전체 모듈을 하나의 그룹으로
+                    candidates = [
+                        [
+                            self._resolve_module_selection(node_selection.node_type, m)
+                            for m in node_selection.modules
+                            if self._is_module_selection_available(node_selection.node_type, m)
+                        ]
+                    ]
             node_candidates.append((node_selection.node_type, candidates))
 
         if not node_candidates:
@@ -557,21 +549,31 @@ class M3Service:
                 )
         return unavailable
 
+    # passage_compressor 후에 retrieve_scores/retrieved_ids 컬럼이 사라지므로
+    # 이 컬럼을 직접 참조하는 prompt_maker 모듈은 compressor와 조합 불가
+    _PROMPT_MAKER_NEEDS_RETRIEVAL_COLUMNS = {"long_context_reorder", "window_replacement"}
+
     @staticmethod
     def _is_supported_pipeline_combination(nodes: list[NodeSelection]) -> bool:
-        """현재 AutoRAG 버전에서 안전하게 실행 가능한 조합인지 판정한다."""
+        """현재 AutoRAG 버전에서 안전하게 실행 가능한 조합인지 판정한다.
+
+        hybrid retrieval prerequisite는 빌더(PipelineConfigBuilder.build())에서
+        자동 주입하므로 여기서는 검사하지 않는다.
+        """
         node_map = {node.node_type: node for node in nodes}
-        retrieval_node = node_map.get("retrieval")
-        if retrieval_node is None:
+        if node_map.get("retrieval") is None:
             return False
 
-        retrieval_modules = {module.module_type for module in retrieval_node.modules}
-        has_post_retrieve_drop_bug_nodes = any(
-            node_type in node_map for node_type in ("passage_augmenter", "passage_reranker", "passage_filter")
-        )
-        return not (
-            has_post_retrieve_drop_bug_nodes and not retrieval_modules.intersection({"hybrid_rrf", "hybrid_cc"})
-        )
+        # passage_compressor + long_context_reorder/window_replacement 비호환
+        # (compressor가 retrieve_scores/retrieved_ids 컬럼을 제거하므로)
+        has_compressor = "passage_compressor" in node_map
+        prompt_maker_node = node_map.get("prompt_maker")
+        if has_compressor and prompt_maker_node:
+            prompt_modules = {m.module_type for m in prompt_maker_node.modules}
+            if prompt_modules & M3Service._PROMPT_MAKER_NEEDS_RETRIEVAL_COLUMNS:
+                return False
+
+        return True
 
     @classmethod
     def _resolve_objective_metric_names(cls, selected_metrics: list[str] | None) -> list[str]:
@@ -664,22 +666,8 @@ class M3Service:
         metric_name: str,
         baseline_metrics: dict[str, object],
     ) -> float | None:
-        """M3 메트릭에 대응하는 M2 baseline 값을 반환한다."""
-        baseline_key = cls._M3_TO_M2_BASELINE_METRIC_MAP.get(metric_name, metric_name)
-        baseline_value = cls._coerce_metric_value(baseline_metrics.get(baseline_key))
-        if baseline_value is not None:
-            return baseline_value
-
-        if metric_name == "context_f1":
-            precision = cls._coerce_metric_value(baseline_metrics.get("context_precision"))
-            recall = cls._coerce_metric_value(baseline_metrics.get("context_recall"))
-            if precision is None or recall is None:
-                return None
-            if precision + recall <= 0:
-                return 0.0
-            return (2 * precision * recall) / (precision + recall)
-
-        return None
+        """M2 baseline에서 동일 메트릭을 직접 조회한다."""
+        return cls._coerce_metric_value(baseline_metrics.get(metric_name))
 
     @classmethod
     def calculate_improvement_summary(

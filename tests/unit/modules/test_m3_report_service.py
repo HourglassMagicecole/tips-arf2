@@ -32,7 +32,7 @@ def sample_best_config_node_lines() -> dict:
                 "nodes": [
                     {
                         "node_type": "query_expansion",
-                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "strategy": {"metrics": ["faithfulness"]},
                         "modules": [
                             {
                                 "module_type": "query_decompose",
@@ -43,7 +43,7 @@ def sample_best_config_node_lines() -> dict:
                     },
                     {
                         "node_type": "retrieval",
-                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "strategy": {"metrics": ["faithfulness"]},
                         "modules": [
                             {
                                 "module_type": "bm25",
@@ -110,8 +110,8 @@ def completed_kwargs(sample_best_config_node_lines: dict) -> dict:
                 "node_type": "retrieval",
                 "module_type": "bm25",
                 "parameters": {"top_k": 10},
-                "metric_scores": {"retrieval_f1": 0.82},
-                "primary_metric_name": "retrieval_f1",
+                "metric_scores": {"faithfulness": 0.82},
+                "primary_metric_name": "faithfulness",
                 "improvement_vs_worst_pct": 11.1,
                 "is_selected": True,
             }
@@ -127,7 +127,7 @@ def completed_kwargs(sample_best_config_node_lines: dict) -> dict:
                         }
                     ]
                 },
-                "metrics": {"retrieval_f1": 0.72, "bleu": 0.31},
+                "metrics": {"faithfulness": 0.72, "context_precision": 0.31},
                 "duration_seconds": 11.0,
                 "status": "completed",
             },
@@ -150,7 +150,7 @@ def completed_kwargs(sample_best_config_node_lines: dict) -> dict:
                         }
                     ]
                 },
-                "metrics": {"retrieval_f1": 0.82, "bleu": 0.36},
+                "metrics": {"faithfulness": 0.82, "context_precision": 0.36},
                 "duration_seconds": 14.0,
                 "status": "completed",
             },
@@ -221,7 +221,7 @@ class TestGenerateReportNormalFlow:
     ) -> None:
         result = service.generate_report(
             **completed_kwargs,
-            improvement_metric_names=["retrieval_f1"],
+            improvement_metric_names=["faithfulness"],
         )
 
         assert result.trial_comparisons[0].average_score == pytest.approx(0.72)
@@ -619,6 +619,92 @@ class TestParseNodeLinesDefensiveBranches:
             completed_at=None,
         )
         assert len(result.node_configs) == 0
+
+
+class TestReportServiceRagasMetrics:
+    """Task 13 (M3-D5): ReportService가 RAGAS 메트릭을 정상 표시하는지 검증."""
+
+    def _ragas_trial_results(self) -> list[dict]:
+        """RAGAS 메트릭 포함 trial_results fixture."""
+        return [
+            {
+                "trial_id": 0,
+                "config": {"retrieval": {"module_type": "bm25", "top_k": 10}},
+                "metrics": {"faithfulness": 0.70, "context_precision": 0.65},
+                "duration_seconds": 8.0,
+                "status": "completed",
+            },
+            {
+                "trial_id": 1,
+                "config": {"retrieval": {"module_type": "vectordb", "top_k": 10}},
+                "metrics": {"faithfulness": 0.85, "context_precision": 0.90},
+                "duration_seconds": 9.0,
+                "status": "completed",
+            },
+        ]
+
+    def test_trial_metrics_contain_ragas_keys(self, service: M3ReportService) -> None:
+        """TrialComparisonDetail.metrics에 RAGAS 메트릭이 포함된다."""
+        report = service.generate_report(
+            optimization_run_id="r",
+            status="completed",
+            total_trials=2,
+            best_trial_id=1,
+            improvement_rate=10.0,
+            best_config={"retrieval": {"module_type": "vectordb", "top_k": 10}},
+            trial_results=self._ragas_trial_results(),
+            improvement_metric_names=["faithfulness", "context_precision"],
+        )
+        for c in report.trial_comparisons:
+            assert "faithfulness" in c.metrics
+            assert "context_precision" in c.metrics
+
+    def test_average_score_from_ragas_metrics(self, service: M3ReportService) -> None:
+        """average_score가 RAGAS 메트릭 기준으로 계산된다."""
+        report = service.generate_report(
+            optimization_run_id="r",
+            status="completed",
+            total_trials=2,
+            best_trial_id=1,
+            improvement_rate=10.0,
+            best_config={"retrieval": {"module_type": "vectordb", "top_k": 10}},
+            trial_results=self._ragas_trial_results(),
+            improvement_metric_names=["faithfulness", "context_precision"],
+        )
+        best = [c for c in report.trial_comparisons if c.is_selected][0]
+        # trial 1: (0.85 + 0.90) / 2 = 0.875
+        assert best.average_score == pytest.approx(0.875)
+
+    def test_improvement_vs_worst_from_ragas(self, service: M3ReportService) -> None:
+        """improvement_vs_worst_pct가 RAGAS 메트릭 기준으로 계산된다."""
+        report = service.generate_report(
+            optimization_run_id="r",
+            status="completed",
+            total_trials=2,
+            best_trial_id=1,
+            improvement_rate=10.0,
+            best_config={"retrieval": {"module_type": "vectordb", "top_k": 10}},
+            trial_results=self._ragas_trial_results(),
+            improvement_metric_names=["faithfulness", "context_precision"],
+        )
+        best = [c for c in report.trial_comparisons if c.is_selected][0]
+        assert best.improvement_vs_worst_pct is not None
+        assert best.improvement_vs_worst_pct > 0
+
+    def test_improvement_metric_names_are_ragas(self, service: M3ReportService) -> None:
+        """improvement_metric_names에 RAGAS 메트릭명이 포함된다."""
+        report = service.generate_report(
+            optimization_run_id="r",
+            status="completed",
+            total_trials=2,
+            best_trial_id=1,
+            improvement_rate=10.0,
+            best_config={"retrieval": {"module_type": "vectordb"}},
+            trial_results=self._ragas_trial_results(),
+            improvement_metric_names=["faithfulness", "context_precision"],
+        )
+        assert "faithfulness" in report.improvement_metric_names
+        assert "context_precision" in report.improvement_metric_names
 
 
 class TestGenerateYamlBytes:

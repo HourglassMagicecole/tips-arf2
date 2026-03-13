@@ -57,11 +57,15 @@ class TestPipelineConfigBuilderBasicFlow:
         assert "vectordb" in module_types
 
     def test_build_contains_metrics(self, configured_builder: PipelineConfigBuilder) -> None:
-        """모든 노드에 더미 메트릭(bleu)만 할당된다."""
+        """노드 타입별 더미 메트릭이 할당된다 (retrieval: retrieval_f1, generation: bleu)."""
+        retrieval_types = {"query_expansion", "retrieval"}
         config = configured_builder.build()
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert node.strategy.metrics == ["bleu"]
+                if node.node_type in retrieval_types:
+                    assert node.strategy.metrics == ["retrieval_f1"]
+                else:
+                    assert node.strategy.metrics == ["bleu"]
 
     def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
         config = configured_builder.build()
@@ -285,10 +289,14 @@ class TestPipelineConfigBuilderNodeLineStructure:
         b.set_metrics(["faithfulness"])
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
 
+        retrieval_types = {"query_expansion", "retrieval"}
         config = b.build()
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert node.strategy.metrics == ["bleu"]
+                if node.node_type in retrieval_types:
+                    assert node.strategy.metrics == ["retrieval_f1"]
+                else:
+                    assert node.strategy.metrics == ["bleu"]
 
 
 class TestPipelineConfigBuilderStrategyOptions:
@@ -369,7 +377,7 @@ class TestPipelineConfigBuilderNoTokenMetrics:
         post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
         generator_node = next(node for node in post_line.nodes if node.node_type == "generator")
 
-        # 더미 메트릭(bleu)만 설정되므로 token 메트릭이 자연 배제됨
+        # generation 계열 노드에는 더미 메트릭(bleu)만 설정
         assert generator_node.strategy.metrics == ["bleu"]
         token_metrics = [m for m in generator_node.strategy.metrics if m.startswith("token_")]
         assert token_metrics == [], f"generator 노드에 지원되지 않는 token 메트릭 발견: {token_metrics}"
@@ -387,10 +395,10 @@ class TestPipelineConfigBuilderNoTokenMetrics:
 
 
 class TestPipelineConfigBuilderNoMetricAssignment:
-    """Task 7: 모든 노드에 더미 메트릭(bleu)만 설정되고, RAGAS 메트릭은 ragas_metrics 필드에 보관."""
+    """Task 7: 모든 노드에 노드 타입별 더미 메트릭만 설정되고, RAGAS 메트릭은 ragas_metrics 필드에 보관."""
 
-    def test_single_node_all_metrics_are_bleu(self) -> None:
-        """retrieval 단일 노드 build() 시 strategy.metrics == ["bleu"]."""
+    def test_single_node_dummy_metrics_by_type(self) -> None:
+        """retrieval 단일 노드 build() 시 strategy.metrics == ["retrieval_f1"]."""
         b = PipelineConfigBuilder()
         b.add_node("retrieval")
         b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
@@ -398,14 +406,20 @@ class TestPipelineConfigBuilderNoMetricAssignment:
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         config = b.build()
 
+        retrieval_types = {"query_expansion", "retrieval"}
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert node.strategy.metrics == [
-                    "bleu"
-                ], f"노드 {node.node_type}의 metrics가 ['bleu']이어야 하지만 {node.strategy.metrics}"
+                if node.node_type in retrieval_types:
+                    assert node.strategy.metrics == [
+                        "retrieval_f1"
+                    ], f"retrieval 계열 노드 {node.node_type}의 metrics가 ['retrieval_f1']이어야 하지만 {node.strategy.metrics}"
+                else:
+                    assert node.strategy.metrics == [
+                        "bleu"
+                    ], f"generation 계열 노드 {node.node_type}의 metrics가 ['bleu']이어야 하지만 {node.strategy.metrics}"
 
-    def test_multi_node_all_metrics_are_bleu(self) -> None:
-        """retrieval + prompt_maker + generator 멀티노드에서도 모든 노드에 ["bleu"]만."""
+    def test_multi_node_dummy_metrics_by_type(self) -> None:
+        """retrieval + prompt_maker + generator 멀티노드에서 노드 타입별 더미 메트릭 설정."""
         b = PipelineConfigBuilder()
         b.add_node("retrieval")
         b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
@@ -417,11 +431,17 @@ class TestPipelineConfigBuilderNoMetricAssignment:
         b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
         config = b.build()
 
+        retrieval_types = {"query_expansion", "retrieval"}
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert node.strategy.metrics == [
-                    "bleu"
-                ], f"노드 {node.node_type}의 metrics가 ['bleu']이어야 하지만 {node.strategy.metrics}"
+                if node.node_type in retrieval_types:
+                    assert node.strategy.metrics == [
+                        "retrieval_f1"
+                    ], f"retrieval 계열 노드 {node.node_type}의 metrics가 ['retrieval_f1']이어야 하지만 {node.strategy.metrics}"
+                else:
+                    assert node.strategy.metrics == [
+                        "bleu"
+                    ], f"generation 계열 노드 {node.node_type}의 metrics가 ['bleu']이어야 하지만 {node.strategy.metrics}"
 
     def test_ragas_metrics_field_exists_and_populated(self) -> None:
         """build() 결과에 ragas_metrics 필드가 있고 사용자 설정 메트릭이 보관된다."""
@@ -444,3 +464,187 @@ class TestPipelineConfigBuilderNoMetricAssignment:
             corpus_data_path="s3://corpus",
         )
         assert config.ragas_metrics == []
+
+
+class TestPipelineConfigBuilderHybridAutoInject:
+    """중간 노드 선택 시 hybrid_rrf 자동 주입 검증.
+
+    AutoRAG v0.3.21에서 lexical/semantic_retrieval은 컬럼명에 접미사를 붙이므로
+    (_lexical, _semantic), post_retrieve 중간 노드가 표준 컬럼명을 기대하면 실패한다.
+    hybrid_retrieval만 표준 컬럼명을 출력하므로, 중간 노드가 있으면 자동 포함해야 한다.
+    """
+
+    def test_bm25_only_with_reranker_auto_injects_hybrid(self) -> None:
+        """bm25만 + passage_reranker → hybrid_rrf + prerequisites 자동 추가."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("passage_reranker")
+        b.add_module("passage_reranker", ModuleConfig(module_type="pass_reranker", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        retrieve_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        all_retrieval_modules = []
+        for node in retrieve_line.nodes:
+            if node.node_type != "query_expansion":
+                for m in node.modules:
+                    all_retrieval_modules.append(m.module_type)
+
+        assert "bm25" in all_retrieval_modules
+        assert "vectordb" in all_retrieval_modules
+        assert "hybrid_rrf" in all_retrieval_modules
+
+    def test_vectordb_only_with_filter_auto_injects_hybrid(self) -> None:
+        """vectordb만 + passage_filter → hybrid_rrf 자동 추가."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="vectordb", parameters={}))
+        b.add_node("passage_filter")
+        b.add_module("passage_filter", ModuleConfig(module_type="pass_passage_filter", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        retrieve_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        all_retrieval_modules = []
+        for node in retrieve_line.nodes:
+            if node.node_type != "query_expansion":
+                for m in node.modules:
+                    all_retrieval_modules.append(m.module_type)
+
+        assert "hybrid_rrf" in all_retrieval_modules
+
+    def test_hybrid_already_present_no_duplicate(self) -> None:
+        """이미 hybrid_rrf가 있으면 중복 추가하지 않음."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="hybrid_rrf", parameters={}))
+        b.add_node("passage_reranker")
+        b.add_module("passage_reranker", ModuleConfig(module_type="pass_reranker", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        retrieve_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        hybrid_count = sum(1 for node in retrieve_line.nodes for m in node.modules if m.module_type == "hybrid_rrf")
+        assert hybrid_count == 1
+
+    def test_no_middle_nodes_no_auto_inject(self) -> None:
+        """중간 노드 없이 retrieval + generator만 → hybrid 자동 추가 안 함."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        retrieve_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        all_retrieval_modules = []
+        for node in retrieve_line.nodes:
+            if node.node_type != "query_expansion":
+                for m in node.modules:
+                    all_retrieval_modules.append(m.module_type)
+
+        assert "hybrid_rrf" not in all_retrieval_modules
+        assert "bm25" in all_retrieval_modules
+
+
+class TestPipelineConfigBuilderCompressorMetrics:
+    """passage_compressor 전용 메트릭 검증.
+
+    AutoRAG v0.3.21에서 passage_compressor는 retrieval_token_f1만 지원한다.
+    bleu나 retrieval_f1을 사용하면 실행 시 에러가 발생한다.
+    """
+
+    def test_compressor_uses_retrieval_token_f1(self) -> None:
+        """passage_compressor 노드의 strategy.metrics == ["retrieval_token_f1"]."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("passage_compressor")
+        b.add_module("passage_compressor", ModuleConfig(module_type="pass_compressor", parameters={}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        compressor_node = next(n for n in post_line.nodes if n.node_type == "passage_compressor")
+        assert compressor_node.strategy.metrics == ["retrieval_token_f1"]
+
+    def test_reranker_uses_retrieval_f1(self) -> None:
+        """passage_reranker 노드의 strategy.metrics == ["retrieval_f1"]."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("passage_reranker")
+        b.add_module("passage_reranker", ModuleConfig(module_type="pass_reranker", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        config = b.build()
+
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        reranker_node = next(n for n in post_line.nodes if n.node_type == "passage_reranker")
+        assert reranker_node.strategy.metrics == ["retrieval_f1"]
+
+
+class TestPipelineConfigBuilderTopKExclusion:
+    """passage_filter, passage_compressor에 top_k를 전달하지 않는지 검증.
+
+    AutoRAG v0.3.21: recency_filter, threshold_cutoff, percentile_cutoff의
+    _pure()가 top_k를 받지 않아 TypeError 발생.
+    passage_compressor도 동일.
+    """
+
+    def test_passage_filter_has_no_top_k(self) -> None:
+        """passage_filter 노드의 top_k는 None이다."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("passage_filter")
+        b.add_module("passage_filter", ModuleConfig(module_type="pass_passage_filter", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        b.set_strategy_options(top_k=5)
+        config = b.build()
+
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        filter_node = next(n for n in post_line.nodes if n.node_type == "passage_filter")
+        assert filter_node.top_k is None
+
+    def test_passage_compressor_has_no_top_k(self) -> None:
+        """passage_compressor 노드의 top_k는 None이다."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.add_node("passage_compressor")
+        b.add_module("passage_compressor", ModuleConfig(module_type="pass_compressor", parameters={}))
+        b.add_node("generator")
+        b.add_module("generator", ModuleConfig(module_type="openai_llm", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        b.set_strategy_options(top_k=5)
+        config = b.build()
+
+        post_line = next(nl for nl in config.node_lines if nl.node_line_name == "post_retrieve_node_line")
+        compressor_node = next(n for n in post_line.nodes if n.node_type == "passage_compressor")
+        assert compressor_node.top_k is None
+
+    def test_retrieval_retains_top_k(self) -> None:
+        """retrieval 노드는 top_k가 정상 전달된다."""
+        b = PipelineConfigBuilder()
+        b.add_node("retrieval")
+        b.add_module("retrieval", ModuleConfig(module_type="bm25", parameters={}))
+        b.set_metrics(["faithfulness"])
+        b.set_project_config("/tmp/p", "s3://qa", "s3://corpus")
+        b.set_strategy_options(top_k=5)
+        config = b.build()
+
+        retrieve_line = next(nl for nl in config.node_lines if nl.node_line_name == "retrieve_node_line")
+        retrieval_node = next(n for n in retrieve_line.nodes if n.node_type == "retrieval")
+        assert retrieval_node.top_k == 5

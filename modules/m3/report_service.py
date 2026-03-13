@@ -152,16 +152,16 @@ class M3ReportService:
         if improvement_basis == "m2_baseline":
             if baseline_score is not None and optimized_score is not None:
                 return (
-                    f"기준: M2 baseline 평균점수 {baseline_score:.4f} -> "
-                    f"최적 Trial 평균점수 {optimized_score:.4f} ({metrics_part})"
+                    f"기준: M2 평가 테스트 케이스 평균(baseline) {baseline_score:.4f} → "
+                    f"최적 Trial {optimized_score:.4f} ({metrics_part})"
                 )
             return f"기준: M2 baseline ({metrics_part})"
 
         if improvement_basis == "trial_relative":
             if baseline_score is not None and optimized_score is not None:
                 return (
-                    f"기준: 이번 실행의 최저 Trial 평균점수 {baseline_score:.4f} -> "
-                    f"최적 Trial 평균점수 {optimized_score:.4f} ({metrics_part})"
+                    f"기준: 이번 실행 최저 Trial {baseline_score:.4f} → "
+                    f"최적 Trial {optimized_score:.4f} ({metrics_part})"
                 )
             return f"기준: 이번 실행 내부 Trial 비교 ({metrics_part})"
 

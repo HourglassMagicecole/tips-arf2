@@ -103,12 +103,12 @@ def start_optimization(
         APIResponse[OptimizationStartResponse] (HTTP 202).
     """
     service = get_m3_service()
-    service.validate_optimization_request(request.config, request.objective_metric)
+    service.validate_optimization_request(request.config, request.objective_metrics)
     task = run_optimization.delay(
         config_json=request.config.model_dump(mode="json"),
         evaluation_run_id=request.evaluation_run_id,
         experiment_id=request.experiment_id,
-        objective_metric=request.objective_metric,
+        objective_metrics=request.objective_metrics,
     )
     return APIResponse(
         status="success",

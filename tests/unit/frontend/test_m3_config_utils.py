@@ -8,6 +8,7 @@ from frontend.components.m3_config_utils import (
     build_node_widget_state_updates,
     format_metric_scores,
     format_parameter_value,
+    get_pipeline_auto_adjust_info,
     get_pipeline_contract_warning,
     normalize_node_selections,
     parse_search_candidates,
@@ -136,17 +137,63 @@ class TestBuildCandidateSummaryRows:
 
 class TestParameterSearchCandidates:
     def test_parses_numeric_candidates_from_comma_separated_input(self) -> None:
-        candidates = parse_search_candidates("5, 10, 20", 10)
+        candidates = parse_search_candidates("5, 10, 20")
 
         assert candidates == [5, 10, 20]
 
-    def test_resolve_parameter_input_prefers_candidate_list_when_present(self) -> None:
-        resolved = resolve_parameter_input(10, "5, 10, 20")
+    def test_resolve_parameter_input_returns_candidate_list(self) -> None:
+        resolved = resolve_parameter_input(param_name="top_k", search_candidates="5, 10, 20")
 
         assert resolved == [5, 10, 20]
 
     def test_format_parameter_value_renders_list_as_comma_separated_text(self) -> None:
         assert format_parameter_value([5, 10, 20]) == "5, 10, 20"
+
+
+class TestResolveParameterInputSimplified:
+    """M3-D4 Task 11: resolve_parameter_input에서 fixed_value 제거, param_name + search_candidates만 사용."""
+
+    def test_no_fixed_value_parameter_in_resolve(self) -> None:
+        """resolve_parameter_input 시그니처에 fixed_value가 없다."""
+        import inspect
+
+        sig = inspect.signature(resolve_parameter_input)
+        assert "fixed_value" not in sig.parameters
+
+    def test_has_param_name_and_search_candidates(self) -> None:
+        """resolve_parameter_input에 param_name, search_candidates 파라미터가 있다."""
+        import inspect
+
+        sig = inspect.signature(resolve_parameter_input)
+        assert "param_name" in sig.parameters
+        assert "search_candidates" in sig.parameters
+
+    def test_returns_list_for_valid_candidates(self) -> None:
+        """resolve_parameter_input(param_name='top_k', search_candidates='10, 20, 30') → [10, 20, 30]."""
+        result = resolve_parameter_input(param_name="top_k", search_candidates="10, 20, 30")
+        assert result == [10, 20, 30]
+
+    def test_returns_empty_list_for_empty_input(self) -> None:
+        """resolve_parameter_input(param_name='top_k', search_candidates='') → []."""
+        result = resolve_parameter_input(param_name="top_k", search_candidates="")
+        assert result == []
+
+    def test_returns_float_candidates(self) -> None:
+        """소수점 후보가 float으로 파싱된다."""
+        result = resolve_parameter_input(param_name="weight", search_candidates="0.5, 0.7, 0.9")
+        assert result == [0.5, 0.7, 0.9]
+
+    def test_returns_string_candidates(self) -> None:
+        """문자열 후보가 str로 유지된다."""
+        result = resolve_parameter_input(param_name="model", search_candidates="gpt-4o, gpt-4o-mini")
+        assert result == ["gpt-4o", "gpt-4o-mini"]
+
+    def test_no_fixed_value_in_parse_search_candidates(self) -> None:
+        """parse_search_candidates 시그니처에도 fixed_value가 없다."""
+        import inspect
+
+        sig = inspect.signature(parse_search_candidates)
+        assert "fixed_value" not in sig.parameters
 
 
 class TestAutoRecommendationRows:
@@ -212,18 +259,18 @@ class TestGetPipelineContractWarning:
         assert warning is not None
         assert "prompt_maker" in warning
 
-    def test_returns_warning_when_hybrid_missing_required_retrieval_modules(self) -> None:
+    def test_returns_none_when_hybrid_missing_prerequisites(self) -> None:
+        """hybrid prerequisite 누락은 자동 보정 대상이므로 warning이 아니다."""
         warning = get_pipeline_contract_warning(
             {
                 "retrieval": {"modules": [{"module_type": "hybrid_rrf", "parameters": {}}]},
             }
         )
 
-        assert warning is not None
-        assert "bm25" in warning
-        assert "vectordb" in warning
+        assert warning is None
 
-    def test_returns_warning_when_post_retrieve_node_has_no_hybrid(self) -> None:
+    def test_returns_none_when_post_retrieve_node_has_no_hybrid(self) -> None:
+        """middle node + non-hybrid는 자동 보정 대상이므로 warning이 아니다."""
         warning = get_pipeline_contract_warning(
             {
                 "retrieval": {"modules": [{"module_type": "bm25", "parameters": {}}]},
@@ -231,9 +278,7 @@ class TestGetPipelineContractWarning:
             }
         )
 
-        assert warning is not None
-        assert "passage_reranker" in warning
-        assert "hybrid_rrf" in warning
+        assert warning is None
 
     def test_returns_none_for_supported_contract(self) -> None:
         warning = get_pipeline_contract_warning(
@@ -251,3 +296,55 @@ class TestGetPipelineContractWarning:
         )
 
         assert warning is None
+
+
+class TestGetPipelineAutoAdjustInfo:
+    def test_returns_info_when_hybrid_missing_prerequisites(self) -> None:
+        info = get_pipeline_auto_adjust_info(
+            {
+                "retrieval": {"modules": [{"module_type": "hybrid_rrf", "parameters": {}}]},
+            }
+        )
+
+        assert info is not None
+        assert "자동 추가" in info
+
+    def test_returns_info_when_middle_node_needs_hybrid(self) -> None:
+        info = get_pipeline_auto_adjust_info(
+            {
+                "retrieval": {"modules": [{"module_type": "bm25", "parameters": {}}]},
+                "passage_reranker": {"modules": [{"module_type": "koreranker", "parameters": {}}]},
+            }
+        )
+
+        assert info is not None
+        assert "passage_reranker" in info
+        assert "자동 추가" in info
+
+    def test_returns_info_when_special_prompt_maker_needs_hybrid(self) -> None:
+        info = get_pipeline_auto_adjust_info(
+            {
+                "retrieval": {"modules": [{"module_type": "bm25", "parameters": {}}]},
+                "prompt_maker": {"modules": [{"module_type": "long_context_reorder", "parameters": {}}]},
+            }
+        )
+
+        assert info is not None
+        assert "long_context_reorder" in info
+        assert "자동 추가" in info
+
+    def test_returns_none_when_no_adjustment_needed(self) -> None:
+        info = get_pipeline_auto_adjust_info(
+            {
+                "retrieval": {
+                    "modules": [
+                        {"module_type": "bm25", "parameters": {}},
+                        {"module_type": "vectordb", "parameters": {}},
+                        {"module_type": "hybrid_rrf", "parameters": {}},
+                    ]
+                },
+                "prompt_maker": {"modules": [{"module_type": "fstring", "parameters": {}}]},
+            }
+        )
+
+        assert info is None

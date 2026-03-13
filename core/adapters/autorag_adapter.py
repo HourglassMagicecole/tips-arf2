@@ -383,8 +383,11 @@ class AutoRAGAdapter:
         }
         if strategy.speed_threshold is not None:
             result["strategy"]["speed_threshold"] = strategy.speed_threshold
-        # AutoRAG는 대부분의 노드에서 top_k를 필수로 요구함
-        result["top_k"] = top_k if top_k is not None else 10
+        # passage_filter, passage_compressor는 top_k 미지원 (top_k=None으로 전달됨)
+        if top_k is not None:
+            result["top_k"] = top_k
+        elif node_type not in ("passage_filter", "passage_compressor"):
+            result["top_k"] = 10  # AutoRAG 대부분 노드의 기본값
         return result
 
     @classmethod

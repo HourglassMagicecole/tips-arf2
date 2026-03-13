@@ -155,30 +155,48 @@ def build_auto_recommendation_rows(
     return rows
 
 
-def parse_search_candidates(raw: str, fixed_value: Any) -> list[Any]:
-    """쉼표 구분 문자열을 탐색 후보 리스트로 파싱한다."""
+def parse_search_candidates(raw: str) -> list[Any]:
+    """쉼표 구분 문자열을 탐색 후보 리스트로 파싱한다.
+
+    타입 추론은 문자열 자체에서 수행:
+    - 정수 형태 → int
+    - 소수점 형태 → float
+    - 그 외 → str
+    """
     candidate_tokens = [token.strip() for token in str(raw).split(",") if token.strip()]
     if not candidate_tokens:
         return []
 
-    sample_value = fixed_value[0] if isinstance(fixed_value, list) and fixed_value else fixed_value
     parsed_values: list[Any] = []
     for token in candidate_tokens:
-        if isinstance(sample_value, bool):
-            parsed_values.append(token.lower() in {"true", "1", "yes", "y"})
-        elif isinstance(sample_value, int) and not isinstance(sample_value, bool):
-            parsed_values.append(int(float(token)))
-        elif isinstance(sample_value, float):
-            parsed_values.append(float(token))
-        else:
-            parsed_values.append(token)
+        # 숫자 파싱 시도
+        try:
+            float_val = float(token)
+            # 소수점이 없으면 int, 있으면 float
+            if "." in token:
+                parsed_values.append(float_val)
+            else:
+                parsed_values.append(int(float_val))
+        except ValueError:
+            # bool 형태 확인
+            if token.lower() in {"true", "false", "yes", "no"}:
+                parsed_values.append(token.lower() in {"true", "yes"})
+            else:
+                parsed_values.append(token)
     return parsed_values
 
 
-def resolve_parameter_input(fixed_value: Any, candidate_input: str) -> Any:
-    """고정값과 탐색 후보 입력을 하나의 파라미터 값으로 정리한다."""
-    candidates = parse_search_candidates(candidate_input, fixed_value)
-    return candidates if candidates else fixed_value
+def resolve_parameter_input(param_name: str, search_candidates: str) -> list[Any]:
+    """탐색 후보 입력을 파싱하여 리스트로 반환한다.
+
+    Args:
+        param_name: 파라미터 이름 (로깅/디버그용).
+        search_candidates: 쉼표 구분 탐색 후보 문자열.
+
+    Returns:
+        파싱된 후보 리스트. 빈 입력이면 빈 리스트.
+    """
+    return parse_search_candidates(search_candidates)
 
 
 def format_parameter_value(value: Any) -> str:
@@ -217,12 +235,27 @@ def format_metric_scores(metric_scores: dict[str, float]) -> str:
 
 
 def get_pipeline_contract_warning(node_selections: Any) -> str | None:
-    """현재 선택이 실행 계약을 위반하면 사용자용 경고 문구를 반환한다."""
+    """현재 선택이 실행 계약을 위반하면 사용자용 경고 문구를 반환한다.
+
+    차단 경고: generator 없이 prompt_maker 미선택 등 자동 보정 불가한 경우만.
+    """
     normalized = normalize_node_selections(node_selections)
     active_node_types = set(normalized)
 
     if "generator" in active_node_types and "prompt_maker" not in active_node_types:
         return "generator를 사용하려면 prompt_maker 노드를 함께 선택해주세요."
+
+    return None
+
+
+def get_pipeline_auto_adjust_info(node_selections: Any) -> str | None:
+    """자동 보정될 사항이 있으면 사용자용 안내 문구를 반환한다.
+
+    백엔드(PipelineConfigBuilder)가 자동으로 보정하므로 차단하지 않고 안내만 한다.
+    """
+    normalized = normalize_node_selections(node_selections)
+    active_node_types = set(normalized)
+    adjustments: list[str] = []
 
     retrieval_modules = {
         str(module.get("module_type", "")).strip()
@@ -230,17 +263,36 @@ def get_pipeline_contract_warning(node_selections: Any) -> str | None:
         if module.get("module_type")
     }
     hybrid_modules = retrieval_modules & {"hybrid_rrf", "hybrid_cc"}
+
+    # hybrid 선택 시 bm25/vectordb 자동 추가 안내
     if hybrid_modules and not {"bm25", "vectordb"}.issubset(retrieval_modules):
-        hybrid_label = ", ".join(sorted(hybrid_modules))
-        return f"{hybrid_label}를 사용하려면 retrieval 노드에서 bm25와 vectordb를 함께 선택해주세요."
+        missing = {"bm25", "vectordb"} - retrieval_modules
+        adjustments.append(f"hybrid retrieval에 필요한 {', '.join(sorted(missing))}이(가) 자동 추가됩니다.")
 
-    post_retrieve_node_types = sorted(
-        active_node_types & {"passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"}
-    )
-    if post_retrieve_node_types and not hybrid_modules:
-        return (
-            f"{', '.join(post_retrieve_node_types)} 노드를 사용하려면 "
-            "retrieval 노드에 hybrid_rrf 또는 hybrid_cc를 포함해주세요."
-        )
+    # middle node 또는 특수 prompt_maker 선택 시 hybrid 자동 추가 안내
+    middle_node_types = {"passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"}
+    prompt_maker_needs_hybrid = {"long_context_reorder", "window_replacement"}
+    prompt_maker_modules = {
+        str(module.get("module_type", "")).strip()
+        for module in normalized.get("prompt_maker", {}).get("modules", [])
+        if module.get("module_type")
+    }
 
-    return None
+    has_middle = bool(active_node_types & middle_node_types)
+    has_special_pm = bool(prompt_maker_modules & prompt_maker_needs_hybrid)
+    needs_hybrid = has_middle or has_special_pm
+
+    if needs_hybrid and not hybrid_modules:
+        reason_parts = []
+        active_middle = sorted(active_node_types & middle_node_types)
+        if active_middle:
+            reason_parts.append(", ".join(active_middle))
+        active_special_pm = sorted(prompt_maker_modules & prompt_maker_needs_hybrid)
+        if active_special_pm:
+            reason_parts.append(", ".join(active_special_pm))
+        reason = ", ".join(reason_parts)
+        adjustments.append(f"{reason} 사용을 위해 hybrid_rrf + bm25 + vectordb가 자동 추가됩니다.")
+
+    if not adjustments:
+        return None
+    return " / ".join(adjustments)

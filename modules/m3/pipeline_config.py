@@ -226,6 +226,43 @@ class PipelineConfigBuilder:
             for node_type, modules in self._node_configs.items()
         }
 
+        # AutoRAG v0.3.21 컬럼명 제약:
+        #   lexical_retrieval → retrieved_contents_lexical (접미사)
+        #   semantic_retrieval → retrieved_contents_semantic (접미사)
+        #   hybrid_retrieval → retrieved_contents (표준 컬럼명)
+        # post_retrieve 중간 노드(augmenter, reranker, filter, compressor)는
+        # 표준 컬럼명을 기대하므로, 중간 노드가 있으면 hybrid_rrf를 보장해야 함
+        middle_node_types = {
+            "passage_augmenter",
+            "passage_reranker",
+            "passage_filter",
+            "passage_compressor",
+        }
+        has_middle_nodes = bool(middle_node_types & set(expanded_node_configs.keys()))
+
+        # long_context_reorder, window_replacement는 retrieve_scores/retrieved_ids
+        # 표준 컬럼을 직접 참조하므로 hybrid retrieval 필요
+        prompt_maker_needs_standard = {"long_context_reorder", "window_replacement"}
+        has_prompt_maker_needing_standard = False
+        if "prompt_maker" in expanded_node_configs:
+            pm_module_types = {m.module_type for m in expanded_node_configs["prompt_maker"]}
+            has_prompt_maker_needing_standard = bool(pm_module_types & prompt_maker_needs_standard)
+
+        needs_hybrid = has_middle_nodes or has_prompt_maker_needing_standard
+
+        if needs_hybrid and "retrieval" in expanded_node_configs:
+            retrieval_module_types = {m.module_type for m in expanded_node_configs["retrieval"]}
+            has_hybrid = bool(retrieval_module_types & PipelineNodeRegistry._HYBRID_RETRIEVAL_MODULES)
+            if not has_hybrid:
+                # hybrid_rrf + prerequisites(bm25, vectordb) 자동 추가
+                expanded_node_configs["retrieval"] = self._expand_module_configs(
+                    "retrieval",
+                    list(expanded_node_configs["retrieval"])
+                    + [
+                        ModuleConfig(module_type="hybrid_rrf", parameters={}),
+                    ],
+                )
+
         PipelineNodeRegistry.validate_pipeline_compatibility(
             {
                 node_type: [module.module_type for module in modules]
@@ -249,22 +286,39 @@ class PipelineConfigBuilder:
             "generator",
         ]
 
-        # AutoRAG에는 더미 메트릭(bleu)만 전달, 실제 평가는 RAGAS가 전담
-        dummy_metrics = ["bleu"]
+        # AutoRAG에는 노드 타입별 더미 메트릭을 전달, 실제 평가는 RAGAS가 전담
+        # retrieval 계열 노드: retrieval_f1 (AutoRAG retrieval 메트릭)
+        # generation 계열 노드: bleu (AutoRAG generation 메트릭)
+        # passage_compressor는 retrieval_token_f1 전용 (AutoRAG 제약)
+        retrieval_dummy_metrics = ["retrieval_f1"]
+        generation_dummy_metrics = ["bleu"]
+        compressor_dummy_metrics = ["retrieval_token_f1"]
 
         retrieve_nodes: list[NodeConfig] = []
         post_retrieve_nodes_map: dict[str, NodeConfig] = {}
 
         for node_type, modules in expanded_node_configs.items():
+            if node_type in retrieve_node_types:
+                dummy_metrics = retrieval_dummy_metrics
+            elif node_type == "passage_compressor":
+                dummy_metrics = compressor_dummy_metrics
+            elif node_type in middle_node_types:
+                dummy_metrics = retrieval_dummy_metrics
+            else:
+                dummy_metrics = generation_dummy_metrics
             strategy = StrategyConfig(
                 metrics=dummy_metrics,
                 speed_threshold=self._speed_threshold,
             )
+            # passage_filter, passage_compressor는 top_k를 지원하지 않음
+            # (AutoRAG v0.3.21: _pure()에 top_k가 전달되어 TypeError 발생)
+            no_top_k_nodes = {"passage_filter", "passage_compressor"}
+            node_top_k = None if node_type in no_top_k_nodes else self._top_k
             node = NodeConfig(
                 node_type=node_type,
                 strategy=strategy,
                 modules=list(modules),
-                top_k=self._top_k,
+                top_k=node_top_k,
             )
             if node_type in retrieve_node_types:
                 retrieve_nodes.append(node)

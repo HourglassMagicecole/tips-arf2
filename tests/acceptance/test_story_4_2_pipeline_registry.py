@@ -216,11 +216,9 @@ class TestPipelineNodeRegistryErrors:
             PipelineNodeRegistry.validate_module_type("retrieval", "nonexistent")
         assert exc_info.value.error_code == "INVALID_MODULE_TYPE"
 
-    def test_hybrid_retrieval_requires_bm25_and_vectordb(self) -> None:
-        """hybrid retrieval 단독 선택은 실행 전 거부된다."""
-        with pytest.raises(OptimizationError) as exc_info:
-            PipelineNodeRegistry.validate_pipeline_compatibility({"retrieval": ["hybrid_rrf"]})
-        assert exc_info.value.error_code == "INCOMPATIBLE_PIPELINE_SELECTION"
+    def test_hybrid_retrieval_accepted_without_explicit_prerequisites(self) -> None:
+        """hybrid prerequisite는 expand_node_modules에서 자동 포함되므로 검증만 통과한다."""
+        PipelineNodeRegistry.validate_pipeline_compatibility({"retrieval": ["hybrid_rrf"]})
 
     def test_expand_node_modules_adds_hybrid_prerequisites(self) -> None:
         """hybrid_rrf 선택 시 bm25, vectordb가 자동 포함된다."""

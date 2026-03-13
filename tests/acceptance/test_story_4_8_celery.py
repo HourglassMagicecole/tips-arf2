@@ -70,7 +70,7 @@ def sample_optimization_result():
             TrialResult(
                 trial_id=1,
                 config={"node1": {"module": "bm25"}},
-                metrics={"retrieval_f1": 0.80, "bleu": 0.70},
+                metrics={"faithfulness": 0.80, "context_precision": 0.70},
                 duration_seconds=10.0,
                 status="completed",
                 project_dir="/tmp/trial_1",
@@ -79,7 +79,7 @@ def sample_optimization_result():
             TrialResult(
                 trial_id=2,
                 config={"node1": {"module": "hyde"}},
-                metrics={"retrieval_f1": 0.85, "bleu": 0.75},
+                metrics={"faithfulness": 0.85, "context_precision": 0.75},
                 duration_seconds=12.0,
                 status="completed",
                 project_dir="/tmp/trial_2",
@@ -88,7 +88,7 @@ def sample_optimization_result():
             TrialResult(
                 trial_id=3,
                 config={"node1": {"module": "query_decompose"}},
-                metrics={"retrieval_f1": 0.0, "bleu": 0.0},
+                metrics={"faithfulness": 0.0, "context_precision": 0.0},
                 duration_seconds=5.0,
                 status="failed",
                 project_dir="/tmp/trial_3",
@@ -112,7 +112,7 @@ def sample_config_json():
                 "modules": [{"module_type": "query_decompose", "parameters": {}}],
             }
         ],
-        "metrics": ["retrieval_f1"],
+        "metrics": ["faithfulness"],
         "project_dir": "/data/project",
         "qa_data_path": "/data/qa.parquet",
         "corpus_data_path": "/data/corpus.parquet",

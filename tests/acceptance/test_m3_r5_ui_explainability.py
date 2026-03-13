@@ -168,15 +168,15 @@ class TestM3R5UiExplainability:
 
         assert any("비교 대상 요약" in text for text in visible_texts)
 
-    def test_page_distinguishes_fixed_value_and_search_candidates(self) -> None:
-        """Given 파라미터 입력이 있을 때 화면이 고정값과 탐색 후보를 구분해야 한다."""
+    def test_page_supports_search_candidates_only(self) -> None:
+        """Given 파라미터 입력이 있을 때 탐색 후보만 지원한다 (M3-D4: fixed_value 제거)."""
         at = _run_app({"m3_experiment_selectbox": 1, "m3_suite_selectbox": 1})
 
         visible_texts = [caption.value for caption in at.caption]
         visible_texts.extend(markdown.value for markdown in at.markdown)
 
-        assert any("고정값" in text for text in visible_texts)
-        assert any("탐색 후보" in text for text in visible_texts)
+        # fixed_value 관련 UI가 표시되지 않아야 한다
+        assert not any("고정값" in text for text in visible_texts)
 
     def test_page_distinguishes_auto_recommendation_from_manual_selection(self) -> None:
         """Given 약점이 있는 M2 평가가 있으면 자동 추천과 수동 선택이 구분되어 보여야 한다."""
@@ -337,9 +337,6 @@ class TestM3R5UiExplainability:
         )
 
         visible_texts = [caption.value for caption in at.caption]
-        visible_texts.extend(markdown.value for markdown in at.markdown)
         visible_texts.extend(subheader.value for subheader in at.subheader)
 
-        assert any("최종 평가용 메트릭" in text for text in visible_texts)
-        assert any("참고용 메트릭" in text for text in visible_texts)
-        assert any("선택 기준 평균" in text for text in visible_texts)
+        assert any("Trial별 조합 비교" in text for text in visible_texts)

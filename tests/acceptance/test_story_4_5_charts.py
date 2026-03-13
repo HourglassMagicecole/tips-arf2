@@ -38,11 +38,11 @@ class TestChartFunctionsExist:
         """[P0] frontend/components/charts.py 파일이 존재한다."""
         assert (PROJECT_ROOT / "frontend" / "components" / "charts.py").exists()
 
-    def test_create_trial_comparison_chart_importable(self) -> None:
-        """[P0] create_trial_comparison_chart 함수를 import할 수 있다."""
-        from frontend.components.charts import create_trial_comparison_chart
+    def test_create_trial_comparison_charts_importable(self) -> None:
+        """[P0] create_trial_comparison_charts 함수를 import할 수 있다."""
+        from frontend.components.charts import create_trial_comparison_charts
 
-        assert callable(create_trial_comparison_chart)
+        assert callable(create_trial_comparison_charts)
 
     def test_create_parameter_impact_chart_importable(self) -> None:
         """[P0] create_parameter_impact_chart 함수를 import할 수 있다."""
@@ -63,81 +63,59 @@ class TestChartFunctionsExist:
 
 
 @pytest.mark.acceptance
-class TestAC2TrialComparisonChart:
-    """AC-2: create_trial_comparison_chart() grouped bar chart 검증."""
+class TestAC2TrialComparisonCharts:
+    """AC-2: create_trial_comparison_charts() 메트릭별 개별 차트 검증."""
 
-    def test_returns_go_figure(self) -> None:
+    def test_returns_list_of_figures(self) -> None:
         """[P0] Given Trial 데이터 리스트
-        When create_trial_comparison_chart를 호출하면
-        Then plotly.graph_objects.Figure가 반환된다.
+        When create_trial_comparison_charts를 호출하면
+        Then 메트릭 수만큼 go.Figure 리스트가 반환된다.
         """
         import plotly.graph_objects as go
 
-        from frontend.components.charts import create_trial_comparison_chart
+        from frontend.components.charts import create_trial_comparison_charts
 
         trials_data = [
             {"trial_id": 1, "metric_scores": {"precision": 0.85, "recall": 0.72}},
             {"trial_id": 2, "metric_scores": {"precision": 0.90, "recall": 0.68}},
         ]
-        fig = create_trial_comparison_chart(trials_data)
+        figs = create_trial_comparison_charts(trials_data)
 
-        assert isinstance(fig, go.Figure)
+        assert len(figs) == 2  # precision, recall 각각 1개 차트
+        assert all(isinstance(f, go.Figure) for f in figs)
 
-    def test_trace_count_matches_metric_count(self) -> None:
-        """[P0] Grouped bar chart의 트레이스 수가 메트릭 수와 일치한다.
+    def test_empty_input_returns_empty_list(self) -> None:
+        """[P0] 빈 리스트 입력 시 빈 리스트를 반환한다."""
+        from frontend.components.charts import create_trial_comparison_charts
 
-        Given 2개 메트릭을 가진 Trial 데이터
-        When 차트를 생성하면
-        Then 트레이스 수가 2개이다 (grouped bar: 메트릭당 1 트레이스).
-        """
-        from frontend.components.charts import create_trial_comparison_chart
+        figs = create_trial_comparison_charts([])
+        assert figs == []
 
-        trials_data = [
-            {"trial_id": 1, "metric_scores": {"precision": 0.85, "recall": 0.72}},
-            {"trial_id": 2, "metric_scores": {"precision": 0.90, "recall": 0.68}},
-        ]
-        fig = create_trial_comparison_chart(trials_data)
-
-        assert len(fig.data) == 2  # precision, recall 각각 1개 트레이스
-
-    def test_empty_input_returns_figure(self) -> None:
-        """[P0] 빈 리스트 입력 시 빈 go.Figure를 반환한다."""
+    def test_single_trial_three_metrics(self) -> None:
+        """[P0] Trial 1개, 메트릭 3개 — 차트 3개 생성."""
         import plotly.graph_objects as go
 
-        from frontend.components.charts import create_trial_comparison_chart
-
-        fig = create_trial_comparison_chart([])
-        assert isinstance(fig, go.Figure)
-
-    def test_single_trial_returns_figure(self) -> None:
-        """[P0] Trial 1개만 있어도 정상적으로 차트를 생성한다."""
-        import plotly.graph_objects as go
-
-        from frontend.components.charts import create_trial_comparison_chart
+        from frontend.components.charts import create_trial_comparison_charts
 
         trials_data = [
             {"trial_id": 1, "metric_scores": {"precision": 0.85, "recall": 0.72, "f1": 0.78}},
         ]
-        fig = create_trial_comparison_chart(trials_data)
+        figs = create_trial_comparison_charts(trials_data)
 
-        assert isinstance(fig, go.Figure)
-        assert len(fig.data) == 3  # 3개 메트릭
+        assert len(figs) == 3
+        assert all(isinstance(f, go.Figure) for f in figs)
 
-    def test_y_values_in_valid_range(self) -> None:
-        """[P0] 차트의 Y값이 입력된 점수와 일치한다."""
-        from frontend.components.charts import create_trial_comparison_chart
+    def test_y_values_match_input(self) -> None:
+        """[P0] 각 차트의 Y값이 입력된 점수와 일치한다."""
+        from frontend.components.charts import create_trial_comparison_charts
 
         trials_data = [
             {"trial_id": 1, "metric_scores": {"precision": 0.85}},
         ]
-        fig = create_trial_comparison_chart(trials_data)
+        figs = create_trial_comparison_charts(trials_data)
 
-        # 첫 번째 트레이스의 y값 확인
-        if fig.data:
-            first_trace = fig.data[0]
-            y_values = list(first_trace.y) if first_trace.y is not None else []
-            if y_values:
-                assert all(0.0 <= v <= 1.0 for v in y_values)
+        assert len(figs) == 1
+        assert list(figs[0].data[0].y) == [0.85]
 
 
 # ==============================================================================

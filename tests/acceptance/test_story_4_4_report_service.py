@@ -39,7 +39,7 @@ def sample_best_config() -> dict:
                 "nodes": [
                     {
                         "node_type": "query_expansion",
-                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "strategy": {"metrics": ["faithfulness"]},
                         "modules": [
                             {
                                 "module_type": "query_decompose",
@@ -50,7 +50,7 @@ def sample_best_config() -> dict:
                     },
                     {
                         "node_type": "retrieval",
-                        "strategy": {"metrics": ["retrieval_f1"]},
+                        "strategy": {"metrics": ["faithfulness"]},
                         "modules": [
                             {
                                 "module_type": "bm25",
@@ -79,8 +79,8 @@ def completed_report_kwargs(sample_best_config: dict) -> dict:
                 "node_type": "retrieval",
                 "module_type": "bm25",
                 "parameters": {"top_k": 10},
-                "metric_scores": {"retrieval_f1": 0.82},
-                "primary_metric_name": "retrieval_f1",
+                "metric_scores": {"faithfulness": 0.82},
+                "primary_metric_name": "faithfulness",
                 "improvement_vs_worst_pct": 11.1,
                 "is_selected": True,
             }

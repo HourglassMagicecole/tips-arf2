@@ -203,7 +203,7 @@ def run_optimization(
     config_json: dict,
     evaluation_run_id: str | None,
     experiment_id: str,
-    objective_metric: str | None = None,
+    objective_metrics: list[str] | None = None,
 ) -> dict:
     """M3 최적화 실행 Celery 작업.
 
@@ -212,7 +212,7 @@ def run_optimization(
         config_json: PipelineConfigRequest 직렬화 dict.
         evaluation_run_id: 기반 평가 실행 UUID (str) 또는 None.
         experiment_id: 실험 UUID (str).
-        objective_metric: 목표 메트릭 (단일값, str | None).
+        objective_metrics: 목표 메트릭 목록 (list[str] | None).
 
     Returns:
         dict: 최적화 결과 요약.
@@ -231,7 +231,7 @@ def run_optimization(
                 config_json,
                 evaluation_run_id,
                 experiment_id,
-                objective_metric=objective_metric,
+                objective_metrics=objective_metrics,
             )
         )
         return result
@@ -274,7 +274,7 @@ async def _async_execute_optimization(
     config_json,
     evaluation_run_id,
     experiment_id,
-    objective_metric=None,
+    objective_metrics=None,
 ):
     """비동기 최적화 실행 로직 (Celery task에서 asyncio.run()으로 단일 호출).
 
@@ -298,7 +298,7 @@ async def _async_execute_optimization(
 
     # 2. PipelineConfigRequest 역직렬화
     request_config = PipelineConfigRequest(**config_json)
-    service.validate_optimization_request(request_config, objective_metric)
+    service.validate_optimization_request(request_config, objective_metrics)
 
     # 3. DB: OptimizationRunRecord 생성 (status="running")
     optimization_run_id = await create_optimization_run(session_factory, experiment_id, evaluation_run_id)
@@ -336,9 +336,9 @@ async def _async_execute_optimization(
             result=result,
             objective_metrics=ragas_metrics,
         )
-        # best Trial 선정: objective_metric 지정 시 해당 메트릭, 미지정 시 전체 메트릭 평균
-        if objective_metric:
-            best_trial_candidate = _select_best_trial(result.trials, [objective_metric])
+        # best Trial 선정: objective_metrics 지정 시 해당 메트릭들, 미지정 시 전체 메트릭 평균
+        if objective_metrics:
+            best_trial_candidate = _select_best_trial(result.trials, objective_metrics)
         else:
             best_trial_candidate = _select_best_trial(result.trials, ragas_metrics)
         if best_trial_candidate is not None:
@@ -350,7 +350,7 @@ async def _async_execute_optimization(
             )
 
         baseline_metrics = None
-        selected_metrics = [objective_metric] if objective_metric else ragas_metrics
+        selected_metrics = objective_metrics if objective_metrics else ragas_metrics
         if evaluation_run_id and selected_metrics:
             baseline_metrics = await get_evaluation_run_aggregate_metrics(session_factory, evaluation_run_id)
 

@@ -87,52 +87,61 @@ def create_metric_radar_chart(metric_scores: dict[str, float]) -> go.Figure:
 # ==============================================================================
 
 
-def create_trial_comparison_chart(
+def create_trial_comparison_charts(
     trials_data: list[dict],
-) -> go.Figure:
-    """Trial별 메트릭 점수 비교 grouped bar chart를 생성한다.
+) -> list[go.Figure]:
+    """메트릭별 Trial 점수 비교 차트를 생성한다.
+
+    메트릭마다 별도 bar chart를 만들어 Trial 간 차이를 명확히 보여준다.
+    y축 범위를 해당 메트릭의 실제 값 범위에 맞춰 차이가 잘 드러나게 한다.
 
     Args:
         trials_data: Trial 목록. 각 dict 구조:
             {"trial_id": int, "metric_scores": {"metric_name": float, ...}}
 
     Returns:
-        Plotly go.Figure (grouped bar chart).
-        빈 리스트 입력 시 빈 Figure 반환.
+        메트릭별 go.Figure 리스트. 빈 입력 시 빈 리스트 반환.
     """
     if not trials_data:
-        return go.Figure()
+        return []
 
-    # 모든 Trial에서 메트릭 이름 수집 (순서 유지)
     metric_names: list[str] = []
     for trial in trials_data:
         for name in trial.get("metric_scores", {}):
             if name not in metric_names:
                 metric_names.append(name)
 
-    trial_ids = [f"Trial {t.get('trial_id', '?')}" for t in trials_data]
+    trial_labels = [f"Trial {t.get('trial_id', '?')}" for t in trials_data]
+    figures: list[go.Figure] = []
 
-    # 메트릭별 트레이스 생성 (grouped bar)
-    fig = go.Figure()
     for metric_name in metric_names:
         scores = [t.get("metric_scores", {}).get(metric_name, 0.0) for t in trials_data]
+        min_score = min(scores) if scores else 0.0
+        max_score = max(scores) if scores else 1.0
+        margin = max((max_score - min_score) * 0.2, 0.01)
+        y_min = max(0, min_score - margin)
+        y_max = min(1, max_score + margin)
+
+        fig = go.Figure()
         fig.add_trace(
             go.Bar(
-                name=metric_name,
-                x=trial_ids,
+                x=trial_labels,
                 y=scores,
-                hovertemplate=("<b>%{x}</b><br>" f"{metric_name}: " + "%{y:.3f}<extra></extra>"),
+                text=[f"{s:.4f}" for s in scores],
+                textposition="outside",
+                hovertemplate="<b>%{x}</b><br>" + f"{metric_name}: " + "%{y:.4f}<extra></extra>",
             )
         )
+        fig.update_layout(
+            title=metric_name,
+            xaxis={"title": "Trial"},
+            yaxis={"title": "점수", "range": [y_min, y_max]},
+            height=300,
+            margin={"t": 40, "b": 40},
+        )
+        figures.append(fig)
 
-    fig.update_layout(
-        title="Trial별 메트릭 점수 비교",
-        barmode="group",
-        xaxis={"title": "Trial"},
-        yaxis={"title": "점수", "range": [0, 1]},
-        hovermode="x unified",
-    )
-    return fig
+    return figures
 
 
 def create_parameter_impact_chart(

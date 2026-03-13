@@ -84,30 +84,34 @@ def multi_node_builder() -> PipelineConfigBuilder:
 class TestAC1DummyMetricOnly:
     """AC-1: build() 결과의 모든 노드 strategy.metrics에 ["bleu"]만 포함."""
 
-    def test_single_node_strategy_metrics_is_bleu_only(
+    def test_single_node_strategy_metrics_is_dummy_only(
         self,
         basic_builder: PipelineConfigBuilder,
     ) -> None:
-        """retrieval 단일 노드 build() 시 strategy.metrics가 ["bleu"]만 포함한다."""
+        """retrieval 단일 노드 build() 시 strategy.metrics가 노드 타입별 더미 메트릭만 포함한다."""
+        retrieval_types = {"query_expansion", "retrieval"}
         config = basic_builder.build()
 
         for node_line in config.node_lines:
             for node in node_line.nodes:
-                assert node.strategy.metrics == ["bleu"], (
-                    f"노드 {node.node_type}의 strategy.metrics가 ['bleu']이어야 하지만 " f"{node.strategy.metrics}임"
+                expected = ["retrieval_f1"] if node.node_type in retrieval_types else ["bleu"]
+                assert node.strategy.metrics == expected, (
+                    f"노드 {node.node_type}의 strategy.metrics가 {expected}이어야 하지만 " f"{node.strategy.metrics}임"
                 )
 
-    def test_multi_node_all_strategies_are_bleu_only(
+    def test_multi_node_all_strategies_are_dummy_only(
         self,
         multi_node_builder: PipelineConfigBuilder,
     ) -> None:
-        """retrieval + prompt_maker + generator 멀티노드에서도 모든 노드에 ["bleu"]만 할당된다."""
+        """retrieval + prompt_maker + generator 멀티노드에서 노드 타입별 더미 메트릭이 할당된다."""
+        retrieval_types = {"query_expansion", "retrieval"}
         config = multi_node_builder.build()
 
         for node_line in config.node_lines:
             for node in node_line.nodes:
-                assert node.strategy.metrics == ["bleu"], (
-                    f"노드 {node.node_type}의 strategy.metrics가 ['bleu']이어야 하지만 " f"{node.strategy.metrics}임"
+                expected = ["retrieval_f1"] if node.node_type in retrieval_types else ["bleu"]
+                assert node.strategy.metrics == expected, (
+                    f"노드 {node.node_type}의 strategy.metrics가 {expected}이어야 하지만 " f"{node.strategy.metrics}임"
                 )
 
     def test_ragas_metrics_not_in_node_strategy(
@@ -125,19 +129,24 @@ class TestAC1DummyMetricOnly:
                         f"노드 {node.node_type}의 strategy.metrics에 " f"RAGAS 메트릭 '{metric}'이 포함되어 있음"
                     )
 
-    def test_no_retrieval_f1_in_any_node_strategy(
+    def test_node_type_specific_dummy_metrics(
         self,
         basic_builder: PipelineConfigBuilder,
     ) -> None:
-        """retrieval_f1이 노드 strategy.metrics에 포함되지 않는다 (더미만 사용)."""
+        """각 노드에 타입별 더미 메트릭만 설정된다 (retrieval 계열: retrieval_f1, 나머지: bleu)."""
         config = basic_builder.build()
 
+        retrieval_types = {"query_expansion", "retrieval"}
         for node_line in config.node_lines:
             for node in node_line.nodes:
-                assert "retrieval_f1" not in node.strategy.metrics, (
-                    f"노드 {node.node_type}의 strategy.metrics에 retrieval_f1이 포함되어 있음 "
-                    f"— 모든 노드에 ['bleu']만 설정되어야 함"
-                )
+                if node.node_type in retrieval_types:
+                    assert node.strategy.metrics == [
+                        "retrieval_f1"
+                    ], f"retrieval 계열 노드 {node.node_type}의 metrics가 ['retrieval_f1']이어야 함"
+                else:
+                    assert node.strategy.metrics == [
+                        "bleu"
+                    ], f"generation 계열 노드 {node.node_type}의 metrics가 ['bleu']이어야 함"
 
 
 # ==============================================================================

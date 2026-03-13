@@ -13,6 +13,17 @@ import pytest
 from core.exceptions import OptimizationError
 from modules.m3.pipeline_registry import MetricRegistry, ModuleInfo, PipelineNodeRegistry
 
+
+@pytest.fixture(autouse=True)
+def _reset_registry_availability() -> None:
+    """각 테스트 전에 레지스트리 가용성 상태를 초기화한다."""
+    PipelineNodeRegistry._availability_applied = False
+    for modules in PipelineNodeRegistry._REGISTRY.values():
+        for module_info in modules:
+            module_info.is_available = True
+            module_info.missing_env_vars = []
+
+
 # ==============================================================================
 # PipelineNodeRegistry
 # ==============================================================================
@@ -214,15 +225,13 @@ class TestPipelineNodeRegistryErrors:
         expanded = PipelineNodeRegistry.expand_node_modules("retrieval", ["hybrid_rrf"])
         assert expanded == ["bm25", "vectordb", "hybrid_rrf"]
 
-    def test_validate_pipeline_compatibility_rejects_hybrid_without_prerequisites(self) -> None:
-        """hybrid retrieval 단독 조합은 거부된다."""
-        with pytest.raises(OptimizationError) as exc_info:
-            PipelineNodeRegistry.validate_pipeline_compatibility(
-                {
-                    "retrieval": ["hybrid_rrf"],
-                }
-            )
-        assert exc_info.value.error_code == "INCOMPATIBLE_PIPELINE_SELECTION"
+    def test_validate_pipeline_compatibility_accepts_hybrid_without_prerequisites(self) -> None:
+        """hybrid prerequisite는 expand_node_modules에서 자동 포함되므로 검증만 통과한다."""
+        PipelineNodeRegistry.validate_pipeline_compatibility(
+            {
+                "retrieval": ["hybrid_rrf"],
+            }
+        )
 
     def test_validate_pipeline_compatibility_accepts_hybrid_with_prerequisites(self) -> None:
         """hybrid retrieval + prerequisite 조합은 허용된다."""
@@ -336,3 +345,53 @@ class TestMetricRegistryValidation:
         with pytest.raises(OptimizationError) as exc_info:
             MetricRegistry.validate_metrics(["fake1", "fake2"])
         assert exc_info.value.error_code == "INVALID_METRIC"
+
+
+# ==============================================================================
+# GPU 가용성 검사
+# ==============================================================================
+
+
+class TestPipelineNodeRegistryGpuAvailability:
+    """GPU 필요 모듈의 is_available=False 검증."""
+
+    GPU_MODULES = [
+        ("passage_reranker", "monot5"),
+        ("passage_reranker", "koreranker"),
+        ("passage_reranker", "colbert_reranker"),
+        ("passage_reranker", "sentence_transformer_reranker"),
+        ("passage_reranker", "flag_embedding_reranker"),
+        ("passage_reranker", "flag_embedding_llm_reranker"),
+        ("passage_reranker", "upr"),
+        ("passage_reranker", "tart"),
+        ("passage_reranker", "openvino_reranker"),
+        ("passage_compressor", "longllmlingua"),
+        ("generator", "vllm"),
+        ("generator", "vllm_api"),
+    ]
+
+    @pytest.mark.parametrize("node_type,module_type", GPU_MODULES)
+    def test_gpu_module_is_unavailable(self, node_type: str, module_type: str) -> None:
+        """GPU 필요 모듈은 is_available=False이다."""
+        info = PipelineNodeRegistry.get_module_info(node_type, module_type)
+        assert info.is_available is False
+
+    @pytest.mark.parametrize("node_type,module_type", GPU_MODULES)
+    def test_gpu_module_has_gpu_missing_env_var(self, node_type: str, module_type: str) -> None:
+        """GPU 필요 모듈은 missing_env_vars에 GPU 안내가 포함된다."""
+        info = PipelineNodeRegistry.get_module_info(node_type, module_type)
+        assert any("GPU" in var for var in info.missing_env_vars)
+
+    def test_non_gpu_reranker_is_available(self) -> None:
+        """GPU가 필요 없는 reranker는 is_available=True이다."""
+        non_gpu_rerankers = {"pass_reranker", "rankgpt", "flashrank_reranker", "time_reranker"}
+        for module_type in non_gpu_rerankers:
+            info = PipelineNodeRegistry.get_module_info("passage_reranker", module_type)
+            assert info.is_available is True, f"{module_type} should be available"
+
+    def test_non_gpu_generator_is_available(self) -> None:
+        """GPU가 필요 없는 generator는 is_available=True이다."""
+        info = PipelineNodeRegistry.get_module_info("generator", "llama_index_llm")
+        assert info.is_available is True
+        info = PipelineNodeRegistry.get_module_info("generator", "openai_llm")
+        assert info.is_available is True

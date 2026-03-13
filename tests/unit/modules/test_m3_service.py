@@ -830,12 +830,12 @@ class TestRunOptimization:
         assert "MISSING_UPSTREAM_NODE" in violation_codes
         mock_autorag.run_optimization.assert_not_called()
 
-    def test_hybrid_without_bm25_and_vectordb_raises_contract_error(
+    def test_hybrid_without_bm25_and_vectordb_passes_validation(
         self,
         service: M3Service,
         mock_autorag: MagicMock,
     ) -> None:
-        """hybrid_rrf 단독 선택은 실행 전에 차단한다."""
+        """hybrid_rrf 단독 선택은 빌더가 bm25/vectordb를 자동 추가하므로 검증을 통과한다."""
         request = PipelineConfigRequest(
             nodes=[
                 NodeSelection(
@@ -849,24 +849,15 @@ class TestRunOptimization:
             corpus_data_path="s3://tips-arf2/corpus.parquet",
         )
 
-        with pytest.raises(OptimizationError) as exc_info:
-            service.run_optimization(
-                config_request=request,
-                evaluation_run_id=str(uuid4()),
-                experiment_id=str(uuid4()),
-            )
+        # 검증 단계에서 에러가 발생하지 않아야 한다
+        service.validate_optimization_request(request)
 
-        assert exc_info.value.error_code == "INVALID_PIPELINE_COMBINATION"
-        assert "bm25" in exc_info.value.message
-        assert "vectordb" in exc_info.value.message
-        mock_autorag.run_optimization.assert_not_called()
-
-    def test_post_retrieve_nodes_without_hybrid_retrieval_raise_contract_error(
+    def test_post_retrieve_nodes_without_hybrid_passes_validation(
         self,
         service: M3Service,
         mock_autorag: MagicMock,
     ) -> None:
-        """reranker/filter/augmenter/compressor는 hybrid retrieval 없이 실행되지 않는다."""
+        """middle node + non-hybrid는 빌더가 hybrid를 자동 추가하므로 검증을 통과한다."""
         request = PipelineConfigRequest(
             nodes=[
                 NodeSelection(
@@ -884,16 +875,8 @@ class TestRunOptimization:
             corpus_data_path="s3://tips-arf2/corpus.parquet",
         )
 
-        with pytest.raises(OptimizationError) as exc_info:
-            service.run_optimization(
-                config_request=request,
-                evaluation_run_id=str(uuid4()),
-                experiment_id=str(uuid4()),
-            )
-
-        assert exc_info.value.error_code == "UNSUPPORTED_AUTORAG_COMBINATION"
-        assert "passage_reranker" in exc_info.value.message
-        mock_autorag.run_optimization.assert_not_called()
+        # 검증 단계에서 에러가 발생하지 않아야 한다
+        service.validate_optimization_request(request)
 
 
 class TestCalculateImprovementSummary:
@@ -950,11 +933,11 @@ class TestCalculateImprovementSummary:
         assert summary["improvement_rate"] is None
         assert summary["improvement_metric_names"] == []
 
-    def test_derives_context_f1_from_precision_and_recall_when_missing(
+    def test_returns_unavailable_when_context_f1_is_none_in_baseline(
         self,
         service: M3Service,
     ) -> None:
-        """context_f1가 없어도 context_precision/context_recall로 baseline을 복원한다."""
+        """context_f1가 None이면 역산 없이 unavailable을 반환한다 (M3-D5 간소화)."""
         summary = service.calculate_improvement_summary(
             best_trial_metrics={"context_f1": 0.84},
             selected_metrics=["context_f1"],
@@ -963,10 +946,49 @@ class TestCalculateImprovementSummary:
             fallback_improvement_rate=None,
         )
 
+        assert summary["improvement_basis"] == "unavailable"
+        assert summary["improvement_rate"] is None
+
+
+class TestImprovementSummarySimplified:
+    """Task 12 (M3-D5): 개선율 계산 간소화 검증.
+
+    - _resolve_baseline_metric_value()가 직접 조회만 수행
+    - 역산 로직(context_f1 from precision/recall) 제거 확인
+    - _M3_TO_M2_BASELINE_METRIC_MAP 제거 확인
+    """
+
+    def test_direct_lookup_returns_value(self, service: M3Service) -> None:
+        """context_f1이 baseline에 직접 존재하면 그 값을 반환한다."""
+        result = M3Service._resolve_baseline_metric_value("context_f1", {"context_f1": 0.75})
+        assert result == 0.75
+
+    def test_no_reverse_calculation_returns_none(self, service: M3Service) -> None:
+        """context_f1이 없고 precision/recall만 있으면 역산하지 않고 None을 반환한다."""
+        result = M3Service._resolve_baseline_metric_value(
+            "context_f1", {"context_precision": 0.8, "context_recall": 0.7}
+        )
+        assert result is None
+
+    def test_missing_metric_returns_none(self, service: M3Service) -> None:
+        """baseline에 해당 메트릭이 아예 없으면 None을 반환한다."""
+        result = M3Service._resolve_baseline_metric_value("ndcg", {"faithfulness": 0.8})
+        assert result is None
+
+    def test_m3_to_m2_baseline_metric_map_removed(self) -> None:
+        """_M3_TO_M2_BASELINE_METRIC_MAP 클래스 변수가 제거되었다."""
+        assert not hasattr(M3Service, "_M3_TO_M2_BASELINE_METRIC_MAP")
+
+    def test_calculate_improvement_summary_ragas_direct_comparison(self, service: M3Service) -> None:
+        """calculate_improvement_summary()가 RAGAS 메트릭 직접 비교로 개선율을 계산한다."""
+        summary = service.calculate_improvement_summary(
+            best_trial_metrics={"faithfulness": 0.9, "context_precision": 0.8},
+            selected_metrics=["faithfulness", "context_precision"],
+            baseline_metrics={"faithfulness": 0.7, "context_precision": 0.6},
+        )
         assert summary["improvement_basis"] == "m2_baseline"
-        assert summary["baseline_score"] == pytest.approx(0.9)
-        assert summary["optimized_score"] == pytest.approx(0.84)
-        assert summary["improvement_rate"] == pytest.approx(-6.666666666666667)
+        assert summary["improvement_rate"] == pytest.approx(30.769, abs=0.1)
+        assert set(summary["improvement_metric_names"]) == {"faithfulness", "context_precision"}
 
 
 class TestBuildTransferFeedbackRequest:

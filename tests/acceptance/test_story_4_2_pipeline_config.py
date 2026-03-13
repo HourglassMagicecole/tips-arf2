@@ -97,11 +97,13 @@ class TestPipelineConfigBuilderBasicFlow:
         assert "vectordb" in module_types
 
     def test_build_contains_configured_metrics(self, configured_builder: PipelineConfigBuilder) -> None:
-        """build() 결과의 모든 노드에 더미 메트릭(bleu)만 할당된다."""
+        """build() 결과의 모든 노드에 노드 타입별 더미 메트릭이 할당된다."""
+        retrieval_types = {"query_expansion", "retrieval"}
         config = configured_builder.build()
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert node.strategy.metrics == ["bleu"]
+                expected = ["retrieval_f1"] if node.node_type in retrieval_types else ["bleu"]
+                assert node.strategy.metrics == expected
 
     def test_build_contains_project_dir(self, configured_builder: PipelineConfigBuilder) -> None:
         """build() 결과에 project_dir가 설정된다."""
@@ -351,11 +353,13 @@ class TestPipelineConfigBuilderNodeLineStructure:
                 }
 
     def test_strategy_metrics_in_each_node(self, configured_builder: PipelineConfigBuilder) -> None:
-        """각 노드는 strategy.metrics에 더미 메트릭(bleu)만 가진다."""
+        """각 노드는 strategy.metrics에 노드 타입별 더미 메트릭을 가진다."""
+        retrieval_types = {"query_expansion", "retrieval"}
         config = configured_builder.build()
         for nl in config.node_lines:
             for node in nl.nodes:
-                assert node.strategy.metrics == ["bleu"]
+                expected = ["retrieval_f1"] if node.node_type in retrieval_types else ["bleu"]
+                assert node.strategy.metrics == expected
 
     def test_modules_in_node(self, configured_builder: PipelineConfigBuilder) -> None:
         """노드의 modules에 추가한 모듈이 포함된다."""

@@ -5,10 +5,9 @@ Story: M3-D2
     - run_optimization()이 _build_combination_requests()로 조합별 개별 AutoRAG를 실행하는지 검증
     - 개별 조합 실패 시 나머지 조합이 계속 실행되는지 검증 (graceful degradation)
     - 모든 Trial이 RAGAS 메트릭으로 필수 평가되는지 검증
-    - objective_metric 지정 시 해당 메트릭 최고 Trial이 best인지 검증
-    - objective_metric 미지정 시 전체 RAGAS 메트릭 평균으로 best 선정 검증
-    - Celery task 시그니처가 objective_metric: str | None인지 검증
-    - OptimizationStartRequest에서 objective_metrics 하위호환 필드가 제거되었는지 검증
+    - objective_metrics 지정 시 해당 메트릭 최고 Trial이 best인지 검증
+    - objective_metrics 미지정 시 전체 RAGAS 메트릭 평균으로 best 선정 검증
+    - Celery task 시그니처가 objective_metrics: list[str] | None인지 검증
 
 RED 상태: 구현 전이므로 모든 테스트가 FAIL 해야 함.
 
@@ -395,16 +394,16 @@ class TestAC3GracefulDegradation:
 
 
 # ==============================================================================
-# AC-4: 모든 Trial이 RAGAS 메트릭으로 평가 (objective_metric 유무 무관)
+# AC-4: 모든 Trial이 RAGAS 메트릭으로 평가 (objective_metrics 유무 무관)
 # ==============================================================================
 
 
 @pytest.mark.acceptance
 class TestAC4RagasEvaluationAlwaysRequired:
-    """AC-4: Celery task에서 objective_metric이 None이든 문자열이든 RAGAS 평가가 항상 호출."""
+    """AC-4: Celery task에서 objective_metrics이 None이든 리스트이든 RAGAS 평가가 항상 호출."""
 
-    def test_reevaluate_called_when_objective_metric_is_none(self) -> None:
-        """objective_metric=None일 때도 _reevaluate_trials_with_m2()가 호출된다.
+    def test_reevaluate_called_when_objective_metrics_is_none(self) -> None:
+        """objective_metrics=None일 때도 _reevaluate_trials_with_m2()가 호출된다.
 
         현재 코드에서는 objective_metrics가 빈 리스트이면 재평가를 건너뛰므로 FAIL한다.
         """
@@ -454,7 +453,7 @@ class TestAC4RagasEvaluationAlwaysRequired:
         )
 
     def test_celery_task_always_calls_reevaluate(self) -> None:
-        """Celery _async_execute_optimization에서 objective_metric 무관하게 재평가가 호출된다.
+        """Celery _async_execute_optimization에서 objective_metrics 무관하게 재평가가 호출된다.
 
         현재 코드에서는 `if objective_metric_names:` 조건부이므로 FAIL.
         """
@@ -470,18 +469,18 @@ class TestAC4RagasEvaluationAlwaysRequired:
 
 
 # ==============================================================================
-# AC-5: objective_metric 지정 시 해당 메트릭 최고 점수 Trial이 best
+# AC-5: objective_metrics 지정 시 해당 메트릭 최고 점수 Trial이 best
 # ==============================================================================
 
 
 @pytest.mark.acceptance
-class TestAC5ObjectiveMetricBestSelection:
-    """AC-5: objective_metric='faithfulness' 시 해당 메트릭 최고 Trial이 best."""
+class TestAC5ObjectiveMetricsBestSelection:
+    """AC-5: objective_metrics=['faithfulness'] 시 해당 메트릭 최고 Trial이 best."""
 
-    def test_best_trial_by_objective_metric(self) -> None:
+    def test_best_trial_by_objective_metrics(self) -> None:
         """Trial A(faithfulness=0.8)보다 Trial B(faithfulness=0.9)가 best로 선정된다.
 
-        Celery task의 _select_best_trial()에서 objective_metric 기준으로 선정.
+        Celery task의 _select_best_trial()에서 objective_metrics 기준으로 선정.
         """
         from core.tasks.m3_tasks import _select_best_trial
 
@@ -502,20 +501,20 @@ class TestAC5ObjectiveMetricBestSelection:
             ),
         ]
 
-        # objective_metric="faithfulness" → Trial B(id=1)가 best
+        # objective_metrics=["faithfulness"] → Trial B(id=1)가 best
         best = _select_best_trial(trials, ["faithfulness"])
         assert best is not None
         assert best.trial_id == 1, f"faithfulness 최고 Trial은 id=1이어야 하지만 {best.trial_id}이 선정됨"
 
 
 # ==============================================================================
-# AC-6: objective_metric 미지정 시 전체 RAGAS 메트릭 평균으로 best 선정
+# AC-6: objective_metrics 미지정 시 전체 RAGAS 메트릭 평균으로 best 선정
 # ==============================================================================
 
 
 @pytest.mark.acceptance
 class TestAC6AverageMetricBestSelection:
-    """AC-6: objective_metric=None 시 전체 RAGAS 메트릭 평균으로 best 선정."""
+    """AC-6: objective_metrics=None 시 전체 RAGAS 메트릭 평균으로 best 선정."""
 
     def test_best_trial_by_average_all_metrics(self) -> None:
         """Trial A 평균(0.7), Trial B 평균(0.8) → Trial B가 best."""
@@ -538,7 +537,7 @@ class TestAC6AverageMetricBestSelection:
             ),
         ]
 
-        # objective_metric=None → 전체 메트릭(faithfulness, context_precision) 평균으로 선정
+        # objective_metrics=None → 전체 메트릭(faithfulness, context_precision) 평균으로 선정
         # Trial A: (0.8+0.6)/2 = 0.7
         # Trial B: (0.7+0.9)/2 = 0.8 → best
         best = _select_best_trial(trials, ["faithfulness", "context_precision"])
@@ -547,88 +546,56 @@ class TestAC6AverageMetricBestSelection:
 
 
 # ==============================================================================
-# AC-7: Celery task 시그니처가 objective_metric: str | None
+# AC-7: Celery task 시그니처가 objective_metrics: list[str] | None
 # ==============================================================================
 
 
 @pytest.mark.acceptance
 class TestAC7CeleryTaskSignature:
-    """AC-7: run_optimization task 시그니처에 objective_metric (단일) 파라미터 존재."""
+    """AC-7: run_optimization task 시그니처에 objective_metrics 파라미터 존재."""
 
-    def test_task_has_objective_metric_singular_param(self) -> None:
-        """Celery task run_optimization에 objective_metric: str | None 파라미터가 존재한다."""
+    def test_task_has_objective_metrics_param(self) -> None:
+        """Celery task run_optimization에 objective_metrics: list[str] | None 파라미터가 존재한다."""
         from core.tasks.m3_tasks import run_optimization
 
         # Celery task의 원래 함수 시그니처 확인
         sig = inspect.signature(run_optimization.run)
         param_names = list(sig.parameters.keys())
-        assert "objective_metric" in param_names, (
-            f"task 시그니처에 objective_metric 파라미터가 없음. " f"현재 파라미터: {param_names}"
+        assert "objective_metrics" in param_names, (
+            f"task 시그니처에 objective_metrics 파라미터가 없음. " f"현재 파라미터: {param_names}"
         )
 
-    def test_task_no_objective_metrics_plural_param(self) -> None:
-        """Celery task run_optimization에 objective_metrics (복수형) 파라미터가 없다."""
-        from core.tasks.m3_tasks import run_optimization
-
-        sig = inspect.signature(run_optimization.run)
-        param_names = list(sig.parameters.keys())
-        assert "objective_metrics" not in param_names, (
-            f"task 시그니처에 구 objective_metrics (복수형) 파라미터가 여전히 존재. " f"현재 파라미터: {param_names}"
-        )
-
-    def test_async_execute_has_objective_metric_singular(self) -> None:
-        """_async_execute_optimization에도 objective_metric (단일) 파라미터가 존재한다."""
+    def test_async_execute_has_objective_metrics(self) -> None:
+        """_async_execute_optimization에도 objective_metrics 파라미터가 존재한다."""
         from core.tasks.m3_tasks import _async_execute_optimization
 
         sig = inspect.signature(_async_execute_optimization)
         param_names = list(sig.parameters.keys())
-        assert "objective_metric" in param_names, (
-            f"_async_execute_optimization 시그니처에 objective_metric 파라미터가 없음. " f"현재 파라미터: {param_names}"
-        )
-
-    def test_async_execute_no_objective_metrics_plural(self) -> None:
-        """_async_execute_optimization에 objective_metrics (복수형) 파라미터가 없다."""
-        from core.tasks.m3_tasks import _async_execute_optimization
-
-        sig = inspect.signature(_async_execute_optimization)
-        param_names = list(sig.parameters.keys())
-        assert "objective_metrics" not in param_names, (
-            f"_async_execute_optimization에 구 objective_metrics (복수형)가 여전히 존재. "
+        assert "objective_metrics" in param_names, (
+            f"_async_execute_optimization 시그니처에 objective_metrics 파라미터가 없음. "
             f"현재 파라미터: {param_names}"
         )
 
 
 # ==============================================================================
-# AC-8: OptimizationStartRequest에서 objective_metrics 완전 제거
+# AC-8: OptimizationStartRequest에서 objective_metrics 필드 존재 검증
 # ==============================================================================
 
 
 @pytest.mark.acceptance
-class TestAC8SchemaObjectiveMetricsRemoved:
-    """AC-8: OptimizationStartRequest에서 objective_metrics 하위호환 필드 완전 제거."""
+class TestAC8SchemaObjectiveMetricsExists:
+    """AC-8: OptimizationStartRequest에 objective_metrics (list[str] | None) 필드 존재."""
 
-    def test_no_objective_metrics_field(self) -> None:
-        """OptimizationStartRequest.model_fields에 objective_metrics가 없다."""
+    def test_objective_metrics_field_exists(self) -> None:
+        """OptimizationStartRequest.model_fields에 objective_metrics가 존재한다."""
         from modules.m3.schemas import OptimizationStartRequest
 
         assert (
-            "objective_metrics" not in OptimizationStartRequest.model_fields
-        ), "OptimizationStartRequest에 objective_metrics 필드가 여전히 존재 — 완전 제거되어야 함"
+            "objective_metrics" in OptimizationStartRequest.model_fields
+        ), "OptimizationStartRequest에 objective_metrics 필드가 없음"
 
-    def test_objective_metric_singular_exists(self) -> None:
-        """OptimizationStartRequest에 objective_metric (단수형, str | None) 필드만 존재한다."""
-        from modules.m3.schemas import OptimizationStartRequest
-
-        assert (
-            "objective_metric" in OptimizationStartRequest.model_fields
-        ), "OptimizationStartRequest에 objective_metric 필드가 없음"
-
-    def test_objective_metrics_key_ignored_on_creation(self) -> None:
-        """objective_metrics 키로 인스턴스 생성 시 해당 필드가 무시된다.
-
-        Pydantic v2에서 model_config에 extra='forbid'가 아니면 무시됨.
-        필드가 없으므로 해당 값이 모델에 저장되지 않아야 함.
-        """
+    def test_objective_metrics_accepts_list(self) -> None:
+        """OptimizationStartRequest에 objective_metrics 리스트를 전달할 수 있다."""
         from modules.m3.schemas import OptimizationStartRequest
 
         config = PipelineConfigRequest(
@@ -644,15 +611,12 @@ class TestAC8SchemaObjectiveMetricsRemoved:
             corpus_data_path="s3://bucket/corpus.parquet",
         )
 
-        # objective_metrics 키를 전달해도 모델에 저장되면 안 됨
         request = OptimizationStartRequest(
             config=config,
             experiment_id="exp-123",
-            objective_metrics=["faithfulness"],  # type: ignore[call-arg]
+            objective_metrics=["faithfulness"],
         )
-        assert (
-            not hasattr(request, "objective_metrics") or "objective_metrics" not in request.model_fields
-        ), "objective_metrics가 모델에 저장됨 — 필드가 완전 제거되어야 함"
+        assert request.objective_metrics == ["faithfulness"]
 
 
 # ==============================================================================

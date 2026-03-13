@@ -79,7 +79,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="hybrid_cc",
                 description="Convex Combination으로 Sparse+Dense 융합",
-                default_parameters={"top_k": 10, "weight": 0.5},
+                default_parameters={"top_k": 10},
             ),
         ],
         # 3. Passage Augmenter (패시지 증강) — 2종
@@ -202,8 +202,8 @@ class PipelineNodeRegistry:
             ),
             ModuleInfo(
                 module_type="recency_filter",
-                description="최신 문서 우선 필터링",
-                default_parameters={"threshold": 0.5},
+                description="최신 문서 우선 필터링 (corpus에 last_modified_datetime 메타데이터 필요)",
+                default_parameters={},
             ),
             ModuleInfo(
                 module_type="threshold_cutoff",
@@ -314,10 +314,53 @@ class PipelineNodeRegistry:
         ("passage_reranker", "voyageai_reranker"): (("VOYAGE_API_KEY",),),
         ("passage_reranker", "mixedbreadai_reranker"): (("MXBAI_API_KEY",),),
     }
+    _GPU_REQUIRED_MODULES: set[tuple[str, str]] = {
+        ("passage_reranker", "monot5"),
+        ("passage_reranker", "koreranker"),
+        ("passage_reranker", "colbert_reranker"),
+        ("passage_reranker", "sentence_transformer_reranker"),
+        ("passage_reranker", "flag_embedding_reranker"),
+        ("passage_reranker", "flag_embedding_llm_reranker"),
+        ("passage_reranker", "upr"),
+        ("passage_reranker", "tart"),
+        ("passage_reranker", "openvino_reranker"),
+        ("passage_compressor", "longllmlingua"),
+        ("generator", "vllm"),
+        ("generator", "vllm_api"),
+    }
+    # corpus 메타데이터 등 특수 데이터 요구사항이 있는 모듈
+    _SPECIAL_DATA_REQUIRED_MODULES: dict[tuple[str, str], str] = {
+        ("passage_filter", "recency_filter"): "corpus metadata (last_modified_datetime) required",
+    }
+
+    _availability_applied: bool = False
+
+    @classmethod
+    def _apply_availability_checks(cls) -> None:
+        """GPU 요구사항에 따라 모듈 가용성을 갱신한다.
+
+        클래스 최초 접근 시 1회만 실행된다.
+        환경변수 검사는 서비스 계층에서 처리한다.
+        """
+        if cls._availability_applied:
+            return
+
+        for node_type, modules in cls._REGISTRY.items():
+            for module_info in modules:
+                key = (node_type, module_info.module_type)
+                if key in cls._GPU_REQUIRED_MODULES:
+                    module_info.is_available = False
+                    module_info.missing_env_vars = ["GPU/CUDA required"]
+                elif key in cls._SPECIAL_DATA_REQUIRED_MODULES:
+                    module_info.is_available = False
+                    module_info.missing_env_vars = [cls._SPECIAL_DATA_REQUIRED_MODULES[key]]
+
+        cls._availability_applied = True
 
     @classmethod
     def get_all_node_types(cls) -> list[str]:
         """등록된 모든 노드 타입을 반환한다."""
+        cls._apply_availability_checks()
         return list(cls._REGISTRY.keys())
 
     @classmethod
@@ -396,6 +439,7 @@ class PipelineNodeRegistry:
         Raises:
             OptimizationError: 유효하지 않은 노드 타입
         """
+        cls._apply_availability_checks()
         if node_type not in cls._REGISTRY:
             raise OptimizationError(
                 message=f"유효하지 않은 노드 타입: {node_type}",
@@ -434,25 +478,11 @@ class PipelineNodeRegistry:
 
     @classmethod
     def validate_pipeline_compatibility(cls, node_modules: dict[str, list[str]]) -> None:
-        """노드 간 조합 제약을 검증한다."""
-        retrieval_modules = {
-            cls.normalize_module_type("retrieval", module_type) for module_type in node_modules.get("retrieval", [])
-        }
-        if not retrieval_modules:
-            return
+        """노드 간 조합 제약을 검증한다.
 
-        hybrid_modules = retrieval_modules & cls._HYBRID_RETRIEVAL_MODULES
-        if hybrid_modules and not cls._HYBRID_RETRIEVAL_PREREQUISITES.issubset(retrieval_modules):
-            raise OptimizationError(
-                message=("hybrid retrieval 모듈은 bm25와 vectordb 결과를 함께 필요로 합니다"),
-                error_code="INCOMPATIBLE_PIPELINE_SELECTION",
-                details={
-                    "node_type": "retrieval",
-                    "retrieval_modules": sorted(retrieval_modules),
-                    "required_retrieval_modules": sorted(cls._HYBRID_RETRIEVAL_PREREQUISITES),
-                    "hybrid_modules": sorted(hybrid_modules),
-                },
-            )
+        hybrid prerequisite(bm25, vectordb)는 expand_node_modules에서
+        자동 포함되므로 별도 검증하지 않는다.
+        """
 
     @classmethod
     def get_module_env_requirements(cls, node_type: str, module_type: str) -> tuple[tuple[str, ...], ...]:
