@@ -532,6 +532,25 @@ class M3Service:
 
         return combination_requests
 
+    def build_combination_requests(
+        self,
+        config_request: PipelineConfigRequest,
+    ) -> list[PipelineConfigRequest]:
+        """조합 목록을 빌드하고 반환한다. Celery group 생성에 사용.
+
+        조합이 없으면 _build_execution_request fallback 포함.
+
+        Args:
+            config_request: 파이프라인 구성 요청.
+
+        Returns:
+            조합별 PipelineConfigRequest 리스트 (최소 1개).
+        """
+        requests = self._build_combination_requests(config_request)
+        if not requests:
+            requests = [self._build_execution_request(config_request)]
+        return requests
+
     def _collect_unavailable_modules(self, config_request: PipelineConfigRequest) -> dict[str, list[str]]:
         """현재 환경에서 실행할 수 없는 선택 모듈 목록을 수집한다."""
         unavailable: dict[str, list[str]] = {}
@@ -746,6 +765,66 @@ class M3Service:
             "improvement_metric_names": objective_metric_names if fallback_improvement_rate is not None else [],
         }
 
+    def run_single_combination(
+        self,
+        combo_request: PipelineConfigRequest,
+    ) -> OptimizationResult:
+        """단일 조합의 AutoRAG 최적화를 실행한다.
+
+        YAML 빌드 → S3 업로드 → AutoRAG CLI 실행 → 결과 반환.
+        Celery group에서 병렬 호출되거나 run_optimization에서 순차 호출된다.
+
+        Args:
+            combo_request: 단일 조합 파이프라인 구성 요청.
+
+        Returns:
+            OptimizationResult: AutoRAG 실행 결과 (trials, best_config 등).
+
+        Raises:
+            OptimizationError: YAML 빌드 또는 AutoRAG CLI 실행 실패 시.
+        """
+        config = self._build_yaml_config(combo_request)
+        self._autorag_adapter.create_optimization_yaml(config)
+        combo_result = self._autorag_adapter.run_optimization(config)
+
+        # project_dir을 trial에 주입 (M2 재평가 시 경로 추적용)
+        updated_trials = []
+        for trial in combo_result.trials:
+            updated_trials.append(
+                trial.model_copy(
+                    update={
+                        "project_dir": config.project_dir,
+                        "local_trial_id": trial.trial_id,
+                    }
+                )
+            )
+        return combo_result.model_copy(update={"trials": updated_trials})
+
+    @staticmethod
+    def merge_combination_results(
+        combination_results: list[OptimizationResult],
+    ) -> tuple[list[TrialResult], OptimizationResult | None]:
+        """여러 조합 결과의 trial을 전역 ID로 병합한다.
+
+        Args:
+            combination_results: 조합별 OptimizationResult 리스트.
+
+        Returns:
+            (all_trials, first_result) 튜플.
+        """
+        all_trials: list[TrialResult] = []
+        global_trial_index = 0
+        first_result: OptimizationResult | None = None
+
+        for combo_result in combination_results:
+            for trial in combo_result.trials:
+                all_trials.append(trial.model_copy(update={"trial_id": global_trial_index}))
+                global_trial_index += 1
+            if first_result is None:
+                first_result = combo_result
+
+        return all_trials, first_result
+
     def run_optimization(
         self,
         config_request: PipelineConfigRequest,
@@ -788,29 +867,12 @@ class M3Service:
                 project_dir=config_request.project_dir,
             )
 
-            all_trials: list[TrialResult] = []
-            global_trial_index = 0
-            first_result: OptimizationResult | None = None
+            successful_results: list[OptimizationResult] = []
 
             for combo_index, combo_request in enumerate(combination_requests):
                 try:
-                    config = self._build_yaml_config(combo_request)
-                    self._autorag_adapter.create_optimization_yaml(config)
-                    combo_result = self._autorag_adapter.run_optimization(config)
-
-                    for trial in combo_result.trials:
-                        updated_trial = trial.model_copy(
-                            update={
-                                "trial_id": global_trial_index,
-                                "project_dir": config.project_dir,
-                                "local_trial_id": trial.trial_id,
-                            }
-                        )
-                        all_trials.append(updated_trial)
-                        global_trial_index += 1
-
-                    if first_result is None:
-                        first_result = combo_result
+                    combo_result = self.run_single_combination(combo_request)
+                    successful_results.append(combo_result)
 
                 except OptimizationError as e:
                     self._logger.warning(
@@ -820,6 +882,8 @@ class M3Service:
                         error_message=e.message,
                     )
                     continue
+
+            all_trials, first_result = self.merge_combination_results(successful_results)
 
             if not all_trials:
                 raise OptimizationError(

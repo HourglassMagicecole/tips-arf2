@@ -4,9 +4,9 @@ AC-1: Celery 태스크 Trial별 진행 상태 보고
     - update_state meta에 current_trial, total_trials, trial_metrics 포함
     - 기존 5단계 progress와 호환
 AC-4: M3Service Trial별 콜백 지원
-    - _async_execute_optimization 헬퍼에서 trial_metrics 파싱
+    - _async_setup_and_maybe_dispatch 헬퍼에서 trial_metrics 파싱
 
-TDD Red Phase: _async_execute_optimization의 trial_metrics 로직이 미구현이므로 실패.
+TDD Red Phase: _async_setup_and_maybe_dispatch의 trial_metrics 로직이 미구현이므로 실패.
 Mock: AutoRAGAdapter(autospec=True), StorageAdapter(autospec=True), DB session factory.
 AI-P2: 모든 Mock에 autospec=True 또는 spec= 사용.
 """
@@ -132,10 +132,10 @@ class TestAC1CeleryTrialProgressMeta:
         self, sample_optimization_result, sample_config_json
     ):
         """[P0] Given 최적화가 완료된 후
-        When _async_execute_optimization이 update_state를 호출하면
+        When _async_setup_and_maybe_dispatch이 update_state를 호출하면
         Then meta에 trial_metrics 리스트가 포함된다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -150,6 +150,7 @@ class TestAC1CeleryTrialProgressMeta:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -165,7 +166,7 @@ class TestAC1CeleryTrialProgressMeta:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -186,7 +187,7 @@ class TestAC1CeleryTrialProgressMeta:
         """[P0] Given trial_metrics가 meta에 포함될 때
         Then 각 항목이 trial_id, metrics, status 키를 가진 dict이다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -201,6 +202,7 @@ class TestAC1CeleryTrialProgressMeta:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -216,7 +218,7 @@ class TestAC1CeleryTrialProgressMeta:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -243,7 +245,7 @@ class TestAC1CeleryTrialProgressMeta:
         """[P0] Given 최적화 완료 후 trial_metrics가 meta에 포함될 때
         Then meta에 current_trial과 total_trials도 포함된다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -258,6 +260,7 @@ class TestAC1CeleryTrialProgressMeta:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -273,7 +276,7 @@ class TestAC1CeleryTrialProgressMeta:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -298,7 +301,7 @@ class TestAC1CeleryTrialProgressMeta:
         """[P0] Given trial_metrics가 포함된 update_state 호출에서
         Then step은 'optimizing'이어야 한다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -313,6 +316,7 @@ class TestAC1CeleryTrialProgressMeta:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -328,7 +332,7 @@ class TestAC1CeleryTrialProgressMeta:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -346,7 +350,7 @@ class TestAC1CeleryTrialProgressMeta:
         """[P0] Given trial_metrics가 포함된 update_state 호출에서
         Then optimization_run_id가 포함된다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -361,6 +365,7 @@ class TestAC1CeleryTrialProgressMeta:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -376,7 +381,7 @@ class TestAC1CeleryTrialProgressMeta:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -395,7 +400,7 @@ class TestAC1CeleryTrialProgressMeta:
         """[P0] Given optimization_run_id가 생성된 후
         Then service.run_optimization에는 run ID가 붙은 project_dir가 전달된다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -410,6 +415,7 @@ class TestAC1CeleryTrialProgressMeta:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -425,7 +431,7 @@ class TestAC1CeleryTrialProgressMeta:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -450,7 +456,7 @@ class TestAC1ExistingProgressCompatibility:
         """[P0] Given trial_metrics 로직이 추가된 후에도
         Then 기존 5단계 step이 여전히 보고된다 (initializing, deps_ready, running, optimizing, saving).
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -465,6 +471,7 @@ class TestAC1ExistingProgressCompatibility:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -480,7 +487,7 @@ class TestAC1ExistingProgressCompatibility:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -504,7 +511,7 @@ class TestAC1ExistingProgressCompatibility:
         """[P0] Given 기존 meta에 completed/total 키가 있었을 때
         Then 비-trial 관련 step에서도 completed/total이 여전히 존재한다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -519,6 +526,7 @@ class TestAC1ExistingProgressCompatibility:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -534,7 +542,7 @@ class TestAC1ExistingProgressCompatibility:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -558,13 +566,13 @@ class TestAC1ExistingProgressCompatibility:
 
 @pytest.mark.acceptance
 class TestAC4TrialMetricsParsing:
-    """AC-4: _async_execute_optimization에서 OptimizationResult.trials를 파싱하여 trial_metrics 구성."""
+    """AC-4: _async_setup_and_maybe_dispatch에서 OptimizationResult.trials를 파싱하여 trial_metrics 구성."""
 
     def test_trial_metrics_count_matches_trials(self, sample_optimization_result, sample_config_json):
         """[P0] Given OptimizationResult에 3개 Trial이 있을 때
         Then trial_metrics에도 3개 항목이 포함된다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -579,6 +587,7 @@ class TestAC4TrialMetricsParsing:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -594,7 +603,7 @@ class TestAC4TrialMetricsParsing:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -616,7 +625,7 @@ class TestAC4TrialMetricsParsing:
         """[P0] Given OptimizationResult.trials에 trial_id 1,2,3이 있을 때
         Then trial_metrics의 trial_id도 1,2,3이다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -631,6 +640,7 @@ class TestAC4TrialMetricsParsing:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -646,7 +656,7 @@ class TestAC4TrialMetricsParsing:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",
@@ -669,7 +679,7 @@ class TestAC4TrialMetricsParsing:
         """[P0] Given OptimizationResult.trials에 completed와 failed Trial이 있을 때
         Then trial_metrics에서도 각 Trial의 status가 보존된다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         mock_task = MagicMock()
         mock_task.update_state = MagicMock()
@@ -684,6 +694,7 @@ class TestAC4TrialMetricsParsing:
             ),
         ):
             mock_service = MagicMock()
+            mock_service.build_combination_requests.return_value = [MagicMock()]
             mock_service.run_optimization.return_value = sample_optimization_result
             mock_reeval.return_value = sample_optimization_result
             mock_storage = MagicMock(spec=StorageAdapter)
@@ -699,7 +710,7 @@ class TestAC4TrialMetricsParsing:
             mock_create.return_value = "opt-run-123"
 
             asyncio.run(
-                _async_execute_optimization(
+                _async_setup_and_maybe_dispatch(
                     mock_task,
                     sample_config_json,
                     "eval-run-1",

@@ -1,8 +1,13 @@
 """M3 비동기 Celery 작업 — 최적화 실행.
 
 비동기 최적화(run_optimization) Celery 작업을 정의한다.
-비즈니스 로직은 포함하지 않고, M3Service.run_optimization()을 호출하는 것만 수행한다.
+비즈니스 로직은 포함하지 않고, M3Service를 호출하는 것만 수행한다.
 DB 기록(OptimizationRunRecord 생성/갱신)은 core.tasks.task_db_helpers의 함수에서 관리한다.
+
+병렬 실행 전략:
+    - 조합이 2개 이상이면 Celery chord(group + callback)로 병렬 실행.
+    - m3.optimize → self.replace(chord) → m3.run_combination × N → m3.finalize_optimization
+    - 조합이 1개면 chord 오버헤드 없이 직접 실행.
 
 데이터 전달 규칙 (fatal_implications #4):
     - 작업 인자로 config JSON, evaluation_run_id, experiment_id 등 설정값만 전달한다.
@@ -184,7 +189,367 @@ class _M3TaskBase(celery_app.Task):
 
 
 # ==============================================================================
-# Celery task: run_optimization (Task 4)
+# Celery task: run_combination (단일 조합 실행)
+# ==============================================================================
+
+
+@celery_app.task(
+    bind=True,
+    name="m3.run_combination",
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def run_combination(
+    self,
+    combo_config_json: dict,
+    combo_index: int,
+) -> dict:
+    """단일 조합 AutoRAG 최적화 실행 Celery 작업.
+
+    chord의 group 내에서 병렬 실행된다. 결과를 JSON-serializable dict로 반환한다.
+
+    Args:
+        self: Celery task 인스턴스 (bind=True).
+        combo_config_json: PipelineConfigRequest 직렬화 dict (단일 조합).
+        combo_index: 조합 인덱스 (로깅용).
+
+    Returns:
+        dict: {"trials": [...], "combo_result": {...}} — OptimizationResult 직렬화.
+              실패 시 {"trials": [], "combo_result": None, "error": str}.
+    """
+    from modules.m3.schemas import PipelineConfigRequest
+
+    self.update_state(
+        state="PROGRESS",
+        meta={"step": "running_combination", "combo_index": combo_index},
+    )
+
+    try:
+        deps = init_m3_worker_deps()
+        service = deps["service"]
+        combo_request = PipelineConfigRequest(**combo_config_json)
+        combo_result = service.run_single_combination(combo_request)
+
+        logger.info(
+            "combination_completed",
+            combo_index=combo_index,
+            trial_count=len(combo_result.trials),
+        )
+
+        return {
+            "trials": [t.model_dump(mode="json") for t in combo_result.trials],
+            "combo_result": combo_result.model_dump(mode="json"),
+            "error": None,
+        }
+
+    except OptimizationError as e:
+        logger.warning(
+            "combination_execution_failed",
+            combo_index=combo_index,
+            error_code=e.error_code,
+            error_message=e.message,
+        )
+        return {
+            "trials": [],
+            "combo_result": None,
+            "error": f"{e.error_code}: {e.message}",
+        }
+    except Exception as e:
+        logger.warning(
+            "combination_execution_unexpected_error",
+            combo_index=combo_index,
+            error=str(e),
+        )
+        return {
+            "trials": [],
+            "combo_result": None,
+            "error": str(e),
+        }
+
+
+# PromiseProxy 재바인딩 (테스트에서 celery_app.tasks[name] 접근용)
+run_combination = celery_app.tasks[run_combination.name]  # type: ignore[assignment]
+
+
+# ==============================================================================
+# Celery task: finalize_optimization (chord 콜백)
+# ==============================================================================
+
+
+@celery_app.task(
+    bind=True,
+    name="m3.finalize_optimization",
+    base=_M3TaskBase,
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def finalize_optimization(
+    self,
+    combination_results: list[dict],
+    optimization_run_id: str,
+    config_json: dict,
+    evaluation_run_id: str | None,
+    experiment_id: str,
+    objective_metrics: list[str] | None = None,
+) -> dict:
+    """chord 콜백: 병렬 조합 결과를 병합하고 M2 재평가 + DB/S3 저장.
+
+    group(run_combination × N)의 결과 리스트가 첫 번째 인자로 전달된다.
+
+    Args:
+        self: Celery task 인스턴스 (bind=True).
+        combination_results: run_combination 결과 dict 리스트 (chord가 자동 전달).
+        optimization_run_id: 최적화 실행 ID (setup에서 생성).
+        config_json: 원본 PipelineConfigRequest 직렬화 dict.
+        evaluation_run_id: 기반 평가 실행 UUID (str) 또는 None.
+        experiment_id: 실험 UUID (str).
+        objective_metrics: 목표 메트릭 목록 (list[str] | None).
+
+    Returns:
+        dict: 최적화 결과 요약.
+
+    Raises:
+        OptimizationError: 모든 조합 실패 또는 후처리 실패 시.
+    """
+    # optimization_run_id를 task meta에 저장 (on_failure 보상에서 참조)
+    self.update_state(
+        state="PROGRESS",
+        meta={
+            "step": "finalizing",
+            "optimization_run_id": optimization_run_id,
+        },
+    )
+
+    try:
+        result = asyncio.run(
+            _async_finalize_optimization(
+                self,
+                combination_results,
+                optimization_run_id,
+                config_json,
+                evaluation_run_id,
+                experiment_id,
+                objective_metrics=objective_metrics,
+            )
+        )
+        return result
+    except (ConnectionError, TimeoutError):
+        logger.warning(
+            "finalize_retryable_error",
+            optimization_run_id=optimization_run_id,
+        )
+        raise
+    except OptimizationError:
+        logger.error(
+            "finalize_optimization_failed",
+            optimization_run_id=optimization_run_id,
+        )
+        raise
+    except Exception as e:
+        logger.error(
+            "finalize_optimization_unexpected_error",
+            optimization_run_id=optimization_run_id,
+            error=str(e),
+        )
+        raise OptimizationError(
+            message=f"최적화 완료 처리 실패: {e}",
+            error_code="FINALIZE_TASK_FAILED",
+            details={"original_error": str(e)},
+        ) from e
+
+
+# PromiseProxy 재바인딩
+finalize_optimization = celery_app.tasks[finalize_optimization.name]  # type: ignore[assignment]
+
+
+async def _async_finalize_optimization(
+    task_self,
+    combination_results: list[dict],
+    optimization_run_id: str,
+    config_json: dict,
+    evaluation_run_id: str | None,
+    experiment_id: str,
+    objective_metrics: list[str] | None = None,
+) -> dict:
+    """chord 콜백의 비동기 실행 로직.
+
+    조합 결과를 병합하고, M2 재평가, best trial 선정, S3/DB 저장을 수행한다.
+    """
+    import json
+    import time
+
+    from modules.m3.schemas import PipelineConfigRequest
+    from modules.m3.service import M3Service
+
+    # 1. Worker DI 초기화
+    deps = init_m3_worker_deps()
+    service = deps["service"]
+    session_factory = deps["session_factory"]
+    storage_adapter = deps["storage_adapter"]
+
+    request_config = PipelineConfigRequest(**config_json)
+
+    try:
+        sys_start = time.perf_counter()
+
+        # 2. 조합 결과에서 성공한 것만 OptimizationResult로 복원
+        successful_results: list[OptimizationResult] = []
+        for combo_dict in combination_results:
+            if combo_dict.get("combo_result") is not None:
+                successful_results.append(OptimizationResult(**combo_dict["combo_result"]))
+
+        # 3. trial 병합
+        all_trials, first_result = M3Service.merge_combination_results(successful_results)
+
+        if not all_trials:
+            raise OptimizationError(
+                message="모든 모듈 조합 실행이 실패했습니다.",
+                error_code="ALL_COMBINATIONS_FAILED",
+                details={"combination_count": len(combination_results)},
+            )
+
+        objective_metric_names = service._resolve_objective_metric_names(config_json.get("metrics"))
+        best_trial = service._select_best_trial(
+            all_trials,
+            objective_metric_names=objective_metric_names,
+            fallback_best_trial_id=0,
+        )
+
+        result = OptimizationResult(
+            evaluation_id=first_result.evaluation_id if first_result else uuid4(),
+            best_config=best_trial.config,
+            improvement_rate=0.0,
+            trials=all_trials,
+            weak_points=first_result.weak_points if first_result else [],
+            suggested_testcases=first_result.suggested_testcases if first_result else [],
+            total_trials=len(all_trials),
+            best_trial_id=best_trial.trial_id,
+            candidate_comparisons=first_result.candidate_comparisons if first_result else [],
+        )
+
+        # 4. M2 재평가
+        ragas_metrics = config_json.get("metrics", [])
+        if not ragas_metrics:
+            raise OptimizationError(
+                message="RAGAS 평가 메트릭이 비어있습니다. config의 metrics를 확인해주세요.",
+                error_code="EMPTY_RAGAS_METRICS",
+                details={"config_metrics": ragas_metrics},
+            )
+        result = await _reevaluate_trials_with_m2(
+            deps=deps,
+            result=result,
+            objective_metrics=ragas_metrics,
+        )
+
+        # 5. best Trial 선정
+        if objective_metrics:
+            best_trial_candidate = _select_best_trial(result.trials, objective_metrics)
+        else:
+            best_trial_candidate = _select_best_trial(result.trials, ragas_metrics)
+        if best_trial_candidate is not None:
+            result = result.model_copy(
+                update={
+                    "best_trial_id": best_trial_candidate.trial_id,
+                    "best_config": best_trial_candidate.config,
+                }
+            )
+
+        # 6. improvement 계산
+        baseline_metrics = None
+        selected_metrics = objective_metrics if objective_metrics else ragas_metrics
+        if evaluation_run_id and selected_metrics:
+            baseline_metrics = await get_evaluation_run_aggregate_metrics(session_factory, evaluation_run_id)
+
+        if result.best_trial_id is not None:
+            best_trial = next((t for t in result.trials if t.trial_id == result.best_trial_id), None)
+        else:
+            best_trial = None
+        if best_trial is not None:
+            improvement_summary = service.calculate_improvement_summary(
+                best_trial_metrics=best_trial.metrics,
+                selected_metrics=selected_metrics or request_config.metrics,
+                baseline_metrics=baseline_metrics,
+                all_trials=result.trials if baseline_metrics is None else None,
+                fallback_improvement_rate=result.improvement_rate,
+            )
+            result = result.model_copy(
+                update={
+                    "improvement_rate": improvement_summary["improvement_rate"],
+                    "improvement_basis": improvement_summary["improvement_basis"],
+                    "baseline_score": improvement_summary["baseline_score"],
+                    "optimized_score": improvement_summary["optimized_score"],
+                    "improvement_metric_names": improvement_summary["improvement_metric_names"],
+                }
+            )
+
+        sys_elapsed = time.perf_counter() - sys_start
+
+        task_self.update_state(
+            state="PROGRESS",
+            meta={
+                "step": "saving",
+                "optimization_run_id": optimization_run_id,
+                "total_trials": result.total_trials,
+            },
+        )
+
+        # 7. S3 저장
+        artifact_path = f"optimizations/{optimization_run_id}/result.json"
+        result_json = json.dumps(result.model_dump(mode="json"), ensure_ascii=False).encode("utf-8")
+        storage_adapter.upload(storage_adapter.default_bucket, artifact_path, result_json)
+
+        # 8. DB 갱신: completed
+        await update_optimization_run(
+            session_factory,
+            optimization_run_id,
+            status="completed",
+            total_trials=result.total_trials,
+            best_trial_id=result.best_trial_id,
+            improvement_rate=result.improvement_rate,
+            best_config=result.best_config,
+            weak_points=[wp.model_dump() for wp in result.weak_points],
+            artifact_path=artifact_path,
+        )
+
+        return {
+            "optimization_run_id": optimization_run_id,
+            "status": "completed",
+            "artifact_path": artifact_path,
+            "total_trials": result.total_trials,
+            "best_trial_id": result.best_trial_id,
+            "improvement_rate": result.improvement_rate,
+            "system_elapsed_seconds": round(sys_elapsed, 2),
+        }
+
+    except OptimizationError:
+        try:
+            await update_optimization_run(session_factory, optimization_run_id, status="failed")
+        except Exception:
+            logger.warning("failed_to_update_run_status", optimization_run_id=optimization_run_id)
+        raise
+    except (ConnectionError, TimeoutError):
+        logger.warning("finalize_retryable_error_inner", optimization_run_id=optimization_run_id)
+        raise
+    except Exception as e:
+        try:
+            await update_optimization_run(session_factory, optimization_run_id, status="failed")
+        except Exception:
+            logger.warning("failed_to_update_run_status", optimization_run_id=optimization_run_id)
+        raise OptimizationError(
+            message=f"최적화 완료 처리 실패: {e}",
+            error_code="FINALIZE_TASK_FAILED",
+            details={"original_error": str(e)},
+        ) from e
+
+
+# ==============================================================================
+# Celery task: run_optimization (오케스트레이터)
 # ==============================================================================
 
 
@@ -207,6 +572,9 @@ def run_optimization(
 ) -> dict:
     """M3 최적화 실행 Celery 작업.
 
+    조합이 2개 이상이면 chord(group(run_combination × N), finalize)로
+    병렬 실행한다. 1개면 직접 실행한다.
+
     Args:
         self: Celery task 인스턴스 (bind=True).
         config_json: PipelineConfigRequest 직렬화 dict.
@@ -226,7 +594,7 @@ def run_optimization(
     )
     try:
         result = asyncio.run(
-            _async_execute_optimization(
+            _async_setup_and_maybe_dispatch(
                 self,
                 config_json,
                 evaluation_run_id,
@@ -234,6 +602,23 @@ def run_optimization(
                 objective_metrics=objective_metrics,
             )
         )
+        # chord 병렬 실행 경로: async에서 chord 데이터를 반환하고,
+        # self.replace()는 여기서 호출한다 (Ignore 예외가 Celery에 직접 전파되도록).
+        if isinstance(result, dict) and result.get("_chord_dispatch"):
+            from celery import chord, group
+
+            combo_group = group(
+                run_combination.s(combo_json, idx) for idx, combo_json in enumerate(result["combo_configs"])
+            )
+            callback = finalize_optimization.s(
+                optimization_run_id=result["optimization_run_id"],
+                config_json=config_json,
+                evaluation_run_id=evaluation_run_id,
+                experiment_id=experiment_id,
+                objective_metrics=objective_metrics,
+            )
+            raise self.replace(chord(combo_group, callback))
+
         return result
     except (ConnectionError, TimeoutError):
         logger.warning(
@@ -247,7 +632,13 @@ def run_optimization(
             evaluation_run_id=evaluation_run_id,
         )
         raise
-    except Exception as e:
+    except BaseException as e:
+        # celery.exceptions.Ignore (self.replace()가 발생시킴) 등
+        # Celery 내부 예외는 그대로 전파해야 한다.
+        from celery.exceptions import Ignore, Reject, Retry
+
+        if isinstance(e, (Ignore, Reject, Retry, KeyboardInterrupt, SystemExit)):
+            raise
         logger.error(
             "optimization_task_unexpected_error",
             evaluation_run_id=evaluation_run_id,
@@ -265,18 +656,22 @@ run_optimization = celery_app.tasks[run_optimization.name]  # type: ignore[assig
 
 
 # ==============================================================================
-# _async_execute_optimization 헬퍼 (Task 4)
+# _async_execute_optimization 헬퍼 (오케스트레이터)
 # ==============================================================================
 
 
-async def _async_execute_optimization(
+async def _async_setup_and_maybe_dispatch(
     task_self,
     config_json,
     evaluation_run_id,
     experiment_id,
     objective_metrics=None,
 ):
-    """비동기 최적화 실행 로직 (Celery task에서 asyncio.run()으로 단일 호출).
+    """비동기 최적화 설정 + 실행 로직.
+
+    조합이 2개 이상이면 chord dispatch 데이터를 반환한다 (실제 self.replace()는
+    호출자인 run_optimization에서 수행 — Ignore 예외가 Celery에 직접 전파되도록).
+    조합이 1개면 직접 실행하고 결과를 반환한다.
 
     DB 기록의 유일한 호출자이다. M3Service.run_optimization()은 순수 최적화
     로직만 반환하고, 이 헬퍼가 DB 생성/갱신/보상을 관리한다.
@@ -315,11 +710,29 @@ async def _async_execute_optimization(
         },
     )
 
+    # 4. 조합 목록 빌드
+    run_config = PipelineConfigRequest(**run_config_json)
+    combination_requests = service.build_combination_requests(run_config)
+
+    # 5. 조합이 2개 이상이면 chord dispatch 데이터를 반환
+    #    (self.replace()는 호출자에서 실행 — asyncio 밖에서 Ignore가 전파되어야 함)
+    if len(combination_requests) >= 2:
+        logger.info(
+            "dispatching_parallel_combinations",
+            optimization_run_id=optimization_run_id,
+            combination_count=len(combination_requests),
+        )
+        return {
+            "_chord_dispatch": True,
+            "optimization_run_id": optimization_run_id,
+            "combo_configs": [combo.model_dump(mode="json") for combo in combination_requests],
+        }
+
+    # 6. 조합이 1개면 기존처럼 직접 실행 (chord 오버헤드 없음)
     try:
-        # 4. 최적화 실행 (동기) — 시간 측정
         sys_start = time.perf_counter()
         result = service.run_optimization(
-            config_request=PipelineConfigRequest(**run_config_json),
+            config_request=run_config,
             evaluation_run_id=evaluation_run_id,
             experiment_id=experiment_id,
         )

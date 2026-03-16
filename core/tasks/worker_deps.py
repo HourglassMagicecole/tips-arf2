@@ -21,7 +21,7 @@ def _init_common_deps() -> dict:
     from core.database import get_session_factory, init_db
     from core.middleware.cost_tracker import LLMCostTracker
 
-    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
+    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"), use_null_pool=True)
     session_factory = get_session_factory()
     storage_adapter = StorageAdapter(
         endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),

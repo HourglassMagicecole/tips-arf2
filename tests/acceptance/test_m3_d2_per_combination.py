@@ -453,17 +453,17 @@ class TestAC4RagasEvaluationAlwaysRequired:
         )
 
     def test_celery_task_always_calls_reevaluate(self) -> None:
-        """Celery _async_execute_optimization에서 objective_metrics 무관하게 재평가가 호출된다.
+        """Celery _async_setup_and_maybe_dispatch에서 objective_metrics 무관하게 재평가가 호출된다.
 
         현재 코드에서는 `if objective_metric_names:` 조건부이므로 FAIL.
         """
         from core.tasks import m3_tasks
 
-        source = inspect.getsource(m3_tasks._async_execute_optimization)
+        source = inspect.getsource(m3_tasks._async_setup_and_maybe_dispatch)
         # 변경 후에는 재평가가 항상 호출되어야 함
         # 현재: `if objective_metric_names:` 조건부 → 이 패턴이 없어야 함
         assert "if objective_metric_names:" not in source, (
-            "_async_execute_optimization에 'if objective_metric_names:' "
+            "_async_setup_and_maybe_dispatch에 'if objective_metric_names:' "
             "조건부가 여전히 존재 — 재평가가 항상 호출되어야 함"
         )
 
@@ -566,13 +566,13 @@ class TestAC7CeleryTaskSignature:
         )
 
     def test_async_execute_has_objective_metrics(self) -> None:
-        """_async_execute_optimization에도 objective_metrics 파라미터가 존재한다."""
-        from core.tasks.m3_tasks import _async_execute_optimization
+        """_async_setup_and_maybe_dispatch에도 objective_metrics 파라미터가 존재한다."""
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
-        sig = inspect.signature(_async_execute_optimization)
+        sig = inspect.signature(_async_setup_and_maybe_dispatch)
         param_names = list(sig.parameters.keys())
         assert "objective_metrics" in param_names, (
-            f"_async_execute_optimization 시그니처에 objective_metrics 파라미터가 없음. "
+            f"_async_setup_and_maybe_dispatch 시그니처에 objective_metrics 파라미터가 없음. "
             f"현재 파라미터: {param_names}"
         )
 

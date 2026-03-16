@@ -216,19 +216,19 @@ class TestTaskResultFormat:
         """task 결과 dict에 필수 키가 정의되어 있다.
 
         실제 task 실행은 Worker 환경이 필요하므로,
-        여기서는 _async_execute_optimization 헬퍼 존재만 확인한다.
+        여기서는 _async_setup_and_maybe_dispatch 헬퍼 존재만 확인한다.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
-        assert callable(_async_execute_optimization)
+        assert callable(_async_setup_and_maybe_dispatch)
 
-    def test_async_execute_optimization_is_async(self) -> None:
-        """_async_execute_optimization은 비동기 함수이다 (Celery task에서 asyncio.run으로 단일 호출)."""
+    def test_async_setup_and_maybe_dispatch_is_async(self) -> None:
+        """_async_setup_and_maybe_dispatch은 비동기 함수이다 (Celery task에서 asyncio.run으로 단일 호출)."""
         import asyncio
 
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
-        assert asyncio.iscoroutinefunction(_async_execute_optimization)
+        assert asyncio.iscoroutinefunction(_async_setup_and_maybe_dispatch)
 
 
 # ==============================================================================
@@ -245,15 +245,15 @@ class TestTimeMeasurement:
     """
 
     def test_result_format_includes_time_field(self) -> None:
-        """_async_execute_optimization 반환 dict에 system_elapsed_seconds가 포함된다.
+        """_async_setup_and_maybe_dispatch 반환 dict에 system_elapsed_seconds가 포함된다.
 
         Note: 실제 실행 없이 함수 존재 확인만 수행.
         Dev 구현 후 단위 테스트에서 실제 반환값을 검증.
         """
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
         # 함수가 존재하면 Green 단계에서 시간 필드를 반환하도록 구현
-        assert callable(_async_execute_optimization)
+        assert callable(_async_setup_and_maybe_dispatch)
 
 
 # ==============================================================================

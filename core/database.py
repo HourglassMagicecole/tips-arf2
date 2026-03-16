@@ -38,7 +38,7 @@ def get_async_database_url(url: str) -> str:
     return url
 
 
-def init_db(url: str) -> None:
+def init_db(url: str, *, use_null_pool: bool = False) -> None:
     """엔진과 세션 팩토리를 초기화한다.
 
     app 계층에서 Settings.database_url을 추출하여 이 함수에 전달한다.
@@ -50,6 +50,9 @@ def init_db(url: str) -> None:
 
     Args:
         url: 데이터베이스 URL 문자열.
+        use_null_pool: True이면 NullPool을 사용한다.
+            Celery Worker처럼 asyncio.run() 후 이벤트 루프가 닫히는 환경에서
+            asyncpg 연결 풀 정리 시 MissingGreenlet 에러를 방지한다.
     """
     global _engine, _session_factory
 
@@ -61,7 +64,11 @@ def init_db(url: str) -> None:
 
     # dialect에 따른 조건부 엔진 옵션
     engine_kwargs: dict = {"echo": False}
-    if "sqlite" not in async_url:
+    if use_null_pool:
+        from sqlalchemy.pool import NullPool
+
+        engine_kwargs["poolclass"] = NullPool
+    elif "sqlite" not in async_url:
         engine_kwargs["pool_size"] = 5
         engine_kwargs["max_overflow"] = 10
 

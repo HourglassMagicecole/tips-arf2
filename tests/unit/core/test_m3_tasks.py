@@ -2,6 +2,7 @@
 
 Task 3: DB CRUD 헬퍼 함수 (create_optimization_run, update_optimization_run) 검증.
 Task 4: run_optimization Celery task 등록/설정/실행/on_failure 검증.
+Task 병렬: run_combination, finalize_optimization 등록/설정 검증.
 
 Mock: AutoRAGAdapter, StorageAdapter, DB 세션 (외부 서비스 -- autospec=True, AI-P2)
 """
@@ -151,17 +152,17 @@ class TestWorkerDIInit:
 
 
 class TestAsyncExecuteOptimization:
-    """Task 4: _async_execute_optimization 헬퍼 검증."""
+    """Task 4: _async_setup_and_maybe_dispatch 헬퍼 검증."""
 
     def test_exists_and_callable(self) -> None:
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
-        assert callable(_async_execute_optimization)
+        assert callable(_async_setup_and_maybe_dispatch)
 
     def test_is_async(self) -> None:
-        from core.tasks.m3_tasks import _async_execute_optimization
+        from core.tasks.m3_tasks import _async_setup_and_maybe_dispatch
 
-        assert asyncio.iscoroutinefunction(_async_execute_optimization)
+        assert asyncio.iscoroutinefunction(_async_setup_and_maybe_dispatch)
 
 
 class TestRunScopedConfig:
@@ -343,3 +344,137 @@ class TestReevaluateTrialsWithM2:
         assert result.weak_points[0].area == "generation"
         assert len(result.suggested_testcases) == 1
         assert result.suggested_testcases[0].focus_area == "generation"
+
+
+# ==============================================================================
+# 병렬 실행: run_combination 태스크 등록/설정 검증
+# ==============================================================================
+
+
+class TestRunCombinationRegistration:
+    """run_combination Celery task 등록 검증."""
+
+    def test_task_registered(self) -> None:
+        """'m3.run_combination' 작업이 celery_app.tasks에 등록되어 있다."""
+        import core.tasks.m3_tasks  # noqa: F401
+        from core.tasks.celery_app import celery_app
+
+        assert "m3.run_combination" in celery_app.tasks
+
+    def test_task_importable(self) -> None:
+        from core.tasks.m3_tasks import run_combination
+
+        assert run_combination is not None
+
+    def test_task_name(self) -> None:
+        from core.tasks.m3_tasks import run_combination
+
+        assert run_combination.name == "m3.run_combination"
+
+    def test_queue_routing(self) -> None:
+        """m3.* 패턴으로 optimization 큐에 라우팅된다."""
+        from core.tasks.celery_app import celery_app
+
+        assert celery_app.conf.task_routes["m3.*"]["queue"] == "optimization"
+
+    def test_autoretry_for_connection_error(self) -> None:
+        from core.tasks.m3_tasks import run_combination
+
+        assert ConnectionError in run_combination.autoretry_for
+
+    def test_autoretry_for_timeout_error(self) -> None:
+        from core.tasks.m3_tasks import run_combination
+
+        assert TimeoutError in run_combination.autoretry_for
+
+    def test_max_retries_is_3(self) -> None:
+        from core.tasks.m3_tasks import run_combination
+
+        assert run_combination.max_retries == 3
+
+    def test_bind_is_true(self) -> None:
+        import core.tasks.m3_tasks  # noqa: F401
+        from core.tasks.celery_app import celery_app
+
+        task = celery_app.tasks["m3.run_combination"]
+        assert hasattr(task, "_orig_run")
+
+    def test_time_limit_annotation(self) -> None:
+        from core.tasks.celery_app import celery_app
+
+        annotations = celery_app.conf.task_annotations
+        assert "m3.run_combination" in annotations
+        assert annotations["m3.run_combination"]["time_limit"] == 43200
+        assert annotations["m3.run_combination"]["soft_time_limit"] == 36000
+
+
+# ==============================================================================
+# 병렬 실행: finalize_optimization 태스크 등록/설정 검증
+# ==============================================================================
+
+
+class TestFinalizeOptimizationRegistration:
+    """finalize_optimization Celery task 등록 검증."""
+
+    def test_task_registered(self) -> None:
+        """'m3.finalize_optimization' 작업이 celery_app.tasks에 등록되어 있다."""
+        import core.tasks.m3_tasks  # noqa: F401
+        from core.tasks.celery_app import celery_app
+
+        assert "m3.finalize_optimization" in celery_app.tasks
+
+    def test_task_importable(self) -> None:
+        from core.tasks.m3_tasks import finalize_optimization
+
+        assert finalize_optimization is not None
+
+    def test_task_name(self) -> None:
+        from core.tasks.m3_tasks import finalize_optimization
+
+        assert finalize_optimization.name == "m3.finalize_optimization"
+
+    def test_uses_m3_task_base(self) -> None:
+        import core.tasks.m3_tasks  # noqa: F401
+        from core.tasks.celery_app import celery_app
+        from core.tasks.m3_tasks import _M3TaskBase
+
+        task = celery_app.tasks["m3.finalize_optimization"]
+        assert isinstance(task, _M3TaskBase)
+
+    def test_autoretry_for_connection_error(self) -> None:
+        from core.tasks.m3_tasks import finalize_optimization
+
+        assert ConnectionError in finalize_optimization.autoretry_for
+
+    def test_max_retries_is_3(self) -> None:
+        from core.tasks.m3_tasks import finalize_optimization
+
+        assert finalize_optimization.max_retries == 3
+
+    def test_time_limit_annotation(self) -> None:
+        from core.tasks.celery_app import celery_app
+
+        annotations = celery_app.conf.task_annotations
+        assert "m3.finalize_optimization" in annotations
+        assert annotations["m3.finalize_optimization"]["time_limit"] == 86400
+
+    def test_bind_is_true(self) -> None:
+        import core.tasks.m3_tasks  # noqa: F401
+        from core.tasks.celery_app import celery_app
+
+        task = celery_app.tasks["m3.finalize_optimization"]
+        assert hasattr(task, "_orig_run")
+
+
+class TestAsyncFinalizeOptimization:
+    """_async_finalize_optimization 헬퍼 검증."""
+
+    def test_exists_and_callable(self) -> None:
+        from core.tasks.m3_tasks import _async_finalize_optimization
+
+        assert callable(_async_finalize_optimization)
+
+    def test_is_async(self) -> None:
+        from core.tasks.m3_tasks import _async_finalize_optimization
+
+        assert asyncio.iscoroutinefunction(_async_finalize_optimization)

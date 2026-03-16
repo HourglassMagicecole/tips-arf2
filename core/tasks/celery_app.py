@@ -69,6 +69,14 @@ celery_app.conf.update(
     # 장기 실행 작업 제한 어노테이션
     task_annotations={
         "m3.optimize": _build_m3_optimize_annotations(),
+        "m3.run_combination": {
+            "time_limit": 43200,
+            "soft_time_limit": 36000,
+        },
+        "m3.finalize_optimization": {
+            "time_limit": 86400,
+            "soft_time_limit": 72000,
+        },
         "m2.redteam": {
             "time_limit": 7200,
             "soft_time_limit": 6000,

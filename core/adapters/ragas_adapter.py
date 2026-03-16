@@ -54,6 +54,7 @@ class RAGASAdapter:
     def __init__(self) -> None:
         """RAGASAdapter를 초기화한다."""
         self._logger = structlog.get_logger(__name__)
+        self._ragas_llm: object | None = None
 
     def _handle_error(
         self,
@@ -291,20 +292,23 @@ class RAGASAdapter:
                 metric_count=len(metric_instances),
             )
 
-            # RAGAS 내부 LLM의 max_tokens를 충분히 설정한다.
-            # 기본값(~3072)으로는 Agent 응답이 길 때 Faithfulness
-            # statement 검증 결과가 잘려서 NaN이 된다.
-            from langchain_openai import ChatOpenAI as LCChatOpenAI
-            from ragas.llms.base import LangchainLLMWrapper
+            # RAGAS 내부 LLM을 lazy 초기화하여 재사용한다.
+            # 매 호출마다 생성하면 httpx AsyncClient가 이벤트 루프 종료 후
+            # GC될 때 'Event loop is closed' 에러가 발생한다.
+            if self._ragas_llm is None:
+                from langchain_openai import ChatOpenAI as LCChatOpenAI
+                from ragas.llms.base import LangchainLLMWrapper
 
-            from core.config import get_settings
+                from core.config import get_settings
 
-            ragas_llm = LangchainLLMWrapper(LCChatOpenAI(model=get_settings().default_llm_model, max_tokens=8192))
+                self._ragas_llm = LangchainLLMWrapper(
+                    LCChatOpenAI(model=get_settings().default_llm_model, max_tokens=8192)
+                )
 
             ragas_result = evaluate(
                 dataset=dataset,
                 metrics=metric_instances,
-                llm=ragas_llm,
+                llm=self._ragas_llm,
             )
 
             result = self.dataset_to_metric_scores(ragas_result)

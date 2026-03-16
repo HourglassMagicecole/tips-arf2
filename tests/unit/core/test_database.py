@@ -123,6 +123,19 @@ class TestInitDb:
         # 새 엔진으로 교체되었는지 확인
         assert engine1 is not engine2
 
+    def test_init_db_with_null_pool(self) -> None:
+        """use_null_pool=True이면 NullPool이 사용된다."""
+        import core.database
+
+        importlib.reload(core.database)
+        from sqlalchemy.pool import NullPool
+
+        from core.database import get_engine, init_db
+
+        init_db("sqlite+aiosqlite:///:memory:", use_null_pool=True)
+        engine = get_engine()
+        assert isinstance(engine.pool, NullPool)
+
 
 class TestGetEngineBeforeInit:
     """초기화 전 get_engine/get_session_factory 호출 시 RuntimeError 검증."""

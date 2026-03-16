@@ -27,7 +27,8 @@ RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/wh
 
 COPY . .
 
-# Celery Worker 실행 (4개 큐 구독)
+# Celery Worker 실행 (4개 큐 구독, concurrency=4로 OOM 방지)
 CMD ["celery", "-A", "core.tasks.celery_app", "worker", \
      "-Q", "default,generation,evaluation,optimization", \
+     "-c", "4", \
      "-l", "info"]

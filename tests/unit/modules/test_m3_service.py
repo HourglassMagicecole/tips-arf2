@@ -1035,3 +1035,164 @@ class TestBuildTransferFeedbackRequest:
         assert request.optimization_run_id == optimization_run_id
         assert request.weak_points == weak_points
         assert request.suggested_testcases == suggested_testcases
+
+
+# ==============================================================================
+# run_single_combination 검증
+# ==============================================================================
+
+
+class TestRunSingleCombination:
+    """M3Service.run_single_combination 검증."""
+
+    def test_returns_optimization_result(
+        self,
+        service: M3Service,
+        mock_autorag: MagicMock,
+        sample_optimization_result: OptimizationResult,
+        sample_config_request: PipelineConfigRequest,
+    ) -> None:
+        """OptimizationResult를 반환한다."""
+        mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
+        mock_autorag.run_optimization.return_value = sample_optimization_result
+
+        result = service.run_single_combination(sample_config_request)
+
+        assert isinstance(result, OptimizationResult)
+        mock_autorag.create_optimization_yaml.assert_called_once()
+        mock_autorag.run_optimization.assert_called_once()
+
+    def test_injects_project_dir_and_local_trial_id(
+        self,
+        service: M3Service,
+        mock_autorag: MagicMock,
+        sample_config_request: PipelineConfigRequest,
+    ) -> None:
+        """trial에 project_dir과 local_trial_id를 주입한다."""
+        trial_result = TrialResult(
+            trial_id=0,
+            config={"retrieval": {"module_type": "bm25"}},
+            metrics={"f1": 0.9},
+            duration_seconds=10.0,
+            status="completed",
+        )
+        base_result = OptimizationResult(
+            evaluation_id=uuid4(),
+            best_config={"retrieval": {"module_type": "bm25"}},
+            trials=[trial_result],
+            weak_points=[],
+            total_trials=1,
+            best_trial_id=0,
+        )
+        mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
+        mock_autorag.run_optimization.return_value = base_result
+
+        result = service.run_single_combination(sample_config_request)
+
+        assert result.trials[0].project_dir is not None
+        assert result.trials[0].local_trial_id == 0
+
+    def test_propagates_optimization_error(
+        self,
+        service: M3Service,
+        mock_autorag: MagicMock,
+        sample_config_request: PipelineConfigRequest,
+    ) -> None:
+        """AutoRAG 실행 실패 시 OptimizationError를 전파한다."""
+        mock_autorag.create_optimization_yaml.return_value = "opt/config.yaml"
+        mock_autorag.run_optimization.side_effect = OptimizationError(
+            message="CLI 실패",
+            error_code="AUTORAG_CLI_FAILED",
+        )
+
+        with pytest.raises(OptimizationError, match="CLI 실패"):
+            service.run_single_combination(sample_config_request)
+
+
+# ==============================================================================
+# merge_combination_results 검증
+# ==============================================================================
+
+
+class TestMergeCombinationResults:
+    """M3Service.merge_combination_results 검증."""
+
+    def test_empty_results(self) -> None:
+        """빈 결과 리스트 처리."""
+        all_trials, first_result = M3Service.merge_combination_results([])
+        assert all_trials == []
+        assert first_result is None
+
+    def test_merges_trials_with_global_ids(self) -> None:
+        """여러 조합의 trial을 전역 ID로 병합한다."""
+        result_a = OptimizationResult(
+            evaluation_id=uuid4(),
+            best_config={"a": 1},
+            trials=[
+                TrialResult(trial_id=0, config={"a": 1}, metrics={"f1": 0.9}, duration_seconds=1.0, status="completed"),
+                TrialResult(trial_id=1, config={"a": 2}, metrics={"f1": 0.8}, duration_seconds=1.0, status="completed"),
+            ],
+            weak_points=[],
+            total_trials=2,
+            best_trial_id=0,
+        )
+        result_b = OptimizationResult(
+            evaluation_id=uuid4(),
+            best_config={"b": 1},
+            trials=[
+                TrialResult(trial_id=0, config={"b": 1}, metrics={"f1": 0.7}, duration_seconds=1.0, status="completed"),
+            ],
+            weak_points=[],
+            total_trials=1,
+            best_trial_id=0,
+        )
+
+        all_trials, first_result = M3Service.merge_combination_results([result_a, result_b])
+
+        assert len(all_trials) == 3
+        assert [t.trial_id for t in all_trials] == [0, 1, 2]
+        assert first_result is result_a
+
+    def test_first_result_is_first_successful(self) -> None:
+        """first_result는 첫 번째 성공한 조합의 결과이다."""
+        result_a = OptimizationResult(
+            evaluation_id=uuid4(),
+            best_config={"a": 1},
+            trials=[
+                TrialResult(trial_id=0, config={"a": 1}, metrics={"f1": 0.5}, duration_seconds=1.0, status="completed"),
+            ],
+            weak_points=[],
+            total_trials=1,
+            best_trial_id=0,
+        )
+
+        _, first_result = M3Service.merge_combination_results([result_a])
+
+        assert first_result is result_a
+
+
+# ==============================================================================
+# build_combination_requests 검증
+# ==============================================================================
+
+
+class TestBuildCombinationRequests:
+    """M3Service.build_combination_requests 검증."""
+
+    def test_returns_at_least_one_request(
+        self,
+        service: M3Service,
+        sample_config_request: PipelineConfigRequest,
+    ) -> None:
+        """항상 최소 1개 요청을 반환한다."""
+        result = service.build_combination_requests(sample_config_request)
+        assert len(result) >= 1
+
+    def test_multiple_combos_from_global_config(
+        self,
+        service: M3Service,
+        sample_global_config_request: PipelineConfigRequest,
+    ) -> None:
+        """다중 후보 요청 시 여러 조합을 반환한다."""
+        result = service.build_combination_requests(sample_global_config_request)
+        assert len(result) >= 2
