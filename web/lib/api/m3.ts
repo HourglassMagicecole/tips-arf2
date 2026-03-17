@@ -1,0 +1,147 @@
+/**
+ * M3 API 함수 (14개 엔드포인트)
+ */
+
+import { apiFetch, ApiError } from "./client";
+import type {
+  PipelineRegistry,
+  PipelineConfigRequest,
+  OptimizationStartRequest,
+  OptimizationRun,
+  OptimizationReport,
+  ConfigExportRequest,
+  ConfigImportRequest,
+  SavedConfig,
+  DataHints,
+  ExperimentSuite,
+} from "../types/m3";
+
+/** GET /api/v1/m3/pipeline/registry */
+export async function getPipelineRegistry(): Promise<PipelineRegistry> {
+  return apiFetch<PipelineRegistry>("/api/v1/m3/pipeline/registry", {
+    method: "GET",
+  });
+}
+
+/** POST /api/v1/m3/pipeline/config */
+export async function createPipelineConfig(
+  data: PipelineConfigRequest
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>("/api/v1/m3/pipeline/config", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+/** POST /api/v1/m3/optimization/start */
+export async function startOptimization(
+  data: OptimizationStartRequest
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>("/api/v1/m3/optimization/start", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+/** GET /api/v1/m3/optimization/{id} */
+export async function getOptimizationRun(id: string): Promise<OptimizationRun> {
+  return apiFetch<OptimizationRun>(`/api/v1/m3/optimization/${id}`, {
+    method: "GET",
+  });
+}
+
+/** GET /api/v1/m3/optimization/task/{taskId}/status */
+export async function getOptimizationStatus(
+  taskId: string
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>(
+    `/api/v1/m3/optimization/task/${taskId}/status`,
+    { method: "GET" }
+  );
+}
+
+/** GET /api/v1/m3/optimization/{id}/report */
+export async function getOptimizationReport(
+  id: string
+): Promise<OptimizationReport> {
+  return apiFetch<OptimizationReport>(`/api/v1/m3/optimization/${id}/report`, {
+    method: "GET",
+  });
+}
+
+/** GET /api/v1/m3/optimization/{id}/report/download (바이너리) */
+export async function downloadOptimizationYaml(id: string): Promise<Blob> {
+  const baseUrl =
+    process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+  const response = await fetch(
+    `${baseUrl}/api/v1/m3/optimization/${id}/report/download`
+  );
+  if (!response.ok) {
+    throw new ApiError(
+      "DOWNLOAD_ERROR",
+      `다운로드 실패: HTTP ${response.status}`,
+      response.status
+    );
+  }
+  return response.blob();
+}
+
+/** POST /api/v1/m3/config/export */
+export async function exportConfig(
+  data: ConfigExportRequest
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>("/api/v1/m3/config/export", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+/** POST /api/v1/m3/config/import */
+export async function importConfig(
+  data: ConfigImportRequest
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>("/api/v1/m3/config/import", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+/** POST /api/v1/m3/config/save */
+export async function saveConfig(
+  data: Record<string, unknown>
+): Promise<SavedConfig> {
+  return apiFetch<SavedConfig>("/api/v1/m3/config/save", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+/** GET /api/v1/m3/config */
+export async function listConfigs(): Promise<SavedConfig[]> {
+  return apiFetch<SavedConfig[]>("/api/v1/m3/config", { method: "GET" });
+}
+
+/** GET /api/v1/m3/config/{configId} */
+export async function loadConfig(configId: string): Promise<SavedConfig> {
+  return apiFetch<SavedConfig>(`/api/v1/m3/config/${configId}`, {
+    method: "GET",
+  });
+}
+
+/** GET /api/v1/m3/experiments/{id}/test-suites */
+export async function listExperimentSuites(
+  experimentId: string
+): Promise<ExperimentSuite[]> {
+  return apiFetch<ExperimentSuite[]>(
+    `/api/v1/m3/experiments/${experimentId}/test-suites`,
+    { method: "GET" }
+  );
+}
+
+/** GET /api/v1/m3/experiments/{id}/data-hints */
+export async function getDataHints(experimentId: string): Promise<DataHints> {
+  return apiFetch<DataHints>(
+    `/api/v1/m3/experiments/${experimentId}/data-hints`,
+    { method: "GET" }
+  );
+}
