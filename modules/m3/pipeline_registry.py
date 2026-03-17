@@ -355,7 +355,28 @@ class PipelineNodeRegistry:
                     module_info.is_available = False
                     module_info.missing_env_vars = [cls._SPECIAL_DATA_REQUIRED_MODULES[key]]
 
+        # generator 노드의 OpenAI 계열 모듈 기본 모델을 Settings에서 로드
+        cls._apply_generator_model_defaults()
+
         cls._availability_applied = True
+
+    @classmethod
+    def _apply_generator_model_defaults(cls) -> None:
+        """M3_GENERATOR_LLM_MODEL 설정을 generator 모듈 기본 파라미터에 반영한다."""
+        try:
+            from core.config import get_settings
+
+            _s = get_settings()
+            model = _s.m3_generator_llm_model or _s.default_llm_model
+        except Exception:
+            return
+
+        generator_modules = cls._REGISTRY.get("generator", [])
+        for module_info in generator_modules:
+            if module_info.module_type == "llama_index_llm":
+                module_info.default_parameters["model"] = model
+            elif module_info.module_type == "openai_llm":
+                module_info.default_parameters["llm"] = model
 
     @classmethod
     def get_all_node_types(cls) -> list[str]:

@@ -153,7 +153,7 @@ class M1Validator:
                 module="m1",
                 operation="validate",
                 provider="openai",
-                model=get_settings().default_llm_model,
+                model=get_settings().m1_llm_model or get_settings().default_llm_model,
                 input_tokens=total_input_tokens,
                 output_tokens=total_output_tokens,
             )

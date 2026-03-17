@@ -121,6 +121,7 @@ class TrialComparisonDetail(BaseModel):
     average_score: float | None = None
     improvement_vs_worst_pct: float | None = None
     duration_seconds: float
+    ragas_duration_seconds: float | None = None
     status: str
     is_selected: bool = False
 
@@ -267,6 +268,8 @@ class OptimizationProgressResponse(BaseModel):
     trial_metrics: list[TrialProgressEntry] | None = None
     optimization_run_id: str | None = None
     step: str | None = None
+    ragas_current_trial: int | None = None
+    ragas_total_trials: int | None = None
     result: dict | None = None
     error: dict | None = None
 

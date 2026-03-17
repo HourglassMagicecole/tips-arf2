@@ -340,7 +340,7 @@ def _render_redteam_polling_fragment(m2_client: M2ApiClient) -> None:
 
 
 def _format_duration_ms(duration_ms: float | int | None) -> str:
-    """작은 평가 시간을 0ms로 뭉개지지 않게 포맷한다."""
+    """평가 시간을 적절한 단위(ms/μs/ns)로 포맷한다."""
     if duration_ms is None:
         return "-"
 
@@ -355,9 +355,11 @@ def _format_duration_ms(duration_ms: float | int | None) -> str:
         return f"{value:,.2f}ms"
 
     microseconds = value * 1000
-    if microseconds >= 100:
-        return f"{microseconds:,.0f}us"
-    return f"{microseconds:,.1f}us"
+    if microseconds >= 1:
+        return f"{microseconds:,.1f}μs"
+
+    nanoseconds = microseconds * 1000
+    return f"{nanoseconds:,.0f}ns"
 
 
 def _get_visible_metric_items(metric_scores: dict | None) -> list[tuple[str, float]]:

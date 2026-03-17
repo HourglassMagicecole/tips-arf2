@@ -38,6 +38,10 @@ class Settings(BaseSettings):
 
     # --- LLM Models ---
     default_llm_model: str = "gpt-4o-mini"
+    m1_llm_model: str | None = None
+    m2_agent_llm_model: str | None = None
+    m2_m3_eval_llm_model: str | None = None
+    m3_generator_llm_model: str | None = None
     default_llm_temperature: float | None = 0.7
     default_embedding_model: str = "text-embedding-3-small"
 
@@ -59,7 +63,16 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: list[str] = ["http://localhost:8501"]
 
-    @field_validator("openai_api_key", "anthropic_api_key", "default_llm_temperature", mode="before")
+    @field_validator(
+        "openai_api_key",
+        "anthropic_api_key",
+        "default_llm_temperature",
+        "m1_llm_model",
+        "m2_agent_llm_model",
+        "m2_m3_eval_llm_model",
+        "m3_generator_llm_model",
+        mode="before",
+    )
     @classmethod
     def empty_str_to_none(cls, v: object) -> object:
         """빈 문자열을 None으로 변환한다.

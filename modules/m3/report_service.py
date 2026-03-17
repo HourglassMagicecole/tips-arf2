@@ -357,6 +357,7 @@ class M3ReportService:
                     average_score=average_score,
                     improvement_vs_worst_pct=improvement_vs_worst_pct,
                     duration_seconds=trial.duration_seconds,
+                    ragas_duration_seconds=trial.ragas_duration_seconds,
                     status=trial.status,
                     is_selected=trial.trial_id == best_trial_id,
                 )

@@ -1503,7 +1503,8 @@ class AutoRAGAdapter:
         api_key = llm_config.get("api_key") or os.environ.get("OPENAI_API_KEY", "")
         from core.config import get_settings
 
-        model = llm_config.get("model", get_settings().default_llm_model)
+        _s = get_settings()
+        model = llm_config.get("model", _s.m1_llm_model or _s.default_llm_model)
         lang = config.lang or "ko"
 
         client = openai.OpenAI(api_key=api_key)

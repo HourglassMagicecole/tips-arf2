@@ -191,6 +191,8 @@ def get_optimization_status(
     trial_metrics = None
     optimization_run_id = None
     step = None
+    ragas_current_trial = None
+    ragas_total_trials = None
 
     if result.state == "PROGRESS":
         progress = result.info or {}
@@ -199,6 +201,8 @@ def get_optimization_status(
         trial_metrics = progress.get("trial_metrics")
         optimization_run_id = progress.get("optimization_run_id")
         step = progress.get("step")
+        ragas_current_trial = progress.get("ragas_current_trial")
+        ragas_total_trials = progress.get("ragas_total_trials")
     elif result.state == "SUCCESS":
         task_result = result.result
     elif result.state == "FAILURE":
@@ -216,6 +220,8 @@ def get_optimization_status(
         trial_metrics=trial_metrics,
         optimization_run_id=optimization_run_id,
         step=step,
+        ragas_current_trial=ragas_current_trial,
+        ragas_total_trials=ragas_total_trials,
         result=task_result,
         error=error,
     )

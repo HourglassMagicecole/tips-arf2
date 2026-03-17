@@ -637,8 +637,8 @@ class TestPerformanceDisplayPrecision:
             at.run(timeout=10)
 
         metrics_by_label = {metric.label: metric for metric in at.metric}
-        assert metrics_by_label["평가 처리 시간"].value == "240us"
-        assert metrics_by_label["건당 평가 처리 시간"].value == "120us"
+        assert metrics_by_label["평가 처리 시간"].value == "240.0μs"
+        assert metrics_by_label["건당 평가 처리 시간"].value == "120.0μs"
         assert metrics_by_label["Agent 응답 시간"].value == "12.3ms"
 
 

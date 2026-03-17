@@ -62,7 +62,7 @@ def _get_default_llm_config() -> dict:
     settings = get_settings()
     config: dict = {
         "provider": "openai",
-        "model": settings.default_llm_model,
+        "model": settings.m1_llm_model or settings.default_llm_model,
     }
     if settings.default_llm_temperature is not None:
         config["temperature"] = settings.default_llm_temperature
@@ -164,7 +164,8 @@ class M1Service:
             provider = llm_config.get("provider", "openai")
             from core.config import get_settings
 
-            model = llm_config.get("model", get_settings().default_llm_model)
+            _s = get_settings()
+            model = llm_config.get("model", _s.m1_llm_model or _s.default_llm_model)
             estimated_input = request.num_questions * _ESTIMATED_TOKENS_PER_QA["input"]
             estimated_output = request.num_questions * _ESTIMATED_TOKENS_PER_QA["output"]
 

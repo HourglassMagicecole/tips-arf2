@@ -80,12 +80,17 @@ async def _reevaluate_trials_with_m2(
     deps: dict,
     result: OptimizationResult,
     objective_metrics: list[str],
+    task_self=None,
+    optimization_run_id: str | None = None,
 ) -> OptimizationResult:
     """AutoRAG Trial 결과를 M2 방식으로 다시 평가해 결과를 갱신한다.
 
     빈 메트릭 리스트가 전달되면 평가 없이 결과 사본을 반환한다.
     호출자(_async_execute_optimization)에서 빈 메트릭은 사전 검증하므로
     이 경로는 방어적 처리이다.
+
+    task_self와 optimization_run_id가 전달되면 Trial별 진행 상태를
+    Celery update_state로 보고한다.
     """
     if len(objective_metrics) == 0:
         # 방어적 처리: 빈 메트릭이면 평가 수행 불가, 결과 사본 반환
@@ -101,10 +106,13 @@ async def _reevaluate_trials_with_m2(
             details={"objective_metrics": objective_metrics},
         )
 
+    import time
+
+    total_trials = len(result.trials)
     reevaluated_trials: list[TrialResult] = []
     async with session_factory() as session:
         evaluator = evaluator_factory(session)
-        for trial in result.trials:
+        for idx, trial in enumerate(result.trials):
             if not trial.project_dir or trial.local_trial_id is None:
                 raise OptimizationError(
                     message="M2 재평가에 필요한 Trial 경로 정보가 없습니다.",
@@ -116,6 +124,19 @@ async def _reevaluate_trials_with_m2(
                     },
                 )
 
+            # Trial별 RAGAS 평가 시작 상태 보고
+            if task_self is not None:
+                task_self.update_state(
+                    state="PROGRESS",
+                    meta={
+                        "step": "ragas_evaluating",
+                        "optimization_run_id": optimization_run_id,
+                        "ragas_current_trial": idx,
+                        "ragas_total_trials": total_trials,
+                    },
+                )
+
+            ragas_start = time.perf_counter()
             batch = autorag_adapter.extract_trial_evaluation_batch(trial.project_dir, trial.local_trial_id)
             evaluation_response = await evaluator.run_evaluation_with_outputs(
                 test_cases=batch.test_cases,
@@ -123,11 +144,13 @@ async def _reevaluate_trials_with_m2(
                 actual_outputs=batch.actual_outputs,
                 retrieved_contexts=batch.retrieved_contexts,
             )
+            ragas_elapsed = time.perf_counter() - ragas_start
             metric_scores = evaluation_response.metric_scores.model_dump(exclude_none=True)
             reevaluated_trials.append(
                 trial.model_copy(
                     update={
                         "metrics": metric_scores,
+                        "ragas_duration_seconds": round(ragas_elapsed, 1),
                     }
                 )
             )
@@ -228,15 +251,27 @@ def run_combination(
     )
 
     try:
+        import time
+
         deps = init_m3_worker_deps()
         service = deps["service"]
         combo_request = PipelineConfigRequest(**combo_config_json)
+
+        autorag_start = time.perf_counter()
         combo_result = service.run_single_combination(combo_request)
+        autorag_elapsed = time.perf_counter() - autorag_start
+
+        # AutoRAG 내부 duration_seconds를 실제 subprocess 소요 시간으로 교체
+        updated_trials = [
+            t.model_copy(update={"duration_seconds": round(autorag_elapsed, 1)}) for t in combo_result.trials
+        ]
+        combo_result = combo_result.model_copy(update={"trials": updated_trials})
 
         logger.info(
             "combination_completed",
             combo_index=combo_index,
             trial_count=len(combo_result.trials),
+            autorag_elapsed=round(autorag_elapsed, 1),
         )
 
         return {
@@ -398,6 +433,14 @@ async def _async_finalize_optimization(
     try:
         sys_start = time.perf_counter()
 
+        task_self.update_state(
+            state="PROGRESS",
+            meta={
+                "step": "merging_results",
+                "optimization_run_id": optimization_run_id,
+            },
+        )
+
         # 2. 조합 결과에서 성공한 것만 OptimizationResult로 복원
         successful_results: list[OptimizationResult] = []
         for combo_dict in combination_results:
@@ -445,6 +488,8 @@ async def _async_finalize_optimization(
             deps=deps,
             result=result,
             objective_metrics=ragas_metrics,
+            task_self=task_self,
+            optimization_run_id=optimization_run_id,
         )
 
         # 5. best Trial 선정
@@ -731,11 +776,25 @@ async def _async_setup_and_maybe_dispatch(
     # 6. 조합이 1개면 기존처럼 직접 실행 (chord 오버헤드 없음)
     try:
         sys_start = time.perf_counter()
+        task_self.update_state(
+            state="PROGRESS",
+            meta={
+                "step": "autorag_running",
+                "optimization_run_id": optimization_run_id,
+            },
+        )
+        autorag_start = time.perf_counter()
         result = service.run_optimization(
             config_request=run_config,
             evaluation_run_id=evaluation_run_id,
             experiment_id=experiment_id,
         )
+        autorag_elapsed = time.perf_counter() - autorag_start
+
+        # AutoRAG 내부 duration_seconds를 실제 subprocess 소요 시간으로 교체
+        updated_trials = [t.model_copy(update={"duration_seconds": round(autorag_elapsed, 1)}) for t in result.trials]
+        result = result.model_copy(update={"trials": updated_trials})
+
         # RAGAS 평가는 항상 수행 (objective_metric 유무 무관)
         ragas_metrics = config_json.get("metrics", [])
         if not ragas_metrics:
@@ -748,6 +807,8 @@ async def _async_setup_and_maybe_dispatch(
             deps=deps,
             result=result,
             objective_metrics=ragas_metrics,
+            task_self=task_self,
+            optimization_run_id=optimization_run_id,
         )
         # best Trial 선정: objective_metrics 지정 시 해당 메트릭들, 미지정 시 전체 메트릭 평균
         if objective_metrics:

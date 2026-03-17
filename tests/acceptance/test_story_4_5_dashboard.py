@@ -69,14 +69,6 @@ class TestAC4ResultDashboard:
         has_metrics = "st.metric" in content or "total_trials" in content or "best_trial_id" in content
         assert has_metrics, "페이지에 요약 지표 표시 코드가 없습니다"
 
-    def test_page_has_improvement_gauge(self) -> None:
-        """[P0] 페이지에 개선율 게이지 차트 호출이 있다."""
-        page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
-        if not page_path.exists():
-            pytest.skip("4_optimization.py not yet created")
-        content = page_path.read_text()
-        assert "create_improvement_gauge" in content, "페이지에 create_improvement_gauge 호출이 없습니다"
-
     def test_page_has_trial_comparison_chart(self) -> None:
         """[P0] 페이지에 Trial 비교 차트 호출이 있다 (AC-2)."""
         page_path = PROJECT_ROOT / "frontend" / "pages" / "4_optimization.py"
@@ -319,7 +311,6 @@ class TestAC234ChartImportsInPage:
         content = page_path.read_text()
         chart_functions = [
             "create_trial_comparison_charts",
-            "create_improvement_gauge",
         ]
         for func_name in chart_functions:
             assert func_name in content, f"페이지에서 {func_name}을 import하지 않습니다"

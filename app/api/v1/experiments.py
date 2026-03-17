@@ -98,12 +98,12 @@ async def delete_experiment(
     if not experiment:
         raise HTTPException(status_code=404, detail="실험을 찾을 수 없습니다.")
 
-    # FK 자식 테이블 순서대로 삭제
-    eval_result = await session.execute(
-        delete(EvaluationRunRecord).where(EvaluationRunRecord.experiment_id == experiment_id)
-    )
+    # FK 자식 테이블 순서대로 삭제 (optimization_runs → evaluation_runs)
     opt_result = await session.execute(
         delete(OptimizationRunRecord).where(OptimizationRunRecord.experiment_id == experiment_id)
+    )
+    eval_result = await session.execute(
+        delete(EvaluationRunRecord).where(EvaluationRunRecord.experiment_id == experiment_id)
     )
     pipe_result = await session.execute(
         delete(PipelineRunRecord).where(PipelineRunRecord.experiment_id == experiment_id)

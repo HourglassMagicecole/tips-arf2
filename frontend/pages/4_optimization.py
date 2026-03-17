@@ -16,7 +16,6 @@ import streamlit as st
 
 from frontend.api_client import ApiClientError, M2ApiClient, M3ApiClient
 from frontend.components.charts import (
-    create_improvement_gauge,
     create_trial_comparison_charts,
     create_trial_progress_chart,
 )
@@ -791,16 +790,39 @@ if st.button("최적화 시작", key="m3_start_optimization_btn", type="primary"
                         total_trials_val = status_data.get("total_trials")
                         step_val = status_data.get("step", "")
                         trial_metrics_data = status_data.get("trial_metrics")
+                        ragas_current = status_data.get("ragas_current_trial")
+                        ragas_total = status_data.get("ragas_total_trials")
 
-                        if current_trial is not None and total_trials_val is not None and total_trials_val > 0:
+                        # 단계별 한글 표시
+                        _STEP_LABELS = {
+                            "initializing": "초기화 중",
+                            "deps_ready": "의존성 준비 완료",
+                            "running": "실행 준비 중",
+                            "autorag_running": "AutoRAG 실행 중",
+                            "running_combination": "AutoRAG 조합 실행 중",
+                            "ragas_evaluating": "RAGAS 평가 중",
+                            "merging_results": "조합 결과 병합 중",
+                            "optimizing": "최적화 분석 중",
+                            "saving": "결과 저장 중",
+                            "finalizing": "최종 처리 중",
+                        }
+                        step_label = _STEP_LABELS.get(step_val, step_val)
+
+                        if step_val == "ragas_evaluating" and ragas_current is not None and ragas_total:
+                            pct = (ragas_current + 1) / ragas_total
+                            progress_bar.progress(min(pct, 1.0))
+                            status_placeholder.text(
+                                f"RAGAS 평가 중: Trial {ragas_current + 1}/{ragas_total} 평가 중..."
+                            )
+                        elif current_trial is not None and total_trials_val is not None and total_trials_val > 0:
                             pct = current_trial / total_trials_val
                             progress_bar.progress(min(pct, 1.0))
                             status_placeholder.text(
                                 f"Trial {current_trial}/{total_trials_val} 완료"
-                                + (f" — {step_val}" if step_val else "")
+                                + (f" — {step_label}" if step_label else "")
                             )
-                        elif step_val:
-                            status_placeholder.text(f"최적화 진행 중... ({step_val})")
+                        elif step_label:
+                            status_placeholder.text(f"최적화 진행 중... ({step_label})")
                         else:
                             status_placeholder.text("최적화 진행 중...")
 
@@ -860,10 +882,52 @@ if run_id:
         best_trial_id = report_data.get("best_trial_id")
         improvement_rate = report_data.get("improvement_rate")
         improvement_reference = report_data.get("improvement_reference")
-        meets_target = report_data.get("meets_improvement_target", False)
         best_trial_display = f"ID {best_trial_id}" if best_trial_id is not None else "-"
         trial_comparisons = report_data.get("trial_comparisons", [])
         candidate_comparisons = report_data.get("candidate_comparisons", [])
+
+        # 전체 소요 시간 계산 (started_at ~ completed_at)
+        from datetime import datetime
+
+        elapsed_display = "-"
+        _started_at = report_data.get("started_at")
+        _completed_at = report_data.get("completed_at")
+        if _started_at and _completed_at:
+            try:
+                _t_start = datetime.fromisoformat(_started_at)
+                _t_end = datetime.fromisoformat(_completed_at)
+                _elapsed_seconds = (_t_end - _t_start).total_seconds()
+                if _elapsed_seconds >= 60:
+                    _minutes = int(_elapsed_seconds // 60)
+                    _secs = int(_elapsed_seconds % 60)
+                    elapsed_display = f"{_minutes}분 {_secs}초"
+                else:
+                    elapsed_display = f"{_elapsed_seconds:.0f}초"
+            except (ValueError, TypeError):
+                pass
+
+        # Trial 비교 데이터에서 파이프라인/RAG 평가 시간 — 병렬 실행이므로 max 사용
+        _total_pipeline_secs = max(
+            (
+                row.get("duration_seconds", 0)
+                for row in trial_comparisons
+                if isinstance(row.get("duration_seconds"), (int, float))
+            ),
+            default=0,
+        )
+        _total_ragas_secs = max(
+            (
+                row.get("ragas_duration_seconds", 0)
+                for row in trial_comparisons
+                if isinstance(row.get("ragas_duration_seconds"), (int, float))
+            ),
+            default=0,
+        )
+
+        def _fmt_duration(secs: float) -> str:
+            if secs >= 60:
+                return f"{int(secs // 60)}분 {int(secs % 60)}초"
+            return f"{secs:.1f}초"
 
         sum_col1.metric("총 Trial 수", total_trials)
         sum_col2.metric("최적 Trial ID", best_trial_display)
@@ -871,7 +935,13 @@ if run_id:
             "성능 개선율",
             f"{improvement_rate:.1f}%" if improvement_rate is not None else "-",
         )
-        sum_col4.metric("NFR-P06 달성", "달성" if meets_target else "미달")
+        sum_col4.metric("총 소요 시간", elapsed_display)
+
+        # 파이프라인 / RAG 평가 시간 분리 표시
+        if trial_comparisons:
+            time_col1, time_col2 = st.columns(2)
+            time_col1.metric("파이프라인 실행 시간 (최대)", _fmt_duration(_total_pipeline_secs))
+            time_col2.metric("RAG 평가 시간 (최대)", _fmt_duration(_total_ragas_secs) if _total_ragas_secs > 0 else "-")
 
         if improvement_reference:
             st.caption(improvement_reference)
@@ -935,7 +1005,17 @@ if run_id:
                         "최저 Trial 대비 개선율": (
                             f"{improvement_vs_worst:.1f}%" if isinstance(improvement_vs_worst, (int, float)) else "-"
                         ),
-                        "실행 시간(초)": row.get("duration_seconds", "-"),
+                        "파이프라인 실행 시간": (
+                            _fmt_duration(row["duration_seconds"])
+                            if isinstance(row.get("duration_seconds"), (int, float))
+                            else "-"
+                        ),
+                        "RAG 평가 시간": (
+                            _fmt_duration(row["ragas_duration_seconds"])
+                            if isinstance(row.get("ragas_duration_seconds"), (int, float))
+                            and row["ragas_duration_seconds"] > 0
+                            else "-"
+                        ),
                         "상태": row.get("status", "-"),
                         "최종 선택": "선택됨" if row.get("is_selected") else "-",
                     }
@@ -963,11 +1043,6 @@ if run_id:
                     cols[0].plotly_chart(metric_figs[i], use_container_width=True)
                     if i + 1 < len(metric_figs):
                         cols[1].plotly_chart(metric_figs[i + 1], use_container_width=True)
-
-        # 개선율 게이지 차트
-        improvement_target_pct = report_data.get("improvement_target_pct", 5.0)
-        gauge_fig = create_improvement_gauge(improvement_rate, improvement_target_pct)
-        st.plotly_chart(gauge_fig, use_container_width=True)
 
         # 약점 영역 표시
         weak_points = report_data.get("weak_points")

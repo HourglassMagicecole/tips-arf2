@@ -228,7 +228,7 @@ class M2Evaluator:
 
         # 7. 성능 측정 종료
         total_end = time.monotonic()
-        system_time_ms = (total_end - total_start - llm_time_ms / 1000) * 1000
+        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
 
         # 8. LLM 비용 추적 (RAGAS 메트릭이 있을 때만 — 커스텀 메트릭 전용 경로는 LLM 미사용)
         if ragas_metrics:
@@ -239,7 +239,7 @@ class M2Evaluator:
                     module="m2",
                     operation="ragas_evaluation",
                     provider="openai",
-                    model=get_settings().default_llm_model,
+                    model=get_settings().m2_m3_eval_llm_model or get_settings().default_llm_model,
                     input_tokens=0,
                     output_tokens=0,
                 )
@@ -352,10 +352,8 @@ class M2Evaluator:
             )
 
         total_end = time.monotonic()
-        system_time_ms = max(
-            (total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000,
-            0.0,
-        )
+        # agent_time_ms는 이 메서드 밖에서 측정된 값이므로 빼지 않는다
+        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
 
         if ragas_metrics:
             try:
@@ -365,7 +363,7 @@ class M2Evaluator:
                     module="m2",
                     operation=cost_operation,
                     provider="openai",
-                    model=get_settings().default_llm_model,
+                    model=get_settings().m2_m3_eval_llm_model or get_settings().default_llm_model,
                     input_tokens=0,
                     output_tokens=0,
                 )
@@ -667,10 +665,7 @@ class M2Evaluator:
 
         # 9. 성능 측정 종료
         total_end = time.monotonic()
-        system_time_ms = max(
-            (total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000,
-            0.0,
-        )
+        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000)
 
         # 10. LLM 비용 추적
         if ragas_metrics:
@@ -681,7 +676,7 @@ class M2Evaluator:
                     module="m2",
                     operation="ragas_evaluation_single",
                     provider="openai",
-                    model=get_settings().default_llm_model,
+                    model=get_settings().m2_m3_eval_llm_model or get_settings().default_llm_model,
                     input_tokens=0,
                     output_tokens=0,
                 )

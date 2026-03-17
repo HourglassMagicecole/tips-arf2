@@ -737,7 +737,7 @@ async def _configure_test_agent(
     from core.config import get_settings
 
     _settings = get_settings()
-    model = m2_config.get("agent_model", _settings.default_llm_model)
+    model = m2_config.get("agent_model", _settings.m2_agent_llm_model or _settings.default_llm_model)
     embedding_model = m2_config.get("agent_embedding_model", _settings.default_embedding_model)
     chunk_size = m2_config.get("agent_chunk_size", 500)
     chunk_overlap = m2_config.get("agent_chunk_overlap", 50)

@@ -55,6 +55,7 @@ class RAGASAdapter:
         """RAGASAdapter를 초기화한다."""
         self._logger = structlog.get_logger(__name__)
         self._ragas_llm: object | None = None
+        self._ragas_embeddings: object | None = None
 
     def _handle_error(
         self,
@@ -170,6 +171,8 @@ class RAGASAdapter:
             f = float(value)
             if math.isnan(f) or math.isinf(f):
                 return None
+            # 부동소수점 정밀도 오차로 0.0~1.0 범위를 미세하게 벗어날 수 있음
+            f = max(0.0, min(1.0, f))
             return f
         except (TypeError, ValueError):
             return None
@@ -211,15 +214,21 @@ class RAGASAdapter:
             return []  # unreachable, for type checker
 
     def _set_embeddings(self, metric_instances: list) -> None:
-        """embeddings 속성이 있는 메트릭에 LangchainEmbeddingsWrapper를 설정한다."""
-        try:
-            from langchain_openai import OpenAIEmbeddings as LCOpenAIEmbeddings
-            from ragas.embeddings.base import LangchainEmbeddingsWrapper
+        """embeddings 속성이 있는 메트릭에 LangchainEmbeddingsWrapper를 설정한다.
 
-            wrapper = LangchainEmbeddingsWrapper(LCOpenAIEmbeddings())
+        embeddings wrapper를 한 번만 생성하여 재사용한다.
+        매번 생성하면 httpx AsyncClient가 누적되어 이벤트 루프 종료 시
+        'Event loop is closed' 에러가 발생한다.
+        """
+        try:
+            if self._ragas_embeddings is None:
+                from langchain_openai import OpenAIEmbeddings as LCOpenAIEmbeddings
+                from ragas.embeddings.base import LangchainEmbeddingsWrapper
+
+                self._ragas_embeddings = LangchainEmbeddingsWrapper(LCOpenAIEmbeddings())
             for metric in metric_instances:
                 if hasattr(metric, "embeddings") and metric.embeddings is None:
-                    metric.embeddings = wrapper
+                    metric.embeddings = self._ragas_embeddings
         except Exception as e:
             self._logger.warning("embeddings_init_skipped", error=str(e))
 
@@ -301,9 +310,43 @@ class RAGASAdapter:
 
                 from core.config import get_settings
 
-                self._ragas_llm = LangchainLLMWrapper(
-                    LCChatOpenAI(model=get_settings().default_llm_model, max_tokens=8192)
-                )
+                _s = get_settings()
+                _eval_model = _s.m2_m3_eval_llm_model or _s.default_llm_model
+                _is_reasoning_model = any(k in _eval_model for k in ("gpt-5", "o1", "o3"))
+                _llm_kwargs: dict = {"model": _eval_model}
+                if _is_reasoning_model:
+                    _llm_kwargs["max_completion_tokens"] = 8192
+                    _llm_kwargs["temperature"] = 1
+                else:
+                    _llm_kwargs["max_tokens"] = 8192
+
+                if _is_reasoning_model:
+                    # reasoning 모델(gpt-5, o1, o3)은 temperature=1만 허용.
+                    # RAGAS가 bind(temperature=0.01), invoke(temperature=0.3) 등
+                    # 여러 경로로 temperature를 전달하므로,
+                    # API 호출 파라미터 생성 시점에서 강제 제거한다.
+                    class _ReasoningChatOpenAI(LCChatOpenAI):  # type: ignore[misc]
+                        def bind(self, **kwargs):
+                            kwargs.pop("temperature", None)
+                            return super().bind(**kwargs)
+
+                        @property
+                        def _default_params(self):
+                            params = super()._default_params
+                            params.pop("temperature", None)
+                            return params
+
+                        @property
+                        def _invocation_params(self):
+                            params = super()._invocation_params
+                            params.pop("temperature", None)
+                            return params
+
+                    _base_llm = _ReasoningChatOpenAI(**_llm_kwargs)
+                else:
+                    _base_llm = LCChatOpenAI(**_llm_kwargs)
+
+                self._ragas_llm = LangchainLLMWrapper(_base_llm)
 
             ragas_result = evaluate(
                 dataset=dataset,
