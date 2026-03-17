@@ -22,7 +22,7 @@ class RagEngine:
     def __init__(self) -> None:
         self._configured: bool = False
         self._system_prompt: str = ""
-        self._model: str = "gpt-4o-mini"
+        self._model: str = settings.m2_agent_llm_model
         self._embedding_model: str = "text-embedding-3-small"
         self._document_count: int = 0
         self._chroma_client: chromadb.ClientAPI = chromadb.Client()
@@ -176,7 +176,7 @@ class RagEngine:
         self._collection = None
         self._configured = False
         self._system_prompt = ""
-        self._model = "gpt-4o-mini"
+        self._model = settings.m2_agent_llm_model
         self._embedding_model = "text-embedding-3-small"
         self._document_count = 0
 

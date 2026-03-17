@@ -709,9 +709,7 @@ class M3Service:
         objective_metric_names = cls._resolve_objective_metric_names(metric_names)
 
         if baseline_metrics is not None:
-            comparable_metrics: list[str] = []
-            baseline_values: list[float] = []
-            optimized_values: list[float] = []
+            per_metric: list[dict] = []
 
             for metric_name in objective_metric_names:
                 optimized_value = cls._coerce_metric_value(best_trial_metrics.get(metric_name))
@@ -719,45 +717,73 @@ class M3Service:
                 if optimized_value is None or baseline_value is None:
                     continue
 
-                comparable_metrics.append(metric_name)
-                baseline_values.append(baseline_value)
-                optimized_values.append(optimized_value)
+                metric_rate = ((optimized_value - baseline_value) / max(abs(baseline_value), 1e-9)) * 100
+                per_metric.append(
+                    {
+                        "metric": metric_name,
+                        "baseline": baseline_value,
+                        "optimized": optimized_value,
+                        "improvement_rate": metric_rate,
+                    }
+                )
 
-            if comparable_metrics:
-                baseline_score = sum(baseline_values) / len(baseline_values)
-                optimized_score = sum(optimized_values) / len(optimized_values)
-                improvement_rate = ((optimized_score - baseline_score) / max(abs(baseline_score), 1e-9)) * 100
+            if per_metric:
+                best_entry = max(per_metric, key=lambda x: x["improvement_rate"])
                 return {
-                    "improvement_rate": improvement_rate,
+                    "improvement_rate": best_entry["improvement_rate"],
                     "improvement_basis": "m2_baseline",
-                    "baseline_score": baseline_score,
-                    "optimized_score": optimized_score,
-                    "improvement_metric_names": comparable_metrics,
+                    "improvement_best_metric": best_entry["metric"],
+                    "per_metric_improvements": per_metric,
+                    "baseline_score": best_entry["baseline"],
+                    "optimized_score": best_entry["optimized"],
+                    "improvement_metric_names": [m["metric"] for m in per_metric],
                 }
 
             return {
                 "improvement_rate": None,
                 "improvement_basis": "unavailable",
+                "improvement_best_metric": None,
+                "per_metric_improvements": [],
                 "baseline_score": None,
                 "optimized_score": None,
                 "improvement_metric_names": [],
             }
 
         if all_trials and len(all_trials) > 1:
-            worst_score = min(cls._average_metric_score(trial.metrics, objective_metric_names) for trial in all_trials)
-            optimized_score = cls._average_metric_score(best_trial_metrics, objective_metric_names)
-            improvement_rate = ((optimized_score - worst_score) / max(abs(worst_score), 1e-9)) * 100
-            return {
-                "improvement_rate": improvement_rate,
-                "improvement_basis": "trial_relative",
-                "baseline_score": worst_score,
-                "optimized_score": optimized_score,
-                "improvement_metric_names": objective_metric_names,
-            }
+            worst_trial = min(all_trials, key=lambda t: cls._average_metric_score(t.metrics, objective_metric_names))
+            per_metric = []
+            for metric_name in objective_metric_names:
+                worst_val = cls._coerce_metric_value(worst_trial.metrics.get(metric_name))
+                best_val = cls._coerce_metric_value(best_trial_metrics.get(metric_name))
+                if worst_val is None or best_val is None:
+                    continue
+                metric_rate = ((best_val - worst_val) / max(abs(worst_val), 1e-9)) * 100
+                per_metric.append(
+                    {
+                        "metric": metric_name,
+                        "baseline": worst_val,
+                        "optimized": best_val,
+                        "improvement_rate": metric_rate,
+                    }
+                )
+
+            if per_metric:
+                best_entry = max(per_metric, key=lambda x: x["improvement_rate"])
+                return {
+                    "improvement_rate": best_entry["improvement_rate"],
+                    "improvement_basis": "trial_relative",
+                    "improvement_best_metric": best_entry["metric"],
+                    "per_metric_improvements": per_metric,
+                    "baseline_score": best_entry["baseline"],
+                    "optimized_score": best_entry["optimized"],
+                    "improvement_metric_names": [m["metric"] for m in per_metric],
+                }
 
         return {
             "improvement_rate": fallback_improvement_rate,
             "improvement_basis": "trial_relative" if fallback_improvement_rate is not None else "unavailable",
+            "improvement_best_metric": None,
+            "per_metric_improvements": [],
             "baseline_score": None,
             "optimized_score": (
                 cls._average_metric_score(best_trial_metrics, objective_metric_names) if best_trial_metrics else None

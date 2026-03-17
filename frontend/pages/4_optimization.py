@@ -929,12 +929,18 @@ if run_id:
                 return f"{int(secs // 60)}분 {int(secs % 60)}초"
             return f"{secs:.1f}초"
 
+        improvement_best_metric = report_data.get("improvement_best_metric")
+        _rate_label = "최대 성능 개선율"
+        if improvement_rate is not None and improvement_best_metric:
+            _rate_display = f"{improvement_rate:.1f}% ({improvement_best_metric})"
+        elif improvement_rate is not None:
+            _rate_display = f"{improvement_rate:.1f}%"
+        else:
+            _rate_display = "-"
+
         sum_col1.metric("총 Trial 수", total_trials)
         sum_col2.metric("최적 Trial ID", best_trial_display)
-        sum_col3.metric(
-            "성능 개선율",
-            f"{improvement_rate:.1f}%" if improvement_rate is not None else "-",
-        )
+        sum_col3.metric(_rate_label, _rate_display)
         sum_col4.metric("총 소요 시간", elapsed_display)
 
         # 파이프라인 / RAG 평가 시간 분리 표시
@@ -950,23 +956,24 @@ if run_id:
                 "비교 불가: baseline 또는 비교 가능한 최종 평가용 메트릭이 없어 성능 개선율을 계산할 수 없습니다."
             )
 
+        per_metric_improvements = report_data.get("per_metric_improvements", [])
         improvement_basis = report_data.get("improvement_basis")
-        with st.expander("성능 개선율 산출 방식", expanded=False):
-            if improvement_basis == "m2_baseline":
-                st.markdown(
-                    "- **Baseline 평균점수**: M2 평가에서 각 테스트 케이스별로 계산된 RAGAS 메트릭을 "
-                    "**케이스 전체 평균**한 값(aggregate\\_metrics)에서, 비교 대상 메트릭들의 값을 다시 평균한 점수\n"
-                    "- **최적 Trial 평균점수**: M3 최적화 best trial의 동일 메트릭 값들의 평균\n"
-                    "- **개선율**: (최적 Trial 평균 - Baseline 평균) / |Baseline 평균| × 100%"
-                )
-            elif improvement_basis == "trial_relative":
-                st.markdown(
-                    "- M2 baseline과 비교 가능한 메트릭이 없어, **이번 최적화 내부 Trial 간 상대 비교**를 사용합니다\n"
-                    "- **최저 Trial 평균점수**: 전체 Trial 중 선택 메트릭 평균이 가장 낮은 Trial\n"
-                    "- **개선율**: (최적 Trial 평균 - 최저 Trial 평균) / |최저 Trial 평균| × 100%"
-                )
-            else:
-                st.markdown("비교 가능한 메트릭이 없어 개선율을 산출하지 못했습니다.")
+        if per_metric_improvements:
+            with st.expander("메트릭별 개선 내역", expanded=True):
+                _basis_label = "M2 Baseline" if improvement_basis == "m2_baseline" else "최저 Trial"
+                metric_rows = []
+                for m in per_metric_improvements:
+                    metric_rows.append(
+                        {
+                            "메트릭": m["metric"],
+                            f"Baseline ({_basis_label})": f"{m['baseline']:.4f}",
+                            "최적 Trial": f"{m['optimized']:.4f}",
+                            "개선율": f"{m['improvement_rate']:+.1f}%",
+                        }
+                    )
+                st.dataframe(pd.DataFrame(metric_rows), use_container_width=True, hide_index=True)
+        elif improvement_basis == "unavailable":
+            st.info("비교 가능한 메트릭이 없어 메트릭별 개선 내역을 표시할 수 없습니다.")
 
         if trial_comparisons:
             st.subheader("Trial별 조합 비교")

@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, Field
 
+from app.config import settings
+
 
 class ConfigureRequest(BaseModel):
     """Agent 초기 설정 요청."""
@@ -10,7 +12,7 @@ class ConfigureRequest(BaseModel):
     s3_document_paths: list[str] | None = Field(
         default=None, description="S3 문서 경로 리스트 (미지정 시 기존 문서 유지)"
     )
-    model: str = Field(default="gpt-4o-mini", description="LLM 모델명")
+    model: str = Field(default_factory=lambda: settings.m2_agent_llm_model, description="LLM 모델명")
     embedding_model: str = Field(default="text-embedding-3-small", description="임베딩 모델명")
     chunk_size: int = Field(default=500, ge=100, le=2000)
     chunk_overlap: int = Field(default=50, ge=0, le=500)
@@ -49,7 +51,7 @@ class StatusResponse(BaseModel):
 
     configured: bool
     system_prompt: str = ""
-    model: str = "gpt-4o-mini"
+    model: str = Field(default_factory=lambda: settings.m2_agent_llm_model)
     embedding_model: str = "text-embedding-3-small"
     document_count: int = 0
     chunk_count: int = 0

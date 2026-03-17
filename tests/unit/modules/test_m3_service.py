@@ -980,14 +980,17 @@ class TestImprovementSummarySimplified:
         assert not hasattr(M3Service, "_M3_TO_M2_BASELINE_METRIC_MAP")
 
     def test_calculate_improvement_summary_ragas_direct_comparison(self, service: M3Service) -> None:
-        """calculate_improvement_summary()가 RAGAS 메트릭 직접 비교로 개선율을 계산한다."""
+        """calculate_improvement_summary()가 최대 개선율 메트릭 기준으로 개선율을 계산한다."""
         summary = service.calculate_improvement_summary(
             best_trial_metrics={"faithfulness": 0.9, "context_precision": 0.8},
             selected_metrics=["faithfulness", "context_precision"],
             baseline_metrics={"faithfulness": 0.7, "context_precision": 0.6},
         )
         assert summary["improvement_basis"] == "m2_baseline"
-        assert summary["improvement_rate"] == pytest.approx(30.769, abs=0.1)
+        # 최대 개선율: context_precision 0.6→0.8 = 33.3%
+        assert summary["improvement_rate"] == pytest.approx(33.333, abs=0.1)
+        assert summary["improvement_best_metric"] == "context_precision"
+        assert len(summary["per_metric_improvements"]) == 2
         assert set(summary["improvement_metric_names"]) == {"faithfulness", "context_precision"}
 
 

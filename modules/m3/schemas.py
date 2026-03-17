@@ -142,6 +142,8 @@ class OptimizationReportResponse(BaseModel):
     baseline_score: float | None = None
     optimized_score: float | None = None
     improvement_metric_names: list[str] = Field(default_factory=list)
+    improvement_best_metric: str | None = None
+    per_metric_improvements: list[dict] = Field(default_factory=list)
     improvement_reference: str | None = None
     meets_improvement_target: bool
     improvement_target_pct: float = 5.0  # NFR-P06

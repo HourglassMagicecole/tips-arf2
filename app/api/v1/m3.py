@@ -278,6 +278,8 @@ async def get_optimization_report(
     candidate_comparisons = None
     trial_results = None
     improvement_basis = None
+    improvement_best_metric = None
+    per_metric_improvements: list[dict] = []
     baseline_score = None
     optimized_score = None
     improvement_metric_names = None
@@ -291,6 +293,8 @@ async def get_optimization_report(
                 candidate_comparisons = artifact_data.get("candidate_comparisons")
                 trial_results = artifact_data.get("trials")
                 improvement_basis = artifact_data.get("improvement_basis")
+                improvement_best_metric = artifact_data.get("improvement_best_metric")
+                per_metric_improvements = artifact_data.get("per_metric_improvements", [])
                 baseline_score = artifact_data.get("baseline_score")
                 optimized_score = artifact_data.get("optimized_score")
                 improvement_metric_names = artifact_data.get("improvement_metric_names")
@@ -335,12 +339,16 @@ async def get_optimization_report(
                 improvement_summary = {
                     "improvement_rate": None,
                     "improvement_basis": "unavailable",
+                    "improvement_best_metric": None,
+                    "per_metric_improvements": [],
                     "baseline_score": None,
                     "optimized_score": None,
                     "improvement_metric_names": [],
                 }
             improvement_rate = improvement_summary["improvement_rate"]
             improvement_basis = improvement_summary["improvement_basis"]
+            improvement_best_metric = improvement_summary.get("improvement_best_metric")
+            per_metric_improvements = improvement_summary.get("per_metric_improvements", [])
             baseline_score = improvement_summary["baseline_score"]
             optimized_score = improvement_summary["optimized_score"]
             improvement_metric_names = improvement_summary["improvement_metric_names"]
@@ -368,6 +376,8 @@ async def get_optimization_report(
         baseline_score=baseline_score,
         optimized_score=optimized_score,
         improvement_metric_names=improvement_metric_names,
+        improvement_best_metric=improvement_best_metric,
+        per_metric_improvements=per_metric_improvements,
         best_config=record.best_config,
         candidate_comparisons=candidate_comparisons,
         trial_results=trial_results,

@@ -91,6 +91,11 @@ class OptimizationResult(BaseModel):
         default_factory=list,
         description="개선율 계산에 사용한 메트릭 이름 목록",
     )
+    improvement_best_metric: str | None = Field(default=None, description="최대 개선율을 기록한 메트릭명")
+    per_metric_improvements: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="메트릭별 개선 내역 [{metric, baseline, optimized, improvement_rate}]",
+    )
     trials: list[TrialResult] = Field(default_factory=list, description="Trial 결과 목록")
     candidate_comparisons: list[CandidateComparison] = Field(
         default_factory=list,

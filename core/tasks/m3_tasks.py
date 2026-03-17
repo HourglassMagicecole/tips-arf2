@@ -527,6 +527,8 @@ async def _async_finalize_optimization(
                 update={
                     "improvement_rate": improvement_summary["improvement_rate"],
                     "improvement_basis": improvement_summary["improvement_basis"],
+                    "improvement_best_metric": improvement_summary.get("improvement_best_metric"),
+                    "per_metric_improvements": improvement_summary.get("per_metric_improvements", []),
                     "baseline_score": improvement_summary["baseline_score"],
                     "optimized_score": improvement_summary["optimized_score"],
                     "improvement_metric_names": improvement_summary["improvement_metric_names"],
@@ -844,6 +846,8 @@ async def _async_setup_and_maybe_dispatch(
                 update={
                     "improvement_rate": improvement_summary["improvement_rate"],
                     "improvement_basis": improvement_summary["improvement_basis"],
+                    "improvement_best_metric": improvement_summary.get("improvement_best_metric"),
+                    "per_metric_improvements": improvement_summary.get("per_metric_improvements", []),
                     "baseline_score": improvement_summary["baseline_score"],
                     "optimized_score": improvement_summary["optimized_score"],
                     "improvement_metric_names": improvement_summary["improvement_metric_names"],
