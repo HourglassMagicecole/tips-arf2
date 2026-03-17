@@ -4,6 +4,7 @@ import './globals.css';
 import Sidebar from '@/components/layout/Sidebar';
 import Breadcrumb from '@/components/layout/Breadcrumb';
 import QueryProvider from '@/components/providers/QueryProvider';
+import { ToastProvider } from '@/components/common/ToastProvider';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -43,6 +44,7 @@ export default function RootLayout({
               {children}
             </div>
           </div>
+          <ToastProvider />
         </QueryProvider>
       </body>
     </html>

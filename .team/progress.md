@@ -5,7 +5,7 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | Maintenance Epic 8: Streamlit → Next.js 프론트엔드 전환 + UI 개선 |
-| Story | FE-1.2 API 클라이언트 + 타입 정의 |
+| Story | FE-1.3 공통 UI 컴포넌트 + 훅 |
 | State | STORY_USER_VERIFY |
 | Plan | docs/plans/PLAN_nextjs-frontend.md |
 | Mode | auto |
