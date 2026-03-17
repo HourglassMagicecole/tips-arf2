@@ -9,6 +9,7 @@ export interface Template {
   name: string;
   agent_type: string;
   description?: string;
+  is_default?: boolean;
   content: Record<string, unknown>;
   created_at: Timestamp;
   updated_at: Timestamp;

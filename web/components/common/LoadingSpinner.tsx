@@ -23,6 +23,7 @@ export function LoadingSpinner({
 }: LoadingSpinnerProps) {
   const spinner = (
     <div
+      role="status"
       className={cn(
         "flex flex-col items-center justify-center gap-2",
         fullPage && "fixed inset-0 z-50 bg-white/80",
