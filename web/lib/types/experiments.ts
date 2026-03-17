@@ -11,6 +11,11 @@ export interface Experiment {
   updated_at: Timestamp;
 }
 
+export interface ExperimentListResponse {
+  experiments: Experiment[];
+  total: number;
+}
+
 export interface CreateExperimentRequest {
   name: string;
 }

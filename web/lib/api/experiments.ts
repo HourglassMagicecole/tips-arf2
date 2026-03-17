@@ -3,11 +3,12 @@
  */
 
 import { apiFetch } from "./client";
-import type { Experiment } from "../types/experiments";
+import type { Experiment, ExperimentListResponse } from "../types/experiments";
 
 /** GET /api/v1/experiments */
 export async function listExperiments(): Promise<Experiment[]> {
-  return apiFetch<Experiment[]>("/api/v1/experiments", { method: "GET" });
+  const res = await apiFetch<ExperimentListResponse>("/api/v1/experiments", { method: "GET" });
+  return res.experiments;
 }
 
 /** POST /api/v1/experiments */

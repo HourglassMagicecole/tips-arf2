@@ -2,7 +2,7 @@
  * M3 API 함수 (14개 엔드포인트)
  */
 
-import { apiFetch, ApiError } from "./client";
+import { apiFetch, ApiError, getBaseUrl } from "./client";
 import type {
   PipelineRegistry,
   PipelineConfigRequest,
@@ -71,8 +71,7 @@ export async function getOptimizationReport(
 
 /** GET /api/v1/m3/optimization/{id}/report/download (바이너리) */
 export async function downloadOptimizationYaml(id: string): Promise<Blob> {
-  const baseUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+  const baseUrl = getBaseUrl();
   const response = await fetch(
     `${baseUrl}/api/v1/m3/optimization/${id}/report/download`
   );

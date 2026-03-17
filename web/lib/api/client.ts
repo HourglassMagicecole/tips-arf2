@@ -7,8 +7,10 @@
 
 import type { APIResponse } from "../types/api";
 
-function getBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+export function getBaseUrl(): string {
+  const env = process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (env !== undefined) return env;
+  return "http://localhost:8000";
 }
 
 /**

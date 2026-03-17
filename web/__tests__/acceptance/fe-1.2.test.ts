@@ -1092,7 +1092,8 @@ describe('AC-12: 환경변수 기반 API Base URL', () => {
   });
 
   it('NEXT_PUBLIC_API_BASE_URL이 없으면 http://localhost:8000을 기본값으로 사용한다', async () => {
-    vi.stubEnv('NEXT_PUBLIC_API_BASE_URL', '');
+    // env가 undefined일 때만 fallback (빈 문자열은 상대경로 프록시용으로 유효)
+    delete process.env.NEXT_PUBLIC_API_BASE_URL;
 
     const mod = await importModule('lib/api/client');
     const apiFetch = mod.apiFetch as (path: string) => Promise<unknown>;

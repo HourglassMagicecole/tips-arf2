@@ -3,8 +3,23 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
 // 각 테스트 후 cleanup 보장
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Zustand 스토어 상태 초기화 (테스트 간 상태 오염 방지)
+  try {
+    const { useDashboardStore } = await import('@/lib/store/dashboardStore');
+    useDashboardStore.getState().clearCurrentRunId();
+  } catch {
+    // 스토어가 아직 없으면 무시
+  }
+  // useToast 스토어 토스트 클리어 (테스트 간 토스트 오염 방지)
+  try {
+    const { useToastStore } = await import('@/lib/hooks/useToast');
+    const { toasts, removeToast } = useToastStore.getState();
+    toasts.forEach((t) => removeToast(t.id));
+  } catch {
+    // 스토어가 아직 없으면 무시
+  }
 });
 
 // Mock next/navigation
