@@ -37,10 +37,8 @@ export function TemplateManager() {
     null
   );
 
-  // 폼 상태
-  const [formName, setFormName] = useState("");
+  // 폼 상태 — 백엔드는 agent_type만 필수
   const [formAgentType, setFormAgentType] = useState("");
-  const [formDescription, setFormDescription] = useState("");
 
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -65,9 +63,7 @@ export function TemplateManager() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       const data = {
-        name: formName,
-        agent_type: formAgentType || undefined,
-        description: formDescription || undefined,
+        agent_type: formAgentType,
       };
       if (editingTemplate) {
         return updateTemplate(editingTemplate.id, data);
@@ -113,30 +109,24 @@ export function TemplateManager() {
 
   const openCreateDialog = () => {
     setEditingTemplate(null);
-    setFormName("");
     setFormAgentType("");
-    setFormDescription("");
     setDialogOpen(true);
   };
 
   const openEditDialog = (template: Template) => {
     setEditingTemplate(template);
-    setFormName(template.name);
     setFormAgentType(template.agent_type ?? "");
-    setFormDescription(template.description ?? "");
     setDialogOpen(true);
   };
 
   const closeDialog = () => {
     setDialogOpen(false);
     setEditingTemplate(null);
-    setFormName("");
     setFormAgentType("");
-    setFormDescription("");
   };
 
   const handleSave = () => {
-    if (!formName.trim()) return;
+    if (!formAgentType.trim()) return;
     saveMutation.mutate();
   };
 
@@ -146,14 +136,12 @@ export function TemplateManager() {
   };
 
   const columns = [
-    { key: "name", header: "이름", sortable: true },
     { key: "agent_type", header: "Agent 유형", sortable: true },
     {
       key: "is_default",
       header: "기본 여부",
       render: (value: unknown) => ((value as boolean) ? "Y" : "-"),
     },
-    { key: "description", header: "설명" },
     {
       key: "created_at",
       header: "생성일",
@@ -226,20 +214,6 @@ export function TemplateManager() {
             <div className="space-y-4">
               <div>
                 <label
-                  htmlFor="template-name"
-                  className="mb-1 block text-sm font-medium text-gray-700"
-                >
-                  이름
-                </label>
-                <Input
-                  id="template-name"
-                  placeholder="템플릿 이름"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                />
-              </div>
-              <div>
-                <label
                   htmlFor="template-agent-type"
                   className="mb-1 block text-sm font-medium text-gray-700"
                 >
@@ -247,23 +221,9 @@ export function TemplateManager() {
                 </label>
                 <Input
                   id="template-agent-type"
-                  placeholder="Agent 유형 (선택)"
+                  placeholder="Agent 유형 (예: 역량진단, 상담, 학습멘토)"
                   value={formAgentType}
                   onChange={(e) => setFormAgentType(e.target.value)}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="template-description"
-                  className="mb-1 block text-sm font-medium text-gray-700"
-                >
-                  설명
-                </label>
-                <Input
-                  id="template-description"
-                  placeholder="설명 (선택)"
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
                 />
               </div>
             </div>
@@ -273,7 +233,7 @@ export function TemplateManager() {
               </Button>
               <Button
                 onClick={handleSave}
-                disabled={!formName.trim() || saveMutation.isPending}
+                disabled={!formAgentType.trim() || saveMutation.isPending}
               >
                 {saveMutation.isPending ? "저장 중..." : "저장"}
               </Button>

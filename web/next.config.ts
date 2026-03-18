@@ -1,6 +1,9 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  experimental: {
+    proxyTimeout: 120_000, // 벤치마크 등 장시간 API 호출 대응 (120초)
+  },
   async rewrites() {
     return [
       {

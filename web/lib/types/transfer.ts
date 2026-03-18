@@ -3,16 +3,24 @@
  */
 
 import type { UUID } from "./common";
+import type { TestCaseItem } from "./m1";
 
+/** 백엔드 TransferTestCasesRequest와 일치 */
 export interface TransferTestCasesRequest {
   experiment_id: UUID;
-  suite_id?: UUID;
-  options?: Record<string, unknown>;
+  suite_name: string;
+  test_cases: TestCaseItem[];
+  system_prompt?: string;
+  source_document_path?: string;
 }
 
+/** 백엔드 TransferTestCasesResponse와 일치 */
 export interface TransferTestCasesResponse {
-  transferred_count: number;
-  status: string;
+  suite_id: string;
+  artifact_path: string;
+  total_received: number;
+  total_passed: number;
+  total_excluded: number;
 }
 
 export interface TransferResultsRequest {

@@ -12,13 +12,28 @@ import type {
   TransferFeedbackResponse,
 } from "../types/transfer";
 
-/** POST /api/v1/transfer/testcases */
+/** POST /api/v1/transfer/testcases
+ * 프론트엔드 TestCaseItem(플랫)을 백엔드 TestCase(중첩)로 변환하여 전송
+ */
 export async function transferTestcases(
   data: TransferTestCasesRequest
 ): Promise<TransferTestCasesResponse> {
+  const backendPayload = {
+    experiment_id: data.experiment_id,
+    suite_name: data.suite_name,
+    test_cases: data.test_cases.map((tc) => ({
+      id: tc.id,
+      input: { query: tc.question, context: tc.context ?? [] },
+      expected_output: { response: tc.expected_answer, retrieval_gt: tc.retrieval_gt ?? [] },
+      metadata: { difficulty: tc.difficulty, domain: tc.category },
+      validation_status: tc.gold_label || "PASSED",
+    })),
+    system_prompt: data.system_prompt,
+    source_document_path: data.source_document_path,
+  };
   return apiFetch<TransferTestCasesResponse>("/api/v1/transfer/testcases", {
     method: "POST",
-    body: JSON.stringify(data),
+    body: JSON.stringify(backendPayload),
   });
 }
 

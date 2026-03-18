@@ -91,6 +91,8 @@ export function ExperimentSelector() {
                 <LoadingSpinner size="sm" />
                 <span className="ml-2">생성 중...</span>
               </>
+            ) : selectedExperimentId ? (
+              "추가"
             ) : (
               "생성"
             )}

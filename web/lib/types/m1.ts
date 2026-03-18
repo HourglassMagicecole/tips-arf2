@@ -6,34 +6,57 @@ import type { UUID, Timestamp } from "./common";
 
 export interface Template {
   id: UUID;
-  name: string;
   agent_type: string;
-  description?: string;
+  parameters: Record<string, unknown> | null;
   is_default?: boolean;
-  content: Record<string, unknown>;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
 
 export interface CreateTemplateRequest {
-  name: string;
-  agent_type?: string;
-  description?: string;
-  content?: Record<string, unknown>;
+  agent_type: string;
+  parameters?: Record<string, unknown> | null;
 }
 
 export interface UpdateTemplateRequest {
-  name?: string;
   agent_type?: string;
-  description?: string;
-  content?: Record<string, unknown>;
+  parameters?: Record<string, unknown> | null;
 }
 
+/** 백엔드 GenerationRequest와 일치 */
 export interface GenerateRequest {
   template_id: UUID;
-  count: number;
-  experiment_id?: UUID;
-  options?: Record<string, unknown>;
+  num_questions: number;
+  seed_data_path: string;
+  difficulty_distribution?: Record<string, number>;
+  domain?: string;
+  domain_description?: string;
+  language?: string;
+}
+
+/** generateTestCases 응답의 개별 테스트케이스 */
+export interface TestCaseItem {
+  id: string;
+  question: string;
+  expected_answer: string;
+  difficulty: string;
+  category: string;
+  gold_label: "PASSED" | "FAILED";
+  /** RAGAS 평가에 필요한 참조 문서 (벤치마크 시 백엔드로 재전송) */
+  context: string[];
+  /** 검색 정답 문서 (벤치마크 시 백엔드로 재전송) */
+  retrieval_gt: string[];
+  created_at?: string;
+  [key: string]: unknown;
+}
+
+/** generateTestCases 응답 */
+export interface GenerationResponse {
+  test_cases: TestCaseItem[];
+  total_generated: number;
+  generation_time_seconds: number;
+  llm_time_seconds: number | null;
+  estimated_cost_usd: number | null;
 }
 
 export interface BatchRequest {
@@ -52,18 +75,26 @@ export interface BatchProgress {
   errors: number;
 }
 
+/** 백엔드 BenchmarkRequest와 일치 */
 export interface BenchmarkRequest {
-  experiment_id: UUID;
-  options?: Record<string, unknown>;
+  test_cases: TestCaseItem[];
+  gold_labels: string[];
 }
 
+/** 백엔드 BenchmarkResult와 일치 */
 export interface BenchmarkResult {
-  experiment_id: UUID;
-  metrics: Record<string, number>;
-  details: Record<string, unknown>;
+  precision: number;
+  recall: number;
+  f1: number;
+  meets_nfr: boolean;
+  total: number;
+  true_positive: number;
+  false_positive: number;
+  true_negative: number;
+  false_negative: number;
+  predicted_labels: string[];
 }
 
 export interface ValidateRequest {
-  test_case_ids: UUID[];
-  options?: Record<string, unknown>;
+  test_cases: TestCaseItem[];
 }

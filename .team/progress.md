@@ -5,13 +5,13 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | Maintenance Epic 8: Streamlit → Next.js 프론트엔드 전환 + UI 개선 |
-| Story | FE-3.1 done. 다음: FE-3.2 |
-| State | STORY_COMPLETE |
+| Story | 3.2 |
+| State | STORY_USER_VERIFY |
 | Plan | docs/plans/PLAN_nextjs-frontend.md |
 | Mode | auto |
-| Status | FE-3.1 완료 (49 tests). 다음: FE-3.2 데이터 생성 + 결과 테이블 |
-| Next Action | FE-3.2 Story 생성 진행 |
-| Updated | 2026-03-17 19:23 |
+| Status | Approved — 11개 이슈 발견/수정 완료 |
+| Next Action | STORY_COMPLETE |
+| Updated | 2026-03-18 12:16 |
 
 ---
 

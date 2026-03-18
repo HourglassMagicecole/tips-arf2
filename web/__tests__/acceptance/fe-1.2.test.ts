@@ -369,9 +369,13 @@ describe('AC-4: M1 API 함수', () => {
   });
 
   it('generateTestCases(data)가 POST /api/v1/m1/generate를 호출한다', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ status: 'success', data: { test_cases: [], total_generated: 0, generation_time_seconds: 0, llm_time_seconds: null, estimated_cost_usd: null }, error: null, metadata: null }),
+    });
     const mod = await importModule('lib/api/m1');
     const generateTestCases = mod.generateTestCases as (data: Record<string, unknown>) => Promise<unknown>;
-    await generateTestCases({ template_id: 'tmpl-1', count: 10 });
+    await generateTestCases({ template_id: 'tmpl-1', num_questions: 10, seed_data_path: 's3://test' });
     expect(mockFetch).toHaveBeenCalledWith(
       expect.stringContaining('/api/v1/m1/generate'),
       expect.objectContaining({ method: 'POST' })
@@ -391,7 +395,7 @@ describe('AC-4: M1 API 함수', () => {
   it('runBenchmark(data)가 POST /api/v1/m1/benchmark를 호출한다', async () => {
     const mod = await importModule('lib/api/m1');
     const runBenchmark = mod.runBenchmark as (data: Record<string, unknown>) => Promise<unknown>;
-    await runBenchmark({ experiment_id: 'exp-1' });
+    await runBenchmark({ test_cases: [{ id: '1', question: 'q', expected_answer: 'a', difficulty: 'easy', category: 'c', gold_label: 'PASSED', context: [], retrieval_gt: [] }], gold_labels: ['PASSED'] });
     expect(mockFetch).toHaveBeenCalledWith(
       expect.stringContaining('/api/v1/m1/benchmark'),
       expect.objectContaining({ method: 'POST' })
@@ -871,7 +875,7 @@ describe('AC-8: Transfer API 함수', () => {
 
   it('transferTestcases(data)가 POST /api/v1/transfer/testcases를 호출한다', async () => {
     const mod = await importModule('lib/api/transfer');
-    await (mod.transferTestcases as (data: Record<string, unknown>) => Promise<unknown>)({ experiment_id: 'exp-1' });
+    await (mod.transferTestcases as (data: Record<string, unknown>) => Promise<unknown>)({ experiment_id: 'exp-1', suite_name: 'test', test_cases: [{ id: '1', question: 'q', expected_answer: 'a', difficulty: 'easy', category: 'c', gold_label: 'PASSED', context: [], retrieval_gt: [] }] });
     expect(mockFetch).toHaveBeenCalledWith(
       expect.stringContaining('/api/v1/transfer/testcases'),
       expect.objectContaining({ method: 'POST' })

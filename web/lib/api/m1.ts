@@ -8,6 +8,7 @@ import type {
   CreateTemplateRequest,
   UpdateTemplateRequest,
   GenerateRequest,
+  GenerationResponse,
   ValidateRequest,
   BenchmarkRequest,
   BenchmarkResult,
@@ -18,9 +19,11 @@ import type {
 /** GET /api/v1/m1/templates */
 export async function listTemplates(agentType?: string): Promise<Template[]> {
   const params = agentType ? `?agent_type=${agentType}` : "";
-  return apiFetch<Template[]>(`/api/v1/m1/templates${params}`, {
-    method: "GET",
-  });
+  const res = await apiFetch<{ templates: Template[]; total: number }>(
+    `/api/v1/m1/templates${params}`,
+    { method: "GET" }
+  );
+  return res.templates;
 }
 
 /** GET /api/v1/m1/templates/{id} */
@@ -54,23 +57,57 @@ export async function deleteTemplate(id: string): Promise<void> {
   return apiFetch<void>(`/api/v1/m1/templates/${id}`, { method: "DELETE" });
 }
 
-/** POST /api/v1/m1/generate */
+/** POST /api/v1/m1/generate
+ * 백엔드 TestCase는 중첩 구조 (input.query, expected_output.response, metadata.difficulty 등)
+ * 프론트엔드 TestCaseItem은 플랫 구조 (question, expected_answer, difficulty, category)
+ * 여기서 변환한다.
+ */
 export async function generateTestCases(
   data: GenerateRequest
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>("/api/v1/m1/generate", {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
+): Promise<GenerationResponse> {
+  interface BackendTestCase {
+    id: string;
+    input: { query: string; context?: string[] };
+    expected_output: { response: string; retrieval_gt?: string[] };
+    metadata: { domain?: string; difficulty?: string; tags?: string[]; agent_type?: string };
+    validation_status: string;
+  }
+  interface BackendGenerationResponse {
+    test_cases: BackendTestCase[];
+    total_generated: number;
+    generation_time_seconds: number;
+    llm_time_seconds: number | null;
+    estimated_cost_usd: number | null;
+  }
+  const raw = await apiFetch<BackendGenerationResponse>(
+    "/api/v1/m1/generate",
+    { method: "POST", body: JSON.stringify(data) }
+  );
+  return {
+    test_cases: raw.test_cases.map((tc) => ({
+      id: tc.id,
+      question: tc.input.query,
+      expected_answer: tc.expected_output.response,
+      difficulty: tc.metadata?.difficulty ?? "",
+      category: tc.metadata?.agent_type ?? tc.metadata?.domain ?? "",
+      gold_label: "PASSED" as const,
+      context: tc.input.context ?? [],
+      retrieval_gt: tc.expected_output.retrieval_gt ?? [],
+    })),
+    total_generated: raw.total_generated,
+    generation_time_seconds: raw.generation_time_seconds,
+    llm_time_seconds: raw.llm_time_seconds ?? null,
+    estimated_cost_usd: raw.estimated_cost_usd ?? null,
+  };
 }
 
 /** POST /api/v1/m1/seed-data (multipart) */
 export async function uploadSeedData(
   file: File
-): Promise<Record<string, unknown>> {
+): Promise<{ s3_path: string }> {
   const formData = new FormData();
   formData.append("file", file);
-  return apiFetch<Record<string, unknown>>("/api/v1/m1/seed-data", {
+  return apiFetch<{ s3_path: string }>("/api/v1/m1/seed-data", {
     method: "POST",
     body: formData,
   });
@@ -86,13 +123,25 @@ export async function validateTestCases(
   });
 }
 
-/** POST /api/v1/m1/benchmark */
+/** POST /api/v1/m1/benchmark
+ * 프론트엔드 TestCaseItem(플랫)을 백엔드 TestCase(중첩)로 변환하여 전송
+ */
 export async function runBenchmark(
   data: BenchmarkRequest
 ): Promise<BenchmarkResult> {
+  const backendPayload = {
+    test_cases: data.test_cases.map((tc) => ({
+      id: tc.id,
+      input: { query: tc.question, context: tc.context ?? [] },
+      expected_output: { response: tc.expected_answer, retrieval_gt: tc.retrieval_gt ?? [] },
+      metadata: { difficulty: tc.difficulty, domain: tc.category },
+      validation_status: "PENDING",
+    })),
+    gold_labels: data.gold_labels,
+  };
   return apiFetch<BenchmarkResult>("/api/v1/m1/benchmark", {
     method: "POST",
-    body: JSON.stringify(data),
+    body: JSON.stringify(backendPayload),
   });
 }
 

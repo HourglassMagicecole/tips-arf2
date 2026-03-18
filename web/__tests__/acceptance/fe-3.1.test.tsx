@@ -109,19 +109,17 @@ const MOCK_NEW_EXPERIMENT = {
 const MOCK_TEMPLATES = [
   {
     id: 'tmpl-1',
-    name: 'QA Agent',
     agent_type: 'qa',
-    description: 'QA 테스트용 에이전트',
-    content: {},
+    parameters: null,
+    is_default: false,
     created_at: '2026-03-01T00:00:00Z',
     updated_at: '2026-03-01T00:00:00Z',
   },
   {
     id: 'tmpl-2',
-    name: 'RAG Agent',
     agent_type: 'rag',
-    description: 'RAG 기반 에이전트',
-    content: {},
+    parameters: null,
+    is_default: false,
     created_at: '2026-03-02T00:00:00Z',
     updated_at: '2026-03-02T00:00:00Z',
   },
@@ -129,10 +127,9 @@ const MOCK_TEMPLATES = [
 
 const MOCK_NEW_TEMPLATE = {
   id: 'tmpl-3',
-  name: '신규 템플릿',
   agent_type: 'chat',
-  description: '채팅 에이전트',
-  content: {},
+  parameters: null,
+  is_default: false,
   created_at: '2026-03-15T00:00:00Z',
   updated_at: '2026-03-15T00:00:00Z',
 };
@@ -691,7 +688,7 @@ describe('AC-3: TemplateManager — 템플릿 목록', () => {
 
   it('listTemplates() API로 템플릿 목록을 DataTable로 표시한다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -706,14 +703,14 @@ describe('AC-3: TemplateManager — 템플릿 목록', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('QA Agent')).toBeDefined();
-      expect(screen.getByText('RAG Agent')).toBeDefined();
+      expect(screen.getByText('qa')).toBeDefined();
+      expect(screen.getByText('rag')).toBeDefined();
     });
   });
 
-  it('테이블 컬럼: 이름, Agent 유형, 기본 여부, 설명, 생성일이 표시된다', async () => {
+  it('테이블 컬럼: Agent 유형, 기본 여부, 생성일이 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -729,10 +726,8 @@ describe('AC-3: TemplateManager — 템플릿 목록', () => {
 
     await waitFor(() => {
       // 컬럼 헤더 확인
-      expect(screen.getByText('이름')).toBeDefined();
       expect(screen.getByText('Agent 유형')).toBeDefined();
       expect(screen.getByText('기본 여부')).toBeDefined();
-      expect(screen.getByText('설명')).toBeDefined();
       expect(screen.getByText('생성일')).toBeDefined();
     });
   });
@@ -747,7 +742,7 @@ describe('AC-3: TemplateManager — 템플릿 목록', () => {
               resolve({
                 ok: true,
                 status: 200,
-                json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+                json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
               }),
             500
           )
@@ -778,7 +773,7 @@ describe('AC-3: TemplateManager — 템플릿 목록', () => {
 
   it('템플릿이 없으면 EmptyState가 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': [],
+      '/api/v1/m1/templates': { templates: [], total: 0 },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -812,7 +807,7 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
 
   it('"템플릿 추가" 버튼이 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -834,7 +829,7 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
 
   it('"템플릿 추가" 버튼 클릭 시 Dialog가 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -860,9 +855,9 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
     });
   });
 
-  it('폼 필드: 이름(필수), Agent 유형(선택), 설명(선택)이 표시된다', async () => {
+  it('폼 필드: Agent 유형(필수)이 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -882,21 +877,16 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
     fireEvent.click(screen.getByRole('button', { name: /템플릿 추가/i }));
 
     await waitFor(() => {
-      // 이름, Agent 유형, 설명 입력 필드 확인
-      expect(screen.getByLabelText(/이름/i) || screen.getByPlaceholderText(/이름/i)).toBeDefined();
+      // Agent 유형 입력 필드 확인
       expect(
-        screen.getByLabelText(/agent 유형|agent type/i) ||
-          screen.getByPlaceholderText(/agent 유형|agent type/i)
-      ).toBeDefined();
-      expect(
-        screen.getByLabelText(/설명/i) || screen.getByPlaceholderText(/설명/i)
+        screen.getByLabelText(/agent 유형/i) || document.querySelector('#template-agent-type')
       ).toBeDefined();
     });
   });
 
   it('이름이 비어있으면 저장 버튼이 비활성화된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -934,7 +924,7 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -964,9 +954,9 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
       expect(screen.getByRole('dialog') || screen.getByText(/새 템플릿/i)).toBeDefined();
     });
 
-    // 이름 입력
-    const nameInput = screen.getByLabelText(/이름/i) || screen.getByPlaceholderText(/이름/i);
-    fireEvent.change(nameInput, { target: { value: '신규 템플릿' } });
+    // Agent 유형 입력
+    const agentTypeInput = screen.getByLabelText(/agent 유형/i) || document.querySelector('#template-agent-type')!;
+    fireEvent.change(agentTypeInput, { target: { value: 'chat' } });
 
     // 저장 클릭
     const saveButton = screen.getByRole('button', { name: /저장/i });
@@ -1005,7 +995,7 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -1035,8 +1025,8 @@ describe('AC-4: TemplateManager — 템플릿 생성', () => {
       expect(screen.getByRole('dialog') || screen.getByText(/새 템플릿/i)).toBeDefined();
     });
 
-    const nameInput = screen.getByLabelText(/이름/i) || screen.getByPlaceholderText(/이름/i);
-    fireEvent.change(nameInput, { target: { value: '실패 템플릿' } });
+    const agentTypeInput = screen.getByLabelText(/agent 유형/i) || document.querySelector('#template-agent-type')!;
+    fireEvent.change(agentTypeInput, { target: { value: 'fail-type' } });
 
     const saveButton = screen.getByRole('button', { name: /저장/i });
     fireEvent.click(saveButton);
@@ -1067,7 +1057,7 @@ describe('AC-5: TemplateManager — 템플릿 수정', () => {
 
   it('템플릿 행에 "수정" 버튼이 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1089,7 +1079,7 @@ describe('AC-5: TemplateManager — 템플릿 수정', () => {
 
   it('"수정" 클릭 시 기존 데이터가 채워진 Dialog가 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1116,14 +1106,14 @@ describe('AC-5: TemplateManager — 템플릿 수정', () => {
       const dialog = screen.getByRole('dialog');
       expect(dialog).toBeDefined();
 
-      // 기존 템플릿 이름이 입력 필드에 표시되어야 함
-      const nameInput = screen.getByDisplayValue('QA Agent');
-      expect(nameInput).toBeDefined();
+      // 기존 템플릿의 agent_type이 입력 필드에 표시되어야 함
+      const agentTypeInput = screen.getByDisplayValue('qa');
+      expect(agentTypeInput).toBeDefined();
     });
   });
 
   it('수정 후 저장 시 updateTemplate API를 호출하고 성공하면 Dialog가 닫힌다', async () => {
-    const updatedTemplate = { ...MOCK_TEMPLATES[0], name: '수정된 Agent' };
+    const updatedTemplate = { ...MOCK_TEMPLATES[0], agent_type: 'updated-qa' };
 
     const fetchMock = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
       if (url.includes('/api/v1/m1/templates/tmpl-1') && options?.method === 'PUT') {
@@ -1137,7 +1127,7 @@ describe('AC-5: TemplateManager — 템플릿 수정', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -1168,9 +1158,9 @@ describe('AC-5: TemplateManager — 템플릿 수정', () => {
       expect(screen.getByRole('dialog')).toBeDefined();
     });
 
-    // 이름 수정
-    const nameInput = screen.getByDisplayValue('QA Agent');
-    fireEvent.change(nameInput, { target: { value: '수정된 Agent' } });
+    // agent_type 수정
+    const agentTypeInput = screen.getByDisplayValue('qa');
+    fireEvent.change(agentTypeInput, { target: { value: 'updated-qa' } });
 
     // 저장 클릭
     const saveButton = screen.getByRole('button', { name: /저장/i });
@@ -1209,7 +1199,7 @@ describe('AC-5: TemplateManager — 템플릿 수정', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -1240,8 +1230,8 @@ describe('AC-5: TemplateManager — 템플릿 수정', () => {
       expect(screen.getByRole('dialog')).toBeDefined();
     });
 
-    const nameInput = screen.getByDisplayValue('QA Agent');
-    fireEvent.change(nameInput, { target: { value: '수정 시도' } });
+    const agentTypeInput = screen.getByDisplayValue('qa');
+    fireEvent.change(agentTypeInput, { target: { value: '수정 시도' } });
     fireEvent.click(screen.getByRole('button', { name: /저장/i }));
 
     const { useToastStore } = await importModule<{
@@ -1270,7 +1260,7 @@ describe('AC-6: TemplateManager — 템플릿 삭제', () => {
 
   it('템플릿 행에 "삭제" 버튼이 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1292,7 +1282,7 @@ describe('AC-6: TemplateManager — 템플릿 삭제', () => {
 
   it('"삭제" 클릭 시 ConfirmDialog가 표시되고 확인 메시지가 나타난다', async () => {
     const fetchMock = mockFetchByUrl({
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1331,7 +1321,7 @@ describe('AC-6: TemplateManager — 템플릿 삭제', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -1389,7 +1379,7 @@ describe('AC-6: TemplateManager — 템플릿 삭제', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -1454,7 +1444,7 @@ describe('AC-6: TemplateManager — 템플릿 삭제', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -1519,7 +1509,7 @@ describe('AC-6: TemplateManager — 템플릿 삭제', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ status: 'success', data: MOCK_TEMPLATES }),
+          json: () => Promise.resolve({ status: 'success', data: { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length } }),
         });
       }
       return Promise.resolve({
@@ -1657,7 +1647,7 @@ describe('AC-8: 페이지 레이아웃', () => {
   it('PageHeader("데이터 생성 (M1)")가 최상단에 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
       '/api/v1/experiments': { experiments: MOCK_EXPERIMENTS, total: MOCK_EXPERIMENTS.length },
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1679,7 +1669,7 @@ describe('AC-8: 페이지 레이아웃', () => {
   it('PageHeader의 설명 "합성 테스트 데이터를 생성하고 관리합니다."가 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
       '/api/v1/experiments': { experiments: MOCK_EXPERIMENTS, total: MOCK_EXPERIMENTS.length },
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1701,7 +1691,7 @@ describe('AC-8: 페이지 레이아웃', () => {
   it('ExperimentSelector가 상단에 배치된다', async () => {
     const fetchMock = mockFetchByUrl({
       '/api/v1/experiments': { experiments: MOCK_EXPERIMENTS, total: MOCK_EXPERIMENTS.length },
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1724,7 +1714,7 @@ describe('AC-8: 페이지 레이아웃', () => {
   it('실험이 선택되지 않으면 TemplateManager 영역에 안내 메시지가 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
       '/api/v1/experiments': { experiments: MOCK_EXPERIMENTS, total: MOCK_EXPERIMENTS.length },
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1758,7 +1748,7 @@ describe('AC-8: 페이지 레이아웃', () => {
   it('실험이 선택되면 TemplateManager가 아래에 표시된다', async () => {
     const fetchMock = mockFetchByUrl({
       '/api/v1/experiments': { experiments: MOCK_EXPERIMENTS, total: MOCK_EXPERIMENTS.length },
-      '/api/v1/m1/templates': MOCK_TEMPLATES,
+      '/api/v1/m1/templates': { templates: MOCK_TEMPLATES, total: MOCK_TEMPLATES.length },
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -1784,8 +1774,8 @@ describe('AC-8: 페이지 레이아웃', () => {
 
     // TemplateManager가 표시되어야 함 (템플릿 목록이 보임)
     await waitFor(() => {
-      expect(screen.getByText('QA Agent')).toBeDefined();
-      expect(screen.getByText('RAG Agent')).toBeDefined();
+      expect(screen.getAllByText('qa').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('rag').length).toBeGreaterThan(0);
     });
   });
 });
