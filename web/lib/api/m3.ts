@@ -6,7 +6,10 @@ import { apiFetch, ApiError, getBaseUrl } from "./client";
 import type {
   PipelineRegistry,
   PipelineConfigRequest,
+  PipelineConfigResponse,
   OptimizationStartRequest,
+  OptimizationStartResponse,
+  OptimizationProgressResponse,
   OptimizationRun,
   OptimizationReport,
   ConfigExportRequest,
@@ -26,8 +29,8 @@ export async function getPipelineRegistry(): Promise<PipelineRegistry> {
 /** POST /api/v1/m3/pipeline/config */
 export async function createPipelineConfig(
   data: PipelineConfigRequest
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>("/api/v1/m3/pipeline/config", {
+): Promise<PipelineConfigResponse> {
+  return apiFetch<PipelineConfigResponse>("/api/v1/m3/pipeline/config", {
     method: "POST",
     body: JSON.stringify(data),
   });
@@ -36,8 +39,8 @@ export async function createPipelineConfig(
 /** POST /api/v1/m3/optimization/start */
 export async function startOptimization(
   data: OptimizationStartRequest
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>("/api/v1/m3/optimization/start", {
+): Promise<OptimizationStartResponse> {
+  return apiFetch<OptimizationStartResponse>("/api/v1/m3/optimization/start", {
     method: "POST",
     body: JSON.stringify(data),
   });
@@ -53,8 +56,8 @@ export async function getOptimizationRun(id: string): Promise<OptimizationRun> {
 /** GET /api/v1/m3/optimization/task/{taskId}/status */
 export async function getOptimizationStatus(
   taskId: string
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>(
+): Promise<OptimizationProgressResponse> {
+  return apiFetch<OptimizationProgressResponse>(
     `/api/v1/m3/optimization/task/${taskId}/status`,
     { method: "GET" }
   );

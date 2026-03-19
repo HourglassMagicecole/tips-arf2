@@ -10,3 +10,5 @@ export const useAppStore = create<AppState>((set) => ({
   currentExperimentId: null,
   setCurrentExperimentId: (id) => set({ currentExperimentId: id }),
 }));
+
+export { useM3Store } from './m3Store';

@@ -1,0 +1,305 @@
+/**
+ * M3 최적화 설정 유틸리티
+ *
+ * Streamlit frontend/components/m3_config_utils.py에서 이식.
+ */
+
+import type { ModuleSelection } from "@/lib/types/m3";
+
+// ---------- 추천 기준 메트릭 그룹 ----------
+
+const RETRIEVAL_RECOMMENDATION_METRICS = [
+  "context_precision",
+  "context_recall",
+  "context_f1",
+  "ndcg",
+];
+
+const GENERATION_RECOMMENDATION_METRICS = [
+  "answer_relevancy",
+  "faithfulness",
+];
+
+// ---------- Public API ----------
+
+/**
+ * 다양한 형태의 node selection 데이터를 표준 구조로 정규화한다.
+ */
+export function normalizeNodeSelections(
+  raw: unknown
+): Record<string, { modules: ModuleSelection[] }> {
+  const normalized: Record<string, { modules: ModuleSelection[] }> = {};
+
+  if (!raw || typeof raw !== "object") return normalized;
+
+  const entries: Array<[string, unknown]> = Array.isArray(raw)
+    ? raw
+        .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null)
+        .map((item) => [String(item.node_type ?? ""), item])
+    : Object.entries(raw as Record<string, unknown>);
+
+  for (const [nodeType, value] of entries) {
+    if (!nodeType) continue;
+
+    const modules: ModuleSelection[] = [];
+
+    if (typeof value === "object" && value !== null) {
+      const val = value as Record<string, unknown>;
+      if (Array.isArray(val.modules)) {
+        for (const mod of val.modules) {
+          if (typeof mod !== "object" || mod === null) continue;
+          const m = mod as Record<string, unknown>;
+          const moduleType = String(m.module_type ?? "").trim();
+          if (!moduleType) continue;
+          modules.push({
+            module_type: moduleType,
+            parameters:
+              typeof m.parameters === "object" && m.parameters !== null
+                ? { ...(m.parameters as Record<string, unknown>) }
+                : {},
+          });
+        }
+      } else {
+        const moduleType = String(val.module_type ?? "").trim();
+        if (moduleType) {
+          modules.push({
+            module_type: moduleType,
+            parameters:
+              typeof val.parameters === "object" && val.parameters !== null
+                ? { ...(val.parameters as Record<string, unknown>) }
+                : {},
+          });
+        }
+      }
+    }
+
+    if (modules.length > 0) {
+      normalized[nodeType] = { modules };
+    }
+  }
+
+  return normalized;
+}
+
+/**
+ * AutoRAG 파이프라인 노드 실행 순서.
+ * query_expansion → retrieval → passage_* → prompt_maker → generator
+ */
+const PIPELINE_NODE_ORDER = [
+  "query_expansion",
+  "retrieval",
+  "passage_augmenter",
+  "passage_reranker",
+  "passage_filter",
+  "passage_compressor",
+  "prompt_maker",
+  "generator",
+];
+
+/**
+ * UI 구조 → API 요청용 list 변환. 파이프라인 순서대로 정렬한다.
+ */
+export function serializeNodeSelections(
+  selections: Record<string, { modules: ModuleSelection[] }>
+): Array<{ node_type: string; modules: ModuleSelection[] }> {
+  const normalized = normalizeNodeSelections(selections);
+  const entries = Object.entries(normalized).filter(
+    ([, sel]) => sel.modules.length > 0
+  );
+
+  // 파이프라인 순서대로 정렬 (목록에 없는 노드는 끝에)
+  entries.sort(([a], [b]) => {
+    const ia = PIPELINE_NODE_ORDER.indexOf(a);
+    const ib = PIPELINE_NODE_ORDER.indexOf(b);
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+  });
+
+  return entries.map(([nodeType, sel]) => ({
+    node_type: nodeType,
+    modules: sel.modules.map((m) => ({
+      module_type: m.module_type,
+      parameters: Object.fromEntries(
+        Object.entries(m.parameters).map(([k, v]) => [
+          k,
+          typeof v === "string" ? parseSearchCandidates(v) : v,
+        ])
+      ),
+    })),
+  }));
+}
+
+/**
+ * 선택된 노드별 후보 수와 모듈 목록을 요약 테이블용 데이터로 변환한다.
+ */
+export function buildCandidateSummaryRows(
+  selections: Record<string, { modules: ModuleSelection[] }>
+): Array<{ node_type: string; candidate_count: number; module_types: string }> {
+  const normalized = normalizeNodeSelections(selections);
+  return Object.entries(normalized)
+    .filter(([, sel]) => sel.modules.length > 0)
+    .map(([nodeType, sel]) => {
+      const moduleTypes = sel.modules.map((m) => m.module_type);
+      return {
+        node_type: nodeType,
+        candidate_count: moduleTypes.length,
+        module_types: moduleTypes.join(", "),
+      };
+    });
+}
+
+export interface AutoRecommendationRow {
+  focus_area: string;
+  recommended_nodes: string[];
+  trigger_metrics: string;
+  source: string;
+}
+
+/**
+ * M2 aggregate_metrics를 바탕으로 자동 추천 대상을 만든다.
+ */
+export function buildAutoRecommendationRows(
+  aggregateMetrics: Record<string, number> | null | undefined,
+  threshold = 0.7
+): AutoRecommendationRow[] {
+  if (!aggregateMetrics || typeof aggregateMetrics !== "object") return [];
+
+  const rows: AutoRecommendationRow[] = [];
+
+  const retrievalHits = RETRIEVAL_RECOMMENDATION_METRICS
+    .filter((m) => {
+      const score = aggregateMetrics[m];
+      return typeof score === "number" && score < threshold;
+    })
+    .map((m) => `${m}=${aggregateMetrics[m].toFixed(2)}`);
+
+  if (retrievalHits.length > 0) {
+    rows.push({
+      focus_area: "retrieval",
+      recommended_nodes: ["retrieval"],
+      trigger_metrics: retrievalHits.join(", "),
+      source: `M2 aggregate_metrics (< ${threshold.toFixed(2)})`,
+    });
+  }
+
+  const generationHits = GENERATION_RECOMMENDATION_METRICS
+    .filter((m) => {
+      const score = aggregateMetrics[m];
+      return typeof score === "number" && score < threshold;
+    })
+    .map((m) => `${m}=${aggregateMetrics[m].toFixed(2)}`);
+
+  if (generationHits.length > 0) {
+    rows.push({
+      focus_area: "generation",
+      recommended_nodes: ["prompt_maker", "generator"],
+      trigger_metrics: generationHits.join(", "),
+      source: `M2 aggregate_metrics (< ${threshold.toFixed(2)})`,
+    });
+  }
+
+  return rows;
+}
+
+/**
+ * 쉼표 구분 문자열을 타입 추론된 리스트로 파싱한다.
+ */
+export function parseSearchCandidates(raw: string): unknown[] {
+  const tokens = String(raw)
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  return tokens.map((token) => {
+    const num = Number(token);
+    if (!isNaN(num)) {
+      return token.includes(".") ? num : Math.trunc(num);
+    }
+    const lower = token.toLowerCase();
+    if (lower === "true" || lower === "yes") return true;
+    if (lower === "false" || lower === "no") return false;
+    return token;
+  });
+}
+
+/**
+ * generator만 있고 prompt_maker 없으면 경고 문자열을 반환한다.
+ */
+export function getPipelineContractWarning(
+  selections: Record<string, { modules: ModuleSelection[] }>
+): string | null {
+  const normalized = normalizeNodeSelections(selections);
+  const activeNodes = new Set(Object.keys(normalized));
+
+  if (activeNodes.has("generator") && !activeNodes.has("prompt_maker")) {
+    return "generator를 사용하려면 prompt_maker 노드를 함께 선택해주세요.";
+  }
+
+  return null;
+}
+
+/**
+ * hybrid 자동 보정 안내 문자열을 반환한다.
+ */
+export function getPipelineAutoAdjustInfo(
+  selections: Record<string, { modules: ModuleSelection[] }>
+): string | null {
+  const normalized = normalizeNodeSelections(selections);
+  const activeNodes = new Set(Object.keys(normalized));
+  const adjustments: string[] = [];
+
+  const retrievalModules = new Set(
+    (normalized.retrieval?.modules ?? []).map((m) => m.module_type)
+  );
+  const hybridModules = new Set(
+    [...retrievalModules].filter((m) => m === "hybrid_rrf" || m === "hybrid_cc")
+  );
+
+  // hybrid 선택 시 bm25/vectordb 자동 추가 안내
+  if (hybridModules.size > 0) {
+    const required = new Set(["bm25", "vectordb"]);
+    const missing = [...required].filter((m) => !retrievalModules.has(m));
+    if (missing.length > 0) {
+      adjustments.push(
+        `hybrid retrieval에 필요한 ${missing.sort().join(", ")}이(가) 자동 추가됩니다.`
+      );
+    }
+  }
+
+  // middle node 또는 특수 prompt_maker 선택 시
+  const middleNodeTypes = new Set([
+    "passage_augmenter",
+    "passage_reranker",
+    "passage_filter",
+    "passage_compressor",
+  ]);
+  const specialPmModules = new Set([
+    "long_context_reorder",
+    "window_replacement",
+  ]);
+
+  const pmModules = new Set(
+    (normalized.prompt_maker?.modules ?? []).map((m) => m.module_type)
+  );
+
+  const hasMiddle = [...activeNodes].some((n) => middleNodeTypes.has(n));
+  const hasSpecialPm = [...pmModules].some((m) => specialPmModules.has(m));
+
+  if ((hasMiddle || hasSpecialPm) && hybridModules.size === 0) {
+    const reasons: string[] = [];
+    const activeMiddle = [...activeNodes]
+      .filter((n) => middleNodeTypes.has(n))
+      .sort();
+    if (activeMiddle.length > 0) reasons.push(activeMiddle.join(", "));
+    const activeSpecialPm = [...pmModules]
+      .filter((m) => specialPmModules.has(m))
+      .sort();
+    if (activeSpecialPm.length > 0) reasons.push(activeSpecialPm.join(", "));
+    adjustments.push(
+      `${reasons.join(", ")} 사용을 위해 hybrid_rrf + bm25 + vectordb가 자동 추가됩니다.`
+    );
+  }
+
+  if (adjustments.length === 0) return null;
+  return adjustments.join(" / ");
+}

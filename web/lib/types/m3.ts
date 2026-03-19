@@ -1,24 +1,89 @@
 /**
  * M3 (최적화) 모듈 타입 정의
+ *
+ * 백엔드 스키마(modules/m3/schemas.py)와 1:1 대응.
  */
 
 import type { UUID, Timestamp } from "./common";
 
-export interface PipelineRegistry {
-  nodes: Record<string, unknown>[];
-  modules: Record<string, unknown>;
+// ---------- Pipeline Registry ----------
+
+export interface PipelineModule {
+  module_type: string;
+  description: string;
+  default_parameters: Record<string, unknown>;
+  required_env_vars: string[];
+  missing_env_vars: string[];
+  is_available: boolean;
 }
+
+export interface PipelineRegistry {
+  nodes: Record<string, PipelineModule[]>;
+  metrics: Record<string, string[]>;
+  baseline_metrics: string[];
+}
+
+// ---------- Module / Node Selection ----------
+
+export interface ModuleSelection {
+  module_type: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface NodeSelection {
+  node_type: string;
+  modules: ModuleSelection[];
+}
+
+// ---------- Pipeline Config ----------
 
 export interface PipelineConfigRequest {
-  nodes: Record<string, unknown>[];
-  options?: Record<string, unknown>;
+  nodes: NodeSelection[];
+  metrics: string[];
+  project_dir: string;
+  qa_data_path: string;
+  corpus_data_path: string;
 }
 
-export interface OptimizationStartRequest {
-  config_id: UUID;
-  experiment_id?: UUID;
-  options?: Record<string, unknown>;
+export interface PipelineConfigResponse {
+  s3_path: string;
 }
+
+// ---------- Optimization ----------
+
+export interface OptimizationStartRequest {
+  config: PipelineConfigRequest;
+  evaluation_run_id: string | null;
+  experiment_id: string;
+  objective_metrics: string[] | null;
+}
+
+export interface OptimizationStartResponse {
+  task_id: string;
+  optimization_status: string;
+}
+
+export interface TrialProgressEntry {
+  trial_id: number;
+  metrics: Record<string, number>;
+  status: string;
+}
+
+export interface OptimizationProgressResponse {
+  task_id: string;
+  state: string;
+  current_trial: number | null;
+  total_trials: number | null;
+  trial_metrics: TrialProgressEntry[] | null;
+  optimization_run_id: string | null;
+  step: string | null;
+  ragas_current_trial: number | null;
+  ragas_total_trials: number | null;
+  result: Record<string, unknown> | null;
+  error: Record<string, unknown> | null;
+}
+
+// ---------- Optimization Run / Report ----------
 
 export interface OptimizationRun {
   id: UUID;
@@ -29,6 +94,13 @@ export interface OptimizationRun {
   completed_at?: Timestamp;
 }
 
+export interface TrialResult {
+  trial_id: number;
+  config: Record<string, unknown>;
+  metrics: Record<string, number>;
+  status: string;
+}
+
 export interface OptimizationReport {
   id: UUID;
   optimization_run_id: UUID;
@@ -37,12 +109,32 @@ export interface OptimizationReport {
   best_config: Record<string, unknown>;
 }
 
-export interface TrialResult {
-  trial_id: number;
-  config: Record<string, unknown>;
-  metrics: Record<string, number>;
-  status: string;
+/** FE-5.2에서 사용 — 사전 선언 */
+export interface OptimizationReportResponse {
+  optimization_run_id: string;
+  report: OptimizationReport | null;
 }
+
+// ---------- Experiment Suite / Data Hints ----------
+
+export interface ExperimentSuite {
+  id: UUID;
+  name: string;
+  experiment_id: UUID;
+  total_cases: number;
+  artifact_path: string;
+  source_document_path: string;
+  created_at: Timestamp;
+}
+
+export interface DataHints {
+  project_dir: string;
+  qa_data_path: string;
+  corpus_data_path: string;
+  source: string;
+}
+
+// ---------- Config Export / Import / Save ----------
 
 export interface ConfigExportRequest {
   config_id?: UUID;
@@ -60,17 +152,4 @@ export interface SavedConfig {
   config_data: Record<string, unknown>;
   created_at: Timestamp;
   updated_at: Timestamp;
-}
-
-export interface DataHints {
-  experiment_id: UUID;
-  available_data: Record<string, unknown>;
-  suggestions: string[];
-}
-
-export interface ExperimentSuite {
-  id: UUID;
-  name: string;
-  experiment_id: UUID;
-  case_count: number;
 }

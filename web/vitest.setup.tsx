@@ -19,6 +19,13 @@ afterEach(async () => {
   } catch {
     // 스토어가 아직 없으면 무시
   }
+  // m3Store 상태 초기화 (테스트 간 상태 오염 방지)
+  try {
+    const { useM3Store } = await import('@/lib/store/m3Store');
+    useM3Store.getState().resetAll();
+  } catch {
+    // 스토어가 아직 없으면 무시
+  }
   // useToast 스토어 토스트 클리어 (테스트 간 토스트 오염 방지)
   try {
     const { useToastStore } = await import('@/lib/hooks/useToast');
