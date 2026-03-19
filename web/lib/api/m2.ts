@@ -8,11 +8,19 @@ import type {
   TestCase,
   SuiteSummary,
   MetricInfo,
+  AgentStatusResponse,
+  AgentConfigureRequest,
   EvaluationRequest,
+  EvaluationRunCreateRequest,
+  EvaluationRunCompleteRequest,
+  AsyncEvaluationRequest,
+  AsyncTaskSubmitResponse,
   EvaluationRun,
   RedteamRequest,
   RedteamResult,
   TaskStatusResponse,
+  SingleCaseEvaluationRequest,
+  SingleCaseEvaluationResponse,
   ConfigExportRequest,
   ConfigImportRequest,
   SavedConfig,
@@ -77,6 +85,40 @@ export async function getAvailableMetrics(
   });
 }
 
+/** POST test-agent /configure */
+export async function configureTestAgent(data: AgentConfigureRequest): Promise<void> {
+  const response = await fetch("/api/test-agent/configure", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    throw new Error("Agent 설정 적용 실패");
+  }
+}
+
+/** GET test-agent /status */
+export async function getTestAgentStatus(): Promise<AgentStatusResponse> {
+  const response = await fetch("/api/test-agent/status", {
+    method: "GET",
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error("Agent 상태 조회 실패");
+  }
+
+  const data = await response.json();
+  if (typeof data !== "object" || data === null) {
+    throw new Error("Agent 상태 응답 형식이 올바르지 않습니다");
+  }
+
+  return data as AgentStatusResponse;
+}
+
 /** POST /api/v1/m2/evaluate */
 export async function runEvaluation(
   data: EvaluationRequest
@@ -89,9 +131,9 @@ export async function runEvaluation(
 
 /** POST /api/v1/m2/evaluate/async */
 export async function runEvaluationAsync(
-  data: EvaluationRequest
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>("/api/v1/m2/evaluate/async", {
+  data: AsyncEvaluationRequest
+): Promise<AsyncTaskSubmitResponse> {
+  return apiFetch<AsyncTaskSubmitResponse>("/api/v1/m2/evaluate/async", {
     method: "POST",
     body: JSON.stringify(data),
   });
@@ -99,9 +141,9 @@ export async function runEvaluationAsync(
 
 /** POST /api/v1/m2/evaluate/case */
 export async function evaluateSingleCase(
-  data: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>("/api/v1/m2/evaluate/case", {
+  data: SingleCaseEvaluationRequest
+): Promise<SingleCaseEvaluationResponse> {
+  return apiFetch<SingleCaseEvaluationResponse>("/api/v1/m2/evaluate/case", {
     method: "POST",
     body: JSON.stringify(data),
   });
@@ -129,9 +171,20 @@ export async function runRedteamAsync(
 
 /** POST /api/v1/m2/evaluation-runs */
 export async function createEvaluationRun(
-  data: Record<string, unknown>
+  data: EvaluationRunCreateRequest
 ): Promise<EvaluationRun> {
   return apiFetch<EvaluationRun>("/api/v1/m2/evaluation-runs", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+/** POST /api/v1/m2/evaluation-runs/{runId}/complete */
+export async function completeEvaluationRun(
+  runId: string,
+  data: EvaluationRunCompleteRequest
+): Promise<EvaluationRun> {
+  return apiFetch<EvaluationRun>(`/api/v1/m2/evaluation-runs/${runId}/complete`, {
     method: "POST",
     body: JSON.stringify(data),
   });
@@ -158,9 +211,14 @@ export async function getEvaluationRun(runId: string): Promise<EvaluationRun> {
 export async function getTaskStatus(
   taskId: string
 ): Promise<TaskStatusResponse> {
-  return apiFetch<TaskStatusResponse>(`/api/v1/m2/tasks/${taskId}/status`, {
+  const data = await apiFetch<TaskStatusResponse>(`/api/v1/m2/tasks/${taskId}/status`, {
     method: "GET",
   });
+  // Backward compatibility: older call sites still read `.status`.
+  if (!data.status) {
+    return { ...data, status: data.state };
+  }
+  return data;
 }
 
 /** POST /api/v1/m2/redteam/prioritize */

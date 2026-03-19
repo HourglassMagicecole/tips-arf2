@@ -25,12 +25,24 @@ export interface TransferTestCasesResponse {
 
 export interface TransferResultsRequest {
   evaluation_run_id: UUID;
-  options?: Record<string, unknown>;
+  results: TransferResultItem[];
+  aggregate_metrics: Record<string, number | null>;
 }
 
 export interface TransferResultsResponse {
-  transferred_count: number;
-  status: string;
+  evaluation_run_id: UUID | string;
+  artifact_path: string;
+  total_results: number;
+  total_passed: number;
+  total_failed: number;
+}
+
+export interface TransferResultItem {
+  testcase_id: UUID;
+  actual_output: string;
+  metrics: Record<string, number | null>;
+  pass_status: boolean;
+  latency_ms: number;
 }
 
 export interface TransferFeedbackRequest {

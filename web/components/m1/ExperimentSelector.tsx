@@ -17,7 +17,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
-export function ExperimentSelector() {
+type ExperimentSelectorProps = {
+  allowCreate?: boolean;
+  title?: string;
+};
+
+export function ExperimentSelector({
+  allowCreate = true,
+  title = "실험 관리",
+}: ExperimentSelectorProps) {
   const [newExperimentName, setNewExperimentName] = useState("");
   const setSelectedExperimentId = useM1Store((s) => s.setSelectedExperimentId);
   const selectedExperimentId = useM1Store((s) => s.selectedExperimentId);
@@ -72,32 +80,33 @@ export function ExperimentSelector() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>실험 관리</CardTitle>
+        <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* 실험 생성 */}
-        <div className="flex gap-2">
-          <Input
-            placeholder="새 실험 이름을 입력하세요"
-            value={newExperimentName}
-            onChange={(e) => setNewExperimentName(e.target.value)}
-          />
-          <Button
-            onClick={handleCreate}
-            disabled={!newExperimentName.trim() || createMutation.isPending}
-          >
-            {createMutation.isPending ? (
-              <>
-                <LoadingSpinner size="sm" />
-                <span className="ml-2">생성 중...</span>
-              </>
-            ) : selectedExperimentId ? (
-              "추가"
-            ) : (
-              "생성"
-            )}
-          </Button>
-        </div>
+        {allowCreate ? (
+          <div className="flex gap-2">
+            <Input
+              placeholder="새 실험 이름을 입력하세요"
+              value={newExperimentName}
+              onChange={(e) => setNewExperimentName(e.target.value)}
+            />
+            <Button
+              onClick={handleCreate}
+              disabled={!newExperimentName.trim() || createMutation.isPending}
+            >
+              {createMutation.isPending ? (
+                <>
+                  <LoadingSpinner size="sm" />
+                  <span className="ml-2">생성 중...</span>
+                </>
+              ) : selectedExperimentId ? (
+                "추가"
+              ) : (
+                "생성"
+              )}
+            </Button>
+          </div>
+        ) : null}
 
         {/* 실험 선택 */}
         {error ? (
@@ -121,7 +130,18 @@ export function ExperimentSelector() {
             </select>
           </div>
         ) : experiments && experiments.length === 0 ? (
-          <EmptyState title="아직 실험이 없습니다. 새 실험을 생성하세요" />
+          <EmptyState
+            title={
+              allowCreate
+                ? "아직 실험이 없습니다. 새 실험을 생성하세요"
+                : "사용 가능한 실험이 없습니다"
+            }
+            description={
+              allowCreate
+                ? undefined
+                : "대시보드 또는 실험 관리 페이지에서 실험을 먼저 준비해 주세요."
+            }
+          />
         ) : (
           <div>
             <label

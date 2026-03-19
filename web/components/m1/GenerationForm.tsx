@@ -15,6 +15,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
+const DOMAIN_OPTIONS = ["", "금융", "의료", "교육", "기술", "심리", "기타"];
+
 export function GenerationForm() {
   const mountedRef = useRef(true);
   const toast = useToast();
@@ -28,7 +30,8 @@ export function GenerationForm() {
 
   // 폼 상태
   const [templateId, setTemplateId] = useState("");
-  const [domain, setDomain] = useState("");
+  const [domainCategory, setDomainCategory] = useState("");
+  const [domainDescription, setDomainDescription] = useState("");
   const [language, setLanguage] = useState("ko");
   const [seedDataPath, setSeedDataPath] = useState("");
   const [difficultyEasy, setDifficultyEasy] = useState(34);
@@ -39,7 +42,8 @@ export function GenerationForm() {
   // React 18 batching 호환: 최신 값을 ref로 유지
   const formRef = useRef({
     templateId,
-    domain,
+    domainCategory,
+    domainDescription,
     language,
     seedDataPath,
     difficultyEasy,
@@ -51,7 +55,8 @@ export function GenerationForm() {
   useEffect(() => {
     formRef.current = {
       templateId,
-      domain,
+      domainCategory,
+      domainDescription,
       language,
       seedDataPath,
       difficultyEasy,
@@ -80,7 +85,8 @@ export function GenerationForm() {
         template_id: f.templateId,
         num_questions: f.numQuestions,
         seed_data_path: f.seedDataPath,
-        domain: f.domain || undefined,
+        domain: f.domainCategory || undefined,
+        domain_description: f.domainDescription || undefined,
         language: f.language || undefined,
         difficulty_distribution: {
           easy: f.difficultyEasy / 100,
@@ -91,7 +97,7 @@ export function GenerationForm() {
     },
     onSuccess: (result) => {
       if (!mountedRef.current) return;
-      setGenerationResult(result);
+      setGenerationResult(result, seedDataPath);
       toast.success("테스트케이스가 생성되었습니다.");
     },
     onError: (err: Error) => {
@@ -154,19 +160,43 @@ export function GenerationForm() {
           </select>
         </div>
 
-        {/* 도메인 */}
+        {/* 도메인 카테고리 */}
         <div>
           <label
-            htmlFor="domain-input"
+            htmlFor="domain-category-select"
             className="mb-1 block text-sm font-medium text-gray-700"
           >
-            도메인
+            도메인 카테고리
           </label>
-          <Input
-            id="domain-input"
-            placeholder="도메인 (선택)"
-            value={domain}
-            onChange={(e) => setDomain(e.target.value)}
+          <select
+            id="domain-category-select"
+            className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            value={domainCategory}
+            onChange={(e) => setDomainCategory(e.target.value)}
+            disabled={generateMutation.isPending}
+          >
+            {DOMAIN_OPTIONS.map((option) => (
+              <option key={option || "empty"} value={option}>
+                {option || "도메인 카테고리 선택 (선택)"}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* 도메인 설명 */}
+        <div>
+          <label
+            htmlFor="domain-description-input"
+            className="mb-1 block text-sm font-medium text-gray-700"
+          >
+            도메인 설명
+          </label>
+          <textarea
+            id="domain-description-input"
+            className="min-h-24 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            placeholder="도메인에 대한 상세 설명을 입력하세요 (선택)"
+            value={domainDescription}
+            onChange={(e) => setDomainDescription(e.target.value)}
             disabled={generateMutation.isPending}
           />
         </div>

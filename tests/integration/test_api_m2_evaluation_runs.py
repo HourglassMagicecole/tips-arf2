@@ -247,6 +247,90 @@ class TestGetEvaluationRunAPI:
 
 
 # ==============================================================================
+# POST /evaluation-runs/{run_id}/complete — 완료 상태 반영
+# ==============================================================================
+
+
+class TestCompleteEvaluationRunAPI:
+    """POST /api/v1/m2/evaluation-runs/{run_id}/complete 통합 테스트."""
+
+    def test_complete_success(self, test_client, mock_db_session) -> None:
+        """정상 완료 반영 -> 200 + completed 상태."""
+        now = datetime.now(timezone.utc)
+        run_id = uuid4()
+        record = MagicMock()
+        record.id = run_id
+        record.experiment_id = uuid4()
+        record.suite_id = uuid4()
+        record.agent_endpoint = "https://agent.example.com"
+        record.status = "pending"
+        record.aggregate_metrics = None
+        record.total_cases = 0
+        record.passed_cases = 0
+        record.security_findings_count = 0
+        record.artifact_path = None
+        record.started_at = None
+        record.completed_at = None
+        record.created_at = now
+
+        async def mock_get(model, lookup_id):
+            if lookup_id == run_id:
+                return record
+            return None
+
+        async def mock_refresh(refreshed_record):
+            refreshed_record.status = "completed"
+            refreshed_record.aggregate_metrics = {"context_precision": 0.91}
+            refreshed_record.total_cases = 3
+            refreshed_record.passed_cases = 2
+            refreshed_record.completed_at = now
+
+        mock_db_session.get = AsyncMock(side_effect=mock_get)
+        mock_db_session.refresh = mock_refresh
+
+        payload = {
+            "aggregate_metrics": {
+                "context_precision": 0.91,
+                "context_recall": 0.72,
+                "answer_relevancy": 0.88,
+                "faithfulness": 0.94,
+            },
+            "total_cases": 3,
+            "passed_cases": 2,
+        }
+        response = test_client.post(f"/api/v1/m2/evaluation-runs/{run_id}/complete", json=payload)
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["status"] == "success"
+        assert body["data"]["id"] == str(run_id)
+        assert body["data"]["status"] == "completed"
+        assert body["data"]["total_cases"] == 3
+        assert body["data"]["passed_cases"] == 2
+
+    def test_complete_not_found(self, test_client, mock_db_session) -> None:
+        """존재하지 않는 run_id -> 400 + EVALUATION_RUN_NOT_FOUND."""
+        mock_db_session.get = AsyncMock(return_value=None)
+
+        payload = {
+            "aggregate_metrics": {
+                "context_precision": 0.91,
+                "context_recall": 0.72,
+                "answer_relevancy": 0.88,
+                "faithfulness": 0.94,
+            },
+            "total_cases": 3,
+            "passed_cases": 2,
+        }
+        response = test_client.post(f"/api/v1/m2/evaluation-runs/{uuid4()}/complete", json=payload)
+        assert response.status_code == 400
+
+        body = response.json()
+        assert body["status"] == "error"
+        assert body["error"]["code"] == "EVALUATION_RUN_NOT_FOUND"
+
+
+# ==============================================================================
 # GET /suites — TestSuite 목록 조회
 # ==============================================================================
 

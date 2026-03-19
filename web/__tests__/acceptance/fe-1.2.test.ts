@@ -569,6 +569,18 @@ describe('AC-5: M2 API 함수', () => {
     );
   });
 
+  it('completeEvaluationRun(runId, data)이 POST /api/v1/m2/evaluation-runs/{runId}/complete를 호출한다', async () => {
+    const mod = await importModule('lib/api/m2');
+    await (mod.completeEvaluationRun as (runId: string, data: Record<string, unknown>) => Promise<unknown>)(
+      'run-1',
+      { aggregate_metrics: { context_precision: 0.9 }, total_cases: 2, passed_cases: 1 }
+    );
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/m2/evaluation-runs/run-1/complete'),
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
   it('listEvaluationRuns()가 GET /api/v1/m2/evaluation-runs를 호출한다', async () => {
     const mod = await importModule('lib/api/m2');
     await (mod.listEvaluationRuns as (experimentId?: string) => Promise<unknown>)();

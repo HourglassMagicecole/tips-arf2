@@ -78,6 +78,7 @@ export async function generateTestCases(
     generation_time_seconds: number;
     llm_time_seconds: number | null;
     estimated_cost_usd: number | null;
+    system_prompt?: string | null;
   }
   const raw = await apiFetch<BackendGenerationResponse>(
     "/api/v1/m1/generate",
@@ -98,6 +99,7 @@ export async function generateTestCases(
     generation_time_seconds: raw.generation_time_seconds,
     llm_time_seconds: raw.llm_time_seconds ?? null,
     estimated_cost_usd: raw.estimated_cost_usd ?? null,
+    system_prompt: raw.system_prompt ?? null,
   };
 }
 

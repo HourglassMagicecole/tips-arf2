@@ -57,6 +57,7 @@ export interface GenerationResponse {
   generation_time_seconds: number;
   llm_time_seconds: number | null;
   estimated_cost_usd: number | null;
+  system_prompt?: string | null;
 }
 
 export interface BatchRequest {

@@ -16,6 +16,7 @@ TestSuite 로딩/업로드, 요약 정보 조회, Agent 연결 테스트,
     POST /evaluation-runs            — 평가 실행 기록 생성 (Story 3.5 AC-2)
     GET  /evaluation-runs            — 평가 실행 목록 조회 (Story 3.5 AC-2)
     GET  /evaluation-runs/{run_id}   — 평가 실행 단일 조회 (Story 3.5 AC-2)
+    POST /evaluation-runs/{run_id}/complete — 평가 완료 상태 반영 (FE-4.1 STORY_USER_FIX)
     GET  /tasks/{task_id}/status     — 비동기 작업 상태 조회 (Story 3.7 AC-3)
     POST /evaluate/async             — 비동기 평가 실행 (Story 3.7 AC-4)
     POST /redteam/async              — 비동기 RED팀 테스트 (Story 3.7 AC-4)
@@ -58,6 +59,7 @@ from modules.m2.schemas import (
     AsyncTaskSubmitResponse,
     AvailableMetric,
     EvaluationResponse,
+    EvaluationRunCompleteRequest,
     EvaluationRunCreateRequest,
     EvaluationRunResponse,
     MetricCategory,
@@ -559,6 +561,57 @@ async def get_evaluation_run(
     """
     service = M2Service(session=session, storage_adapter=storage_adapter)
     record = await service.get_evaluation_run(run_id)
+    resp = EvaluationRunResponse(
+        id=record.id,
+        experiment_id=record.experiment_id,
+        suite_id=record.suite_id,
+        agent_endpoint=record.agent_endpoint,
+        status=record.status,
+        aggregate_metrics=record.aggregate_metrics,
+        total_cases=record.total_cases,
+        passed_cases=record.passed_cases,
+        security_findings_count=record.security_findings_count,
+        artifact_path=record.artifact_path,
+        started_at=record.started_at,
+        completed_at=record.completed_at,
+        created_at=record.created_at,
+    )
+    return APIResponse(
+        status="success",
+        data=resp,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/evaluation-runs/{run_id}/complete")
+async def complete_evaluation_run(
+    run_id: UUID,
+    request: EvaluationRunCompleteRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[EvaluationRunResponse]:
+    """평가 실행 기록의 완료 상태를 반영한다.
+
+    자동 평가가 끝난 뒤 aggregate_metrics / total_cases / passed_cases를
+    DB에 저장하고 status를 completed로 갱신한다.
+
+    Args:
+        run_id: 완료 반영할 평가 실행 UUID.
+        request: 완료 반영 요청 body.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[EvaluationRunResponse].
+    """
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    record = await service.update_evaluation_run(
+        run_id=run_id,
+        status="completed",
+        aggregate_metrics=request.aggregate_metrics.model_dump(mode="json"),
+        total_cases=request.total_cases,
+        passed_cases=request.passed_cases,
+    )
     resp = EvaluationRunResponse(
         id=record.id,
         experiment_id=record.experiment_id,

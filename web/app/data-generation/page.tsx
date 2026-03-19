@@ -22,6 +22,8 @@ export default function DataGenerationPage() {
   const selectedExperimentId = useM1Store((s) => s.selectedExperimentId);
   const testCases = useM1Store((s) => s.testCases);
   const suiteName = useM1Store((s) => s.suiteName);
+  const generationSystemPrompt = useM1Store((s) => s.generationSystemPrompt);
+  const sourceDocumentPath = useM1Store((s) => s.sourceDocumentPath);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -36,6 +38,8 @@ export default function DataGenerationPage() {
         experiment_id: selectedExperimentId!,
         suite_name: suiteName || `M1-생성-${Date.now()}`,
         test_cases: testCases,
+        system_prompt: generationSystemPrompt ?? undefined,
+        source_document_path: sourceDocumentPath ?? undefined,
       }),
     onSuccess: (result) => {
       if (!mountedRef.current) return;

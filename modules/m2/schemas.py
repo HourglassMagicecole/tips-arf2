@@ -526,6 +526,20 @@ class EvaluationRunCreateRequest(BaseModel):
     agent_endpoint: str = Field(..., min_length=1)
 
 
+class EvaluationRunCompleteRequest(BaseModel):
+    """평가 실행 완료 반영 요청.
+
+    Attributes:
+        aggregate_metrics: 집계 메트릭 점수.
+        total_cases: 전체 TestCase 수.
+        passed_cases: 통과 TestCase 수.
+    """
+
+    aggregate_metrics: MetricScores
+    total_cases: int = Field(..., ge=0)
+    passed_cases: int = Field(..., ge=0)
+
+
 # ==============================================================================
 # Story 3.6: M2→M3 Transfer 스키마 (ITestToOptimize)
 # ==============================================================================

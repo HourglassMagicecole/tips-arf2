@@ -2,36 +2,65 @@
  * M2 (테스트 자동화) 모듈 타입 정의
  */
 
-import type { UUID, Timestamp } from "./common";
+import type { UUID, Timestamp, TaskStatus } from "./common";
 
 export interface TestSuite {
   id: UUID;
   name: string;
-  experiment_id: UUID;
-  case_count: number;
+  total_cases: number;
   created_at: Timestamp;
-  updated_at: Timestamp;
+  system_prompt?: string | null;
+  source_document_path?: string | null;
+  // legacy compatibility
+  experiment_id?: UUID;
+  case_count?: number;
+  updated_at?: Timestamp;
 }
 
 export interface TestCase {
   id: UUID;
-  suite_id: UUID;
-  input: string;
+  query: string;
+  expected_answer?: string;
+  // legacy compatibility
+  suite_id?: UUID;
+  input?: string;
   expected_output?: string;
   metadata?: Record<string, unknown>;
 }
 
 export interface SuiteSummary {
-  id: UUID;
+  suite_id: UUID;
   name: string;
   total_cases: number;
-  categories: Record<string, number>;
+  type_distribution?: Record<string, number>;
+  domain_distribution?: Record<string, number>;
+  status_distribution?: Record<string, number>;
+  // legacy compatibility
+  id?: UUID;
+  categories?: Record<string, number>;
 }
 
 export interface MetricInfo {
   name: string;
+  display_name?: string;
   category: string;
+  source?: string;
   description: string;
+}
+
+export interface AgentStatusResponse {
+  configured: boolean;
+  model?: string | null;
+  embedding_model?: string | null;
+  document_count?: number;
+  chunk_count?: number;
+  top_k?: number | string | null;
+  system_prompt?: string | null;
+}
+
+export interface AgentConfigureRequest {
+  system_prompt?: string;
+  s3_document_paths?: string[];
 }
 
 export interface EvaluationRequest {
@@ -41,11 +70,29 @@ export interface EvaluationRequest {
   options?: Record<string, unknown>;
 }
 
+export interface EvaluationRunCreateRequest {
+  experiment_id: UUID;
+  suite_id: UUID;
+  agent_endpoint: string;
+}
+
+export interface EvaluationRunCompleteRequest {
+  aggregate_metrics: Record<string, number | null>;
+  total_cases: number;
+  passed_cases: number;
+}
+
 export interface EvaluationRun {
   id: UUID;
   experiment_id: UUID;
   status: string;
-  metrics: Record<string, number>;
+  agent_endpoint?: string;
+  aggregate_metrics?: Record<string, number | null>;
+  total_cases?: number;
+  passed_cases?: number;
+  security_findings_count?: number;
+  artifact_path?: string | null;
+  metrics?: Record<string, number>;
   created_at: Timestamp;
   completed_at?: Timestamp;
 }
@@ -63,12 +110,89 @@ export interface RedteamResult {
   severity: string;
 }
 
+export interface AsyncEvaluationRequest {
+  experiment_id: UUID;
+  suite_id: UUID;
+  metric_names: string[];
+  agent_endpoint: string;
+}
+
+export interface AsyncTaskSubmitResponse {
+  task_id: string;
+  evaluation_run_id: UUID;
+  status: string;
+}
+
+export interface TaskProgress {
+  completed: number;
+  total: number;
+  step?: string;
+}
+
+export interface EvaluationResultItem {
+  testcase_id: UUID;
+  actual_output: string;
+  expected_output?: string;
+  metrics: Record<string, number | null>;
+  pass_status: boolean;
+  latency_ms?: number;
+  llm_time_ms?: number;
+}
+
+export interface EvaluationSnapshot {
+  evaluation_run_id?: UUID | string;
+  total_cases: number;
+  system_time_ms: number;
+  agent_time_ms: number;
+  llm_time_ms: number;
+  llm_cost_usd?: number | null;
+  metric_scores: Record<string, number | null>;
+  results: EvaluationResultItem[];
+}
+
+export interface TaskStatusResult {
+  evaluation_run_id?: UUID | string;
+  evaluation_result?: EvaluationSnapshot;
+  [key: string]: unknown;
+}
+
 export interface TaskStatusResponse {
   task_id: string;
-  status: string;
-  progress?: number;
-  result?: Record<string, unknown>;
-  error?: string;
+  state: TaskStatus | string;
+  // legacy compatibility
+  status?: TaskStatus | string;
+  progress?: TaskProgress | null;
+  result?: TaskStatusResult | null;
+  error?: { code?: string; message?: string } | string | null;
+}
+
+export interface ExpertResult {
+  testcase_id: UUID;
+  query: string;
+  expected_response: string;
+  actual_response: string;
+  verdict: "pass" | "fail" | null;
+}
+
+export interface SingleCaseEvaluationRequest {
+  suite_id: string;
+  case_index: number;
+  metric_names: string[];
+  agent_url: string;
+  actual_response?: string;
+}
+
+export interface SingleCaseEvaluationResponse {
+  case_index: number;
+  testcase_id: UUID;
+  query: string;
+  actual_response: string;
+  expected_response: string | null;
+  metrics: Record<string, number | null>;
+  pass_status: boolean;
+  system_time_ms: number;
+  agent_time_ms: number;
+  llm_time_ms: number;
 }
 
 export interface ConfigExportRequest {

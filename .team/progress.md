@@ -5,13 +5,13 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | Maintenance Epic 8: Streamlit → Next.js 프론트엔드 전환 + UI 개선 |
-| Story | 3.2 |
-| State | STORY_USER_VERIFY |
+| Story | FE-4.2 |
+| State | STORY_CREATE |
 | Plan | docs/plans/PLAN_nextjs-frontend.md |
 | Mode | auto |
-| Status | Approved — 11개 이슈 발견/수정 완료 |
-| Next Action | STORY_COMPLETE |
-| Updated | 2026-03-18 12:16 |
+| Status | FE-4.1 완료 처리 완료, FE-4.2 스토리 준비 |
+| Next Action | FE-4.2 story detail 생성 |
+| Updated | 2026-03-19 10:30 |
 
 ---
 
@@ -706,3 +706,20 @@
 - [x] BUG_TRIAGE — P1 Bug, Lightweight 경로, 사용자 승인 — 2026-03-12
 - [x] HOTFIX_IMPL — Dev 수정 (소스 1파일 + 테스트 1파일, ruff PASS, 관련 87 passed) — 2026-03-12
 - [x] **Hotfix retrieved-contents-fallback 완료** — 2026-03-12
+
+## Maintenance Epic 8: Streamlit → Next.js 프론트엔드 전환 + UI 개선
+
+- [x] EPIC_INTEGRATION — FE-3 Epic 통합 테스트 추가 (`web/__tests__/acceptance/fe-3-epic.test.tsx`), Epic 테스트 1/1 PASS, FE-3.1/FE-3.2 회귀 90/90 PASS, 보고서 `.team/reports/tea/epic_8_integration.md` — 2026-03-18
+- [x] EPIC_SMOKE — `npm run build` PASS, `/` 307→`/dashboard`, `/data-generation` 200, 초기 HTML에서 `데이터 생성 (M1)` 및 안내 문구 확인 — 2026-03-18
+- [ ] EPIC_TRACE — FAIL, FULL 9 / PARTIAL 7 / NONE 0, 보고서 `.team/reports/tea/epic_8_trace.md`, 권장 조치: FE-3.1/FE-3.2 acceptance 보강 후 재평가 — 2026-03-18
+- [x] 사용자 결정 — FE-3 동작 직접 검증 완료, trace FAIL 리스크 수용 후 FE-4 진행 승인 — 2026-03-18
+- [x] EPIC_RETRO — FE-3 회고 보고서 `.team/reports/retros/epic_8.md`, 액션 아이템 5건 도출 — 2026-03-18
+- [x] EPIC_START — FE-4 시작, FE-3 회고 액션 아이템 판정 완료 (프로세스 반영 5건, 추가 Story 분해 없음), auto 모드 유지 — 2026-03-18
+- [x] STORY_COMPLETE — FE-4.1 완료 처리 (`Status: done`, 전체 품질 게이트 PASS, 차단 원인 hotfix 반영 완료), 다음 단계 FE-4.2 STORY_CREATE — 2026-03-19
+
+## Maintenance: Hotfix — M3-D5 개선율 요약 테스트 기대값 정합화 (m3-d5-improvement-summary-test)
+
+- [x] BUG_TRIAGE — P1 Bug, Lightweight 경로, 사용자 승인 (`calculate_improvement_summary()`는 최고 개선 메트릭 기준인데 acceptance test가 평균 기준을 기대해 전체 품질 게이트 차단) — 2026-03-19
+- [x] HOTFIX_IMPL — 테스트 기대값 수정 (`tests/acceptance/test_m3_d5_improvement_report.py`), `ruff PASS`, `32 passed, 1 skipped` — 2026-03-19
+- [x] **Hotfix m3-d5-improvement-summary-test 완료** — 2026-03-19
+Route: lightweight

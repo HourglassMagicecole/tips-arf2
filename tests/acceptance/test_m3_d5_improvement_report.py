@@ -197,8 +197,8 @@ class TestAC2ImprovementSummaryRagas:
         for name in metric_names:
             assert name not in AUTORAG_INTERNAL_METRICS
 
-    def test_multiple_ragas_metrics_averaged(self) -> None:
-        """여러 RAGAS 메트릭의 평균으로 개선율을 계산한다."""
+    def test_selects_best_improvement_metric_among_ragas(self) -> None:
+        """여러 RAGAS 메트릭이 있으면 가장 개선율이 큰 메트릭 1개를 요약 기준으로 사용한다."""
         result = M3Service.calculate_improvement_summary(
             best_trial_metrics={
                 "faithfulness": 0.9,
@@ -210,12 +210,14 @@ class TestAC2ImprovementSummaryRagas:
                 "context_precision": 0.6,
             },
         )
-        # baseline_score = (0.7 + 0.6) / 2 = 0.65
-        # optimized_score = (0.9 + 0.8) / 2 = 0.85
-        # improvement_rate = (0.85 - 0.65) / 0.65 * 100 ≈ 30.77
-        assert result["baseline_score"] == pytest.approx(0.65, abs=0.01)
-        assert result["optimized_score"] == pytest.approx(0.85, abs=0.01)
-        assert result["improvement_rate"] == pytest.approx(30.77, abs=0.5)
+        # context_precision의 개선율이 가장 크므로 그 메트릭을 기준으로 삼는다.
+        # faithfulness: (0.9 - 0.7) / 0.7 * 100 ≈ 28.57
+        # context_precision: (0.8 - 0.6) / 0.6 * 100 ≈ 33.33
+        assert result["improvement_best_metric"] == "context_precision"
+        assert result["baseline_score"] == pytest.approx(0.6, abs=0.01)
+        assert result["optimized_score"] == pytest.approx(0.8, abs=0.01)
+        assert result["improvement_rate"] == pytest.approx(33.33, abs=0.5)
+        assert result["improvement_metric_names"] == ["faithfulness", "context_precision"]
 
 
 # ---------------------------------------------------------------------------

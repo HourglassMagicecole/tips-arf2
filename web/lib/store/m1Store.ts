@@ -26,7 +26,9 @@ interface M1Store {
   updateTestCaseGoldLabel: (id: string, goldLabel: string) => void;
   // 생성 성능 지표
   generationMetrics: GenerationMetrics | null;
-  setGenerationResult: (result: GenerationResponse) => void;
+  generationSystemPrompt: string | null;
+  sourceDocumentPath: string | null;
+  setGenerationResult: (result: GenerationResponse, sourceDocumentPath?: string | null) => void;
   // 신규 — 업로드 파일 목록
   uploadedFiles: { name: string; s3_path: string }[];
   addUploadedFile: (file: { name: string; s3_path: string }) => void;
@@ -47,8 +49,19 @@ export const useM1Store = create<M1Store>((set) => ({
       uploadedFiles: [],
       benchmarkResult: null,
       generationMetrics: null,
+      generationSystemPrompt: null,
+      sourceDocumentPath: null,
     }),
-  clearSelectedExperimentId: () => set({ selectedExperimentId: null }),
+  clearSelectedExperimentId: () =>
+    set({
+      selectedExperimentId: null,
+      generationMetrics: null,
+      generationSystemPrompt: null,
+      sourceDocumentPath: null,
+      testCases: [],
+      uploadedFiles: [],
+      benchmarkResult: null,
+    }),
 
   suiteName: "",
   setSuiteName: (name: string) => set({ suiteName: name }),
@@ -58,7 +71,9 @@ export const useM1Store = create<M1Store>((set) => ({
   clearTestCases: () => set({ testCases: [] }),
 
   generationMetrics: null,
-  setGenerationResult: (result: GenerationResponse) =>
+  generationSystemPrompt: null,
+  sourceDocumentPath: null,
+  setGenerationResult: (result: GenerationResponse, sourceDocumentPath?: string | null) =>
     set({
       testCases: result.test_cases,
       generationMetrics: {
@@ -67,6 +82,8 @@ export const useM1Store = create<M1Store>((set) => ({
         llm_time_seconds: result.llm_time_seconds,
         estimated_cost_usd: result.estimated_cost_usd,
       },
+      generationSystemPrompt: result.system_prompt ?? null,
+      sourceDocumentPath: sourceDocumentPath ?? null,
     }),
   updateTestCaseGoldLabel: (id: string, goldLabel: string) =>
     set((state) => ({
