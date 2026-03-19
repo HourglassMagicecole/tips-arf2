@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { EvaluationSnapshot, ExpertResult, TaskProgress } from "@/lib/types/m2";
+import type { EvaluationSnapshot, ExpertResult, RedteamResultData, TaskProgress } from "@/lib/types/m2";
 import type { TransferResultsResponse } from "@/lib/types/transfer";
 
 interface M2Store {
@@ -16,6 +16,11 @@ interface M2Store {
   expertResults: ExpertResult[] | null;
   expertCollectionStatus: "idle" | "collecting" | "done";
 
+  // RED팀 상태 (FE-4.2)
+  redteamTaskId: string | null;
+  isRedteamRunning: boolean;
+  redteamResult: RedteamResultData | null;
+
   setSelectedSuiteId: (suiteId: string | null) => void;
   setSelectedMetricKeys: (metricKeys: string[]) => void;
   setCurrentRunId: (runId: string | null) => void;
@@ -29,6 +34,12 @@ interface M2Store {
   updateExpertVerdict: (index: number, verdict: "pass" | "fail") => void;
   resetForSuiteChange: () => void;
   resetAll: () => void;
+
+  // RED팀 액션 (FE-4.2)
+  startRedteam: (taskId: string) => void;
+  setRedteamResult: (data: RedteamResultData) => void;
+  stopRedteam: () => void;
+  resetRedteam: () => void;
 }
 
 const initialState = {
@@ -42,6 +53,9 @@ const initialState = {
   transferResult: null,
   expertResults: null,
   expertCollectionStatus: "idle" as const,
+  redteamTaskId: null,
+  isRedteamRunning: false,
+  redteamResult: null,
 };
 
 export const useM2Store = create<M2Store>((set) => ({
@@ -129,7 +143,38 @@ export const useM2Store = create<M2Store>((set) => ({
       transferResult: null,
       expertResults: null,
       expertCollectionStatus: "idle",
+      redteamTaskId: null,
+      isRedteamRunning: false,
+      redteamResult: null,
     })),
 
   resetAll: () => set(initialState),
+
+  // RED팀 액션 (FE-4.2)
+  startRedteam: (taskId: string) =>
+    set({
+      redteamTaskId: taskId,
+      isRedteamRunning: true,
+      redteamResult: null,
+    }),
+
+  setRedteamResult: (data: RedteamResultData) =>
+    set({
+      redteamResult: data,
+      isRedteamRunning: false,
+      redteamTaskId: null,
+    }),
+
+  stopRedteam: () =>
+    set({
+      isRedteamRunning: false,
+      redteamTaskId: null,
+    }),
+
+  resetRedteam: () =>
+    set({
+      redteamTaskId: null,
+      isRedteamRunning: false,
+      redteamResult: null,
+    }),
 }));

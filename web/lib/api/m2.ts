@@ -24,6 +24,9 @@ import type {
   ConfigExportRequest,
   ConfigImportRequest,
   SavedConfig,
+  AsyncRedteamRequest,
+  PrioritizeRequest,
+  PrioritizeResponse,
 } from "../types/m2";
 
 /** GET /api/v1/m2/suites */
@@ -161,9 +164,9 @@ export async function runRedteam(
 
 /** POST /api/v1/m2/redteam/async */
 export async function runRedteamAsync(
-  data: RedteamRequest
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>("/api/v1/m2/redteam/async", {
+  data: AsyncRedteamRequest
+): Promise<AsyncTaskSubmitResponse> {
+  return apiFetch<AsyncTaskSubmitResponse>("/api/v1/m2/redteam/async", {
     method: "POST",
     body: JSON.stringify(data),
   });
@@ -223,9 +226,9 @@ export async function getTaskStatus(
 
 /** POST /api/v1/m2/redteam/prioritize */
 export async function prioritizeFindings(
-  data: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-  return apiFetch<Record<string, unknown>>("/api/v1/m2/redteam/prioritize", {
+  data: PrioritizeRequest
+): Promise<PrioritizeResponse> {
+  return apiFetch<PrioritizeResponse>("/api/v1/m2/redteam/prioritize", {
     method: "POST",
     body: JSON.stringify(data),
   });

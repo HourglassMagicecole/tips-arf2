@@ -8,7 +8,9 @@ import { AgentStatusPanel } from "@/components/m2/AgentStatusPanel";
 import { SuiteSelector } from "@/components/m2/SuiteSelector";
 import { ExpertEvalTab } from "@/components/m2/ExpertEvalTab";
 import { AutoEvalTab } from "@/components/m2/AutoEvalTab";
+import { RedTeamTab } from "@/components/m2/RedTeamTab";
 import { MetricCharts } from "@/components/m2/MetricCharts";
+import { useM1Store } from "@/lib/store/m1Store";
 import { useM2Store as m2Store } from "@/lib/store/m2Store";
 import { listSuites } from "@/lib/api/m2";
 import { transferResults } from "@/lib/api/transfer";
@@ -41,7 +43,7 @@ function downloadTextFile(filename: string, text: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
-type EvalTabKey = "expert" | "auto";
+type EvalTabKey = "expert" | "auto" | "redteam";
 type RunCompletionState = {
   status: "idle" | "pending" | "completed" | "failed";
   message: string | null;
@@ -54,6 +56,8 @@ export default function TestEvaluationPage() {
   const setTransferResult = m2Store((s) => s.setTransferResult);
   const selectedSuiteId = m2Store((s) => s.selectedSuiteId);
   const expertResults = m2Store((s) => s.expertResults);
+  const selectedExperimentId = useM1Store((s) => s.selectedExperimentId);
+  const resetRedteam = m2Store((s) => s.resetRedteam);
   const transferEvaluationRunId = evaluationSnapshot?.evaluation_run_id ?? currentRunId;
 
   const [activeTab, setActiveTab] = useState<EvalTabKey>("expert");
@@ -95,6 +99,16 @@ export default function TestEvaluationPage() {
   useEffect(() => {
     setRunCompletion({ status: "idle", message: null });
   }, [selectedSuiteId]);
+
+  // 실험 변경 시 RED팀 결과 초기화
+  useEffect(() => {
+    resetRedteam();
+  }, [selectedExperimentId, resetRedteam]);
+
+  // Suite 변경 시 RED팀 결과 초기화 (resetForSuiteChange에도 포함되어 있지만 명시적으로)
+  useEffect(() => {
+    resetRedteam();
+  }, [selectedSuiteId, resetRedteam]);
 
   const transferMutation = useMutation({
     mutationFn: async () => {
@@ -138,6 +152,7 @@ export default function TestEvaluationPage() {
   const tabs: Array<{ key: EvalTabKey; label: string }> = [
     { key: "expert", label: "전문가 평가" },
     { key: "auto", label: "자동 평가" },
+    { key: "redteam", label: "보안 테스트 (RED팀)" },
   ];
 
   return (
@@ -181,7 +196,7 @@ export default function TestEvaluationPage() {
             <ExpertEvalTab selectedSuite={selectedSuite} />
           </div>
 
-          <div className={activeTab === "auto" ? "" : "hidden"}>
+          <div className={activeTab === "auto" ? "" : "hidden"} aria-hidden={activeTab === "redteam" ? true : undefined}>
             <AutoEvalTab
               agentEndpoint={TEST_AGENT_CHAT_URL}
               onRunCompletionChange={setRunCompletion}
@@ -231,6 +246,10 @@ export default function TestEvaluationPage() {
                 <p className="text-sm text-gray-600">{transferBlockedMessage}</p>
               ) : null}
             </section>
+          </div>
+
+          <div className={activeTab === "redteam" ? "" : "hidden"}>
+            <RedTeamTab targetUrl={TEST_AGENT_CHAT_URL} />
           </div>
         </div>
       </div>

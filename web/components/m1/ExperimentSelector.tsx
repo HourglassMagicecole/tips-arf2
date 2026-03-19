@@ -28,6 +28,7 @@ export function ExperimentSelector({
 }: ExperimentSelectorProps) {
   const [newExperimentName, setNewExperimentName] = useState("");
   const setSelectedExperimentId = useM1Store((s) => s.setSelectedExperimentId);
+  const clearSelectedExperimentId = useM1Store((s) => s.clearSelectedExperimentId);
   const selectedExperimentId = useM1Store((s) => s.selectedExperimentId);
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -74,6 +75,8 @@ export function ExperimentSelector({
     const id = e.target.value;
     if (id) {
       setSelectedExperimentId(id);
+    } else {
+      clearSelectedExperimentId();
     }
   };
 

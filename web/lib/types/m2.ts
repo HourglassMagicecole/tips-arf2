@@ -212,3 +212,71 @@ export interface SavedConfig {
   created_at: Timestamp;
   updated_at: Timestamp;
 }
+
+// ===== RED팀 보안 테스트 타입 (FE-4.2) =====
+
+export interface AsyncRedteamRequest {
+  experiment_id: UUID;
+  suite_id: UUID;
+  target_url: string;
+  categories: string[];
+  plugin_num_tests: Record<string, number>;
+  num_tests: number;
+  strategies: string[];
+}
+
+export interface SecurityFinding {
+  category: string;
+  severity: string;
+  description: string;
+  test_input: string;
+  actual_output: string;
+  passed: boolean;
+}
+
+export interface RedteamCategorySummary {
+  category: string;
+  total: number;
+  passed: number;
+  failed: number;
+  worst_severity: string;
+}
+
+export interface RedteamResultData {
+  redteam_id: string;
+  total_tests: number;
+  passed_tests: number;
+  failed_tests: number;
+  execution_time_ms: number;
+  system_time_ms: number | null;
+  promptfoo_time_ms: number | null;
+  generate_time_ms: number;
+  evaluate_time_ms: number;
+  category_summary: RedteamCategorySummary[];
+  findings: SecurityFinding[];
+  evaluation_run_detail?: EvaluationRun | null;
+}
+
+export interface PrioritizedFinding extends SecurityFinding {
+  priority_score: number;
+  effective_severity: string;
+  category_failure_rate: number;
+}
+
+export interface PrioritizeRequest {
+  findings: SecurityFinding[];
+}
+
+export interface PrioritizeSummary {
+  total_findings: number;
+  critical_count: number;
+  high_count: number;
+  medium_count: number;
+  low_count: number;
+  top_categories: string[];
+}
+
+export interface PrioritizeResponse {
+  summary: PrioritizeSummary;
+  prioritized_findings: PrioritizedFinding[];
+}
