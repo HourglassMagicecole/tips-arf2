@@ -238,6 +238,97 @@ export function getPipelineContractWarning(
   return null;
 }
 
+// ---------- FE-5.2: Report Utility Functions ----------
+
+/**
+ * 초 단위를 "N분 N초" 또는 "N.1초" 형식으로 변환한다.
+ * 60초 이상이면 "N분 N초" (정수, 소수점 버림), 미만이면 "N.1초" (소수점 1자리).
+ */
+export function formatDuration(seconds: number): string {
+  if (seconds >= 60) {
+    const min = Math.floor(seconds / 60);
+    const sec = Math.floor(seconds % 60);
+    return `${min}분 ${sec}초`;
+  }
+  return `${seconds.toFixed(1)}초`;
+}
+
+/**
+ * 초 단위를 "N분 N.1초" 형식으로 변환한다 (소수점 유지).
+ * Trial 비교 테이블의 상세 시간 표시에 사용.
+ */
+export function formatDurationDetail(seconds: number): string {
+  if (seconds >= 60) {
+    const min = Math.floor(seconds / 60);
+    const sec = seconds % 60;
+    return `${min}분 ${sec.toFixed(1)}초`;
+  }
+  return `${seconds.toFixed(1)}초`;
+}
+
+/**
+ * ISO 문자열 2개로 경과 시간 문자열을 계산한다.
+ * null 입력 시 "-" 반환.
+ */
+export function calculateElapsedTime(
+  startedAt: string | null,
+  completedAt: string | null
+): string {
+  if (!startedAt || !completedAt) return "-";
+  const start = new Date(startedAt).getTime();
+  const end = new Date(completedAt).getTime();
+  const diffSeconds = (end - start) / 1000;
+  if (isNaN(diffSeconds) || diffSeconds < 0) return "-";
+  return formatDuration(diffSeconds);
+}
+
+/**
+ * 메트릭을 최종 평가용(objective)과 참고용(reference)으로 분리한다.
+ * Streamlit split_metric_scores 이식.
+ */
+export function splitMetricScores(
+  metrics: Record<string, number>,
+  objectiveMetricNames: string[]
+): { objective: Record<string, number>; reference: Record<string, number> } {
+  const objective: Record<string, number> = {};
+  const reference: Record<string, number> = {};
+  const objSet = new Set(objectiveMetricNames);
+
+  for (const [key, value] of Object.entries(metrics)) {
+    if (objSet.has(key)) {
+      objective[key] = value;
+    } else {
+      reference[key] = value;
+    }
+  }
+
+  return { objective, reference };
+}
+
+/**
+ * Record<string, number>를 "metric=score, ..." 형식 문자열로 변환한다.
+ * 빈 객체면 "-" 반환.
+ */
+export function formatMetricScores(metrics: Record<string, number>): string {
+  const entries = Object.entries(metrics);
+  if (entries.length === 0) return "-";
+  return entries.map(([k, v]) => `${k}=${v.toFixed(4)}`).join(", ");
+}
+
+/**
+ * 개선율을 "N.1% (metric)" 형식으로 변환한다.
+ * null이면 "-" 반환.
+ */
+export function formatImprovementRate(
+  rate: number | null,
+  bestMetric: string | null
+): string {
+  if (rate === null || rate === undefined) return "-";
+  const formatted = `${rate.toFixed(1)}%`;
+  if (bestMetric) return `${formatted} (${bestMetric})`;
+  return formatted;
+}
+
 /**
  * hybrid 자동 보정 안내 문자열을 반환한다.
  */

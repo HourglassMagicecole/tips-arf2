@@ -12,6 +12,7 @@ import type {
   OptimizationProgressResponse,
   OptimizationRun,
   OptimizationReport,
+  OptimizationReportResponse,
   ConfigExportRequest,
   ConfigImportRequest,
   SavedConfig,
@@ -66,8 +67,8 @@ export async function getOptimizationStatus(
 /** GET /api/v1/m3/optimization/{id}/report */
 export async function getOptimizationReport(
   id: string
-): Promise<OptimizationReport> {
-  return apiFetch<OptimizationReport>(`/api/v1/m3/optimization/${id}/report`, {
+): Promise<OptimizationReportResponse> {
+  return apiFetch<OptimizationReportResponse>(`/api/v1/m3/optimization/${id}/report`, {
     method: "GET",
   });
 }

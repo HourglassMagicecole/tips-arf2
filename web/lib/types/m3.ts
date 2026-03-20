@@ -109,10 +109,81 @@ export interface OptimizationReport {
   best_config: Record<string, unknown>;
 }
 
-/** FE-5.2에서 사용 — 사전 선언 */
+// ---------- FE-5.2: Optimization Report (백엔드 OptimizationReportResponse 1:1 대응) ----------
+
+export interface NodeConfigDetail {
+  node_type: string;
+  module_type: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface CandidateComparisonDetail {
+  node_type: string;
+  module_type: string;
+  parameters: Record<string, unknown>;
+  metric_scores: Record<string, number>;
+  primary_metric_name: string;
+  improvement_vs_worst_pct: number | null;
+  is_selected: boolean;
+}
+
+export interface TrialComparisonDetail {
+  trial_id: number;
+  node_configs: NodeConfigDetail[];
+  metrics: Record<string, number>;
+  average_score: number | null;
+  improvement_vs_worst_pct: number | null;
+  duration_seconds: number;
+  ragas_duration_seconds: number | null;
+  status: string;
+  is_selected: boolean;
+}
+
+export interface PerMetricImprovement {
+  metric: string;
+  baseline: number;
+  optimized: number;
+  improvement_rate: number;
+}
+
+export interface WeakPointData {
+  area: string;
+  metric_name: string;
+  current_score: number;
+  target_score: number;
+  description: string;
+}
+
+export interface SuggestedTestcaseData {
+  test_type: string;
+  focus_area: string;
+  description: string;
+  priority: string;
+}
+
 export interface OptimizationReportResponse {
   optimization_run_id: string;
-  report: OptimizationReport | null;
+  status: string;
+  total_trials: number;
+  best_trial_id: number | null;
+  improvement_rate: number | null;
+  improvement_basis: string | null;
+  baseline_score: number | null;
+  optimized_score: number | null;
+  improvement_metric_names: string[];
+  improvement_best_metric: string | null;
+  per_metric_improvements: PerMetricImprovement[];
+  improvement_reference: string | null;
+  meets_improvement_target: boolean;
+  improvement_target_pct: number;
+  node_configs: NodeConfigDetail[];
+  candidate_comparisons: CandidateComparisonDetail[];
+  trial_comparisons: TrialComparisonDetail[];
+  weak_points: WeakPointData[] | null;
+  suggested_testcases: SuggestedTestcaseData[] | null;
+  artifact_path: string | null;
+  started_at: string | null;
+  completed_at: string | null;
 }
 
 // ---------- Experiment Suite / Data Hints ----------

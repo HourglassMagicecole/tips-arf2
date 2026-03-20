@@ -23,7 +23,7 @@ const STEP_LABELS: Record<string, string> = {
   running: "실행 준비 중",
   autorag_running: "AutoRAG 실행 중",
   running_combination: "AutoRAG 조합 실행 중",
-  ragas_evaluating: "RAGAS 평가 중",
+  ragas_evaluating: "Trial 평가 중",
   merging_results: "조합 결과 병합 중",
   optimizing: "최적화 분석 중",
   saving: "결과 저장 중",
@@ -236,7 +236,7 @@ export function OptimizationRunner({
             ragas_current_trial != null &&
             ragas_total_trials != null && (
               <div className="text-xs text-gray-500 ml-2">
-                RAGAS 평가: {ragas_current_trial}/{ragas_total_trials}
+                Trial 평가: {ragas_current_trial}/{ragas_total_trials}
               </div>
             )}
 

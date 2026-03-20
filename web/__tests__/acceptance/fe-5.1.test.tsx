@@ -1176,7 +1176,7 @@ describe("FE-5.1 AC-7: 폴링 + Trial 진행 라인 차트 실시간 갱신", ()
       const hasStepLabel =
         screen.queryByText("초기화 중") !== null ||
         screen.queryByText("AutoRAG 실행 중") !== null ||
-        screen.queryByText("RAGAS 평가 중") !== null;
+        screen.queryByText("Trial 평가 중") !== null;
       expect(hasStepLabel).toBe(true);
     }, { timeout: 10000 });
   });
@@ -1238,7 +1238,7 @@ describe("FE-5.1 AC-7: 폴링 + Trial 진행 라인 차트 실시간 갱신", ()
 
     await waitFor(() => {
       // RAGAS 세부 진행률 (2/5) 표시
-      expect(screen.getByText(/RAGAS 평가 중/)).toBeInTheDocument();
+      expect(screen.getByText(/Trial 평가 중/)).toBeInTheDocument();
     });
   });
 
@@ -1453,7 +1453,7 @@ describe("FE-5.1 엣지 케이스", () => {
     ["running", "실행 준비 중"],
     ["autorag_running", "AutoRAG 실행 중"],
     ["running_combination", "AutoRAG 조합 실행 중"],
-    ["ragas_evaluating", "RAGAS 평가 중"],
+    ["ragas_evaluating", "Trial 평가 중"],
     ["merging_results", "조합 결과 병합 중"],
     ["optimizing", "최적화 분석 중"],
     ["saving", "결과 저장 중"],

@@ -21,6 +21,7 @@ interface M3Store {
   /** FE-5.2에서 사용 — 사전 선언 */
   lastRunNodeSelections: Record<string, { modules: ModuleSelection[] }> | null;
 
+  setReportData: (data: OptimizationReportResponse | null) => void;
   setSelectedExperimentId: (id: string | null) => void;
   setSelectedSuiteId: (id: string | null) => void;
   setSelectedEvaluationRunId: (id: string | null) => void;
@@ -60,6 +61,9 @@ const initialState = {
 
 export const useM3Store = create<M3Store>((set) => ({
   ...initialState,
+
+  setReportData: (data: OptimizationReportResponse | null) =>
+    set({ reportData: data }),
 
   setSelectedExperimentId: (id: string | null) =>
     set({
