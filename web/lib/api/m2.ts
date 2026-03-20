@@ -203,6 +203,11 @@ export async function listEvaluationRuns(
   });
 }
 
+/** DELETE /api/v1/m2/evaluation-runs/{id} */
+export async function deleteEvaluationRun(id: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/m2/evaluation-runs/${id}`, { method: "DELETE" });
+}
+
 /** GET /api/v1/m2/evaluation-runs/{runId} */
 export async function getEvaluationRun(runId: string): Promise<EvaluationRun> {
   return apiFetch<EvaluationRun>(`/api/v1/m2/evaluation-runs/${runId}`, {

@@ -83,7 +83,10 @@ export default function OptimizationPage() {
   const filteredEvaluationRuns = useMemo(() => {
     if (!evaluationRuns || !store.selectedSuiteId) return [];
     return evaluationRuns.filter(
-      (r) => r.suite_id === store.selectedSuiteId && r.status === "completed"
+      (r) =>
+        r.suite_id === store.selectedSuiteId &&
+        r.status === "completed" &&
+        r.aggregate_metrics != null
     );
   }, [evaluationRuns, store.selectedSuiteId]);
 

@@ -17,6 +17,7 @@ TestSuite 로딩/업로드, 요약 정보 조회, Agent 연결 테스트,
     GET  /evaluation-runs            — 평가 실행 목록 조회 (Story 3.5 AC-2)
     GET  /evaluation-runs/{run_id}   — 평가 실행 단일 조회 (Story 3.5 AC-2)
     POST /evaluation-runs/{run_id}/complete — 평가 완료 상태 반영 (FE-4.1 STORY_USER_FIX)
+    DELETE /evaluation-runs/{run_id} — 평가 실행 단건 삭제 (FE-6.1 AC-8)
     GET  /tasks/{task_id}/status     — 비동기 작업 상태 조회 (Story 3.7 AC-3)
     POST /evaluate/async             — 비동기 평가 실행 (Story 3.7 AC-4)
     POST /redteam/async              — 비동기 RED팀 테스트 (Story 3.7 AC-4)
@@ -45,6 +46,7 @@ from core.adapters.storage_adapter import StorageAdapter
 from core.exceptions import ARFBaseError, EvaluationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.models.evaluation_run import EvaluationRunRecord
+from core.models.optimization_run import OptimizationRunRecord
 from core.models.test_suite import TestSuiteRecord
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
@@ -266,13 +268,33 @@ async def delete_suite(
     if not suite:
         raise HTTPException(status_code=404, detail="TestSuite를 찾을 수 없습니다.")
 
-    eval_result = await session.execute(delete(EvaluationRunRecord).where(EvaluationRunRecord.suite_id == suite_id))
+    # FK 의존성 순서: optimization_runs → evaluation_runs → suite
+    from sqlalchemy import select as sa_select
+
+    eval_ids_result = await session.execute(
+        sa_select(EvaluationRunRecord.id).where(EvaluationRunRecord.suite_id == suite_id)
+    )
+    eval_ids = [row[0] for row in eval_ids_result.fetchall()]
+
+    opt_deleted = 0
+    if eval_ids:
+        opt_result = await session.execute(
+            delete(OptimizationRunRecord).where(
+                OptimizationRunRecord.evaluation_run_id.in_(eval_ids)
+            )
+        )
+        opt_deleted = opt_result.rowcount
+
+    eval_result = await session.execute(
+        delete(EvaluationRunRecord).where(EvaluationRunRecord.suite_id == suite_id)
+    )
     await session.delete(suite)
     await session.commit()
 
     return APIResponse(
         status="success",
         data={
+            "deleted_optimization_runs": opt_deleted,
             "deleted_evaluation_runs": eval_result.rowcount,
             "deleted_test_suite": 1,
         },
@@ -579,6 +601,46 @@ async def get_evaluation_run(
     return APIResponse(
         status="success",
         data=resp,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.delete("/evaluation-runs/{evaluation_run_id}")
+async def delete_evaluation_run(
+    evaluation_run_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """평가 실행 기록을 삭제한다.
+
+    DB 메타데이터만 삭제하며, S3 아티팩트는 삭제하지 않는다.
+
+    Args:
+        evaluation_run_id: 삭제할 평가 실행 UUID.
+        session: DB 세션 (DI 주입).
+
+    Returns:
+        APIResponse[dict]: 삭제된 항목 수.
+    """
+    record = await session.get(EvaluationRunRecord, evaluation_run_id)
+    if not record:
+        raise HTTPException(
+            status_code=404,
+            detail="평가 실행 기록을 찾을 수 없습니다.",
+        )
+    # optimization_runs가 evaluation_run_id를 FK로 참조하므로 먼저 삭제
+    opt_result = await session.execute(
+        delete(OptimizationRunRecord).where(
+            OptimizationRunRecord.evaluation_run_id == evaluation_run_id
+        )
+    )
+    await session.delete(record)
+    await session.commit()
+    return APIResponse(
+        status="success",
+        data={
+            "deleted_optimization_runs": opt_result.rowcount,
+            "deleted_evaluation_run": 1,
+        },
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
 

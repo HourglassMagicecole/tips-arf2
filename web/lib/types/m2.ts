@@ -85,7 +85,7 @@ export interface EvaluationRunCompleteRequest {
 export interface EvaluationRun {
   id: UUID;
   experiment_id: UUID;
-  suite_id?: UUID;
+  suite_id: string;
   status: string;
   agent_endpoint?: string;
   aggregate_metrics?: Record<string, number | null>;
