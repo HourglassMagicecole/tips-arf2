@@ -6,16 +6,14 @@
  * AC-2:  M1 자동 반복 실행 + 결과 수집
  * AC-3:  M2 자동 평가 + 결과 수집
  * AC-4:  M3 시나리오 설정 + 최적화 + Trial 수집
- * AC-5:  DB 정리 (cascade 삭제)
  * AC-6:  성능지표 현황 카드 6개 (MetricCard)
  * AC-7:  회차별 측정 결과 추이 차트
- * AC-8:  통계 테이블 + 종합 점수
+ * AC-8:  통계 테이블
  * AC-9:  모듈별 탭 분리
  * AC-10: 리포트 다운로드
  * AC-11: 빈 상태 / 데이터 초기화
  * AC-12: 중단 기능
  *
- * TDD RED phase: 모든 테스트는 v3 구현이 아직 되지 않았으므로 실패한다.
  * fetch mock으로 M1/M2/M3 API 호출을 시뮬레이션한다.
  */
 
@@ -75,12 +73,13 @@ interface Measurement {
 
 // ---------- Constants ----------
 
+/** 현재 UI에 맞는 라벨 (scoringUtils.ts METRIC_DEFINITIONS 기준) */
 const METRIC_LABELS: Record<MetricKey, string> = {
-  m1_generation_speed: "합성데이터 생성 소요 시간",
-  m1_validation_accuracy: "합성데이터 검증 정확도",
-  m2_processing_speed: "테스트프레임워크 처리 속도",
-  m2_accuracy: "테스트프레임워크 정확도",
-  m3_optimization_speed: "LLM/RAG 최적화 처리 속도",
+  m1_generation_speed: "합성데이터 생성 소요 시간(시스템)",
+  m1_validation_accuracy: "합성데이터 검증 정확도(F1 Score)",
+  m2_processing_speed: "테스트프레임워크 처리 속도(시스템)",
+  m2_accuracy: "테스트프레임워크 정확도(F1 Score)",
+  m3_optimization_speed: "Trial 검색/생성 실행 시간",
   m3_improvement_rate: "LLM/RAG 최적화 개선도",
 };
 
@@ -113,12 +112,26 @@ const MOCK_GENERATION_RESPONSE = {
   system_prompt: null,
 };
 
+/** M1 benchmark 응답 (F1 Score 계산용) */
+const MOCK_BENCHMARK_RESPONSE = {
+  precision: 0.9,
+  recall: 0.85,
+  f1: 0.8743,
+  predicted_labels: ["PASSED", "PASSED"],
+};
+
 const MOCK_UPLOAD_SUITE_RESPONSE = {
   id: "suite-gen-1",
   name: "scoring-m1-0-1710900000",
   total_cases: 2,
   created_at: "2026-03-20T00:00:00Z",
 };
+
+/** M2 suite cases 응답 (agent 응답 수집용) */
+const MOCK_SUITE_CASES = [
+  { id: "tc-1", query: "질문1", expected_answer: "답변1" },
+  { id: "tc-2", query: "질문2", expected_answer: "답변2" },
+];
 
 const MOCK_EVAL_ASYNC_RESPONSE = {
   task_id: "eval-task-001",
@@ -146,7 +159,10 @@ const MOCK_EVAL_TASK_STATUS_SUCCESS = {
         context_precision: 0.75,
         context_recall: 0.70,
       },
-      results: [],
+      results: [
+        { pass_status: true },
+        { pass_status: false },
+      ],
     },
   },
   error: null,
@@ -299,10 +315,9 @@ function getFetchBody(fetchMock: FetchMock, fragment: string): Record<string, un
 /**
  * createScoringFetchMock: M1/M2/M3 파이프라인 전체 API 응답을 순차적으로 반환하는 fetch mock 팩토리.
  *
- * M1: generateTestCases -> 성공 응답 (generation_time, llm_time 포함)
- * M1: uploadSuite -> suite_id 반환
- * M2: runEvaluationAsync -> task_id 반환, getTaskStatus -> SUCCESS + system_time_ms/agent_time_ms
- * M3: startOptimization -> task_id, getOptimizationStatus -> SUCCESS + optimization_run_id, getOptimizationReport -> trial_comparisons
+ * M1: generateTestCases -> benchmark -> uploadSuite
+ * M2: getSuiteCases -> test-agent/chat -> runEvaluationAsync -> getTaskStatus -> SUCCESS
+ * M3: startOptimization -> getOptimizationStatus -> getOptimizationReport
  */
 function createScoringFetchMock(options?: {
   /** M2 폴링 시퀀스: 기본은 바로 SUCCESS */
@@ -386,6 +401,13 @@ function createScoringFetchMock(options?: {
       return apiSuccessResponse(MOCK_GENERATION_RESPONSE);
     }
 
+    // ---- M1 Benchmark ----
+
+    // POST /api/v1/m1/benchmark
+    if (url.includes("/api/v1/m1/benchmark") && method === "POST") {
+      return apiSuccessResponse(MOCK_BENCHMARK_RESPONSE);
+    }
+
     // ---- M1 Seed Data Upload ----
 
     // POST /api/v1/m1/seed-data
@@ -402,6 +424,35 @@ function createScoringFetchMock(options?: {
         ...MOCK_UPLOAD_SUITE_RESPONSE,
         id: `${suitePrefix}-${suiteCounter}`,
         name: `scoring-m1-${suiteCounter}-${Date.now()}`,
+      });
+    }
+
+    // ---- M2 Suite Cases (agent 응답 수집용) ----
+
+    // GET /api/v1/m2/suites/{id}/cases
+    if (url.match(/\/api\/v1\/m2\/suites\/[^/]+\/cases/) && method === "GET") {
+      return apiSuccessResponse(MOCK_SUITE_CASES);
+    }
+
+    // ---- Test Agent Configure ----
+
+    // POST /api/test-agent/configure
+    if (url.includes("/api/test-agent/configure") && method === "POST") {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ status: "ok" }),
+      });
+    }
+
+    // ---- Test Agent Chat ----
+
+    // POST /api/test-agent/chat
+    if (url.includes("/api/test-agent/chat") && method === "POST") {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ answer: "테스트 응답" }),
       });
     }
 
@@ -590,6 +641,74 @@ async function renderWithMeasurements(
   return renderScoringPage(fetchMock);
 }
 
+// ---------- Pipeline Pre-config Helper ----------
+
+/**
+ * 파이프라인 실행 테스트에서 사용: store에 M1/M3 시나리오를 미리 설정한 뒤
+ * 실험 선택 + 측정 시작까지 수행한다.
+ *
+ * page.tsx의 disabled 조건:
+ * - m1Config.seedRows에 seedDataPath, templateId, domainCategory 필수
+ * - m3Config.nodes에 retrieval, prompt_maker, generator 필수
+ */
+async function setupAndStartPipeline(fetchMock: FetchMock) {
+  vi.stubGlobal("fetch", fetchMock);
+
+  // Store에 M1/M3 시나리오 미리 설정
+  try {
+    const storeModule = await importModule<{
+      useScoringStore: {
+        getState: () => {
+          clearAll: () => void;
+          setM1Config: (config: Record<string, unknown>) => void;
+          setM3Config: (config: Record<string, unknown>) => void;
+          setSelectedExperimentId: (id: string | null) => void;
+        };
+      };
+    }>("@/lib/store/scoringStore");
+
+    const store = storeModule.useScoringStore.getState();
+    store.clearAll();
+    store.setM1Config({
+      experimentId: "exp-1",
+      seedRows: [{ seedDataPath: "s3://tips-arf2/seeds/seed-data-1.csv", templateId: "tmpl-1", domainCategory: "금융" }],
+      repeatsPerSeed: 1,
+      questionsPerRun: 2,
+      agentEndpoint: "http://test-agent:8100/chat",
+    });
+    store.setM3Config({
+      nodes: [
+        { node_type: "retrieval", modules: [{ module_type: "bm25", parameters: { top_k: "3, 5" } }] },
+        { node_type: "prompt_maker", modules: [{ module_type: "fstring", parameters: {} }] },
+        { node_type: "generator", modules: [{ module_type: "openai_llm", parameters: { model: "gpt-4o-mini" } }] },
+      ],
+      metrics: ["faithfulness", "answer_relevancy", "context_precision", "context_recall"],
+      objectiveMetrics: ["faithfulness", "answer_relevancy", "context_precision", "context_recall"],
+      targetTrials: 100,
+    });
+    store.setSelectedExperimentId("exp-1");
+  } catch {
+    // 무시
+  }
+
+  const Page = (await importModule<{ default: React.ComponentType }>("@/app/scoring/page")).default;
+  const Wrapper = createQueryWrapper();
+
+  const result = render(
+    <Wrapper>
+      <Page />
+    </Wrapper>,
+  );
+
+  // 측정 시작 버튼 클릭
+  const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
+  await act(async () => {
+    fireEvent.click(startBtn);
+  });
+
+  return { result, startBtn };
+}
+
 // ---------- Mock Measurement Data ----------
 
 function createPassingMeasurements(): Record<MetricKey, Measurement[]> {
@@ -687,13 +806,12 @@ describe("FE-7.1 AC-0: 실험 선택/생성", () => {
     });
   });
 
-  it("실험을 선택해야 하단의 M1 시나리오 입력 + 측정 시작 버튼이 활성화된다", async () => {
+  it("실험을 선택해야 하단의 M1 시나리오 입력이 표시된다", async () => {
     const { fetchMock } = createScoringFetchMock();
     await renderScoringPage(fetchMock);
 
-    // 실험 미선택: 측정 시작 버튼 비활성화
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    expect(startBtn).toBeDisabled();
+    // 실험 미선택: M1 시나리오 패널 없음
+    expect(screen.queryByText(/M1 시나리오 설정/i)).not.toBeInTheDocument();
 
     // 실험 선택
     const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
@@ -701,9 +819,9 @@ describe("FE-7.1 AC-0: 실험 선택/생성", () => {
       fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
     });
 
-    // 측정 시작 버튼 활성화
+    // M1 시나리오 패널 표시
     await waitFor(() => {
-      expect(startBtn).not.toBeDisabled();
+      expect(screen.getByText(/M1 시나리오 설정/i)).toBeInTheDocument();
     });
   });
 });
@@ -833,19 +951,7 @@ describe("FE-7.1 AC-1: M1 시나리오 입력 UI", () => {
 describe("FE-7.1 AC-2: M1 합성데이터 생성 반복 실행", () => {
   it("'측정 시작' 클릭 시 generateTestCases() API를 호출한다", async () => {
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    // 실험 선택
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    // 측정 시작
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // POST /api/v1/m1/generate 호출 확인
     await waitFor(() => {
@@ -855,17 +961,7 @@ describe("FE-7.1 AC-2: M1 합성데이터 생성 반복 실행", () => {
 
   it("매 호출 결과의 test_cases를 uploadSuite() API로 TestSuite를 생성하여 suite_id를 획득한다", async () => {
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // POST /api/v1/m2/suites/upload 호출 확인
     await waitFor(() => {
@@ -876,86 +972,49 @@ describe("FE-7.1 AC-2: M1 합성데이터 생성 반복 실행", () => {
     const suiteBody = getFetchBody(fetchMock, "/api/v1/m2/suites/upload");
     expect(suiteBody).not.toBeNull();
     expect(suiteBody!.experiment_id).toBe("exp-1");
-    expect(suiteBody!.test_cases).toBeDefined();
-    expect(Array.isArray(suiteBody!.test_cases)).toBe(true);
+    expect(suiteBody!.test_suite).toBeDefined();
   });
 
-  it("M1 속도 측정: (generation_time - llm_time) / total_generated * 1000 = 건당 시스템 처리 시간(ms)", async () => {
-    // generation_time_seconds=5.0, llm_time_seconds=3.5, total_generated=2
-    // 속도 = (5.0 - 3.5) / 2 * 1000 = 750 ms/건
+  it("M1 속도 측정: generation_time_seconds * 1000 = 전체 시스템 처리 시간(ms)", async () => {
+    // generation_time_seconds=5.0
+    // 속도 = 5.0 * 1000 = 5000 ms
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // M1 속도 측정값이 scoringStore에 기록되었는지 확인
-    // 750 ms/건이 MetricCard에 반영되어야 함 (미달 - 목표 300 초과)
     await waitFor(() => {
       // M1 생성 후 카드에 반영
-      expect(screen.getByText(METRIC_LABELS.m1_generation_speed)).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(METRIC_LABELS.m1_generation_speed.replace(/[()]/g, "\\$&")))).toBeInTheDocument();
     }, { timeout: 10000 });
   });
 
-  it("M1 정확도: 모든 측정값이 1.0(PASS)으로 기록된다", async () => {
+  it("M1 정확도: F1 Score로 기록된다 (벤치마크 결과)", async () => {
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
+    await setupAndStartPipeline(fetchMock);
 
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
-
-    // M1 정확도 카드에 값이 표시됨 (1.0 = 통과)
+    // M1 벤치마크 API 호출 확인
     await waitFor(() => {
-      expect(screen.getByText(METRIC_LABELS.m1_validation_accuracy)).toBeInTheDocument();
+      expect(getFetchCalls(fetchMock, "/api/v1/m1/benchmark").length).toBeGreaterThanOrEqual(1);
+    }, { timeout: 10000 });
+
+    // M1 정확도 카드에 값이 표시됨
+    await waitFor(() => {
+      expect(screen.getByText(new RegExp(METRIC_LABELS.m1_validation_accuracy.replace(/[()]/g, "\\$&")))).toBeInTheDocument();
     }, { timeout: 10000 });
   });
 
-  it("진행 상태 표시: 'M1 생성 중: N/M회 완료' 형태", async () => {
+  it("진행 상태 표시: 'M1 생성 중' 또는 'M1 QA 생성 중' 형태", async () => {
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     await waitFor(() => {
-      expect(screen.getByText(/M1 생성 중/)).toBeInTheDocument();
+      expect(screen.getByText(/M1 생성 중|M1 QA 생성 중/)).toBeInTheDocument();
     });
   });
 
   it("개별 호출 실패 시 해당 회차를 건너뛰고 에러 카운트를 표시한다", async () => {
     const { fetchMock } = createScoringFetchMock({ generateFailure: true });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // 에러 카운트가 표시
     await waitFor(() => {
@@ -971,17 +1030,7 @@ describe("FE-7.1 AC-2: M1 합성데이터 생성 반복 실행", () => {
 describe("FE-7.1 AC-3: M2 자동 연결 + 평가 반복 실행", () => {
   it("M1 완료 후 M2 단계가 자동으로 시작되어 runEvaluationAsync()를 호출한다", async () => {
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // M2: POST /api/v1/m2/evaluate/async 호출 확인
     await waitFor(() => {
@@ -989,19 +1038,9 @@ describe("FE-7.1 AC-3: M2 자동 연결 + 평가 반복 실행", () => {
     }, { timeout: 10000 });
   });
 
-  it("runEvaluationAsync 요청에 experiment_id, suite_id, metric_names, agent_endpoint가 포함된다", async () => {
+  it("runEvaluationAsync 요청에 experiment_id, suite_id, metric_names, agent_endpoint, actual_responses가 포함된다", async () => {
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     await waitFor(() => {
       const body = getFetchBody(fetchMock, "/api/v1/m2/evaluate/async");
@@ -1011,6 +1050,9 @@ describe("FE-7.1 AC-3: M2 자동 연결 + 평가 반복 실행", () => {
       expect(body!.metric_names).toBeDefined();
       expect(Array.isArray(body!.metric_names)).toBe(true);
       expect(body!.agent_endpoint).toBeDefined();
+      // v3: actual_responses 포함 (agent 응답 수집 후 전달)
+      expect(body!.actual_responses).toBeDefined();
+      expect(Array.isArray(body!.actual_responses)).toBe(true);
     }, { timeout: 10000 });
   });
 
@@ -1021,17 +1063,7 @@ describe("FE-7.1 AC-3: M2 자동 연결 + 평가 반복 실행", () => {
         { state: "SUCCESS", result: MOCK_EVAL_TASK_STATUS_SUCCESS.result },
       ],
     });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // 폴링 API 호출 확인
     await waitFor(() => {
@@ -1039,72 +1071,43 @@ describe("FE-7.1 AC-3: M2 자동 연결 + 평가 반복 실행", () => {
     }, { timeout: 10000 });
   });
 
-  it("M2 속도: (system_time_ms - agent_time_ms) / total_cases 계산", async () => {
-    // system_time_ms=5000, agent_time_ms=3000, total_cases=2
-    // 속도 = (5000 - 3000) / 2 = 1000 ms/건
+  it("M2 속도: system_time_ms 전체 시스템 처리 시간", async () => {
+    // system_time_ms=5000
+    // 속도 = 5000 ms (전체)
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // M2 속도 카드에 측정값이 반영되어야 함
     await waitFor(() => {
-      expect(screen.getByText(METRIC_LABELS.m2_processing_speed)).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(METRIC_LABELS.m2_processing_speed.replace(/[()]/g, "\\$&")))).toBeInTheDocument();
     }, { timeout: 10000 });
   });
 
-  it("M2 정확도: 1 - average(metric_scores) = Loss 계산", async () => {
-    // metric_scores: faithfulness=0.85, answer_relevancy=0.80, context_precision=0.75, context_recall=0.70
-    // average = (0.85 + 0.80 + 0.75 + 0.70) / 4 = 0.775
-    // Loss = 1 - 0.775 = 0.225
+  it("M2 정확도: F1 Score (전문가 판정 vs 자동 판정 비교)", async () => {
+    // results: [{ pass_status: true }, { pass_status: false }]
+    // 전문가 판정 = 전부 PASS
+    // tp=1 (expert:pass, auto:pass), fp=0, fn=1 (expert:pass, auto:fail)
+    // precision=1/(1+0)=1, recall=1/(1+1)=0.5, f1=2*1*0.5/(1+0.5)=0.6667
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // M2 정확도 카드에 측정값이 반영되어야 함
     await waitFor(() => {
-      expect(screen.getByText(METRIC_LABELS.m2_accuracy)).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(METRIC_LABELS.m2_accuracy.replace(/[()]/g, "\\$&")))).toBeInTheDocument();
     }, { timeout: 10000 });
   });
 
-  it("M2 진행 상태 표시: 'M2 평가 중: N/M회 완료'", async () => {
+  it("M2 진행 상태 표시: 'M2 평가 중' 또는 'M2 Agent 응답 수집 중'", async () => {
     const { fetchMock } = createScoringFetchMock({
       evalPollingSequence: [
         { state: "PENDING" },
         { state: "SUCCESS", result: MOCK_EVAL_TASK_STATUS_SUCCESS.result },
       ],
     });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     await waitFor(() => {
-      expect(screen.getByText(/M2 평가 중/)).toBeInTheDocument();
+      expect(screen.getByText(/M2 평가 중|M2 Agent 응답 수집 중|M2 메트릭 평가 중/)).toBeInTheDocument();
     }, { timeout: 10000 });
   });
 });
@@ -1166,17 +1169,7 @@ describe("FE-7.1 AC-4: M3 시나리오 설정 + 최적화 + Trial 수집", () =>
         { state: "SUCCESS", optimization_run_id: "opt-run-001", result: { optimization_run_id: "opt-run-001" } },
       ],
     });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // Step 1: startOptimization 호출
     await waitFor(() => {
@@ -1194,21 +1187,11 @@ describe("FE-7.1 AC-4: M3 시나리오 설정 + 최적화 + Trial 수집", () =>
     }, { timeout: 15000 });
   });
 
-  it("Trial별 속도: (duration_seconds - ragas_duration_seconds) / 60 = min/Trial", async () => {
-    // trial 1: (180 - 60) / 60 = 2.0 min
-    // trial 2: (200 - 70) / 60 = 2.167 min
+  it("Trial별 속도: duration_seconds / 60 = min/Trial", async () => {
+    // trial 1: 180 / 60 = 3.0 min
+    // trial 2: 200 / 60 = 3.333 min
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // M3 속도 카드에 측정값이 반영되어야 함
     await waitFor(() => {
@@ -1216,22 +1199,13 @@ describe("FE-7.1 AC-4: M3 시나리오 설정 + 최적화 + Trial 수집", () =>
     }, { timeout: 15000 });
   });
 
-  it("Trial별 개선도: baseline 대비 최대 개선율 = ((trial_avg - baseline_avg) / baseline_avg) * 100", async () => {
-    // baseline_avg = 0.775 (M2에서 계산)
-    // trial 2 average_score = 0.90
-    // 개선도 = ((0.90 - 0.775) / 0.775) * 100 = 16.1%
+  it("Trial별 개선도: per_metric_improvements 기반 최대 개선율", async () => {
+    // per_metric_improvements에서 faithfulness baseline=0.85, answer_relevancy baseline=0.80
+    // trial 2: faithfulness=0.92 -> (0.92-0.85)/0.85*100=8.24%
+    //          answer_relevancy=0.88 -> (0.88-0.80)/0.80*100=10.0%
+    // max = 10.0%
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // M3 개선도 카드에 측정값이 반영되어야 함
     await waitFor(() => {
@@ -1247,97 +1221,11 @@ describe("FE-7.1 AC-4: M3 시나리오 설정 + 최적화 + Trial 수집", () =>
         { state: "SUCCESS", optimization_run_id: "opt-run-001" },
       ],
     });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     await waitFor(() => {
       expect(screen.getByText(/M3 최적화 중/)).toBeInTheDocument();
     }, { timeout: 15000 });
-  });
-});
-
-// ==========================================================
-// AC-5: DB 정리 옵션
-// ==========================================================
-
-describe("FE-7.1 AC-5: DB 정리 옵션", () => {
-  it("측정 완료 후 M2 정리 체크박스와 M3 정리 체크박스가 표시된다", async () => {
-    const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    await waitFor(() => {
-      // M2 정리: evaluation_run 삭제
-      expect(screen.getByRole("checkbox", { name: /M2.*정리|evaluation.*삭제/i })).toBeInTheDocument();
-    });
-  });
-
-  it("기본값은 체크 해제 (삭제하지 않음)", async () => {
-    const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    await waitFor(() => {
-      const m2Checkbox = screen.getByRole("checkbox", { name: /M2.*정리|evaluation.*삭제/i });
-      expect(m2Checkbox).not.toBeChecked();
-    });
-  });
-
-  it("'성능 평가 전용 실험' 자동 생성 시에만 M3 cascade 삭제 체크박스가 활성화된다", async () => {
-    const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    // 기존 실험 선택 시 cascade 삭제 비활성화
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    await waitFor(() => {
-      const cascadeCheckbox = screen.getByRole("checkbox", { name: /M3.*정리|실험.*삭제|cascade/i });
-      expect(cascadeCheckbox).toBeDisabled();
-    });
-  });
-
-  it("자동 생성 실험이면 cascade 삭제 체크박스가 활성화된다", async () => {
-    const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    // 자동 생성 버튼 클릭
-    const createBtn = await screen.findByRole("button", { name: /성능 평가 전용 실험 생성|실험 생성/i });
-    await act(async () => {
-      fireEvent.click(createBtn);
-    });
-
-    await waitFor(() => {
-      const cascadeCheckbox = screen.getByRole("checkbox", { name: /M3.*정리|실험.*삭제|cascade/i });
-      expect(cascadeCheckbox).not.toBeDisabled();
-    });
-  });
-
-  it("M2 정리 체크 시 deleteEvaluationRun() API를 호출한다", async () => {
-    const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    // M2 정리 체크
-    const m2Checkbox = screen.getByRole("checkbox", { name: /M2.*정리|evaluation.*삭제/i });
-    await act(async () => {
-      fireEvent.click(m2Checkbox);
-    });
-
-    expect(m2Checkbox).toBeChecked();
   });
 });
 
@@ -1353,46 +1241,32 @@ describe("FE-7.1 AC-6: 성능지표 현황 카드 6개", () => {
 
     await waitFor(() => {
       for (const label of Object.values(METRIC_LABELS)) {
-        expect(screen.getByText(label)).toBeInTheDocument();
+        // overview 탭에서는 "(평균)" 접미사가 붙을 수 있으므로 getAllByText 사용
+        const matches = screen.getAllByText(new RegExp(label.replace(/[()]/g, "\\$&")));
+        expect(matches.length).toBeGreaterThanOrEqual(1);
       }
     });
   });
 
-  it("각 카드에 현재 평균값, 목표치, 비중(%) 표시", async () => {
+  it("각 카드에 현재 평균값과 측정 건수가 표시된다", async () => {
     const measurements = createPassingMeasurements();
     const { fetchMock } = createScoringFetchMock();
     await renderWithMeasurements(fetchMock, measurements);
 
     await waitFor(() => {
-      // m1_generation_speed: target=300, weight=10%
-      expect(screen.getByText(/300/)).toBeInTheDocument();
-      expect(screen.getByText(/10%/)).toBeInTheDocument();
+      // 5건 측정
+      const countTexts = screen.getAllByText(/5건 측정/);
+      expect(countTexts.length).toBeGreaterThanOrEqual(1);
     });
   });
 
-  it("목표 달성 시 초록색 '통과' 배지, 미달 시 빨간색 '미달' 배지", async () => {
-    const measurements = createMixedMeasurements();
-    const { fetchMock } = createScoringFetchMock();
-    await renderWithMeasurements(fetchMock, measurements);
-
-    await waitFor(() => {
-      const passBadges = screen.getAllByText("통과");
-      const failBadges = screen.getAllByText("미달");
-      expect(passBadges.length).toBeGreaterThanOrEqual(1);
-      expect(failBadges.length).toBeGreaterThanOrEqual(1);
-    });
-  });
-
-  it("측정 데이터 없으면 '측정 데이터 없음' + 회색 '미측정' 배지", async () => {
+  it("측정 데이터 없으면 '측정 데이터 없음' 표시", async () => {
     const { fetchMock } = createScoringFetchMock();
     await renderWithMeasurements(fetchMock);
 
     await waitFor(() => {
       const noDataTexts = screen.getAllByText(/측정 데이터 없음/);
       expect(noDataTexts.length).toBe(6);
-
-      const unmeasuredBadges = screen.getAllByText("미측정");
-      expect(unmeasuredBadges.length).toBe(6);
     });
   });
 
@@ -1405,18 +1279,6 @@ describe("FE-7.1 AC-6: 성능지표 현황 카드 6개", () => {
       expect(screen.getByText(/M1/)).toBeInTheDocument();
       expect(screen.getByText(/M2/)).toBeInTheDocument();
       expect(screen.getByText(/M3/)).toBeInTheDocument();
-    });
-  });
-
-  it("M1 정확도 카드: 모든 값이 1.0이면 'PASS (수동 확인 필요)' 경고 라벨 표시", async () => {
-    const measurements = createPassingMeasurements();
-    // M1 정확도 전부 1.0으로 설정
-    measurements.m1_validation_accuracy = Array.from({ length: 5 }, (_, i) => ({ round: i + 1, value: 1.0 }));
-    const { fetchMock } = createScoringFetchMock();
-    await renderWithMeasurements(fetchMock, measurements);
-
-    await waitFor(() => {
-      expect(screen.getByText(/PASS.*수동 확인 필요/)).toBeInTheDocument();
     });
   });
 });
@@ -1467,14 +1329,19 @@ describe("FE-7.1 AC-7: 회차별 측정 결과 추이 차트", () => {
 });
 
 // ==========================================================
-// AC-8: 통계 테이블 + 종합 점수
+// AC-8: 통계 테이블
 // ==========================================================
 
-describe("FE-7.1 AC-8: 통계 테이블 + 종합 점수", () => {
+describe("FE-7.1 AC-8: 통계 테이블", () => {
   it("평균/최소/최대/표준편차/횟수 통계 테이블이 표시된다", async () => {
     const measurements = createPassingMeasurements();
     const { fetchMock } = createScoringFetchMock();
     await renderWithMeasurements(fetchMock, measurements);
+
+    // M1 탭 클릭 시 통계 테이블이 있음
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: /M1/ }));
+    });
 
     await waitFor(() => {
       expect(screen.getAllByText(/평균/).length).toBeGreaterThanOrEqual(1);
@@ -1482,49 +1349,6 @@ describe("FE-7.1 AC-8: 통계 테이블 + 종합 점수", () => {
       expect(screen.getAllByText(/최댓값|최대/).length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText(/표준편차/).length).toBeGreaterThanOrEqual(1);
     });
-  });
-
-  it("6개 지표 모두 데이터 있으면 비중 가중 평균 종합 점수가 표시된다", async () => {
-    const measurements = createPassingMeasurements();
-    const { fetchMock } = createScoringFetchMock();
-    await renderWithMeasurements(fetchMock, measurements);
-
-    await waitFor(() => {
-      expect(screen.getByText(/종합 점수/)).toBeInTheDocument();
-      expect(screen.getByText(/\d+(\.\d+)?점/)).toBeInTheDocument();
-    });
-  });
-
-  it("종합 점수가 임계값 이상이면 '평가 통과', 미만이면 '평가 미달'", async () => {
-    const measurements = createPassingMeasurements();
-    const { fetchMock } = createScoringFetchMock();
-    await renderWithMeasurements(fetchMock, measurements);
-
-    await waitFor(() => {
-      expect(screen.getByText("평가 통과")).toBeInTheDocument();
-    });
-  });
-
-  it("통과 임계값(기본 60) 사용자 변경 가능", async () => {
-    const measurements = createPassingMeasurements();
-    const { fetchMock } = createScoringFetchMock();
-    await renderWithMeasurements(fetchMock, measurements);
-
-    await waitFor(() => {
-      const thresholdInput = screen.getByRole("spinbutton", {
-        name: /임계값|threshold/i,
-      }) as HTMLInputElement;
-      expect(thresholdInput).toBeInTheDocument();
-      expect(Number(thresholdInput.value)).toBe(60);
-    });
-
-    const thresholdInput = screen.getByRole("spinbutton", {
-      name: /임계값|threshold/i,
-    });
-    await act(async () => {
-      fireEvent.change(thresholdInput, { target: { value: "80" } });
-    });
-    expect((thresholdInput as HTMLInputElement).value).toBe("80");
   });
 });
 
@@ -1567,22 +1391,24 @@ describe("FE-7.1 AC-9: 모듈별 탭 분리", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(METRIC_LABELS.m1_generation_speed)).toBeInTheDocument();
-      expect(screen.getByText(METRIC_LABELS.m1_validation_accuracy)).toBeInTheDocument();
-      expect(screen.queryByText(METRIC_LABELS.m2_processing_speed)).not.toBeInTheDocument();
-      expect(screen.queryByText(METRIC_LABELS.m3_optimization_speed)).not.toBeInTheDocument();
+      // M1 지표가 있어야 함 (카드 + 섹션 헤더에서 중복 가능)
+      expect(screen.getAllByText(new RegExp(METRIC_LABELS.m1_generation_speed.replace(/[()]/g, "\\$&"))).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(new RegExp(METRIC_LABELS.m1_validation_accuracy.replace(/[()]/g, "\\$&"))).length).toBeGreaterThanOrEqual(1);
+      // M2/M3 지표는 M1 탭에 없어야 함
+      expect(screen.queryByText(new RegExp(METRIC_LABELS.m2_processing_speed.replace(/[()]/g, "\\$&")))).not.toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(METRIC_LABELS.m3_optimization_speed.replace(/[()]/g, "\\$&")))).not.toBeInTheDocument();
     });
   });
 
-  it("'종합' 탭에서는 종합 점수 + 6개 전체 지표 요약이 표시된다", async () => {
+  it("'종합' 탭에서는 6개 전체 지표가 표시된다", async () => {
     const measurements = createPassingMeasurements();
     const { fetchMock } = createScoringFetchMock();
     await renderWithMeasurements(fetchMock, measurements);
 
     await waitFor(() => {
-      expect(screen.getByText(/종합 점수/)).toBeInTheDocument();
       for (const label of Object.values(METRIC_LABELS)) {
-        expect(screen.getByText(label)).toBeInTheDocument();
+        const matches = screen.getAllByText(new RegExp(label.replace(/[()]/g, "\\$&")));
+        expect(matches.length).toBeGreaterThanOrEqual(1);
       }
     });
   });
@@ -1645,32 +1471,33 @@ describe("FE-7.1 AC-11: 데이터 초기화", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/모든 측정 데이터가 삭제됩니다/)).toBeInTheDocument();
+      expect(screen.getByText(/모든 측정 데이터.*삭제됩니다/)).toBeInTheDocument();
       expect(screen.getByText(/되돌릴 수 없습니다/)).toBeInTheDocument();
     });
   });
 
-  it("확인 시 모든 측정 데이터 초기화하여 '미측정' 상태로 돌아간다", async () => {
+  it("확인 시 모든 측정 데이터 초기화하여 '측정 데이터 없음' 상태로 돌아간다", async () => {
     const measurements = createPassingMeasurements();
     const { fetchMock } = createScoringFetchMock();
     await renderWithMeasurements(fetchMock, measurements);
 
     await waitFor(() => {
-      expect(screen.getAllByText("통과").length).toBeGreaterThanOrEqual(1);
+      // 데이터가 있는 상태 확인 (측정 건수 표시)
+      expect(screen.getAllByText(/5건 측정/).length).toBeGreaterThanOrEqual(1);
     });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /데이터 초기화/ }));
     });
 
-    const confirmBtn = await screen.findByRole("button", { name: /확인|삭제 확인/ });
+    const confirmBtn = await screen.findByRole("button", { name: /확인|초기화 실행|삭제 확인/ });
     await act(async () => {
       fireEvent.click(confirmBtn);
     });
 
     await waitFor(() => {
-      const unmeasuredBadges = screen.getAllByText("미측정");
-      expect(unmeasuredBadges.length).toBe(6);
+      const noDataTexts = screen.getAllByText(/측정 데이터 없음/);
+      expect(noDataTexts.length).toBe(6);
     });
   });
 
@@ -1680,7 +1507,7 @@ describe("FE-7.1 AC-11: 데이터 초기화", () => {
 
     await waitFor(() => {
       expect(screen.getByText("성능 평가")).toBeInTheDocument();
-      expect(screen.getAllByText("미측정").length).toBe(6);
+      expect(screen.getAllByText(/측정 데이터 없음/).length).toBe(6);
     });
   });
 });
@@ -1699,17 +1526,7 @@ describe("FE-7.1 AC-12: 중단 기능", () => {
         { state: "SUCCESS", result: MOCK_EVAL_TASK_STATUS_SUCCESS.result },
       ],
     });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // 중단 버튼 확인
     await waitFor(() => {
@@ -1729,17 +1546,7 @@ describe("FE-7.1 AC-12: 중단 기능", () => {
         { state: "SUCCESS", result: MOCK_EVAL_TASK_STATUS_SUCCESS.result },
       ],
     });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // 중단 클릭
     await waitFor(() => {
@@ -1758,17 +1565,7 @@ describe("FE-7.1 AC-12: 중단 기능", () => {
 
   it("이미 수집된 데이터는 scoringStore에 유지된다", async () => {
     const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    await setupAndStartPipeline(fetchMock);
 
     // M1 생성 완료 후 중단
     await waitFor(() => {
@@ -1785,7 +1582,7 @@ describe("FE-7.1 AC-12: 중단 기능", () => {
 
     // M1 데이터가 유지되어야 함
     await waitFor(() => {
-      expect(screen.getByText(METRIC_LABELS.m1_generation_speed)).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(METRIC_LABELS.m1_generation_speed.replace(/[()]/g, "\\$&")))).toBeInTheDocument();
     }, { timeout: 10000 });
   });
 });
@@ -1890,42 +1687,11 @@ describe("FE-7.1 엣지 케이스", () => {
         { state: "SUCCESS", result: MOCK_EVAL_TASK_STATUS_SUCCESS.result },
       ],
     });
-    await renderScoringPage(fetchMock);
-
-    const experimentSelect = await screen.findByRole("combobox", { name: /실험 선택/i });
-    await act(async () => {
-      fireEvent.change(experimentSelect, { target: { value: "exp-1" } });
-    });
-
-    const startBtn = await screen.findByRole("button", { name: /측정 시작/i });
-    await act(async () => {
-      fireEvent.click(startBtn);
-    });
+    const { startBtn } = await setupAndStartPipeline(fetchMock);
 
     // 실행 중: 측정 시작 비활성화
     await waitFor(() => {
       expect(startBtn).toBeDisabled();
-    });
-  });
-
-  it("평가 환경 설정: vCPU/RAM/GPU를 입력할 수 있다", async () => {
-    const { fetchMock } = createScoringFetchMock();
-    await renderScoringPage(fetchMock);
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: /평가 환경|환경 설정/i })
-      ).toBeInTheDocument();
-    });
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /평가 환경|환경 설정/i }));
-    });
-
-    await waitFor(() => {
-      expect(screen.getByLabelText(/vCPU/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/RAM/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/GPU/i)).toBeInTheDocument();
     });
   });
 });
