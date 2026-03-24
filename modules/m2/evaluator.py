@@ -437,8 +437,12 @@ class M2Evaluator:
         metric_names: list[str],
         agent_url: str,
         progress_callback: ProgressCallback | None = None,
+        actual_responses: list[str] | None = None,
     ) -> EvaluationResponse:
-        """TestSuite 전체를 실제 Agent 응답 기준으로 배치 평가한다."""
+        """TestSuite 전체를 실제 Agent 응답 기준으로 배치 평가한다.
+
+        actual_responses가 주어지면 Agent 재호출 없이 RAGAS 평가만 수행한다.
+        """
         if not metric_names:
             raise EvaluationError(
                 message="평가할 메트릭을 하나 이상 지정해야 합니다.",
@@ -451,15 +455,21 @@ class M2Evaluator:
         total_progress_units = len(test_suite.test_cases) + 2
         await self._emit_progress(progress_callback, "loading_suite", 0, total_progress_units)
 
-        agent_start = time.monotonic()
-        actual_responses, retrieved_contexts = await self._collect_agent_outputs(
-            test_suite=test_suite,
-            agent_url=agent_url,
-            total_progress_units=total_progress_units,
-            progress_callback=progress_callback,
-        )
-        agent_end = time.monotonic()
-        agent_time_ms = (agent_end - agent_start) * 1000
+        if actual_responses is not None and len(actual_responses) == len(test_suite.test_cases):
+            # 전문가 평가에서 수집한 응답 재사용 — Agent 재호출 건너뜀
+            agent_time_ms = 0.0
+            retrieved_contexts: list[list[str]] = [tc.input.context for tc in test_suite.test_cases]
+        else:
+            # Agent 호출로 응답 수집
+            agent_start = time.monotonic()
+            actual_responses, retrieved_contexts = await self._collect_agent_outputs(
+                test_suite=test_suite,
+                agent_url=agent_url,
+                total_progress_units=total_progress_units,
+                progress_callback=progress_callback,
+            )
+            agent_end = time.monotonic()
+            agent_time_ms = (agent_end - agent_start) * 1000
 
         return await self._evaluate_with_prepared_outputs(
             suite_id=suite_id,

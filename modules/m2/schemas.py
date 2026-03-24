@@ -592,12 +592,14 @@ class AsyncEvaluationRequest(BaseModel):
         suite_id: 평가 대상 TestSuite UUID.
         metric_names: 선택한 메트릭 이름 목록 (최소 1개).
         agent_endpoint: 평가 대상 Agent URL.
+        actual_responses: 전문가 평가에서 이미 수집한 Agent 응답 목록. 주어지면 Agent 재호출 없이 RAGAS만 수행.
     """
 
     experiment_id: UUID
     suite_id: UUID
     metric_names: list[str] = Field(..., min_length=1)
     agent_endpoint: str = Field(default="async", description="평가 대상 Agent URL")
+    actual_responses: list[str] | None = Field(default=None, description="전문가 평가에서 수집한 Agent 응답 목록")
 
 
 class AsyncRedTeamRequest(BaseModel):

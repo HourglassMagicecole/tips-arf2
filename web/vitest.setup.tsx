@@ -2,6 +2,8 @@ import '@testing-library/jest-dom';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
+// document.createElement 재귀 방지 패치 — noop (제거됨)
+
 // 각 테스트 후 cleanup 보장
 afterEach(async () => {
   cleanup();
@@ -23,6 +25,13 @@ afterEach(async () => {
   try {
     const { useM3Store } = await import('@/lib/store/m3Store');
     useM3Store.getState().resetAll();
+  } catch {
+    // 스토어가 아직 없으면 무시
+  }
+  // scoringStore 상태 초기화 (테스트 간 상태 오염 방지)
+  try {
+    const { useScoringStore } = await import('@/lib/store/scoringStore');
+    useScoringStore.getState().clearAll();
   } catch {
     // 스토어가 아직 없으면 무시
   }

@@ -116,6 +116,7 @@ export interface AsyncEvaluationRequest {
   suite_id: UUID;
   metric_names: string[];
   agent_endpoint: string;
+  actual_responses?: string[] | null;
 }
 
 export interface AsyncTaskSubmitResponse {

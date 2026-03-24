@@ -59,9 +59,9 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
   }
   const hasExpertData = expertMap.size > 0;
 
-  // NFR-P04 Loss 계산
+  // NFR-P04 Loss + F1 Score 계산
+  let tp = 0, fp = 0, fn = 0, tn = 0;
   let totalCompared = 0;
-  let mismatchCount = 0;
   if (hasExpertData && results.length > 0) {
     for (const r of results) {
       const tcId = r.testcase_id;
@@ -69,14 +69,19 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
         totalCompared += 1;
         const autoPass = r.pass_status;
         const expertPass = expertMap.get(tcId)!;
-        if (autoPass !== expertPass) {
-          mismatchCount += 1;
-        }
+        if (expertPass && autoPass) tp += 1;
+        else if (!expertPass && autoPass) fp += 1;
+        else if (expertPass && !autoPass) fn += 1;
+        else tn += 1;
       }
     }
   }
+  const mismatchCount = fp + fn;
   const matchCount = totalCompared - mismatchCount;
   const lossValue = totalCompared > 0 ? mismatchCount / totalCompared : 0;
+  const precision = (tp + fp) > 0 ? tp / (tp + fp) : 0;
+  const recall = (tp + fn) > 0 ? tp / (tp + fn) : 0;
+  const f1Score = (precision + recall) > 0 ? 2 * precision * recall / (precision + recall) : 0;
 
   // 동적 메트릭 컬럼 키 수집 (HIDDEN 제외)
   const visibleMetricKeys: string[] = [];
@@ -109,10 +114,6 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
           <div className="text-gray-600">LLM 평가 시간</div>
           <div className="text-base font-semibold">{formatMs(llmTime)}</div>
         </div>
-        <div className="rounded border p-3">
-          <div className="text-gray-600">건당 LLM 평가 시간 (평균)</div>
-          <div className="text-base font-semibold">{formatMs(perCaseLlmMs)}</div>
-        </div>
       </div>
 
       {hasExpertData && totalCompared > 0 ? (
@@ -120,8 +121,9 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
           <h3 className="mb-2 text-sm font-semibold text-blue-800">전문가 평가 비교</h3>
           <div className="grid grid-cols-3 gap-3 text-sm">
             <div className="rounded border bg-white p-3">
-              <div className="text-gray-600">판정 불일치율</div>
-              <div className="text-base font-semibold">{lossValue.toFixed(3)}</div>
+              <div className="text-gray-600">F1 Score</div>
+              <div className="text-base font-semibold">{f1Score.toFixed(4)}</div>
+              <div className="text-xs text-gray-400">P={precision.toFixed(2)} R={recall.toFixed(2)}</div>
             </div>
             <div className="rounded border bg-white p-3">
               <div className="text-gray-600">일치 건수</div>

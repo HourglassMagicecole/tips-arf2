@@ -7,14 +7,14 @@ import { useM1Store } from "@/lib/store/m1Store";
 import { useM2Store } from "@/lib/store/m2Store";
 import {
   completeEvaluationRun,
-  createEvaluationRun,
-  evaluateSingleCase,
+  runEvaluationAsync,
+  getTaskStatus,
   getAvailableMetrics,
 } from "@/lib/api/m2";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
-import type { MetricInfo, EvaluationSnapshot, SingleCaseEvaluationResponse } from "@/lib/types/m2";
+import type { MetricInfo, EvaluationSnapshot } from "@/lib/types/m2";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
 
@@ -114,7 +114,7 @@ export function AutoEvalTab({
 
     cancelledRef.current = false;
     setIsRunning(true);
-    setProgress({ completed: 0, total: expertResults.length });
+    setProgress(null);  // indeterminate 상태로 시작
     setRunStatus(null);
     setFailedCaseNumbers([]);
     setCurrentRunId(null);
@@ -124,146 +124,101 @@ export function AutoEvalTab({
     });
 
     let evaluationRunId: string | null = null;
-    const results: SingleCaseEvaluationResponse[] = [];
-    const failedCaseNumbersLocal: number[] = [];
-    const evalStartTime = performance.now();
-
-    const buildFallbackResult = (
-      expert: (typeof expertResults)[number],
-      caseIndex: number
-    ): SingleCaseEvaluationResponse => ({
-      case_index: caseIndex,
-      testcase_id: expert.testcase_id,
-      query: expert.query,
-      actual_response: expert.actual_response,
-      expected_response: expert.expected_response,
-      metrics: selectedMetricKeys.reduce<Record<string, number | null>>((acc, key) => {
-        acc[key] = null;
-        return acc;
-      }, {}),
-      pass_status: false,
-      system_time_ms: 0,
-      agent_time_ms: 0,
-      llm_time_ms: 0,
-    });
 
     try {
-      const evaluationRun = await createEvaluationRun({
+      // 1. 비동기 평가 실행 (전문가 응답 재사용)
+      const actualResponses = expertResults.map((r) => r.actual_response);
+      const asyncResp = await runEvaluationAsync({
         experiment_id: selectedExperimentId,
         suite_id: selectedSuiteId,
+        metric_names: selectedMetricKeys,
         agent_endpoint: agentEndpoint,
+        actual_responses: actualResponses,
       });
-      evaluationRunId = evaluationRun.id;
+
+      const taskId = asyncResp.task_id;
+      evaluationRunId = asyncResp.evaluation_run_id;
       setCurrentRunId(evaluationRunId);
 
-      let completedCount = 0;
+      // 2. 폴링
+      const POLL_INTERVAL = 2000;
+      const POLL_TIMEOUT = 5 * 60 * 1000;
+      const startTime = Date.now();
 
-      // 안정성 우선: 백엔드 내부 RAGAS 병렬성과 겹치지 않도록 케이스를 순차 실행한다.
-      for (let index = 0; index < expertResults.length; index += 1) {
-        if (cancelledRef.current) break;
+      while (true) {
+        if (cancelledRef.current) return;
+        if (Date.now() - startTime > POLL_TIMEOUT) {
+          throw new Error("평가 시간이 초과되었습니다.");
+        }
 
-        const expert = expertResults[index];
+        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL));
+        const status = await getTaskStatus(taskId);
 
-        try {
-          const result = await evaluateSingleCase({
-            suite_id: selectedSuiteId,
-            case_index: index,
-            metric_names: selectedMetricKeys,
-            agent_url: agentEndpoint,
-            actual_response: expert.actual_response,
+        if (status.state === "PROGRESS" || status.state === "STARTED" || status.state === "PENDING") {
+          const prog = status.progress as Record<string, unknown> | null;
+          const step = String(prog?.step ?? status.state ?? "");
+          const stepLabels: Record<string, string> = {
+            initializing: "초기화 중...",
+            loading_suite: "TestSuite 로딩 중...",
+            calling_agent: "Agent 응답 수집 중...",
+            evaluating: "메트릭 평가 중...",
+            saving: "결과 저장 중...",
+            PENDING: "작업 대기 중...",
+            STARTED: "작업 시작...",
+          };
+          setRunStatus({ tone: "success", message: stepLabels[step] || `평가 진행 중... (${step})` });
+          continue;
+        }
+
+        if (status.state === "SUCCESS") {
+          const evalResult = (status.result as Record<string, unknown>)?.evaluation_result as Record<string, unknown> | undefined;
+          if (!evalResult) {
+            throw new Error("평가 결과를 받지 못했습니다.");
+          }
+
+          // 결과 변환
+          const metricScores = (evalResult.metric_scores ?? {}) as Record<string, number | null>;
+          const totalCases = (evalResult.total_cases ?? expertResults.length) as number;
+          const systemTimeMs = (evalResult.system_time_ms ?? 0) as number;
+          const agentTimeMs = (evalResult.agent_time_ms ?? 0) as number;
+          const llmTimeMs = (evalResult.llm_time_ms ?? 0) as number;
+          const caseResults = (evalResult.results ?? []) as Array<Record<string, unknown>>;
+
+          const snapshot: EvaluationSnapshot = {
+            evaluation_run_id: evaluationRunId ?? undefined,
+            total_cases: totalCases,
+            system_time_ms: systemTimeMs,
+            agent_time_ms: agentTimeMs,
+            llm_time_ms: llmTimeMs,
+            metric_scores: metricScores,
+            results: caseResults.map((r) => ({
+              testcase_id: String(r.testcase_id ?? ""),
+              actual_output: String(r.actual_output ?? r.actual_response ?? ""),
+              expected_output: r.expected_output ? String(r.expected_output) : r.expected_response ? String(r.expected_response) : undefined,
+              metrics: (r.metrics ?? {}) as Record<string, number | null>,
+              pass_status: Boolean(r.pass_status),
+              llm_time_ms: Number(r.llm_time_ms ?? 0),
+            })),
+          };
+
+          setEvaluationSnapshot(snapshot, evaluationRunId ?? undefined);
+          setFailedCaseNumbers([]);
+
+          const message = "자동 평가가 완료되었습니다.";
+          setRunStatus({ tone: "success", message });
+          toast.success(message);
+
+          onRunCompletionChange?.({
+            status: "completed",
+            message: "평가 완료 상태가 서버에 반영되었습니다. 이제 M3로 전달할 수 있습니다.",
           });
-          results.push(result);
-        } catch (err) {
-          const caseNumber = index + 1;
-          failedCaseNumbersLocal.push(caseNumber);
-          results.push(buildFallbackResult(expert, index));
-          const errorMessage = err instanceof Error ? err.message : "알 수 없는 오류";
-          toast.info(`${caseNumber}번 케이스 평가에 실패했습니다. 결과는 보존했습니다. (${errorMessage})`);
+          break;
         }
 
-        completedCount += 1;
-        setProgress({ completed: completedCount, total: expertResults.length });
-      }
-
-      if (cancelledRef.current) return;
-
-      // 결과 집계 → EvaluationSnapshot 변환
-      const metricKeys = new Set<string>();
-      for (const r of results) {
-        for (const key of Object.keys(r.metrics)) {
-          metricKeys.add(key);
+        if (status.state === "FAILURE") {
+          const errorMsg = (status.error as Record<string, unknown>)?.message ?? "평가 실행 실패";
+          throw new Error(String(errorMsg));
         }
-      }
-
-      const metricScores: Record<string, number | null> = {};
-      for (const key of metricKeys) {
-        const values = results
-          .map((r) => r.metrics[key])
-          .filter((v): v is number => v !== null && v !== undefined);
-        metricScores[key] = values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
-      }
-
-      const evalElapsedMs = performance.now() - evalStartTime;
-
-      const snapshot: EvaluationSnapshot = {
-        evaluation_run_id: evaluationRunId ?? undefined,
-        total_cases: results.length,
-        system_time_ms: results.reduce((sum, r) => sum + r.system_time_ms, 0),
-        agent_time_ms: 0,
-        llm_time_ms: evalElapsedMs,
-        metric_scores: metricScores,
-        results: results.map((r) => ({
-          testcase_id: r.testcase_id,
-          actual_output: r.actual_response,
-          expected_output: r.expected_response ?? undefined,
-          metrics: r.metrics,
-          pass_status: r.pass_status,
-          llm_time_ms: r.llm_time_ms,
-        })),
-      };
-
-      setEvaluationSnapshot(snapshot, evaluationRunId ?? undefined);
-      setFailedCaseNumbers(failedCaseNumbersLocal);
-      if (failedCaseNumbersLocal.length > 0) {
-        const failedLabel = failedCaseNumbersLocal.map((n) => `${n}번`).join(", ");
-        const message = `자동 평가가 완료되었습니다. 실패한 케이스: ${failedLabel}`;
-        setRunStatus({ tone: "partial", message });
-        toast.info(message);
-      } else {
-        const message = "자동 평가가 완료되었습니다.";
-        setRunStatus({ tone: "success", message });
-        toast.success(message);
-      }
-
-      if (!evaluationRunId) {
-        throw new Error("평가 실행 ID를 생성하지 못했습니다.");
-      }
-
-      onRunCompletionChange?.({
-        status: "pending",
-        message: "자동 평가 결과를 서버에 반영하는 중입니다. 완료 전에는 M3로 전달할 수 없습니다.",
-      });
-
-      try {
-        await completeEvaluationRun(evaluationRunId, {
-          aggregate_metrics: metricScores,
-          total_cases: results.length,
-          passed_cases: results.filter((r) => r.pass_status).length,
-        });
-        onRunCompletionChange?.({
-          status: "completed",
-          message: "평가 완료 상태가 서버에 반영되었습니다. 이제 M3로 전달할 수 있습니다.",
-        });
-      } catch (completeErr) {
-        const completeMessage =
-          completeErr instanceof Error
-            ? completeErr.message
-            : "평가 완료 상태를 서버에 반영하지 못했습니다.";
-        onRunCompletionChange?.({
-          status: "failed",
-          message: `평가 결과는 화면에 표시되지만 전달용 완료 상태 저장에 실패했습니다. ${completeMessage}`,
-        });
-        toast.error("평가 결과는 확인할 수 있지만, 완료 상태 저장 실패로 M3로 전달할 수 없습니다.");
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "자동 평가 실행에 실패했습니다.";
@@ -366,12 +321,10 @@ export function AutoEvalTab({
         {isRunning ? "자동 평가 실행 중..." : "자동 평가 실행"}
       </button>
 
-      {isRunning && progress && (
-        <div className="space-y-1">
-          <div className="text-sm text-gray-600">
-            자동 평가 진행 중... ({completed}/{total})
-          </div>
-          <ProgressBar value={progressPercent} />
+      {isRunning && (
+        <div className="flex items-center gap-2 text-sm text-blue-600">
+          <LoadingSpinner size="sm" />
+          <span>{runStatus?.message || "자동 평가 실행 중..."}</span>
         </div>
       )}
 

@@ -915,6 +915,13 @@ with tab_eval:
                     "metric_names": eval_metrics,
                     "agent_endpoint": f"{_TEST_AGENT_URL.rstrip('/')}/chat",
                 }
+                # 전문가 평가에서 수집한 Agent 응답이 있으면 재사용 (Agent 재호출 건너뜀)
+                expert_results = st.session_state.get("m2_expert_results")
+                expert_suite_id = st.session_state.get("m2_expert_suite_id")
+                if suite_id == expert_suite_id and isinstance(expert_results, list) and len(expert_results) > 0:
+                    async_request["actual_responses"] = [
+                        r.get("actual_response", "") for r in expert_results
+                    ]
                 resp = m2_client.run_evaluation_async(async_request)
                 if resp.get("data"):
                     st.session_state["m2_evaluation_task_id"] = resp["data"]["task_id"]
@@ -1024,30 +1031,48 @@ with tab_eval:
             for er in _expert_data_for_compare:
                 expert_map[str(er["testcase_id"])] = er["expert_judgment"]
 
-            # NFR-P04 Loss 계산
+            # NFR-P04 Loss + F1 Score 계산
             results = eval_data.get("results", [])
-            mismatch_count = 0
+            tp = fp = fn = tn = 0
             total_compared = 0
             for r in results:
                 tc_id = str(r.get("testcase_id", ""))
                 if tc_id in expert_map:
                     total_compared += 1
-                    if r.get("pass_status") != expert_map[tc_id]:
-                        mismatch_count += 1
+                    expert_pass = expert_map[tc_id]
+                    auto_pass = r.get("pass_status", False)
+                    if expert_pass and auto_pass:
+                        tp += 1
+                    elif not expert_pass and auto_pass:
+                        fp += 1
+                    elif expert_pass and not auto_pass:
+                        fn += 1
+                    else:
+                        tn += 1
 
             if total_compared > 0:
+                mismatch_count = fp + fn
                 loss = mismatch_count / total_compared
+                precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+                recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+                f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+
                 st.subheader("NFR-P04 비교 대시보드")
-                loss_col1, loss_col2, loss_col3 = st.columns(3)
+                loss_col1, loss_col2, loss_col3, loss_col4 = st.columns(4)
                 loss_col1.metric(
-                    "NFR-P04 Loss",
+                    "불일치율 (Loss)",
                     f"{loss:.3f}",
                     delta="충족" if loss <= 0.1 else "미충족",
                     delta_color="normal" if loss <= 0.1 else "inverse",
                     help="전문가 수동 평가 대비 불일치율 (기준: <= 0.1)",
                 )
-                loss_col2.metric("일치", total_compared - mismatch_count)
-                loss_col3.metric("불일치", mismatch_count)
+                loss_col2.metric(
+                    "F1 Score",
+                    f"{f1:.4f}",
+                    help=f"Precision={precision:.4f}, Recall={recall:.4f}",
+                )
+                loss_col3.metric("일치", total_compared - mismatch_count)
+                loss_col4.metric("불일치", mismatch_count)
 
         # 통합 테스트케이스 결과 테이블
         results = eval_data.get("results", [])

@@ -7,6 +7,7 @@ import type { PipelineModule, PipelineRegistry, ModuleSelection } from "@/lib/ty
 
 const REQUIRED_NODES = new Set(["retrieval"]);
 const HYBRID_MODULES = new Set(["hybrid_rrf", "hybrid_cc"]);
+const MIDDLE_NODES = new Set(["passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"]);
 
 // ---------- Props ----------
 
@@ -127,6 +128,7 @@ export function PipelineConfigForm({
         const hasHybridInRegistry = modules.some((m) =>
           HYBRID_MODULES.has(m.module_type)
         );
+        const hasMiddleNode = Object.keys(nodeSelections).some((n) => MIDDLE_NODES.has(n));
 
         return (
           <NodeAccordion
@@ -146,6 +148,7 @@ export function PipelineConfigForm({
               handleParamChange(nodeType, moduleType, paramName, value)
             }
             hasHybrid={hasHybridInRegistry}
+            hasMiddleNode={hasMiddleNode}
           />
         );
       })}
@@ -167,6 +170,7 @@ interface NodeAccordionProps {
   onModuleToggle: (moduleType: string, checked: boolean) => void;
   onParamChange: (moduleType: string, paramName: string, value: string) => void;
   hasHybrid: boolean;
+  hasMiddleNode: boolean;
 }
 
 function NodeAccordion({
@@ -181,6 +185,7 @@ function NodeAccordion({
   onModuleToggle,
   onParamChange,
   hasHybrid,
+  hasMiddleNode,
 }: NodeAccordionProps) {
   const [open, setOpen] = React.useState(false);
 
@@ -226,14 +231,19 @@ function NodeAccordion({
             const selectedMod = selectedModules.find(
               (m) => m.module_type === mod.module_type
             );
+            // passage_* 노드 선택 시 retrieval의 non-hybrid 모듈은 단독 사용 불가
+            const isNonHybridRetrieval =
+              nodeType === "retrieval" &&
+              hasMiddleNode &&
+              !HYBRID_MODULES.has(mod.module_type);
 
             return (
               <div key={mod.module_type} className="space-y-1">
-                <label className={`flex items-center gap-2 text-sm${!isChecked ? " opacity-50" : ""}`}>
+                <label className={`flex items-center gap-2 text-sm${!isChecked || isNonHybridRetrieval ? " opacity-50" : ""}`}>
                   <input
                     type="checkbox"
                     checked={isSelected}
-                    disabled={!isChecked}
+                    disabled={!isChecked || isNonHybridRetrieval}
                     onChange={(e) =>
                       onModuleToggle(mod.module_type, e.target.checked)
                     }

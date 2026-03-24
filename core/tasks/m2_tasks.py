@@ -70,6 +70,7 @@ def run_evaluation(
     evaluation_run_id: str,
     metric_names: list[str],
     agent_endpoint: str,
+    actual_responses: list[str] | None = None,
 ) -> dict:
     """RAGAS 기반 메트릭 평가 Celery 작업.
 
@@ -82,6 +83,7 @@ def run_evaluation(
         evaluation_run_id: 평가 실행 기록 UUID (str).
         metric_names: 평가할 메트릭 이름 목록.
         agent_endpoint: 평가 대상 Agent URL.
+        actual_responses: 전문가 평가에서 수집한 Agent 응답. 주어지면 Agent 재호출 건너뜀.
 
     Returns:
         dict: 평가 결과 요약.
@@ -95,7 +97,7 @@ def run_evaluation(
     )
 
     try:
-        result = asyncio.run(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint))
+        result = asyncio.run(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses))
         return result
     except (ConnectionError, TimeoutError):
         # Celery autoretry_for가 처리하도록 그대로 re-raise
@@ -129,6 +131,7 @@ async def _async_run_evaluation(
     evaluation_run_id: str,
     metric_names: list[str],
     agent_endpoint: str,
+    actual_responses: list[str] | None = None,
 ) -> dict:
     """비동기 평가 실행 (asyncio.run()으로 호출됨).
 
@@ -206,6 +209,7 @@ async def _async_run_evaluation(
                 metric_names=metric_names,
                 agent_url=agent_endpoint,
                 progress_callback=_report_eval_progress,
+                actual_responses=actual_responses,
             )
 
             # 4. 결과 S3 저장

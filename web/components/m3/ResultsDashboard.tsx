@@ -107,17 +107,16 @@ function SummaryCards({ reportData }: { reportData: OptimizationReportResponse }
           value={reportData.best_trial_id !== null ? `ID ${reportData.best_trial_id}` : "-"}
         />
         <MetricCard label="최대 성능 개선율" value={improvementValue} />
-        <MetricCard label="총 소요 시간" value={elapsedTime} />
       </div>
 
       {trialComps.length > 0 && maxPipelineDuration !== null && maxRagasDuration !== null && (
         <div className="flex gap-4 flex-wrap">
           <MetricCard
-            label="파이프라인 실행 시간 (최대)"
+            label="검색/생성 실행 시간 (최대)"
             value={formatDuration(maxPipelineDuration)}
           />
           <MetricCard
-            label="RAG 평가 시간 (최대)"
+            label="평가 시간 (최대)"
             value={formatDuration(maxRagasDuration)}
           />
         </div>
@@ -228,7 +227,7 @@ function TrialComparisonTable({ reportData }: { reportData: OptimizationReportRe
               <th className="px-3 py-2 text-left">참고용</th>
               <th className="px-3 py-2 text-left">기준 평균</th>
               <th className="px-3 py-2 text-left">최저 대비</th>
-              <th className="px-3 py-2 text-left">Pipeline 시간</th>
+              <th className="px-3 py-2 text-left">검색/생성 시간</th>
               <th className="px-3 py-2 text-left">평가 시간</th>
               <th className="px-3 py-2 text-left">상태</th>
               <th className="px-3 py-2 text-left">최종 선택</th>

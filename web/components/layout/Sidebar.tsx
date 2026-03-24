@@ -8,6 +8,7 @@ import {
   TestTube2,
   Settings2,
   FlaskConical,
+  BarChart3,
 } from 'lucide-react';
 
 const menuItems = [
@@ -16,6 +17,7 @@ const menuItems = [
   { label: '테스트 평가', href: '/test-evaluation', icon: TestTube2 },
   { label: '최적화', href: '/optimization', icon: Settings2 },
   { label: '실험 관리', href: '/experiments', icon: FlaskConical },
+  { label: '성능 평가', href: '/scoring', icon: BarChart3 },
 ];
 
 export default function Sidebar() {
