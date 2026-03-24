@@ -434,13 +434,10 @@ if gen_data:
         st.info(f"배치 생성 완료: Suite ID {str(batch_suite_id)[:8]}..., " f"총 {batch_total_cases}건 생성됨")
         gen_time = gen_data.get("generation_time_seconds", 0)
         llm_time = gen_data.get("llm_time_seconds", 0)
-        cost = gen_data.get("estimated_cost_usd")
         col1, col2, col3 = st.columns(3)
         col1.metric("생성 건수", batch_total_cases)
         col2.metric("처리 시간", f"{gen_time * 1000:.0f}ms")
         col3.metric("LLM 시간", f"{llm_time * 1000:.0f}ms")
-        if cost is not None:
-            st.caption(f"추정 비용: ${cost:.4f}")
         st.divider()
         st.info(
             "배치 생성 시 TestSuite가 자동으로 생성됩니다. "

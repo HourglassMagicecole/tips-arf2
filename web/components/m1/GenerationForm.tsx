@@ -351,12 +351,6 @@ export function GenerationForm() {
                   <p className="font-medium">{(generationMetrics.llm_time_seconds * 1000).toFixed(0)}ms</p>
                 </div>
               )}
-              {generationMetrics.estimated_cost_usd != null && (
-                <div>
-                  <span className="text-gray-500">추정 비용</span>
-                  <p className="font-medium">${generationMetrics.estimated_cost_usd.toFixed(4)}</p>
-                </div>
-              )}
             </div>
           </div>
         )}
