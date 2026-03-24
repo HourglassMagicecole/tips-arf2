@@ -5,13 +5,19 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | Maintenance Epic 8: Streamlit → Next.js 프론트엔드 전환 + UI 개선 |
-| Story | FE-7.1 |
-| State | STORY_USER_VERIFY |
+| Story | hotfix_20260324_sidebar-menu |
+| State | PROJECT_COMPLETE |
 | Plan | docs/plans/PLAN_nextjs-frontend.md |
 | Mode | auto |
-| Status | 코드 리뷰 Approved, 사용자 검증 대기 |
-| Next Action | 사용자에게 성능 평가 대시보드 v3 확인 요청 |
-| Updated | 2026-03-20 18:11 |
+| Status | Hotfix 완료. 사이드바 메뉴 순서 변경 적용됨. |
+| Next Action | 프로젝트 완료 또는 추가 작업 |
+| Updated | 2026-03-24 14:24 |
+
+---
+
+## Maintenance Notes
+- triage recorded — severity: P1 — 사이드바 메뉴에서 대시보드 제거, 성능 평가 맨 위로 이동
+Route: lightweight
 
 ---
 

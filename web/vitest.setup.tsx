@@ -47,7 +47,7 @@ afterEach(async () => {
 
 // Mock next/navigation
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/dashboard',
+  usePathname: () => '/scoring',
   useRouter: () => ({
     push: vi.fn(),
     replace: vi.fn(),

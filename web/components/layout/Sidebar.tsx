@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  LayoutDashboard,
   Database,
   TestTube2,
   Settings2,
@@ -12,12 +11,11 @@ import {
 } from 'lucide-react';
 
 const menuItems = [
-  { label: '대시보드', href: '/dashboard', icon: LayoutDashboard },
+  { label: '성능 평가', href: '/scoring', icon: BarChart3 },
   { label: '데이터 생성', href: '/data-generation', icon: Database },
   { label: '테스트 평가', href: '/test-evaluation', icon: TestTube2 },
   { label: '최적화', href: '/optimization', icon: Settings2 },
   { label: '실험 관리', href: '/experiments', icon: FlaskConical },
-  { label: '성능 평가', href: '/scoring', icon: BarChart3 },
 ];
 
 export default function Sidebar() {

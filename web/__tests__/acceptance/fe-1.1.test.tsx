@@ -231,7 +231,7 @@ describe('AC-5: 루트 레이아웃 — 사이드바 + 메인 영역', () => {
 // ============================================================
 describe('AC-6: 사이드바 네비게이션 — 5개 메뉴 + 활성 상태', () => {
   const MENU_ITEMS = [
-    { label: '대시보드', href: '/dashboard' },
+    { label: '성능 평가', href: '/scoring' },
     { label: '데이터 생성', href: '/data-generation' },
     { label: '테스트 평가', href: '/test-evaluation' },
     { label: '최적화', href: '/optimization' },
@@ -296,7 +296,7 @@ describe('AC-7: Breadcrumb 컴포넌트', () => {
     expect(screen.getByText(/홈|대시보드/)).toBeDefined();
   });
 
-  it('홈 링크가 /dashboard로 이동한다', async () => {
+  it('홈 링크가 /scoring으로 이동한다', async () => {
     const { render, screen } = await import('@testing-library/react');
     const BreadcrumbModule = await import('@/components/layout/Breadcrumb');
     const Breadcrumb = BreadcrumbModule.default;
@@ -305,7 +305,7 @@ describe('AC-7: Breadcrumb 컴포넌트', () => {
 
     const homeLink = screen.getByText(/홈/).closest('a');
     expect(homeLink).not.toBeNull();
-    expect(homeLink!.getAttribute('href')).toBe('/dashboard');
+    expect(homeLink!.getAttribute('href')).toBe('/scoring');
   });
 });
 
@@ -392,10 +392,10 @@ describe('AC-9: 5개 페이지 빈 껍데기', () => {
     expect(fileExists('app/page.tsx')).toBe(true);
   });
 
-  it('app/page.tsx에 /dashboard 리다이렉트 로직이 있다', () => {
+  it('app/page.tsx에 /scoring 리다이렉트 로직이 있다', () => {
     const content = readFile('app/page.tsx');
-    // redirect('/dashboard') 또는 router.push('/dashboard') 패턴 확인
-    expect(content).toMatch(/redirect\s*\(\s*['"]\/dashboard['"]\s*\)|router\.push\s*\(\s*['"]\/dashboard['"]\s*\)/);
+    // redirect('/scoring') 또는 router.push('/scoring') 패턴 확인
+    expect(content).toMatch(/redirect\s*\(\s*['"]\/scoring['"]\s*\)|router\.push\s*\(\s*['"]\/scoring['"]\s*\)/);
   });
 });
 
