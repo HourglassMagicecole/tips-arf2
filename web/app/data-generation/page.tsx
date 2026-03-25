@@ -9,6 +9,7 @@ import { SeedDataUploader } from "@/components/m1/SeedDataUploader";
 import { GenerationForm } from "@/components/m1/GenerationForm";
 import { TestCasesTable } from "@/components/m1/TestCasesTable";
 import { BenchmarkPanel } from "@/components/m1/BenchmarkPanel";
+import { PerfEvaluationTab } from "@/components/m1/PerfEvaluationTab";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useToast } from "@/lib/hooks/useToast";
 import { transferTestcases } from "@/lib/api/transfer";
@@ -35,6 +36,7 @@ export default function DataGenerationPage() {
   const setSuiteName = useM1Store((s) => s.setSuiteName);
   const [isLoadingPrevious, setIsLoadingPrevious] = useState(false);
   const [selectedPreviousSuiteId, setSelectedPreviousSuiteId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"generation" | "performance">("generation");
 
   const { data: suites } = useQuery({
     queryKey: ["experiment-suites", selectedExperimentId],
@@ -69,21 +71,9 @@ export default function DataGenerationPage() {
           const savedGoldLabels = bmResult.gold_labels as string[] | undefined;
           const savedQuestions = bmResult.questions as string[] | undefined;
           if (savedGoldLabels && savedGoldLabels.length > 0) {
-            const updatedItems = savedGoldLabels.map((gl, i) => {
-              const existing = items[i];
-              if (existing) {
-                return { ...existing, gold_label: gl as "PASSED" | "FAILED" };
-              }
-              return {
-                id: `restored-${i}`,
-                question: savedQuestions?.[i] ?? `케이스 ${i + 1}`,
-                expected_answer: "",
-                difficulty: "medium",
-                category: "",
-                gold_label: gl as "PASSED" | "FAILED",
-                context: [] as string[],
-                retrieval_gt: [] as string[],
-              };
+            const updatedItems = items.map((item, i) => {
+              const gl = savedGoldLabels[i];
+              return gl ? { ...item, gold_label: gl as "PASSED" | "FAILED" } : item;
             });
             setTestCases(updatedItems);
           }
@@ -177,27 +167,59 @@ export default function DataGenerationPage() {
           )}
           <TemplateManager />
           <SeedDataUploader />
-          <GenerationForm />
-          <TestCasesTable />
-          <BenchmarkPanel />
-          <Button
-            onClick={() => transferMutation.mutate()}
-            disabled={
-              !selectedExperimentId ||
-              testCases.length === 0 ||
-              transferMutation.isPending
-            }
-            className="w-full"
-          >
-            {transferMutation.isPending ? (
-              <>
-                <LoadingSpinner size="sm" />
-                <span className="ml-2">M2로 전달 중...</span>
-              </>
-            ) : (
-              "M2로 전달"
-            )}
-          </Button>
+
+          {/* 탭 버튼 */}
+          <div className="flex border-b">
+            <button
+              className={`px-4 py-2 text-sm font-medium ${
+                activeTab === "generation"
+                  ? "border-b-2 border-blue-600 text-blue-600"
+                  : "text-gray-500 hover:text-gray-700"
+              }`}
+              onClick={() => setActiveTab("generation")}
+            >
+              데이터 생성
+            </button>
+            <button
+              className={`px-4 py-2 text-sm font-medium ${
+                activeTab === "performance"
+                  ? "border-b-2 border-blue-600 text-blue-600"
+                  : "text-gray-500 hover:text-gray-700"
+              }`}
+              onClick={() => setActiveTab("performance")}
+            >
+              성능 평가
+            </button>
+          </div>
+
+          {/* 탭 콘텐츠 */}
+          {activeTab === "generation" ? (
+            <>
+              <GenerationForm />
+              <TestCasesTable />
+              <BenchmarkPanel />
+              <Button
+                onClick={() => transferMutation.mutate()}
+                disabled={
+                  !selectedExperimentId ||
+                  testCases.length === 0 ||
+                  transferMutation.isPending
+                }
+                className="w-full"
+              >
+                {transferMutation.isPending ? (
+                  <>
+                    <LoadingSpinner size="sm" />
+                    <span className="ml-2">M2로 전달 중...</span>
+                  </>
+                ) : (
+                  "M2로 전달"
+                )}
+              </Button>
+            </>
+          ) : (
+            <PerfEvaluationTab />
+          )}
         </>
       ) : (
         <div className="rounded-lg border border-gray-200 bg-gray-50 p-8 text-center text-sm text-gray-500">

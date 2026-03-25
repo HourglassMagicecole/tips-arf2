@@ -223,14 +223,14 @@ export function BenchmarkPanel() {
                         </tr>
                       </thead>
                       <tbody>
-                        {benchmarkResult.predicted_labels.map((predicted, i) => {
-                          const tc = testCases[i];
-                          const gold = tc?.gold_label ?? "-";
+                        {testCases.map((tc, i) => {
+                          const predicted = benchmarkResult.predicted_labels[i] ?? "-";
+                          const gold = tc.gold_label ?? "-";
                           const isMatch = predicted === gold;
                           return (
-                            <tr key={tc?.id ?? i} className="border-b">
-                              <td className="max-w-xs truncate px-3 py-2" title={tc?.question ?? ""}>
-                                {tc ? tc.question.slice(0, 50) : `케이스 ${i + 1}`}
+                            <tr key={tc.id} className="border-b">
+                              <td className="max-w-xs truncate px-3 py-2" title={tc.question ?? ""}>
+                                {tc.question.slice(0, 50)}
                               </td>
                               <td className="px-3 py-2 text-center">
                                 <span

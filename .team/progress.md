@@ -4,20 +4,28 @@
 | 항목 | 값 |
 |------|-----|
 | Phase | Maintenance |
-| Epic | Maintenance Epic 8: Streamlit → Next.js 프론트엔드 전환 + UI 개선 |
-| Story | hotfix_20260324_sidebar-menu |
-| State | PROJECT_COMPLETE |
-| Plan | docs/plans/PLAN_nextjs-frontend.md |
+| Epic | Maintenance Epic 9: 성능 평가 페이지별 분산 |
+| Story | 9.1 |
+| State | STORY_COMPLETE |
+| Plan | — |
 | Mode | auto |
-| Status | Hotfix 완료. 사이드바 메뉴 순서 변경 적용됨. |
-| Next Action | 프로젝트 완료 또는 추가 작업 |
-| Updated | 2026-03-24 14:24 |
+| Status | 전체 품질 게이트 실행 중 |
+| Next Action | git commit |
+| Updated | 2026-03-25 14:50 |
 
 ---
 
 ## Maintenance Notes
 - triage recorded — severity: P1 — 사이드바 메뉴에서 대시보드 제거, 성능 평가 맨 위로 이동
 Route: lightweight
+
+- triage recorded — severity: P2 — 성능 평가를 M1/M2/M3 각 페이지에서 개별 진행하도록 분산 (2026-03-25)
+P2 classification
+
+## 유지보수 백로그
+- [ ] 2026-03-25 M1 데이터 생성 페이지에 성능 측정 기능 추가 (생성 소요 시간, 검증 정확도) — P2
+- [ ] 2026-03-25 M2 테스트 평가 페이지에 성능 측정 기능 추가 (처리 속도, 정확도) — P2
+- [ ] 2026-03-25 M3 최적화 페이지에 성능 측정 기능 추가 (처리 속도, 개선도) — P2
 
 ---
 

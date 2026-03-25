@@ -1,0 +1,741 @@
+/**
+ * PerfEvaluationTab — M1 성능 평가 탭 컴포넌트 (Story 9.1)
+ */
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { generateTestCases, runBenchmark, listTemplates } from "@/lib/api/m1";
+import { uploadSuite } from "@/lib/api/m2";
+import { useM1Store } from "@/lib/store/m1Store";
+import { useM1PerfStore } from "@/lib/store/m1PerfStore";
+import { getSeedForRound, exportPerfExcel } from "@/lib/utils/m1PerfUtils";
+import type { Measurement } from "@/lib/types/scoring";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { LoadingSpinner } from "@/components/common/LoadingSpinner";
+
+export function PerfEvaluationTab() {
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // --- 셀 펼치기/접기 ---
+  const [expandedCells, setExpandedCells] = useState<Set<string>>(new Set());
+  const toggleCell = useCallback((cellKey: string) => {
+    setExpandedCells((prev) => {
+      const next = new Set(prev);
+      if (next.has(cellKey)) next.delete(cellKey);
+      else next.add(cellKey);
+      return next;
+    });
+  }, []);
+
+  // --- m1Store (공통 영역에서 선택된 값 읽기 전용) ---
+  const selectedExperimentId = useM1Store((s) => s.selectedExperimentId);
+  const uploadedFiles = useM1Store((s) => s.uploadedFiles);
+
+  // --- m1PerfStore ---
+  const numRounds = useM1PerfStore((s) => s.numRounds);
+  const numQuestions = useM1PerfStore((s) => s.numQuestions);
+  const difficultyDistribution = useM1PerfStore(
+    (s) => s.difficultyDistribution,
+  );
+  const language = useM1PerfStore((s) => s.language);
+  const seedRows = useM1PerfStore((s) => s.seedRows);
+  const setSeedRows = useM1PerfStore((s) => s.setSeedRows);
+  const currentRound = useM1PerfStore((s) => s.currentRound);
+  const roundTestCases = useM1PerfStore((s) => s.roundTestCases);
+  const roundBenchmarkResult = useM1PerfStore((s) => s.roundBenchmarkResult);
+  const roundHistory = useM1PerfStore((s) => s.roundHistory);
+  const benchmarkDone = useM1PerfStore((s) => s.benchmarkDone);
+  const isRunning = useM1PerfStore((s) => s.isRunning);
+  const runTimestamp = useM1PerfStore((s) => s.runTimestamp);
+  const measurements = useM1PerfStore((s) => s.measurements);
+
+  const setConfig = useM1PerfStore((s) => s.setConfig);
+  const startMeasurement = useM1PerfStore((s) => s.startMeasurement);
+  const setRoundResult = useM1PerfStore((s) => s.setRoundResult);
+  const updateGoldLabel = useM1PerfStore((s) => s.updateGoldLabel);
+  const recordBenchmark = useM1PerfStore((s) => s.recordBenchmark);
+  const nextRound = useM1PerfStore((s) => s.nextRound);
+  const reset = useM1PerfStore((s) => s.reset);
+
+  // --- 템플릿 목록 ---
+  const { data: templates } = useQuery({
+    queryKey: ["m1-templates"],
+    queryFn: () => listTemplates(),
+  });
+  const DOMAIN_OPTIONS = ["", "금융", "의료", "교육", "기술", "심리", "기타"];
+
+  // --- 통계 계산 ---
+  const calcSimpleStats = (arr: Measurement[]) => {
+    if (arr.length === 0) return null;
+    const values = arr.map((m) => m.value);
+    const count = values.length;
+    const mean = values.reduce((a, b) => a + b, 0) / count;
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const std = count > 1
+      ? Math.sqrt(values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (count - 1))
+      : 0;
+    return { mean, min, max, std, count };
+  };
+
+  const speedStats = calcSimpleStats(measurements.speed);
+  const accuracyStats = calcSimpleStats(measurements.accuracy);
+
+  // --- 필수 조건 확인 ---
+  const validRows = seedRows.filter((r) => r.seedDataPath && r.templateId);
+  const hasValidRows = validRows.length > 0;
+  const hasExperiment = !!selectedExperimentId;
+  const canStart = hasValidRows && hasExperiment;
+
+  // --- 현재 시드 행 (라운드 로빈) ---
+  const currentRow =
+    currentRound > 0
+      ? getSeedForRound(validRows, currentRound - 1)
+      : null;
+
+  // --- 총 라운드 도달 여부 ---
+  const isComplete = currentRound > 0 && benchmarkDone && currentRound >= numRounds;
+
+  // --- QA 생성 ---
+  const generateMutation = useMutation({
+    mutationFn: async (round: number) => {
+      const row = getSeedForRound(validRows, round - 1);
+      if (!row || !row.templateId) throw new Error("필수 조건 미충족");
+
+      const result = await generateTestCases({
+        template_id: row.templateId,
+        num_questions: numQuestions,
+        seed_data_path: row.seedDataPath,
+        difficulty_distribution: difficultyDistribution,
+        domain: row.domainCategory || undefined,
+        language,
+      });
+      return result;
+    },
+    onSuccess: (result) => {
+      if (!mountedRef.current) return;
+      const speedMs = result.generation_time_seconds * 1000;
+      setRoundResult(result.test_cases, speedMs);
+    },
+    onError: () => {
+      if (!mountedRef.current) return;
+      useM1PerfStore.setState((s) => ({ errors: s.errors + 1, isRunning: false }));
+    },
+  });
+
+  // --- 벤치마크 실행 ---
+  const benchmarkMutation = useMutation({
+    mutationFn: async () => {
+      if (!roundTestCases) throw new Error("테스트케이스 없음");
+      const result = await runBenchmark({
+        test_cases: roundTestCases,
+        gold_labels: roundTestCases.map((tc) => tc.gold_label),
+      });
+
+      // TestSuite 업로드 (M2에서 사용 가능하도록)
+      const ts = runTimestamp ?? Date.now();
+      const suiteName = `perf-m1-${ts}-${currentRound}`;
+      const testCasesPayload = roundTestCases.map((tc, i) => ({
+        input: { query: tc.question, context: tc.context ?? [] },
+        expected_output: { response: tc.expected_answer, retrieval_gt: tc.retrieval_gt ?? [] },
+        metadata: { domain: tc.category || null, difficulty: tc.difficulty || "medium" },
+        validation_status: result.predicted_labels?.[i] ?? tc.gold_label,
+      }));
+
+      try {
+        await uploadSuite({
+          experiment_id: selectedExperimentId,
+          suite_name: suiteName,
+          test_suite: { name: suiteName, test_cases: testCasesPayload },
+        });
+      } catch (err) {
+        console.warn("[PerfEval] TestSuite 업로드 실패 (벤치마크 결과는 유지):", err);
+      }
+
+      return result;
+    },
+    onSuccess: (result) => {
+      if (!mountedRef.current) return;
+      recordBenchmark(result.f1, result);
+    },
+    onError: () => {
+      if (!mountedRef.current) return;
+      useM1PerfStore.setState((s) => ({ errors: s.errors + 1 }));
+    },
+  });
+
+  // --- 측정 시작 핸들러 ---
+  const handleStartMeasurement = useCallback(() => {
+    startMeasurement();
+    useM1PerfStore.setState({ isRunning: true });
+    generateMutation.mutate(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startMeasurement]);
+
+  // --- 다음 라운드 핸들러 ---
+  const handleNextRound = useCallback(() => {
+    const nextRoundNum = currentRound + 1;
+    nextRound();
+    useM1PerfStore.setState({ isRunning: true });
+    generateMutation.mutate(nextRoundNum);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextRound, currentRound]);
+
+  // --- Excel 다운로드 ---
+  const handleExcelDownload = useCallback(() => {
+    exportPerfExcel({
+      numRounds,
+      numQuestions,
+      difficultyDistribution,
+      language,
+      seedRows,
+      roundHistory,
+      measurements,
+    });
+  }, [numRounds, numQuestions, difficultyDistribution, language, seedRows, roundHistory, measurements]);
+
+  const hasMeasurements = measurements.speed.length > 0;
+
+  return (
+    <div className="space-y-6" data-testid="perf-evaluation-tab">
+      {/* --- 설정 섹션 --- */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">성능 평가 설정</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* 시드 데이터 테이블 (행별 시드 + Agent 유형 + 도메인) */}
+          <div>
+            <p className="mb-2 text-sm font-medium">
+              시드 데이터 테이블 (라운드 로빈 순환)
+            </p>
+            <div className="space-y-2">
+              {seedRows.map((row, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <select
+                    aria-label="시드 데이터"
+                    className="flex-1 rounded border px-2 py-1 text-sm"
+                    value={row.seedDataPath}
+                    onChange={(e) => {
+                      const file = uploadedFiles.find((f) => f.s3_path === e.target.value);
+                      const newRows = [...seedRows];
+                      newRows[index] = {
+                        ...newRows[index],
+                        seedDataPath: e.target.value,
+                        seedDataName: file?.name ?? "",
+                      };
+                      setSeedRows(newRows);
+                    }}
+                    disabled={currentRound > 0}
+                  >
+                    <option value="">-- 시드 데이터 --</option>
+                    {uploadedFiles.map((f) => (
+                      <option key={f.s3_path} value={f.s3_path}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Agent 유형"
+                    className="flex-1 rounded border px-2 py-1 text-sm"
+                    value={row.templateId}
+                    onChange={(e) => {
+                      const tmpl = templates?.find((t) => t.id === e.target.value);
+                      const newRows = [...seedRows];
+                      newRows[index] = {
+                        ...newRows[index],
+                        templateId: e.target.value,
+                        templateName: tmpl?.agent_type ?? "",
+                      };
+                      setSeedRows(newRows);
+                    }}
+                    disabled={currentRound > 0}
+                  >
+                    <option value="">-- Agent 유형 --</option>
+                    {templates?.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.agent_type}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="도메인"
+                    className="flex-1 rounded border px-2 py-1 text-sm"
+                    value={row.domainCategory}
+                    onChange={(e) => {
+                      const newRows = [...seedRows];
+                      newRows[index] = { ...newRows[index], domainCategory: e.target.value };
+                      setSeedRows(newRows);
+                    }}
+                    disabled={currentRound > 0}
+                  >
+                    {DOMAIN_OPTIONS.map((d) => (
+                      <option key={d || "empty"} value={d}>
+                        {d || "-- 도메인 --"}
+                      </option>
+                    ))}
+                  </select>
+
+                  {seedRows.length > 1 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSeedRows(seedRows.filter((_, i) => i !== index))}
+                      disabled={currentRound > 0}
+                    >
+                      삭제
+                    </Button>
+                  )}
+                </div>
+              ))}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setSeedRows([
+                    ...seedRows,
+                    { seedDataPath: "", seedDataName: "", templateId: "", templateName: "", domainCategory: "" },
+                  ])
+                }
+                disabled={currentRound > 0}
+              >
+                행 추가
+              </Button>
+              <p className="text-xs text-gray-500">
+                유효한 행 {validRows.length}개가 라운드마다 순환됩니다.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="perf-num-rounds" className="text-sm font-medium">
+                반복 횟수
+              </label>
+              <Input
+                id="perf-num-rounds"
+                type="number"
+                min={1}
+                max={100}
+                value={numRounds || ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setConfig("numRounds", v === "" ? 0 : Number(v));
+                }}
+                onBlur={() => {
+                  if (!numRounds || numRounds < 1) setConfig("numRounds", 1);
+                }}
+                disabled={currentRound > 0}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="perf-num-questions"
+                className="text-sm font-medium"
+              >
+                질문 수
+              </label>
+              <Input
+                id="perf-num-questions"
+                type="number"
+                min={1}
+                max={50}
+                value={numQuestions || ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setConfig("numQuestions", v === "" ? 0 : Number(v));
+                }}
+                onBlur={() => {
+                  if (!numQuestions || numQuestions < 1) setConfig("numQuestions", 1);
+                }}
+                disabled={currentRound > 0}
+              />
+            </div>
+          </div>
+
+          {/* 난이도 분포 슬라이더 */}
+          <div>
+            <p className="mb-2 text-sm font-medium">난이도 분포</p>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <span className="w-16 text-sm">Easy</span>
+                <input
+                  id="perf-easy"
+                  aria-label="Easy"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(difficultyDistribution.easy * 100)}
+                  onChange={(e) =>
+                    setConfig("difficultyDistribution", {
+                      ...difficultyDistribution,
+                      easy: Number(e.target.value) / 100,
+                    })
+                  }
+                  className="flex-1"
+                  disabled={currentRound > 0}
+                />
+                <span className="w-12 text-right text-sm">
+                  {Math.round(difficultyDistribution.easy * 100)}%
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="w-16 text-sm">Medium</span>
+                <input
+                  id="perf-medium"
+                  aria-label="Medium"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(difficultyDistribution.medium * 100)}
+                  onChange={(e) =>
+                    setConfig("difficultyDistribution", {
+                      ...difficultyDistribution,
+                      medium: Number(e.target.value) / 100,
+                    })
+                  }
+                  className="flex-1"
+                  disabled={currentRound > 0}
+                />
+                <span className="w-12 text-right text-sm">
+                  {Math.round(difficultyDistribution.medium * 100)}%
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="w-16 text-sm">Hard</span>
+                <input
+                  id="perf-hard"
+                  aria-label="Hard"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(difficultyDistribution.hard * 100)}
+                  onChange={(e) =>
+                    setConfig("difficultyDistribution", {
+                      ...difficultyDistribution,
+                      hard: Number(e.target.value) / 100,
+                    })
+                  }
+                  className="flex-1"
+                  disabled={currentRound > 0}
+                />
+                <span className="w-12 text-right text-sm">
+                  {Math.round(difficultyDistribution.hard * 100)}%
+                </span>
+              </div>
+            </div>
+            {(() => {
+              const sum = Math.round(
+                (difficultyDistribution.easy +
+                  difficultyDistribution.medium +
+                  difficultyDistribution.hard) *
+                  100,
+              );
+              const isValid = Math.abs(sum - 100) < 2;
+              return (
+                <p
+                  className={`mt-1 text-sm ${isValid ? "text-green-600" : "text-red-600"}`}
+                >
+                  합계: {sum}%
+                  {!isValid && " - 난이도 합계가 100%여야 합니다"}
+                </p>
+              );
+            })()}
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="perf-language" className="text-sm font-medium">
+                언어
+              </label>
+              <select
+                id="perf-language"
+                className="w-full rounded border px-3 py-2 text-sm"
+                value={language}
+                onChange={(e) => setConfig("language", e.target.value)}
+                disabled={currentRound > 0}
+              >
+                <option value="ko">ko</option>
+                <option value="en">en</option>
+              </select>
+            </div>
+          </div>
+
+          {/* 필수 조건 안내 */}
+          {!canStart && (
+            <p className="text-sm text-red-500">
+              실험, 시드 데이터 + Agent 유형이 설정된 행이 1개 이상 필요합니다.
+            </p>
+          )}
+
+          {/* 라운드 정보 Badge */}
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">
+              라운드 {currentRound}/{numRounds}
+              {currentRow ? ` -- 시드: ${currentRow.seedDataName}` : ""}
+            </Badge>
+            {isComplete && (
+              <Badge className="bg-green-600 text-white">측정 완료</Badge>
+            )}
+          </div>
+
+          {/* 측정 시작 버튼 */}
+          <Button
+            onClick={handleStartMeasurement}
+            disabled={!canStart || isRunning || currentRound > 0}
+            className="w-full"
+          >
+            측정 시작
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* --- QA 생성 중 로딩 --- */}
+      {isRunning && (
+        <div className="flex items-center justify-center py-4">
+          <LoadingSpinner size="sm" />
+          <span className="ml-2 text-sm">QA 생성 중...</span>
+        </div>
+      )}
+
+      {/* --- 테스트케이스 섹션 --- */}
+      {roundTestCases && roundTestCases.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">
+              테스트케이스 (라운드 {currentRound})
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>질문</TableHead>
+                  <TableHead>예상 답변</TableHead>
+                  <TableHead>난이도</TableHead>
+                  <TableHead>골드 레이블</TableHead>
+                  {roundBenchmarkResult && (
+                    <>
+                      <TableHead>시스템 판정</TableHead>
+                      <TableHead>일치</TableHead>
+                    </>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {roundTestCases.map((tc, idx) => {
+                  const predicted = roundBenchmarkResult?.predicted_labels?.[idx];
+                  const isMatch = predicted != null && predicted === tc.gold_label;
+                  return (
+                    <TableRow key={tc.id}>
+                      <TableCell>
+                        <span
+                          className={`block max-w-[300px] cursor-pointer ${expandedCells.has(`q-${tc.id}`) ? "whitespace-pre-wrap" : "truncate"}`}
+                          title={expandedCells.has(`q-${tc.id}`) ? undefined : tc.question}
+                          onClick={() => toggleCell(`q-${tc.id}`)}
+                        >
+                          {tc.question || "-"}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span
+                          className={`block max-w-[300px] cursor-pointer ${expandedCells.has(`a-${tc.id}`) ? "whitespace-pre-wrap" : "truncate"}`}
+                          title={expandedCells.has(`a-${tc.id}`) ? undefined : tc.expected_answer}
+                          onClick={() => toggleCell(`a-${tc.id}`)}
+                        >
+                          {tc.expected_answer || "-"}
+                        </span>
+                      </TableCell>
+                      <TableCell>{tc.difficulty}</TableCell>
+                      <TableCell>
+                        <select
+                          value={tc.gold_label}
+                          onChange={(e) =>
+                            updateGoldLabel(tc.id, e.target.value)
+                          }
+                          className="rounded border px-2 py-1 text-sm"
+                          disabled={benchmarkDone}
+                        >
+                          <option value="PASSED">PASSED</option>
+                          <option value="FAILED">FAILED</option>
+                        </select>
+                      </TableCell>
+                      {roundBenchmarkResult && (
+                        <>
+                          <TableCell>
+                            <span
+                              className={
+                                predicted === "PASSED"
+                                  ? "text-green-600"
+                                  : "text-red-600"
+                              }
+                            >
+                              {predicted ?? "-"}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            {predicted != null && (
+                              <span
+                                className={
+                                  isMatch
+                                    ? "font-medium text-green-600"
+                                    : "font-medium text-red-600"
+                                }
+                              >
+                                {isMatch ? "O" : "X"}
+                              </span>
+                            )}
+                          </TableCell>
+                        </>
+                      )}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+
+            {/* 벤치마크 실행 버튼 */}
+            {!benchmarkDone && (
+              <Button
+                onClick={() => benchmarkMutation.mutate()}
+                disabled={benchmarkMutation.isPending}
+                className="mt-4 w-full"
+              >
+                {benchmarkMutation.isPending ? (
+                  <>
+                    <LoadingSpinner size="sm" />
+                    <span className="ml-2">벤치마크 실행 중...</span>
+                  </>
+                ) : (
+                  "벤치마크 실행"
+                )}
+              </Button>
+            )}
+
+            {/* 다음 라운드 버튼 */}
+            {benchmarkDone && (
+              <Button
+                onClick={handleNextRound}
+                disabled={isComplete}
+                className="mt-4 w-full"
+                variant="outline"
+              >
+                다음 라운드
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* --- 결과 시각화 섹션 --- */}
+      {hasMeasurements && (
+        <div className="space-y-6">
+          {/* 통계 테이블 */}
+          {speedStats && accuracyStats && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">측정 통계</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>지표</TableHead>
+                      <TableHead>평균</TableHead>
+                      <TableHead>최솟값</TableHead>
+                      <TableHead>최댓값</TableHead>
+                      <TableHead>표준편차</TableHead>
+                      <TableHead>측정 횟수</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow>
+                      <TableCell>생성 소요 시간(시스템,ms)</TableCell>
+                      <TableCell>{speedStats.mean.toFixed(1)} ms</TableCell>
+                      <TableCell>{speedStats.min.toFixed(1)} ms</TableCell>
+                      <TableCell>{speedStats.max.toFixed(1)} ms</TableCell>
+                      <TableCell>{speedStats.std.toFixed(1)}</TableCell>
+                      <TableCell>{speedStats.count}</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>검증 정확도 (F1)</TableCell>
+                      <TableCell>{accuracyStats.mean.toFixed(4)}</TableCell>
+                      <TableCell>{accuracyStats.min.toFixed(4)}</TableCell>
+                      <TableCell>{accuracyStats.max.toFixed(4)}</TableCell>
+                      <TableCell>{accuracyStats.std.toFixed(4)}</TableCell>
+                      <TableCell>{accuracyStats.count}</TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+                {/* 측정 기록 상세 */}
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-gray-600 hover:text-gray-900">
+                    측정 기록 ({measurements.speed.length}건)
+                  </summary>
+                  <div className="mt-2 max-h-64 overflow-y-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-20">회차</TableHead>
+                          <TableHead>생성 소요 시간(시스템,ms) (ms)</TableHead>
+                          <TableHead>F1 Score</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {measurements.speed.map((m, i) => (
+                          <TableRow key={m.round}>
+                            <TableCell>{m.round}</TableCell>
+                            <TableCell>{m.value.toFixed(1)}</TableCell>
+                            <TableCell>
+                              {measurements.accuracy[i]?.value.toFixed(4) ?? "-"}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </details>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* 초기화 / Excel 다운로드 */}
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={reset}>
+              측정 초기화
+            </Button>
+            <Button variant="outline" onClick={handleExcelDownload}>
+              Excel 다운로드
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
