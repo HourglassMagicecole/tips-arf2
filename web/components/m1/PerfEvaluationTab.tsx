@@ -3,13 +3,14 @@
  */
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { generateTestCases, runBenchmark, listTemplates } from "@/lib/api/m1";
 import { uploadSuite } from "@/lib/api/m2";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useM1PerfStore } from "@/lib/store/m1PerfStore";
 import { getSeedForRound, exportPerfExcel } from "@/lib/utils/m1PerfUtils";
+import { getPerfEvalState, savePerfEvalState } from "@/lib/api/perfEval";
 import type { Measurement } from "@/lib/types/scoring";
 import {
   Card,
@@ -39,6 +40,9 @@ export function PerfEvaluationTab() {
       mountedRef.current = false;
     };
   }, []);
+
+  // --- generate에서 받은 system_prompt 임시 저장 ---
+  const lastSystemPromptRef = useRef<string | null>(null);
 
   // --- 셀 펼치기/접기 ---
   const [expandedCells, setExpandedCells] = useState<Set<string>>(new Set());
@@ -105,6 +109,63 @@ export function PerfEvaluationTab() {
   const speedStats = calcSimpleStats(measurements.speed);
   const accuracyStats = calcSimpleStats(measurements.accuracy);
 
+  // --- 실험 변경 시 즉시 reset (paint 전 동기 실행) ---
+  const storeExpId = useM1PerfStore((s) => s.experimentId);
+  useLayoutEffect(() => {
+    if (selectedExperimentId && storeExpId !== selectedExperimentId) {
+      useM1PerfStore.getState().reset();
+      useM1PerfStore.setState({ experimentId: selectedExperimentId });
+    }
+  }, [selectedExperimentId, storeExpId]);
+
+  // --- 서버에서 이전 상태 복원 ---
+  useEffect(() => {
+    if (!selectedExperimentId) return;
+
+    // 이미 진행 중이면 복원 건너뛰기
+    if (useM1PerfStore.getState().currentRound > 0) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const saved = await getPerfEvalState(selectedExperimentId, "M1");
+        if (cancelled) return;
+        if (!saved?.state_json) return;
+        const s = saved.state_json as Record<string, unknown>;
+        if (!s.measurements || !s.currentRound) return;
+        // uploadedFiles 복원
+        const savedFiles = (s as Record<string, unknown>)._uploadedFiles as Array<{ name: string; s3_path: string }> | undefined;
+        if (savedFiles && savedFiles.length > 0) {
+          const currentFiles = useM1Store.getState().uploadedFiles;
+          const merged = [...currentFiles];
+          for (const f of savedFiles) {
+            if (!merged.some((m) => m.s3_path === f.s3_path)) {
+              merged.push(f);
+            }
+          }
+          useM1Store.setState({ uploadedFiles: merged });
+        }
+        useM1PerfStore.setState({
+          ...(s as Parameters<typeof useM1PerfStore.setState>[0]),
+          experimentId: selectedExperimentId,
+        });
+      } catch {
+        // 복원 실패 무시
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [selectedExperimentId]);
+
+  // --- 상태 변경 시 서버에 자동 저장 ---
+  useEffect(() => {
+    if (!selectedExperimentId || (measurements.speed.length === 0 && !roundTestCases)) return;
+    const state = useM1PerfStore.getState();
+    const { setConfig: _1, setSeedRows: _2, startMeasurement: _3, setRoundResult: _4, updateGoldLabel: _5, recordBenchmark: _6, nextRound: _7, reset: _8, ...stateToSave } = state;
+    // uploadedFiles도 함께 저장 (복원 시 시드 데이터 목록 유지)
+    const m1StoreUploadedFiles = useM1Store.getState().uploadedFiles;
+    void savePerfEvalState(selectedExperimentId, "M1", { ...stateToSave, _uploadedFiles: m1StoreUploadedFiles }).catch(() => {});
+  }, [selectedExperimentId, measurements.speed.length, roundTestCases, benchmarkDone]);
+
   // --- 필수 조건 확인 ---
   const validRows = seedRows.filter((r) => r.seedDataPath && r.templateId);
   const hasValidRows = validRows.length > 0;
@@ -139,6 +200,8 @@ export function PerfEvaluationTab() {
     onSuccess: (result) => {
       if (!mountedRef.current) return;
       const speedMs = result.generation_time_seconds * 1000;
+      // system_prompt를 임시 저장 (Suite 업로드 시 사용)
+      lastSystemPromptRef.current = result.system_prompt ?? null;
       setRoundResult(result.test_cases, speedMs);
     },
     onError: () => {
@@ -166,11 +229,14 @@ export function PerfEvaluationTab() {
         validation_status: result.predicted_labels?.[i] ?? tc.gold_label,
       }));
 
+      const currentRow = getSeedForRound(validRows, currentRound - 1);
       try {
         await uploadSuite({
           experiment_id: selectedExperimentId,
           suite_name: suiteName,
           test_suite: { name: suiteName, test_cases: testCasesPayload },
+          system_prompt: lastSystemPromptRef.current ?? undefined,
+          source_document_path: currentRow?.seedDataPath ?? undefined,
         });
       } catch (err) {
         console.warn("[PerfEval] TestSuite 업로드 실패 (벤치마크 결과는 유지):", err);
@@ -258,6 +324,11 @@ export function PerfEvaluationTab() {
                         {f.name}
                       </option>
                     ))}
+                    {row.seedDataPath && !uploadedFiles.some((f) => f.s3_path === row.seedDataPath) && (
+                      <option key={row.seedDataPath} value={row.seedDataPath}>
+                        {row.seedDataName || row.seedDataPath}
+                      </option>
+                    )}
                   </select>
 
                   <select
@@ -282,6 +353,11 @@ export function PerfEvaluationTab() {
                         {t.agent_type}
                       </option>
                     ))}
+                    {row.templateId && !templates?.some((t) => t.id === row.templateId) && (
+                      <option key={row.templateId} value={row.templateId}>
+                        {row.templateName || row.templateId}
+                      </option>
+                    )}
                   </select>
 
                   <select
@@ -506,13 +582,14 @@ export function PerfEvaluationTab() {
           </div>
 
           {/* 측정 시작 버튼 */}
-          <Button
-            onClick={handleStartMeasurement}
-            disabled={!canStart || isRunning || currentRound > 0}
-            className="w-full"
-          >
-            측정 시작
-          </Button>
+          <div className="flex justify-start border-t pt-4">
+            <Button
+              onClick={handleStartMeasurement}
+              disabled={!canStart || isRunning || currentRound > 0}
+            >
+              측정 시작
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -579,7 +656,11 @@ export function PerfEvaluationTab() {
                           onChange={(e) =>
                             updateGoldLabel(tc.id, e.target.value)
                           }
-                          className="rounded border px-2 py-1 text-sm"
+                          className={`rounded border px-2 py-1 text-sm font-medium ${
+                            tc.gold_label === "PASSED"
+                              ? "text-green-700 bg-green-50"
+                              : "text-red-700 bg-red-50"
+                          }`}
                           disabled={benchmarkDone}
                         >
                           <option value="PASSED">PASSED</option>
@@ -620,35 +701,33 @@ export function PerfEvaluationTab() {
               </TableBody>
             </Table>
 
-            {/* 벤치마크 실행 버튼 */}
-            {!benchmarkDone && (
-              <Button
-                onClick={() => benchmarkMutation.mutate()}
-                disabled={benchmarkMutation.isPending}
-                className="mt-4 w-full"
-              >
-                {benchmarkMutation.isPending ? (
-                  <>
-                    <LoadingSpinner size="sm" />
-                    <span className="ml-2">벤치마크 실행 중...</span>
-                  </>
-                ) : (
-                  "벤치마크 실행"
-                )}
-              </Button>
-            )}
-
-            {/* 다음 라운드 버튼 */}
-            {benchmarkDone && (
-              <Button
-                onClick={handleNextRound}
-                disabled={isComplete}
-                className="mt-4 w-full"
-                variant="outline"
-              >
-                다음 라운드
-              </Button>
-            )}
+            {/* 벤치마크 / 다음 라운드 버튼 */}
+            <div className="mt-4 flex justify-start gap-2 border-t pt-4">
+              {!benchmarkDone && (
+                <Button
+                  onClick={() => benchmarkMutation.mutate()}
+                  disabled={benchmarkMutation.isPending}
+                >
+                  {benchmarkMutation.isPending ? (
+                    <>
+                      <LoadingSpinner size="sm" />
+                      <span className="ml-2">벤치마크 실행 중...</span>
+                    </>
+                  ) : (
+                    "벤치마크 실행"
+                  )}
+                </Button>
+              )}
+              {benchmarkDone && (
+                <Button
+                  onClick={handleNextRound}
+                  disabled={isComplete}
+                  variant="outline"
+                >
+                  다음 라운드
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       )}
@@ -727,7 +806,12 @@ export function PerfEvaluationTab() {
 
           {/* 초기화 / Excel 다운로드 */}
           <div className="flex gap-2">
-            <Button variant="outline" onClick={reset}>
+            <Button variant="outline" onClick={() => {
+              reset();
+              if (selectedExperimentId) {
+                void savePerfEvalState(selectedExperimentId, "M1", {}).catch(() => {});
+              }
+            }}>
               측정 초기화
             </Button>
             <Button variant="outline" onClick={handleExcelDownload}>

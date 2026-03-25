@@ -222,6 +222,8 @@ class M2Service:
                 name=request.suite_name,
                 total_cases=len(request.test_suite.test_cases),
                 artifact_path=artifact_path,
+                system_prompt=getattr(request, "system_prompt", None),
+                source_document_path=getattr(request, "source_document_path", None),
             )
             self._session.add(record)
             await self._session.commit()

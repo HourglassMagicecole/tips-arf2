@@ -240,6 +240,8 @@ class TestSuiteUploadRequest(BaseModel):
     experiment_id: UUID
     suite_name: str = Field(..., min_length=1, max_length=255)
     test_suite: TestSuite
+    system_prompt: str | None = None
+    source_document_path: str | None = None
 
 
 class TestSuiteUploadResponse(BaseModel):
@@ -476,6 +478,7 @@ class TestSuiteListItem(BaseModel):
     """
 
     id: UUID
+    experiment_id: UUID
     name: str
     total_cases: int
     created_at: datetime

@@ -533,6 +533,11 @@ function setupFetchMock(fetchMock: FetchMock) {
       return apiSuccess(makeBenchmarkResponse(0.92));
     }
 
+    // 성능 평가 상태 저장/조회
+    if (urlStr.includes("/api/v1/perf-eval/state")) {
+      return apiSuccess(null);
+    }
+
     // fallback
     return apiSuccess(null);
   });
@@ -804,9 +809,10 @@ describe("9.1-INT: 라운드 실행 흐름 (AC-4, AC-5, AC-6)", () => {
       const { useM1PerfStore } = await import("@/lib/store/m1PerfStore");
       act(() => {
         useM1PerfStore.getState().reset();
+        useM1PerfStore.setState({ experimentId: "exp-1" });
         useM1PerfStore.getState().setSeedRows([
-          { seedDataPath: "s3://seed1", seedDataName: "seed1.csv", templateId: "tmpl-1", domainCategory: "" },
-          { seedDataPath: "s3://seed2", seedDataName: "seed2.csv", templateId: "tmpl-1", domainCategory: "" },
+          { seedDataPath: "s3://seed1", seedDataName: "seed1.csv", templateId: "tmpl-1", templateName: "rag", domainCategory: "" },
+          { seedDataPath: "s3://seed2", seedDataName: "seed2.csv", templateId: "tmpl-1", templateName: "rag", domainCategory: "" },
         ]);
       });
     } catch {
@@ -1130,6 +1136,7 @@ describe("9.1-CTRL: 초기화 및 CSV 다운로드 (AC-10)", () => {
     try {
       const { useM1PerfStore } = await import("@/lib/store/m1PerfStore");
       act(() => {
+        useM1PerfStore.setState({ experimentId: "exp-1" });
         useM1PerfStore.getState().startMeasurement();
         useM1PerfStore.getState().setRoundResult([], 250);
         useM1PerfStore.getState().recordBenchmark(0.92);

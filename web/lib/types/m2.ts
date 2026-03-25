@@ -6,13 +6,12 @@ import type { UUID, Timestamp, TaskStatus } from "./common";
 
 export interface TestSuite {
   id: UUID;
+  experiment_id: UUID;
   name: string;
   total_cases: number;
   created_at: Timestamp;
   system_prompt?: string | null;
   source_document_path?: string | null;
-  // legacy compatibility
-  experiment_id?: UUID;
   case_count?: number;
   updated_at?: Timestamp;
 }

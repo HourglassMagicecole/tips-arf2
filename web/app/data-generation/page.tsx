@@ -139,32 +139,6 @@ export default function DataGenerationPage() {
       <ExperimentSelector />
       {selectedExperimentId ? (
         <>
-          {suites && suites.length > 0 && (
-            <section className="space-y-2 rounded-lg border border-gray-200 p-4">
-              <h2 className="text-lg font-semibold">이전 TestSuite</h2>
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="이전 TestSuite 선택"
-                  className="w-full rounded border px-3 py-2 text-sm"
-                  value={selectedPreviousSuiteId ?? ""}
-                  onChange={(e) => {
-                    if (e.target.value) void loadPreviousSuite(e.target.value);
-                  }}
-                  disabled={isLoadingPrevious}
-                >
-                  <option value="">TestSuite를 선택하세요</option>
-                  {suites.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} — {s.total_cases}건 ({new Date(s.created_at).toLocaleString()})
-                    </option>
-                  ))}
-                </select>
-                {isLoadingPrevious && (
-                  <span className="text-sm text-blue-600">불러오는 중...</span>
-                )}
-              </div>
-            </section>
-          )}
           <TemplateManager />
           <SeedDataUploader />
 
@@ -195,27 +169,54 @@ export default function DataGenerationPage() {
           {/* 탭 콘텐츠 */}
           {activeTab === "generation" ? (
             <>
+              {suites && suites.length > 0 && (
+                <section className="space-y-2 rounded-lg border border-gray-200 p-4">
+                  <h2 className="text-lg font-semibold">이전 TestSuite</h2>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="이전 TestSuite 선택"
+                      className="w-full rounded border px-3 py-2 text-sm"
+                      value={selectedPreviousSuiteId ?? ""}
+                      onChange={(e) => {
+                        if (e.target.value) void loadPreviousSuite(e.target.value);
+                      }}
+                      disabled={isLoadingPrevious}
+                    >
+                      <option value="">TestSuite를 선택하세요</option>
+                      {suites.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} — {s.total_cases}건 ({new Date(s.created_at).toLocaleString()})
+                        </option>
+                      ))}
+                    </select>
+                    {isLoadingPrevious && (
+                      <span className="text-sm text-blue-600">불러오는 중...</span>
+                    )}
+                  </div>
+                </section>
+              )}
               <GenerationForm />
               <TestCasesTable />
               <BenchmarkPanel />
-              <Button
-                onClick={() => transferMutation.mutate()}
-                disabled={
-                  !selectedExperimentId ||
-                  testCases.length === 0 ||
-                  transferMutation.isPending
-                }
-                className="w-full"
-              >
-                {transferMutation.isPending ? (
-                  <>
-                    <LoadingSpinner size="sm" />
-                    <span className="ml-2">M2로 전달 중...</span>
-                  </>
-                ) : (
-                  "M2로 전달"
-                )}
-              </Button>
+              <div className="flex justify-start border-t pt-4">
+                <Button
+                  onClick={() => transferMutation.mutate()}
+                  disabled={
+                    !selectedExperimentId ||
+                    testCases.length === 0 ||
+                    transferMutation.isPending
+                  }
+                >
+                  {transferMutation.isPending ? (
+                    <>
+                      <LoadingSpinner size="sm" />
+                      <span className="ml-2">M2로 전달 중...</span>
+                    </>
+                  ) : (
+                    "M2로 전달"
+                  )}
+                </Button>
+              </div>
             </>
           ) : (
             <PerfEvaluationTab />

@@ -10,6 +10,7 @@ import { ExpertEvalTab } from "@/components/m2/ExpertEvalTab";
 import { AutoEvalTab } from "@/components/m2/AutoEvalTab";
 import { RedTeamTab } from "@/components/m2/RedTeamTab";
 import { MetricCharts } from "@/components/m2/MetricCharts";
+import { M2PerfEvaluationTab } from "@/components/m2/M2PerfEvaluationTab";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useM2Store as m2Store } from "@/lib/store/m2Store";
 import { listSuites, listEvaluationRuns, getEvaluationRunResults } from "@/lib/api/m2";
@@ -66,6 +67,7 @@ export default function TestEvaluationPage() {
   const setExpertResults = m2Store((s) => s.setExpertResults);
   const setExpertCollectionStatus = m2Store((s) => s.setExpertCollectionStatus);
 
+  const [pageTab, setPageTab] = useState<"evaluation" | "performance">("evaluation");
   const [activeTab, setActiveTab] = useState<EvalTabKey>("expert");
   const [runCompletion, setRunCompletion] = useState<RunCompletionState>({
     status: "idle",
@@ -285,10 +287,35 @@ export default function TestEvaluationPage() {
       />
 
       <section className="space-y-2 rounded-lg border border-gray-200 p-4">
-        <h2 className="text-lg font-semibold">실험 선택</h2>
         <ExperimentSelector allowCreate={false} title="실험 선택" />
       </section>
 
+      {/* 상위 탭 버튼 */}
+      <div className="flex border-b border-gray-200">
+        <button
+          className={`px-4 py-2 text-sm font-medium ${
+            pageTab === "evaluation"
+              ? "border-b-2 border-blue-600 text-blue-600"
+              : "text-gray-500 hover:text-gray-700"
+          }`}
+          onClick={() => setPageTab("evaluation")}
+        >
+          테스트 평가
+        </button>
+        <button
+          className={`px-4 py-2 text-sm font-medium ${
+            pageTab === "performance"
+              ? "border-b-2 border-blue-600 text-blue-600"
+              : "text-gray-500 hover:text-gray-700"
+          }`}
+          onClick={() => setPageTab("performance")}
+        >
+          성능 평가
+        </button>
+      </div>
+
+      {pageTab === "evaluation" ? (
+      <>
       <SuiteSelector />
 
       {completedRuns.length > 0 && (
@@ -343,67 +370,77 @@ export default function TestEvaluationPage() {
         </div>
 
         <div className="p-4">
-          <div className={activeTab === "expert" ? "" : "hidden"}>
-            <ExpertEvalTab selectedSuite={selectedSuite} />
-          </div>
+          {activeTab === "expert" && (
+            <div>
+              <ExpertEvalTab selectedSuite={selectedSuite} />
+            </div>
+          )}
 
-          <div className={activeTab === "auto" ? "" : "hidden"} aria-hidden={activeTab === "redteam" ? true : undefined}>
-            <AutoEvalTab
-              agentEndpoint={TEST_AGENT_CHAT_URL}
-              onRunCompletionChange={setRunCompletion}
-            />
+          {activeTab === "auto" && (
+            <div>
+              <AutoEvalTab
+                agentEndpoint={TEST_AGENT_CHAT_URL}
+                onRunCompletionChange={setRunCompletion}
+              />
 
-            <MetricCharts snapshot={evaluationSnapshot} expertResults={expertResults} />
+              <MetricCharts snapshot={evaluationSnapshot} expertResults={expertResults} />
 
-            <section className="mt-4 space-y-2 rounded-lg border border-gray-200 p-4">
-              <h3 className="text-base font-semibold">결과 파일</h3>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="rounded-md border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={!canDownload}
-                  onClick={() => {
-                    if (!evaluationSnapshot) return;
-                    downloadTextFile("evaluation_results.csv", csvData, "text/csv");
-                  }}
-                >
-                  CSV 다운로드
-                </button>
-                <button
-                  type="button"
-                  className="rounded-md border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                  disabled={!canDownload}
-                  onClick={() => {
-                    if (!evaluationSnapshot) return;
-                    downloadTextFile(
-                      "evaluation_results.json",
-                      JSON.stringify(evaluationSnapshot, null, 2),
-                      "application/json"
-                    );
-                  }}
-                >
-                  JSON 다운로드
-                </button>
-                <button
-                  type="button"
-                  className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-gray-400"
-                  disabled={!canTransfer || transferMutation.isPending}
-                  onClick={() => transferMutation.mutate()}
-                >
-                  M3로 전달
-                </button>
-              </div>
-              {transferBlockedMessage ? (
-                <p className="text-sm text-gray-600">{transferBlockedMessage}</p>
-              ) : null}
-            </section>
-          </div>
+              <section className="mt-4 space-y-2 rounded-lg border border-gray-200 p-4">
+                <h3 className="text-base font-semibold">결과 파일</h3>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="rounded-md border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={!canDownload}
+                    onClick={() => {
+                      if (!evaluationSnapshot) return;
+                      downloadTextFile("evaluation_results.csv", csvData, "text/csv");
+                    }}
+                  >
+                    CSV 다운로드
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-md border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={!canDownload}
+                    onClick={() => {
+                      if (!evaluationSnapshot) return;
+                      downloadTextFile(
+                        "evaluation_results.json",
+                        JSON.stringify(evaluationSnapshot, null, 2),
+                        "application/json"
+                      );
+                    }}
+                  >
+                    JSON 다운로드
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-gray-400"
+                    disabled={!canTransfer || transferMutation.isPending}
+                    onClick={() => transferMutation.mutate()}
+                  >
+                    M3로 전달
+                  </button>
+                </div>
+                {transferBlockedMessage ? (
+                  <p className="text-sm text-gray-600">{transferBlockedMessage}</p>
+                ) : null}
+              </section>
+            </div>
+          )}
 
-          <div className={activeTab === "redteam" ? "" : "hidden"}>
-            <RedTeamTab targetUrl={TEST_AGENT_CHAT_URL} />
-          </div>
+          {activeTab === "redteam" && (
+            <div>
+              <RedTeamTab targetUrl={TEST_AGENT_CHAT_URL} />
+            </div>
+          )}
         </div>
       </div>
+      </>
+      ) : (
+        <M2PerfEvaluationTab />
+      )}
     </div>
   );
 }

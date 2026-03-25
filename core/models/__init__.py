@@ -10,6 +10,7 @@ from core.models.evaluation_run import EvaluationRunRecord
 from core.models.experiment import Experiment
 from core.models.optimization_run import OptimizationRunRecord
 from core.models.pipeline_run import PipelineRunRecord
+from core.models.perf_evaluation_state import PerfEvaluationState
 from core.models.template import Template
 from core.models.test_suite import TestSuiteRecord
 
@@ -20,6 +21,7 @@ __all__ = [
     "Experiment",
     "LLMCostRecord",
     "OptimizationRunRecord",
+    "PerfEvaluationState",
     "PipelineRunRecord",
     "Template",
     "TestSuiteRecord",

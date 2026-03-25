@@ -11,6 +11,7 @@ from app.api.v1.m2 import router as m2_router
 from app.api.v1.m3 import router as m3_router
 from app.api.v1.pipeline import router as pipeline_router
 from app.api.v1.settings import router as settings_router
+from app.api.v1.perf_eval import router as perf_eval_router
 from app.api.v1.transfer import router as transfer_router
 
 v1_router = APIRouter()
@@ -42,3 +43,6 @@ v1_router.include_router(pipeline_router, prefix="/pipeline", tags=["pipeline"])
 
 # Settings 라우터 (Story 5.1)
 v1_router.include_router(settings_router, prefix="/settings", tags=["settings"])
+
+# 성능 평가 상태 라우터 (Story 9.2)
+v1_router.include_router(perf_eval_router, tags=["perf-eval"])

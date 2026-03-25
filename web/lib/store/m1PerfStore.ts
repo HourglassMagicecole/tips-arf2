@@ -26,6 +26,7 @@ export interface RoundRecord {
 }
 
 interface M1PerfStore {
+  experimentId: string | null;
   numRounds: number;
   numQuestions: number;
   difficultyDistribution: { easy: number; medium: number; hard: number };
@@ -61,6 +62,7 @@ const EMPTY_SEED_ROW: SeedRow = {
 };
 
 export const useM1PerfStore = create<M1PerfStore>((set, get) => ({
+  experimentId: null,
   numRounds: 10,
   numQuestions: 5,
   difficultyDistribution: { easy: 0.34, medium: 0.33, hard: 0.33 },
@@ -166,6 +168,7 @@ export const useM1PerfStore = create<M1PerfStore>((set, get) => ({
 
   reset: () => {
     set({
+      experimentId: null,
       numRounds: 10,
       seedRows: [{ ...EMPTY_SEED_ROW }],
       currentRound: 0,

@@ -113,6 +113,7 @@ async def list_suites(
     items = [
         TestSuiteListItem(
             id=r.id,
+            experiment_id=r.experiment_id,
             name=r.name,
             total_cases=r.total_cases,
             created_at=r.created_at,

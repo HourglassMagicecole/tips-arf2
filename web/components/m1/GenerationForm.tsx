@@ -317,10 +317,10 @@ export function GenerationForm() {
         </div>
 
         {/* 생성 버튼 */}
+        <div className="flex justify-start border-t pt-4">
         <Button
           onClick={handleGenerate}
           disabled={!isDifficultyValid || generateMutation.isPending || !templateId || !suiteName.trim() || !seedDataPath}
-          className="w-full"
         >
           {generateMutation.isPending ? (
             <>
@@ -331,6 +331,7 @@ export function GenerationForm() {
             "생성"
           )}
         </Button>
+        </div>
 
         {/* 생성 성능 지표 */}
         {generationMetrics && (
