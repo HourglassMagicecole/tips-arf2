@@ -21,6 +21,11 @@ export interface TestCase {
   id: UUID;
   query: string;
   expected_answer?: string;
+  context?: string[];
+  retrieval_gt?: string[];
+  difficulty?: string | null;
+  category?: string | null;
+  validation_status?: string | null;
   // legacy compatibility
   suite_id?: UUID;
   input?: string;
@@ -96,6 +101,7 @@ export interface EvaluationRun {
   metrics?: Record<string, number>;
   created_at: Timestamp;
   completed_at?: Timestamp;
+  transferred_at?: Timestamp | null;
 }
 
 export interface RedteamRequest {
@@ -133,6 +139,7 @@ export interface TaskProgress {
 
 export interface EvaluationResultItem {
   testcase_id: UUID;
+  query?: string;
   actual_output: string;
   expected_output?: string;
   metrics: Record<string, number | null>;

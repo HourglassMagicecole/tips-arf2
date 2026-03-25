@@ -27,6 +27,7 @@ from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
     TestCaseInput,
+    ValidationStatus,
 )
 from modules.m1.schemas import (
     BatchItemRequest,
@@ -785,6 +786,13 @@ class TestTransferToM2NormalFlow:
             experiment_id=uuid4(),
             suite_name="혼합 테스트",
             test_cases=cases,
+            gold_labels=[
+                ValidationStatus.PASSED,
+                ValidationStatus.PASSED,
+                ValidationStatus.PASSED,
+                ValidationStatus.PASSED,
+                ValidationStatus.PASSED,
+            ],
         )
         result = await m1_service.transfer_to_m2(request)
         assert result.total_received == 5
@@ -803,6 +811,7 @@ class TestTransferToM2NormalFlow:
             experiment_id=uuid4(),
             suite_name="전부 PASSED",
             test_cases=[passed_tc, passed_tc],
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         result = await m1_service.transfer_to_m2(request)
         assert result.total_passed == 2
@@ -817,6 +826,7 @@ class TestTransferToM2NormalFlow:
             experiment_id=uuid4(),
             suite_name="전부 실패",
             test_cases=[failed_tc, pending_tc],
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError) as exc_info:
             await m1_service.transfer_to_m2(request)
@@ -834,6 +844,7 @@ class TestTransferToM2NormalFlow:
             experiment_id=uuid4(),
             suite_name="S3 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         result = await m1_service.transfer_to_m2(request)
         mock_storage_adapter.upload.assert_called_once()
@@ -857,6 +868,7 @@ class TestTransferToM2NormalFlow:
             experiment_id=exp_id,
             suite_name="DB 저장 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         await m1_service.transfer_to_m2(request)
 
@@ -881,6 +893,7 @@ class TestTransferToM2NormalFlow:
             experiment_id=uuid4(),
             suite_name="에러 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError):
             await m1_service.transfer_to_m2(request)
@@ -895,6 +908,7 @@ class TestTransferToM2NormalFlow:
             experiment_id=uuid4(),
             suite_name="미존재 실험",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError) as exc_info:
             await m1_service.transfer_to_m2(request)
@@ -914,6 +928,7 @@ class TestTransferToM2NormalFlow:
             experiment_id=uuid4(),
             suite_name="PENDING 제외 테스트",
             test_cases=[passed_tc, pending_tc],
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         result = await m1_service.transfer_to_m2(request)
         assert result.total_passed == 1
@@ -961,6 +976,7 @@ class TestTransferToM2Compensation:
             experiment_id=uuid4(),
             suite_name="보상 삭제 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError) as exc_info:
             await m1_service.transfer_to_m2(request)
@@ -991,6 +1007,7 @@ class TestTransferToM2Compensation:
             experiment_id=uuid4(),
             suite_name="DB 실패 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError) as exc_info:
             await m1_service.transfer_to_m2(request)
@@ -1016,6 +1033,7 @@ class TestTransferToM2Compensation:
             experiment_id=uuid4(),
             suite_name="이중 실패 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         # S3 삭제 실패와 무관하게 DataGenerationError가 발생해야 한다
         with pytest.raises(DataGenerationError) as exc_info:
@@ -1037,6 +1055,7 @@ class TestTransferToM2Compensation:
             experiment_id=uuid4(),
             suite_name="정상 흐름 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         await m1_service.transfer_to_m2(request)
 
@@ -1191,6 +1210,7 @@ class TestTransferToM2SystemPrompt:
             experiment_id=uuid4(),
             suite_name="시스템 프롬프트 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
             system_prompt="당신은 의료 분야의 AI 어시스턴트입니다.",
         )
         await m1_service.transfer_to_m2(request)
@@ -1213,6 +1233,7 @@ class TestTransferToM2SystemPrompt:
             experiment_id=uuid4(),
             suite_name="프롬프트 없음 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         await m1_service.transfer_to_m2(request)
 
@@ -1300,6 +1321,7 @@ class TestTransferToM2SourceDocumentPath:
             experiment_id=uuid4(),
             suite_name="문서경로 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
             source_document_path="datasets/exp1/corpus.parquet",
         )
         await m1_service.transfer_to_m2(request)
@@ -1322,6 +1344,7 @@ class TestTransferToM2SourceDocumentPath:
             experiment_id=uuid4(),
             suite_name="문서경로 없음 테스트",
             test_cases=[passed_tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         await m1_service.transfer_to_m2(request)
 

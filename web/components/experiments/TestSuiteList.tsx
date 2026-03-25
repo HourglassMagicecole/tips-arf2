@@ -8,6 +8,8 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmptyState } from "@/components/common/EmptyState";
 import { EvaluationRunList } from "@/components/experiments/EvaluationRunList";
 import { useToast } from "@/lib/hooks/useToast";
+import { useM2Store } from "@/lib/store/m2Store";
+import { useM3Store } from "@/lib/store/m3Store";
 import {
   Table,
   TableHeader,
@@ -53,13 +55,21 @@ export function TestSuiteList({
     enabled: !!experimentId,
   });
 
+  const m2SuiteId = useM2Store((s) => s.selectedSuiteId);
+  const resetM2ForSuiteChange = useM2Store((s) => s.resetForSuiteChange);
+  const m3SuiteId = useM3Store((s) => s.selectedSuiteId);
+  const resetM3 = useM3Store((s) => s.resetAll);
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteSuite(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["experiment-suites", experimentId] });
       toast.success("TestSuite가 삭제되었습니다");
       if (deleteTarget) {
-        onDeleted(deleteTarget.id);
+        const deletedId = deleteTarget.id;
+        if (m2SuiteId === deletedId) { resetM2ForSuiteChange(); }
+        if (m3SuiteId === deletedId) { resetM3(); }
+        onDeleted(deletedId);
       }
       setDeleteTarget(null);
     },

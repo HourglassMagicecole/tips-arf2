@@ -171,6 +171,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="테스트 전달",
             test_cases=mixed_test_cases,
+            gold_labels=[ValidationStatus.PASSED] * 5,
         )
         result = await svc.transfer_to_m2(request)
         assert result.total_passed == 3
@@ -198,6 +199,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="필터링 검증",
             test_cases=[passed_test_case, failed_test_case],
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         result = await svc.transfer_to_m2(request)
         assert result.total_passed == 1
@@ -224,6 +226,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="PENDING 제외 검증",
             test_cases=[passed_test_case, pending_test_case],
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         result = await svc.transfer_to_m2(request)
         assert result.total_passed == 1
@@ -250,6 +253,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="전부 PASSED",
             test_cases=cases,
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         result = await svc.transfer_to_m2(request)
         assert result.total_passed == 2
@@ -276,6 +280,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="전부 실패",
             test_cases=[failed_test_case, pending_test_case],
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError) as exc_info:
             await svc.transfer_to_m2(request)
@@ -301,6 +306,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="S3 저장 검증",
             test_cases=[passed_test_case],
+            gold_labels=[ValidationStatus.PASSED],
         )
         result = await svc.transfer_to_m2(request)
 
@@ -337,6 +343,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="JSON 검증",
             test_cases=[passed_test_case],
+            gold_labels=[ValidationStatus.PASSED],
         )
         await svc.transfer_to_m2(request)
 
@@ -369,6 +376,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="DB 기록 검증",
             test_cases=mixed_test_cases,
+            gold_labels=[ValidationStatus.PASSED] * 5,
         )
         await svc.transfer_to_m2(request)
 
@@ -404,6 +412,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="ID 일관성 검증",
             test_cases=[passed_test_case],
+            gold_labels=[ValidationStatus.PASSED],
         )
         result = await svc.transfer_to_m2(request)
 
@@ -440,6 +449,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="S3 에러 검증",
             test_cases=[passed_test_case],
+            gold_labels=[ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError):
             await svc.transfer_to_m2(request)
@@ -464,6 +474,7 @@ class TestAC1PassedFiltering:
             experiment_id=uuid4(),
             suite_name="합계 검증",
             test_cases=mixed_test_cases,
+            gold_labels=[ValidationStatus.PASSED] * 5,
         )
         result = await svc.transfer_to_m2(request)
         assert result.total_received == result.total_passed + result.total_excluded
@@ -498,6 +509,7 @@ class TestAC2APIResponse:
             experiment_id=uuid4(),
             suite_name="응답 형식 검증",
             test_cases=mixed_test_cases,
+            gold_labels=[ValidationStatus.PASSED] * 5,
         )
         result = await svc.transfer_to_m2(request)
 
@@ -528,6 +540,7 @@ class TestAC2APIResponse:
             experiment_id=uuid4(),
             suite_name="필드 존재 검증",
             test_cases=[passed_test_case],
+            gold_labels=[ValidationStatus.PASSED],
         )
         result = await svc.transfer_to_m2(request)
 
@@ -551,6 +564,7 @@ class TestAC2APIResponse:
                 experiment_id=uuid4(),
                 suite_name="빈 리스트",
                 test_cases=[],
+                gold_labels=[],
             )
 
     @pytest.mark.asyncio
@@ -575,6 +589,7 @@ class TestAC2APIResponse:
             experiment_id=uuid4(),
             suite_name="미존재 실험",
             test_cases=[passed_test_case],
+            gold_labels=[ValidationStatus.PASSED],
         )
         with pytest.raises(DataGenerationError) as exc_info:
             await svc.transfer_to_m2(request)

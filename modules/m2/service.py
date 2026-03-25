@@ -525,9 +525,13 @@ class M2Service:
                 },
             ) from e
 
-        # 5. DB artifact_path 갱신 (best-effort cleanup on failure)
+        # 5. DB artifact_path + transferred_at 갱신 (best-effort cleanup on failure)
         try:
+            from datetime import datetime as dt
+            from datetime import timezone as tz
+
             record.artifact_path = artifact_path
+            record.transferred_at = dt.now(tz.utc)
             await self._session.commit()
         except Exception as e:
             await self._session.rollback()

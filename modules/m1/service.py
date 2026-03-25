@@ -550,16 +550,21 @@ class M1Service:
                     details={"experiment_id": str(request.experiment_id)},
                 )
 
-            # 2. PASSED 필터링
+            # 2. 시스템 판정 + 전문가 판정 모두 PASSED인 케이스만 필터링
             total_received = len(request.test_cases)
-            passed_cases = [tc for tc in request.test_cases if tc.validation_status == ValidationStatus.PASSED]
+            passed_cases = [
+                tc
+                for tc, gold in zip(request.test_cases, request.gold_labels, strict=True)
+                if tc.validation_status == ValidationStatus.PASSED
+                and gold == ValidationStatus.PASSED
+            ]
             total_passed = len(passed_cases)
             total_excluded = total_received - total_passed
 
             # 3. PASSED 0건 → 에러
             if total_passed == 0:
                 raise DataGenerationError(
-                    message="전달할 PASSED 상태의 TestCase가 없습니다.",
+                    message="시스템 판정과 전문가 판정이 모두 PASSED인 TestCase가 없습니다.",
                     error_code="NO_PASSED_TESTCASES",
                     details={
                         "total_received": total_received,

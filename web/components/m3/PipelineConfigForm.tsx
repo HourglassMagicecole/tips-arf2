@@ -52,6 +52,27 @@ export function PipelineConfigForm({
             ),
           })),
         };
+
+        // passage_* 노드 선택 시 retrieval의 non-hybrid 모듈 제거 + hybrid 자동 추가
+        if (MIDDLE_NODES.has(nodeType) && next["retrieval"]) {
+          const hybridOnly = next["retrieval"].modules.filter((m) => HYBRID_MODULES.has(m.module_type));
+          if (hybridOnly.length === 0) {
+            const retrievalModules = (registry.nodes["retrieval"] ?? []).filter((m) => m.is_available);
+            const hybridRrf = retrievalModules.find((m) => m.module_type === "hybrid_rrf");
+            if (hybridRrf) {
+              hybridOnly.push({
+                module_type: hybridRrf.module_type,
+                parameters: Object.fromEntries(
+                  Object.entries(hybridRrf.default_parameters).map(([k, v]) => [
+                    k,
+                    Array.isArray(v) ? v.join(", ") : String(v),
+                  ])
+                ),
+              });
+            }
+          }
+          next["retrieval"] = { modules: hybridOnly };
+        }
       } else {
         delete next[nodeType];
       }

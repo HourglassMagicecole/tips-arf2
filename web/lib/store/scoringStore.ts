@@ -60,6 +60,7 @@ interface ScoringState {
   setBaselineEvaluationRunId: (id: string | null) => void;
   setBaselineAverageScore: (score: number | null) => void;
   addCreatedEvaluationRunId: (id: string) => void;
+  resetOnEntry: () => void;
 }
 
 const INITIAL_MEASUREMENTS: Record<MetricKey, Measurement[]> = {
@@ -244,6 +245,19 @@ export const useScoringStore = create<ScoringState>()(
         set((state) => ({
           createdEvaluationRunIds: [...state.createdEvaluationRunIds, id],
         })),
+
+      resetOnEntry: () =>
+        set({
+          selectedExperimentId: null,
+          isAutoCreatedExperiment: false,
+          measurements: { ...INITIAL_MEASUREMENTS },
+          progress: { ...INITIAL_PROGRESS },
+          abortRequested: false,
+          generatedSuiteIds: [],
+          baselineEvaluationRunId: null,
+          baselineAverageScore: null,
+          createdEvaluationRunIds: [],
+        }),
     }),
     {
       name: "scoring-measurements",

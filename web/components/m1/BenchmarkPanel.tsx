@@ -19,10 +19,17 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  Tooltip,
+  Tooltip as RechartsTooltip,
   ResponsiveContainer,
   Cell,
 } from "recharts";
+import { Info } from "lucide-react";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  TooltipProvider,
+} from "@/components/ui/tooltip";
 
 const CONFUSION_COLORS = ["#22c55e", "#ef4444", "#f97316", "#3b82f6"];
 
@@ -145,7 +152,7 @@ export function BenchmarkPanel() {
                       <CartesianGrid strokeDasharray="3 3" />
                       <XAxis dataKey="name" />
                       <YAxis />
-                      <Tooltip />
+                      <RechartsTooltip />
                       <Bar dataKey="value">
                         {confusionData.map((_, index) => (
                           <Cell
@@ -188,8 +195,7 @@ export function BenchmarkPanel() {
             </div>
 
             {/* 케이스별 비교 테이블 */}
-            {benchmarkResult.predicted_labels.length > 0 &&
-              benchmarkResult.predicted_labels.length === testCases.length && (
+            {benchmarkResult.predicted_labels.length > 0 && (
                 <div>
                   <h4 className="mb-2 text-sm font-medium text-gray-700">
                     케이스별 비교
@@ -199,20 +205,32 @@ export function BenchmarkPanel() {
                       <thead className="sticky top-0 bg-gray-50">
                         <tr className="border-b">
                           <th className="px-3 py-2 text-left">질문</th>
-                          <th className="px-3 py-2 text-center">시스템 판정</th>
+                          <th className="px-3 py-2 text-center">
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger className="inline-flex items-center gap-1">
+                                  시스템 판정
+                                  <Info className="h-3.5 w-3.5 text-gray-400" />
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  RAGAS faithfulness + answer_relevancy 평균 0.5 이상이면 PASSED
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </th>
                           <th className="px-3 py-2 text-center">전문가 판정</th>
                           <th className="px-3 py-2 text-center">일치</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {testCases.map((tc, i) => {
-                          const predicted = benchmarkResult.predicted_labels[i];
-                          const gold = tc.gold_label;
+                        {benchmarkResult.predicted_labels.map((predicted, i) => {
+                          const tc = testCases[i];
+                          const gold = tc?.gold_label ?? "-";
                           const isMatch = predicted === gold;
                           return (
-                            <tr key={tc.id} className="border-b">
-                              <td className="max-w-xs truncate px-3 py-2" title={tc.question}>
-                                {tc.question.slice(0, 50)}
+                            <tr key={tc?.id ?? i} className="border-b">
+                              <td className="max-w-xs truncate px-3 py-2" title={tc?.question ?? ""}>
+                                {tc ? tc.question.slice(0, 50) : `케이스 ${i + 1}`}
                               </td>
                               <td className="px-3 py-2 text-center">
                                 <span

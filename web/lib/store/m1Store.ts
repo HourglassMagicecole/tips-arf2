@@ -38,6 +38,7 @@ interface M1Store {
   benchmarkResult: BenchmarkResult | null;
   setBenchmarkResult: (result: BenchmarkResult | null) => void;
   clearBenchmarkResult: () => void;
+  resetOnEntry: () => void;
 }
 
 export const useM1Store = create<M1Store>((set) => ({
@@ -76,6 +77,7 @@ export const useM1Store = create<M1Store>((set) => ({
   setGenerationResult: (result: GenerationResponse, sourceDocumentPath?: string | null) =>
     set({
       testCases: result.test_cases,
+      benchmarkResult: null,
       generationMetrics: {
         total_generated: result.total_generated,
         generation_time_seconds: result.generation_time_seconds,
@@ -107,4 +109,16 @@ export const useM1Store = create<M1Store>((set) => ({
   setBenchmarkResult: (result: BenchmarkResult | null) =>
     set({ benchmarkResult: result }),
   clearBenchmarkResult: () => set({ benchmarkResult: null }),
+
+  resetOnEntry: () =>
+    set({
+      selectedExperimentId: null,
+      testCases: [],
+      uploadedFiles: [],
+      benchmarkResult: null,
+      generationMetrics: null,
+      generationSystemPrompt: null,
+      sourceDocumentPath: null,
+      suiteName: "",
+    }),
 }));

@@ -636,6 +636,7 @@ if gen_data and gen_data.get("test_cases"):
         st.plotly_chart(fig, use_container_width=True)
 
         # 케이스별 비교 테이블
+        st.caption("ℹ️ 시스템 판정 기준: RAGAS faithfulness + answer_relevancy 평균 ≥ 0.5이면 PASSED")
         predicted = bm_data.get("predicted_labels", [])
         if predicted and current_gold_labels and len(predicted) == len(benchmark_test_cases):
             comparison_data = []
@@ -668,6 +669,7 @@ if gen_data and gen_data.get("test_cases"):
                     "experiment_id": experiment_id,
                     "suite_name": suite_name_val,
                     "test_cases": benchmark_test_cases,
+                    "gold_labels": current_gold_labels,
                     "system_prompt": st.session_state.get("generation_result", {}).get("system_prompt"),
                     "source_document_path": st.session_state.get("seed_data_path"),
                 }

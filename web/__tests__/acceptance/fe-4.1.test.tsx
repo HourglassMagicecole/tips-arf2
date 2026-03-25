@@ -1020,7 +1020,7 @@ describe("FE-4.1 acceptance", () => {
           ([blob]: [Blob]) => blob
         );
         await expect(csvBlob.text()).resolves.toBe(
-          `testcase_id,actual_output,pass_status,latency_ms\n${MOCK_TESTCASE_ID},"답변 A",true,0`
+          `\uFEFFtestcase_id,query,actual_output,expected_output,context_precision,answer_relevancy,pass_status,expert_verdict,match\n${MOCK_TESTCASE_ID},"AI란 무엇인가?","답변 A","기대 답변 A",0.92,0.88,PASS,PASS,O`
         );
         await expect(jsonBlob.text()).resolves.toContain('"total_cases": 1');
       } finally {

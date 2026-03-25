@@ -1,7 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Database,
   TestTube2,
@@ -9,6 +8,10 @@ import {
   FlaskConical,
   BarChart3,
 } from 'lucide-react';
+import { useM1Store } from '@/lib/store/m1Store';
+import { useM2Store } from '@/lib/store/m2Store';
+import { useM3Store } from '@/lib/store/m3Store';
+import { useScoringStore } from '@/lib/store/scoringStore';
 
 const menuItems = [
   { label: '성능 평가', href: '/scoring', icon: BarChart3 },
@@ -18,8 +21,33 @@ const menuItems = [
   { label: '실험 관리', href: '/experiments', icon: FlaskConical },
 ];
 
+function resetStoreForPage(href: string) {
+  switch (href) {
+    case '/scoring':
+      useScoringStore.getState().resetOnEntry();
+      break;
+    case '/data-generation':
+      useM1Store.getState().resetOnEntry();
+      break;
+    case '/test-evaluation':
+      useM1Store.getState().clearSelectedExperimentId();
+      useM2Store.getState().resetOnEntry();
+      break;
+    case '/optimization':
+      useM3Store.getState().resetResults();
+      break;
+  }
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+
+  const handleNavClick = (e: React.MouseEvent, href: string) => {
+    e.preventDefault();
+    resetStoreForPage(href);
+    router.push(href);
+  };
 
   return (
     <aside className="flex h-screen w-64 flex-col border-r bg-white">
@@ -35,9 +63,10 @@ export default function Sidebar() {
           const Icon = item.icon;
 
           return (
-            <Link
+            <a
               key={item.href}
               href={item.href}
+              onClick={(e) => handleNavClick(e, item.href)}
               className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                 isActive
                   ? 'bg-gray-100 text-gray-900'
@@ -46,7 +75,7 @@ export default function Sidebar() {
             >
               <Icon className="h-4 w-4" />
               <span>{item.label}</span>
-            </Link>
+            </a>
           );
         })}
       </nav>

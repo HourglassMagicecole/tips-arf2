@@ -120,6 +120,94 @@ def start_optimization(
     )
 
 
+@router.get("/optimization-runs")
+async def list_optimization_runs(
+    experiment_id: str | None = None,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[OptimizationRunResponse]]:
+    """최적화 실행 목록을 조회한다.
+
+    Args:
+        experiment_id: 필터링할 Experiment UUID (선택).
+        session: DB 세션 (DI).
+
+    Returns:
+        APIResponse[list[OptimizationRunResponse]].
+    """
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    stmt = select(OptimizationRunRecord).order_by(OptimizationRunRecord.created_at.desc())
+    if experiment_id:
+        try:
+            exp_uuid = UUID(experiment_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+        stmt = stmt.where(OptimizationRunRecord.experiment_id == exp_uuid)
+
+    result = await session.execute(stmt)
+    records = result.scalars().all()
+
+    items = [
+        OptimizationRunResponse(
+            id=str(r.id),
+            experiment_id=str(r.experiment_id),
+            evaluation_run_id=str(r.evaluation_run_id) if r.evaluation_run_id else None,
+            status=r.status,
+            total_trials=r.total_trials,
+            best_trial_id=r.best_trial_id,
+            improvement_rate=r.improvement_rate,
+            best_config=r.best_config,
+            weak_points=r.weak_points,
+            artifact_path=r.artifact_path,
+            started_at=r.started_at,
+            completed_at=r.completed_at,
+            created_at=r.created_at,
+        )
+        for r in records
+    ]
+    return APIResponse(
+        status="success",
+        data=items,
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.delete("/optimization-runs/{optimization_run_id}")
+async def delete_optimization_run(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """최적화 실행 기록을 삭제한다.
+
+    DB 메타데이터만 삭제하며, S3 아티팩트는 삭제하지 않는다.
+    """
+    from uuid import UUID
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    try:
+        record_id = UUID(optimization_run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    record = await session.get(OptimizationRunRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="최적화 실행 기록을 찾을 수 없습니다")
+
+    await session.delete(record)
+    await session.commit()
+
+    return APIResponse(
+        status="success",
+        data={"deleted_optimization_run": 1},
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
 @router.get("/optimization/{optimization_run_id}")
 async def get_optimization_run(
     optimization_run_id: str,

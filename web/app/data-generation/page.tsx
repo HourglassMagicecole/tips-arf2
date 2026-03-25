@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useEffect } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useRef, useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import PageHeader from "@/components/layout/PageHeader";
 import { ExperimentSelector } from "@/components/m1/ExperimentSelector";
 import { TemplateManager } from "@/components/m1/TemplateManager";
@@ -12,8 +12,12 @@ import { BenchmarkPanel } from "@/components/m1/BenchmarkPanel";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useToast } from "@/lib/hooks/useToast";
 import { transferTestcases } from "@/lib/api/transfer";
+import { listExperimentSuites } from "@/lib/api/m3";
+import { getSuiteCases } from "@/lib/api/m2";
+import { saveBenchmarkResult, getBenchmarkResult } from "@/lib/api/m1";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Button } from "@/components/ui/button";
+import type { TestCaseItem } from "@/lib/types/m1";
 
 export default function DataGenerationPage() {
   const mountedRef = useRef(true);
@@ -24,6 +28,78 @@ export default function DataGenerationPage() {
   const suiteName = useM1Store((s) => s.suiteName);
   const generationSystemPrompt = useM1Store((s) => s.generationSystemPrompt);
   const sourceDocumentPath = useM1Store((s) => s.sourceDocumentPath);
+  const benchmarkResult = useM1Store((s) => s.benchmarkResult);
+  const setBenchmarkResult = useM1Store((s) => s.setBenchmarkResult);
+
+  const setTestCases = useM1Store((s) => s.setTestCases);
+  const setSuiteName = useM1Store((s) => s.setSuiteName);
+  const [isLoadingPrevious, setIsLoadingPrevious] = useState(false);
+  const [selectedPreviousSuiteId, setSelectedPreviousSuiteId] = useState<string | null>(null);
+
+  const { data: suites } = useQuery({
+    queryKey: ["experiment-suites", selectedExperimentId],
+    queryFn: () => listExperimentSuites(selectedExperimentId!),
+    enabled: !!selectedExperimentId,
+  });
+
+  const loadPreviousSuite = async (suiteId: string) => {
+    setIsLoadingPrevious(true);
+    try {
+      const cases = await getSuiteCases(suiteId);
+      const suite = suites?.find((s) => s.id === suiteId);
+      const items: TestCaseItem[] = cases.map((c) => ({
+        id: c.id,
+        question: c.query || c.input || "",
+        expected_answer: c.expected_answer || c.expected_output || "",
+        difficulty: c.difficulty ?? "medium",
+        category: c.category ?? "",
+        gold_label: (c.validation_status === "FAILED" ? "FAILED" : "PASSED") as "PASSED" | "FAILED",
+        context: c.context ?? [],
+        retrieval_gt: c.retrieval_gt ?? [],
+      }));
+      setTestCases(items);
+      setSuiteName(suite?.name ?? "");
+      setSelectedPreviousSuiteId(suiteId);
+
+      // 벤치마크 결과 복원 (골드 레이블 포함)
+      try {
+        const bmResult = await getBenchmarkResult(suiteId);
+        if (bmResult && Object.keys(bmResult).length > 0) {
+          // 저장된 골드 레이블로 테스트케이스 업데이트
+          const savedGoldLabels = bmResult.gold_labels as string[] | undefined;
+          const savedQuestions = bmResult.questions as string[] | undefined;
+          if (savedGoldLabels && savedGoldLabels.length > 0) {
+            const updatedItems = savedGoldLabels.map((gl, i) => {
+              const existing = items[i];
+              if (existing) {
+                return { ...existing, gold_label: gl as "PASSED" | "FAILED" };
+              }
+              return {
+                id: `restored-${i}`,
+                question: savedQuestions?.[i] ?? `케이스 ${i + 1}`,
+                expected_answer: "",
+                difficulty: "medium",
+                category: "",
+                gold_label: gl as "PASSED" | "FAILED",
+                context: [] as string[],
+                retrieval_gt: [] as string[],
+              };
+            });
+            setTestCases(updatedItems);
+          }
+          setBenchmarkResult(bmResult as import("@/lib/types/m1").BenchmarkResult);
+        }
+      } catch {
+        // 벤치마크 결과 없으면 무시
+      }
+
+      toast.success(`${items.length}건의 테스트케이스를 불러왔습니다.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "TestSuite를 불러올 수 없습니다.");
+    } finally {
+      setIsLoadingPrevious(false);
+    }
+  };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -41,9 +117,22 @@ export default function DataGenerationPage() {
         system_prompt: generationSystemPrompt ?? undefined,
         source_document_path: sourceDocumentPath ?? undefined,
       }),
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       if (!mountedRef.current) return;
       toast.success(`M2로 전달되었습니다 (${result.total_passed}건)`);
+      // 벤치마크 결과가 있으면 S3에 저장 (best-effort)
+      if (benchmarkResult && result.suite_id) {
+        try {
+          const payload = {
+            ...benchmarkResult,
+            gold_labels: testCases.map((tc) => tc.gold_label),
+            questions: testCases.map((tc) => tc.question),
+          };
+          await saveBenchmarkResult(result.suite_id, payload as Record<string, unknown>);
+        } catch {
+          // 저장 실패는 무시
+        }
+      }
     },
     onError: (err: Error) => {
       if (!mountedRef.current) return;
@@ -60,6 +149,32 @@ export default function DataGenerationPage() {
       <ExperimentSelector />
       {selectedExperimentId ? (
         <>
+          {suites && suites.length > 0 && (
+            <section className="space-y-2 rounded-lg border border-gray-200 p-4">
+              <h2 className="text-lg font-semibold">이전 TestSuite</h2>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="이전 TestSuite 선택"
+                  className="w-full rounded border px-3 py-2 text-sm"
+                  value={selectedPreviousSuiteId ?? ""}
+                  onChange={(e) => {
+                    if (e.target.value) void loadPreviousSuite(e.target.value);
+                  }}
+                  disabled={isLoadingPrevious}
+                >
+                  <option value="">TestSuite를 선택하세요</option>
+                  {suites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} — {s.total_cases}건 ({new Date(s.created_at).toLocaleString()})
+                    </option>
+                  ))}
+                </select>
+                {isLoadingPrevious && (
+                  <span className="text-sm text-blue-600">불러오는 중...</span>
+                )}
+              </div>
+            </section>
+          )}
           <TemplateManager />
           <SeedDataUploader />
           <GenerationForm />

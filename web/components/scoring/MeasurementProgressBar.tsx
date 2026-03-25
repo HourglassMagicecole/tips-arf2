@@ -8,10 +8,11 @@ export function MeasurementProgressBar() {
 
   if (progress.phase === "idle") return null;
 
+  const isIndeterminate = progress.totalRounds <= 0 && progress.phase !== "completed" && progress.phase !== "aborted" && progress.phase !== "idle";
   const pct =
     progress.totalRounds > 0
       ? Math.round((progress.currentRound / progress.totalRounds) * 100)
-      : 0;
+      : isIndeterminate ? -1 : 0;
 
   const phaseLabel = (() => {
     switch (progress.phase) {
@@ -51,8 +52,16 @@ export function MeasurementProgressBar() {
           <span className="text-red-600 text-xs">에러: {progress.errors}건</span>
         )}
       </div>
-      <Progress value={pct} className="h-2" />
-      <div className="text-xs text-gray-500 text-right">{pct}%</div>
+      {isIndeterminate ? (
+        <div className="h-2 w-full rounded-full bg-gray-200 overflow-hidden">
+          <div className="h-full w-1/3 rounded-full bg-blue-600 animate-[indeterminate_1.5s_ease-in-out_infinite]" />
+        </div>
+      ) : (
+        <Progress value={pct} className="h-2" />
+      )}
+      <div className="text-xs text-gray-500 text-right">
+        {isIndeterminate ? "진행 중..." : `${pct}%`}
+      </div>
     </div>
   );
 }

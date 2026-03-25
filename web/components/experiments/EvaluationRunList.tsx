@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { listEvaluationRuns, deleteEvaluationRun } from "@/lib/api/m2";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmptyState } from "@/components/common/EmptyState";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { OptimizationRunList } from "@/components/experiments/OptimizationRunList";
 import { useToast } from "@/lib/hooks/useToast";
 import {
   Table,
@@ -16,7 +17,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Trash2 } from "lucide-react";
+import { Trash2, ChevronDown, ChevronRight } from "lucide-react";
 import type { EvaluationRun } from "@/lib/types/m2";
 
 function formatDate(dateStr: string): string {
@@ -38,6 +39,7 @@ export function EvaluationRunList({ experimentId, suiteId }: EvaluationRunListPr
   const queryClient = useQueryClient();
   const toast = useToast();
   const [deleteTarget, setDeleteTarget] = useState<EvaluationRun | null>(null);
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
 
   const { data: allRuns, isLoading } = useQuery({
     queryKey: ["evaluation-runs", experimentId],
@@ -45,7 +47,6 @@ export function EvaluationRunList({ experimentId, suiteId }: EvaluationRunListPr
     enabled: !!experimentId,
   });
 
-  // 클라이언트 필터링: suite_id 기준
   const runs = allRuns?.filter((r) => r.suite_id === suiteId) ?? [];
 
   const deleteMutation = useMutation({
@@ -75,13 +76,18 @@ export function EvaluationRunList({ experimentId, suiteId }: EvaluationRunListPr
     return <EmptyState title="이 TestSuite에 대한 평가 기록이 없습니다" />;
   }
 
+  const toggleExpand = (runId: string) => {
+    setExpandedRunId(expandedRunId === runId ? null : runId);
+  };
+
   return (
     <section>
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead className="w-8"></TableHead>
+            <TableHead>종류</TableHead>
             <TableHead>상태</TableHead>
-            <TableHead>Agent 엔드포인트</TableHead>
             <TableHead>총 케이스</TableHead>
             <TableHead>통과 케이스</TableHead>
             <TableHead>생성일</TableHead>
@@ -89,41 +95,68 @@ export function EvaluationRunList({ experimentId, suiteId }: EvaluationRunListPr
           </TableRow>
         </TableHeader>
         <TableBody>
-          {runs.map((run) => (
-            <TableRow key={run.id}>
-              <TableCell>
-                <span className="sr-only">{run.id}</span>
-                <StatusBadge status={run.status} />
-                {run.status === "completed" && (
-                  <span className="sr-only">completed</span>
-                )}
-              </TableCell>
-              <TableCell title={run.agent_endpoint ?? ""}>
-                {run.agent_endpoint
-                  ? (() => {
-                      try {
-                        return new URL(run.agent_endpoint).host;
-                      } catch {
-                        return run.agent_endpoint;
-                      }
-                    })()
-                  : "-"}
-              </TableCell>
-              <TableCell>{run.total_cases ?? 0}</TableCell>
-              <TableCell>{run.passed_cases ?? 0}</TableCell>
-              <TableCell>{formatDate(run.created_at)}</TableCell>
-              <TableCell>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setDeleteTarget(run)}
-                  aria-label="삭제"
+          {runs.map((run) => {
+            const isAutoEval = run.aggregate_metrics != null;
+            const isExpanded = expandedRunId === run.id;
+
+            return (
+              <Fragment key={run.id}>
+                <TableRow
+                  className={isAutoEval ? "cursor-pointer" : ""}
+                  onClick={() => isAutoEval && toggleExpand(run.id)}
                 >
-                  <Trash2 className="h-4 w-4 text-red-500" />
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
+                  <TableCell className="w-8">
+                    {isAutoEval ? (
+                      isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />
+                    ) : null}
+                  </TableCell>
+                  <TableCell>
+                    {isAutoEval ? (
+                      <span className="inline-block rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">자동 평가</span>
+                    ) : (
+                      <span className="inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">보안 테스트</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <span className="sr-only">{run.id}</span>
+                    <StatusBadge status={run.status} />
+                    {run.status === "completed" && (
+                      <span className="sr-only">completed</span>
+                    )}
+                  </TableCell>
+                  <TableCell>{run.total_cases ?? 0}</TableCell>
+                  <TableCell>{run.passed_cases ?? 0}</TableCell>
+                  <TableCell>{formatDate(run.created_at)}</TableCell>
+                  <TableCell>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(run);
+                      }}
+                      aria-label="삭제"
+                    >
+                      <Trash2 className="h-4 w-4 text-red-500" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+                {isAutoEval && isExpanded && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="p-0">
+                      <div className="ml-10 border-l-2 border-purple-200 pl-4 py-2">
+                        <h4 className="text-xs font-semibold mb-1 text-muted-foreground">M3 최적화</h4>
+                        <OptimizationRunList
+                          experimentId={experimentId}
+                          evaluationRunId={run.id}
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </Fragment>
+            );
+          })}
         </TableBody>
       </Table>
 
@@ -140,7 +173,6 @@ export function EvaluationRunList({ experimentId, suiteId }: EvaluationRunListPr
         }}
         onCancel={() => setDeleteTarget(null)}
       />
-
     </section>
   );
 }

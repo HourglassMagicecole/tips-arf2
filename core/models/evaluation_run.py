@@ -75,6 +75,10 @@ class EvaluationRunRecord(TimestampMixin, Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    transferred_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     experiment = relationship("Experiment", backref="evaluation_runs")
     test_suite = relationship("TestSuiteRecord", backref="evaluation_runs")

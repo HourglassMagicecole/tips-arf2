@@ -946,7 +946,7 @@ describe("FE-6.1 AC-5: TestSuite 선택 시 M2 평가 실행 목록 표시", () 
     });
   });
 
-  it("평가 목록에 상태, Agent 엔드포인트, 총 케이스, 통과 케이스, 생성일 컬럼이 표시된다", async () => {
+  it("평가 목록에 종류, 상태, 총 케이스, 통과 케이스, 생성일 컬럼이 표시된다", async () => {
     const { fetchMock } = createExperimentsFetchMock();
     await renderPage(fetchMock);
 
@@ -967,9 +967,8 @@ describe("FE-6.1 AC-5: TestSuite 선택 시 M2 평가 실행 목록 표시", () 
     });
 
     await waitFor(() => {
-      // Agent 엔드포인트
-      const endpoints = screen.getAllByText(/test-agent/);
-      expect(endpoints.length).toBeGreaterThanOrEqual(1);
+      // 종류 배지
+      expect(screen.getAllByText(/자동 평가|보안 테스트/).length).toBeGreaterThanOrEqual(1);
       // 통과 케이스: eval-run-1의 passed_cases = 42
       expect(screen.getByText("42")).toBeInTheDocument();
     });
@@ -1096,10 +1095,9 @@ describe("FE-6.1 AC-6: M2 평가 개별 삭제 -- 확인 다이얼로그", () =>
       fireEvent.click(screen.getByText("TestSuite A"));
     });
 
-    // 평가 목록 로드 대기
+    // 평가 목록 로드 대기 — 종류 배지로 확인
     await waitFor(() => {
-      const endpoints = screen.getAllByText(/test-agent/);
-      expect(endpoints.length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/자동 평가|보안 테스트/).length).toBeGreaterThanOrEqual(1);
     });
   }
 
@@ -1412,8 +1410,7 @@ describe("FE-6.1 AC-8: 백엔드 삭제 API Mock 검증", () => {
     });
 
     await waitFor(() => {
-      const endpoints = screen.getAllByText(/test-agent/);
-      expect(endpoints.length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/자동 평가|보안 테스트/).length).toBeGreaterThanOrEqual(1);
     });
 
     // 평가 목록 내 삭제 버튼

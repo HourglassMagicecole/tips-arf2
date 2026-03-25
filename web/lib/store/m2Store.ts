@@ -33,6 +33,7 @@ interface M2Store {
   setExpertCollectionStatus: (status: "idle" | "collecting" | "done") => void;
   updateExpertVerdict: (index: number, verdict: "pass" | "fail") => void;
   resetForSuiteChange: () => void;
+  resetOnEntry: () => void;
   resetAll: () => void;
 
   // RED팀 액션 (FE-4.2)
@@ -147,6 +148,23 @@ export const useM2Store = create<M2Store>((set) => ({
       isRedteamRunning: false,
       redteamResult: null,
     })),
+
+  resetOnEntry: () =>
+    set({
+      selectedSuiteId: null,
+      selectedMetricKeys: [],
+      currentTaskId: null,
+      currentRunId: null,
+      isEvaluationRunning: false,
+      progress: null,
+      evaluationSnapshot: null,
+      transferResult: null,
+      expertResults: null,
+      expertCollectionStatus: "idle",
+      redteamTaskId: null,
+      isRedteamRunning: false,
+      redteamResult: null,
+    }),
 
   resetAll: () => set(initialState),
 

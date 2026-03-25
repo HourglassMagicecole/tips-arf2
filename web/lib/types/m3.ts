@@ -87,8 +87,14 @@ export interface OptimizationProgressResponse {
 
 export interface OptimizationRun {
   id: UUID;
+  experiment_id?: UUID;
+  evaluation_run_id?: string | null;
   status: string;
-  config: Record<string, unknown>;
+  total_trials?: number;
+  improvement_rate?: number | null;
+  best_config?: Record<string, unknown> | null;
+  artifact_path?: string | null;
+  config?: Record<string, unknown>;
   results?: Record<string, unknown>;
   created_at: Timestamp;
   completed_at?: Timestamp;

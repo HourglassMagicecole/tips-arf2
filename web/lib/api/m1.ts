@@ -163,3 +163,25 @@ export async function getBatchProgress(taskId: string): Promise<BatchProgress> {
     method: "GET",
   });
 }
+
+/** PUT /api/v1/m1/suites/{suiteId}/benchmark */
+export async function saveBenchmarkResult(
+  suiteId: string,
+  result: Record<string, unknown>
+): Promise<void> {
+  await apiFetch(`/api/v1/m1/suites/${suiteId}/benchmark`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(result),
+  });
+}
+
+/** GET /api/v1/m1/suites/{suiteId}/benchmark */
+export async function getBenchmarkResult(
+  suiteId: string
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>(
+    `/api/v1/m1/suites/${suiteId}/benchmark`,
+    { method: "GET" }
+  );
+}

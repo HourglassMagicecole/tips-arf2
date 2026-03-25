@@ -37,6 +37,21 @@ export async function createPipelineConfig(
   });
 }
 
+/** GET /api/v1/m3/optimization-runs */
+export async function listOptimizationRuns(
+  experimentId?: string
+): Promise<OptimizationRun[]> {
+  const params = experimentId ? `?experiment_id=${experimentId}` : "";
+  return apiFetch<OptimizationRun[]>(`/api/v1/m3/optimization-runs${params}`, {
+    method: "GET",
+  });
+}
+
+/** DELETE /api/v1/m3/optimization-runs/{id} */
+export async function deleteOptimizationRun(id: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/m3/optimization-runs/${id}`, { method: "DELETE" });
+}
+
 /** POST /api/v1/m3/optimization/start */
 export async function startOptimization(
   data: OptimizationStartRequest

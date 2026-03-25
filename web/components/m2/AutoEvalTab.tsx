@@ -10,6 +10,7 @@ import {
   runEvaluationAsync,
   getTaskStatus,
   getAvailableMetrics,
+  saveExpertVerdicts,
 } from "@/lib/api/m2";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
@@ -193,6 +194,7 @@ export function AutoEvalTab({
             metric_scores: metricScores,
             results: caseResults.map((r) => ({
               testcase_id: String(r.testcase_id ?? ""),
+              query: r.query ? String(r.query) : undefined,
               actual_output: String(r.actual_output ?? r.actual_response ?? ""),
               expected_output: r.expected_output ? String(r.expected_output) : r.expected_response ? String(r.expected_response) : undefined,
               metrics: (r.metrics ?? {}) as Record<string, number | null>,
@@ -203,6 +205,15 @@ export function AutoEvalTab({
 
           setEvaluationSnapshot(snapshot, evaluationRunId ?? undefined);
           setFailedCaseNumbers([]);
+
+          // 전문가 판정을 S3에 저장 (best-effort)
+          if (evaluationRunId && expertResults && expertResults.length > 0) {
+            try {
+              await saveExpertVerdicts(evaluationRunId, expertResults);
+            } catch {
+              // 전문가 판정 저장 실패는 무시 (평가 결과 자체는 이미 저장됨)
+            }
+          }
 
           const message = "자동 평가가 완료되었습니다.";
           setRunStatus({ tone: "success", message });

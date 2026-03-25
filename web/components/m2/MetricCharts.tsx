@@ -164,12 +164,16 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
               <thead className="sticky top-0 bg-gray-50">
                 <tr className="border-b text-left">
                   <th className="px-3 py-2">테스트케이스 ID</th>
+                  <th className="px-3 py-2">질문</th>
                   <th className="px-3 py-2">실제 응답</th>
                   <th className="px-3 py-2">기대 응답</th>
                   {visibleMetricKeys.map((key) => (
                     <th key={key} className="px-3 py-2">{key}</th>
                   ))}
-                  <th className="px-3 py-2">자동 판정</th>
+                  <th className="px-3 py-2" title="모든 메트릭 점수가 0.5 이상이면 PASS, 하나라도 0.5 미만이면 FAIL">
+                    자동 판정
+                    <span className="ml-1 inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-200 text-xs text-gray-500">?</span>
+                  </th>
                   {hasExpertData ? (
                     <>
                       <th className="px-3 py-2">전문가 판정</th>
@@ -182,6 +186,7 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
                 {results.map((result) => (
                   <tr key={result.testcase_id} className="border-b align-top">
                     <td className="px-3 py-2 font-medium">{result.testcase_id.slice(0, 8)}</td>
+                    <td className="px-3 py-2">{truncate(result.query, 100)}</td>
                     <td className="px-3 py-2">{truncate(result.actual_output, 100)}</td>
                     <td className="px-3 py-2">{truncate(result.expected_output, 100)}</td>
                     {visibleMetricKeys.map((key) => {

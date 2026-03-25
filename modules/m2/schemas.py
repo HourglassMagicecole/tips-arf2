@@ -286,6 +286,11 @@ class TestCaseItem(BaseModel):
     id: str
     query: str
     expected_answer: str
+    context: list[str] = []
+    retrieval_gt: list[str] = []
+    difficulty: str | None = None
+    category: str | None = None
+    validation_status: str | None = None
 
 
 class AgentEndpointConfig(BaseModel):
@@ -509,6 +514,7 @@ class EvaluationRunResponse(BaseModel):
     artifact_path: str | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
+    transferred_at: datetime | None = None
     created_at: datetime | None = None
 
 

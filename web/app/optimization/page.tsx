@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import PageHeader from "@/components/layout/PageHeader";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
@@ -12,6 +12,8 @@ import {
   getPipelineRegistry,
   listExperimentSuites,
   getDataHints,
+  listOptimizationRuns,
+  getOptimizationReport,
 } from "@/lib/api/m3";
 import { listEvaluationRuns } from "@/lib/api/m2";
 import { useM3Store } from "@/lib/store/m3Store";
@@ -77,6 +79,23 @@ export default function OptimizationPage() {
     enabled: !!store.selectedExperimentId,
   });
 
+  const { data: optimizationRuns } = useQuery({
+    queryKey: ["optimization-runs", store.selectedExperimentId],
+    queryFn: () => listOptimizationRuns(store.selectedExperimentId!),
+    enabled: !!store.selectedExperimentId,
+  });
+
+  const [isLoadingPreviousOpt, setIsLoadingPreviousOpt] = useState(false);
+
+  const loadPreviousOptRun = async (runId: string) => {
+    setIsLoadingPreviousOpt(true);
+    try {
+      store.setOptimizationComplete(runId);
+    } finally {
+      setIsLoadingPreviousOpt(false);
+    }
+  };
+
   // ---------- Derived State ----------
 
   // 선택된 suite에 대한 완료된 평가만 필터링
@@ -86,9 +105,19 @@ export default function OptimizationPage() {
       (r) =>
         r.suite_id === store.selectedSuiteId &&
         r.status === "completed" &&
-        r.aggregate_metrics != null
+        r.aggregate_metrics != null &&
+        r.transferred_at != null
     );
   }, [evaluationRuns, store.selectedSuiteId]);
+
+  // 선택된 suite의 평가에 연결된 완료된 최적화만 필터링
+  const completedOptRuns = useMemo(() => {
+    if (!optimizationRuns || filteredEvaluationRuns.length === 0) return [];
+    const evalRunIds = new Set(filteredEvaluationRuns.map((r) => r.id));
+    return optimizationRuns.filter(
+      (r) => r.status === "completed" && r.evaluation_run_id != null && evalRunIds.has(r.evaluation_run_id)
+    );
+  }, [optimizationRuns, filteredEvaluationRuns]);
 
   // 선택된 평가의 aggregate_metrics
   const selectedEvalMetrics = useMemo(() => {
@@ -143,9 +172,10 @@ export default function OptimizationPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.selectedSuiteId, suites, dataHints]);
 
-  // registry 로드 시 기본 노드 선택 초기화
+  // registry 로드 시 또는 nodeSelections가 비었을 때 기본 노드 선택
+  const nodeCount = Object.keys(store.nodeSelections).length;
   useEffect(() => {
-    if (!registry || Object.keys(store.nodeSelections).length > 0) return;
+    if (!registry || nodeCount > 0) return;
     const initial: Record<string, { modules: ModuleSelection[] }> = {};
     for (const [nodeType, modules] of Object.entries(registry.nodes)) {
       if (DEFAULT_CHECKED_NODES.has(nodeType)) {
@@ -166,7 +196,7 @@ export default function OptimizationPage() {
     }
     store.setNodeSelections(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registry]);
+  }, [registry, nodeCount]);
 
   // ---------- Handlers ----------
 
@@ -299,6 +329,37 @@ export default function OptimizationPage() {
             </div>
           )}
 
+          {/* 이전 최적화 기록 */}
+          {store.selectedExperimentId && completedOptRuns.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                이전 최적화 기록
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="이전 최적화 기록 선택"
+                  className="w-full rounded border px-3 py-2 text-sm"
+                  value={store.optimizationRunId ?? ""}
+                  onChange={(e) => {
+                    if (e.target.value) void loadPreviousOptRun(e.target.value);
+                  }}
+                  disabled={isLoadingPreviousOpt || store.isOptimizing}
+                >
+                  <option value="">이전 기록을 선택하세요</option>
+                  {completedOptRuns.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {new Date(r.created_at).toLocaleString()}
+                      {r.improvement_rate != null ? ` — 개선율 ${r.improvement_rate.toFixed(1)}%` : ""}
+                    </option>
+                  ))}
+                </select>
+                {isLoadingPreviousOpt && (
+                  <span className="text-sm text-blue-600">불러오는 중...</span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* M2 baseline 평가 선택 */}
           {store.selectedSuiteId && evaluationRuns && (
             <div>
@@ -310,7 +371,7 @@ export default function OptimizationPage() {
               </label>
               {filteredEvaluationRuns.length === 0 ? (
                 <p className="text-sm text-orange-600">
-                  먼저 M2 평가를 실행해야 baseline 비교가 가능합니다
+                  M2 평가 실행 후 &quot;M3로 전달&quot; 버튼을 눌러야 baseline 비교가 가능합니다
                 </p>
               ) : (
                 <select

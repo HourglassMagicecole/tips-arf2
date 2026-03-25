@@ -13,7 +13,7 @@ import pytest
 from pydantic import ValidationError
 
 from core.models.template import Template
-from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput
+from core.schemas.test_case import TestCase, TestCaseExpectedOutput, TestCaseInput, ValidationStatus
 from modules.m1.schemas import (
     BatchGenerationRequest,
     BatchGenerationResponse,
@@ -341,6 +341,7 @@ class TestTransferTestCasesRequestSystemPrompt:
             experiment_id=uuid4(),
             suite_name="테스트",
             test_cases=[tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         assert req.system_prompt is None
 
@@ -357,6 +358,7 @@ class TestTransferTestCasesRequestSystemPrompt:
             experiment_id=uuid4(),
             suite_name="테스트",
             test_cases=[tc],
+            gold_labels=[ValidationStatus.PASSED],
             system_prompt=prompt,
         )
         assert req.system_prompt == prompt
@@ -377,6 +379,7 @@ class TestTransferTestCasesRequestSourceDocumentPath:
             experiment_id=uuid4(),
             suite_name="테스트",
             test_cases=[tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         assert req.source_document_path is None
 
@@ -393,6 +396,7 @@ class TestTransferTestCasesRequestSourceDocumentPath:
             experiment_id=uuid4(),
             suite_name="테스트",
             test_cases=[tc],
+            gold_labels=[ValidationStatus.PASSED],
             source_document_path=path,
         )
         assert req.source_document_path == path
@@ -867,6 +871,7 @@ class TestTransferTestCasesRequest:
             experiment_id=uuid4(),
             suite_name="테스트 전달",
             test_cases=[tc],
+            gold_labels=[ValidationStatus.PASSED],
         )
         assert req.suite_name == "테스트 전달"
         assert len(req.test_cases) == 1
@@ -880,6 +885,7 @@ class TestTransferTestCasesRequest:
                 experiment_id=uuid4(),
                 suite_name="빈 리스트",
                 test_cases=[],
+                gold_labels=[],
             )
 
     def test_suite_name_min_length(self) -> None:
@@ -895,6 +901,7 @@ class TestTransferTestCasesRequest:
                 experiment_id=uuid4(),
                 suite_name="",
                 test_cases=[tc],
+                gold_labels=[ValidationStatus.PASSED],
             )
 
     def test_multiple_test_cases(self) -> None:
@@ -913,6 +920,7 @@ class TestTransferTestCasesRequest:
             experiment_id=uuid4(),
             suite_name="다중 케이스",
             test_cases=[tc1, tc2],
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
         assert len(req.test_cases) == 2
 

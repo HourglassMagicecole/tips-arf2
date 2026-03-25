@@ -32,6 +32,7 @@ interface M3Store {
   startOptimization: (taskId: string) => void;
   setOptimizationComplete: (runId: string) => void;
   stopOptimization: () => void;
+  resetResults: () => void;
   resetAll: () => void;
 }
 
@@ -115,6 +116,24 @@ export const useM3Store = create<M3Store>((set) => ({
     set({
       isOptimizing: false,
       // taskId를 유지하여 폴링 결과(pollData)가 남아있도록 함
+    }),
+
+  resetResults: () =>
+    set({
+      selectedExperimentId: null,
+      selectedSuiteId: null,
+      selectedEvaluationRunId: null,
+      nodeSelections: {},
+      selectedMetrics: DEFAULT_METRICS,
+      objectiveMetrics: null,
+      taskId: null,
+      optimizationRunId: null,
+      isOptimizing: false,
+      reportData: null,
+      lastRunNodeSelections: null,
+      projectDir: "",
+      qaDataPath: "",
+      corpusDataPath: "",
     }),
 
   resetAll: () => set(initialState),

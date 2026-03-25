@@ -7,6 +7,10 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TestSuiteList } from "@/components/experiments/TestSuiteList";
 import { useToast } from "@/lib/hooks/useToast";
+import { useM1Store } from "@/lib/store/m1Store";
+import { useM2Store } from "@/lib/store/m2Store";
+import { useM3Store } from "@/lib/store/m3Store";
+import { useScoringStore } from "@/lib/store/scoringStore";
 import {
   Table,
   TableHeader,
@@ -55,13 +59,25 @@ export function ExperimentList({
     queryFn: listExperiments,
   });
 
+  const clearM1 = useM1Store((s) => s.clearSelectedExperimentId);
+  const resetM2 = useM2Store((s) => s.resetAll);
+  const resetM3 = useM3Store((s) => s.resetAll);
+  const clearScoring = useScoringStore((s) => s.clearAll);
+  const m1ExperimentId = useM1Store((s) => s.selectedExperimentId);
+  const m3ExperimentId = useM3Store((s) => s.selectedExperimentId);
+  const scoringExperimentId = useScoringStore((s) => s.selectedExperimentId);
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteExperiment(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["experiments"] });
       toast.success("실험이 삭제되었습니다");
       if (deleteTarget) {
-        onDeleted(deleteTarget.id);
+        const deletedId = deleteTarget.id;
+        if (m1ExperimentId === deletedId) { clearM1(); resetM2(); }
+        if (m3ExperimentId === deletedId) { resetM3(); }
+        if (scoringExperimentId === deletedId) { clearScoring(); }
+        onDeleted(deletedId);
       }
       setDeleteTarget(null);
     },

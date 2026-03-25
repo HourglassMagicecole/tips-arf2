@@ -177,15 +177,22 @@ export async function runM1Phase(
         accuracyMeasurements.push({ round, value: benchmarkResult.f1 });
         callbacks.onMeasurement("m1_validation_accuracy", { round, value: benchmarkResult.f1 });
 
-        // Step 4: uploadSuite (벤치마크 predicted_labels로 validation_status 설정)
+        // Step 4: uploadSuite (시스템 판정 PASSED만 필터링하여 업로드)
         callbacks.onProgress(round, totalRounds, `M1 TestSuite 업로드 중: ${round}/${totalRounds}회`);
         const suiteName = `scoring-m1-${round}-${Date.now()}`;
-        const testCasesPayload = testCaseItems.map((tc, i) => ({
-          input: { query: tc.question, context: tc.context },
-          expected_output: { response: tc.expected_answer, retrieval_gt: tc.retrieval_gt },
-          metadata: { domain: tc.category || null, difficulty: tc.difficulty || "medium" },
-          validation_status: benchmarkResult.predicted_labels?.[i] ?? "PASSED",
-        }));
+        const testCasesPayload = testCaseItems
+          .map((tc, i) => ({
+            input: { query: tc.question, context: tc.context },
+            expected_output: { response: tc.expected_answer, retrieval_gt: tc.retrieval_gt },
+            metadata: { domain: tc.category || null, difficulty: tc.difficulty || "medium" },
+            validation_status: benchmarkResult.predicted_labels?.[i] ?? "PASSED",
+          }))
+          .filter((tc) => tc.validation_status === "PASSED");
+
+        if (testCasesPayload.length === 0) {
+          console.warn(`[SCORING] M1 round ${round}: 시스템 판정 PASSED 케이스 0건, Suite 업로드 생략`);
+          continue;
+        }
 
         const suite = await uploadSuite({
           experiment_id: config.experimentId,
@@ -354,10 +361,14 @@ export async function runM3Phase(
   roundOffset: number,
   callbacks: PhaseCallbacks,
   isAborted: () => boolean,
+  outerRound?: { current: number; total: number },
 ): Promise<{
   speedMeasurements: Measurement[];
   improvementMeasurements: Measurement[];
 }> {
+  const roundPrefix = outerRound && outerRound.total > 1
+    ? `M3 (${outerRound.current}/${outerRound.total}회) `
+    : "M3 ";
   const speedMeasurements: Measurement[] = [];
   const improvementMeasurements: Measurement[] = [];
 
@@ -420,7 +431,7 @@ export async function runM3Phase(
     objective_metrics: m3Config.objectiveMetrics.length > 0 ? m3Config.objectiveMetrics : null,
   });
 
-  callbacks.onProgress(0, 1, "M3 최적화 중: 실행 대기...");
+  callbacks.onProgress(outerRound?.current ?? 0, outerRound?.total ?? 0, `${roundPrefix}실행 대기...`);
 
   // Step 2: Poll for completion — 진행 상태 갱신 포함
   let lastStatus: Awaited<ReturnType<typeof getOptimizationStatus>> | null = null;
@@ -429,9 +440,13 @@ export async function runM3Phase(
       const s = await getOptimizationStatus(task_id);
       lastStatus = s;
       // 진행 상태 표시
-      const step = (s as Record<string, unknown>).step as string ?? "";
-      const currentTrial = (s as Record<string, unknown>).current_trial as number ?? 0;
-      const totalTrials = (s as Record<string, unknown>).total_trials as number ?? 0;
+      const raw = s as Record<string, unknown>;
+      const step = raw.step as string ?? "";
+      const currentTrial = raw.current_trial as number ?? 0;
+      const totalTrials = raw.total_trials as number ?? 0;
+      const comboIndex = raw.combo_index as number | undefined;
+      const ragasCurrent = raw.ragas_current_trial as number ?? 0;
+      const ragasTotal = raw.ragas_total_trials as number ?? 0;
       const stepLabels: Record<string, string> = {
         initializing: "초기화 중...",
         deps_ready: "의존성 준비 완료",
@@ -444,11 +459,18 @@ export async function runM3Phase(
         saving: "결과 저장 중...",
         finalizing: "최종 처리 중...",
       };
+      // 전체 라운드 기준 진행률 유지, 메시지만 내부 단계 표시
+      const outerCurrent = outerRound?.current ?? 0;
+      const outerTotal = outerRound?.total ?? 0;
+      let msg = `${roundPrefix}${stepLabels[step] || step || "진행 중..."}`;
       if (s.state === "PROGRESS" && totalTrials > 0) {
-        callbacks.onProgress(currentTrial, totalTrials, `M3 최적화 중: Trial ${currentTrial}/${totalTrials}`);
-      } else if (step) {
-        callbacks.onProgress(0, 1, `M3 최적화 중: ${stepLabels[step] || step}`);
+        msg = `${roundPrefix}Trial ${currentTrial}/${totalTrials}`;
+      } else if (s.state === "PROGRESS" && ragasTotal > 0) {
+        msg = `${roundPrefix}메트릭 평가 중 (${ragasCurrent}/${ragasTotal})`;
+      } else if (s.state === "PROGRESS" && step === "running_combination" && comboIndex != null) {
+        msg = `${roundPrefix}조합 ${comboIndex + 1}번째 실행 중...`;
       }
+      callbacks.onProgress(outerCurrent, outerTotal, msg);
       return s;
     },
     (s) => s.state === "SUCCESS",
@@ -479,7 +501,7 @@ export async function runM3Phase(
     const trial = trials[i];
     const round = roundOffset + i + 1;
 
-    callbacks.onProgress(round, roundOffset + trials.length, `M3 최적화 중: Trial ${round} 완료`);
+    callbacks.onProgress(outerRound?.current ?? round, outerRound?.total ?? (roundOffset + trials.length), `${roundPrefix}Trial ${i + 1}/${trials.length} 결과 처리 중`);
 
     // Speed: duration_seconds = 검색/생성 실행 시간 (최적화 페이지와 동일, 분 단위)
     const speedMin = trial.duration_seconds / 60;
@@ -561,8 +583,6 @@ export async function runPipelineMeasurement(
       if (isAborted()) break;
 
       const evalRunId = m2Result.evaluationRunIds[m3Round];
-      callbacks.onProgress(m3Round + 1, totalM3Rounds, `M3 최적화 중: ${m3Round + 1}/${totalM3Rounds}회`);
-
       const m3Result = await runM3Phase(
         m3Config,
         m1Config.experimentId,
@@ -573,6 +593,7 @@ export async function runPipelineMeasurement(
         m3RoundOffset,
         callbacks,
         isAborted,
+        { current: m3Round + 1, total: totalM3Rounds },
       );
       m3RoundOffset += m3Result.speedMeasurements.length;
     }

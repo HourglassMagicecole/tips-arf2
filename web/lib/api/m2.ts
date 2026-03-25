@@ -203,6 +203,28 @@ export async function listEvaluationRuns(
   });
 }
 
+/** GET /api/v1/m2/evaluation-runs/{id}/results */
+export async function getEvaluationRunResults(
+  runId: string
+): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>(
+    `/api/v1/m2/evaluation-runs/${runId}/results`,
+    { method: "GET" }
+  );
+}
+
+/** PUT /api/v1/m2/evaluation-runs/{id}/expert-verdicts */
+export async function saveExpertVerdicts(
+  runId: string,
+  verdicts: Array<Record<string, unknown>>
+): Promise<void> {
+  await apiFetch(`/api/v1/m2/evaluation-runs/${runId}/expert-verdicts`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(verdicts),
+  });
+}
+
 /** DELETE /api/v1/m2/evaluation-runs/{id} */
 export async function deleteEvaluationRun(id: string): Promise<void> {
   return apiFetch<void>(`/api/v1/m2/evaluation-runs/${id}`, { method: "DELETE" });

@@ -10,6 +10,8 @@ import {
   getTaskStatus,
   getEvaluationRun,
   prioritizeFindings,
+  listEvaluationRuns,
+  getEvaluationRunResults,
 } from "@/lib/api/m2";
 import { ProgressBar } from "@/components/common/ProgressBar";
 import type {
@@ -18,6 +20,7 @@ import type {
   PrioritizeSummary,
   RedteamResultData,
   RedteamCategorySummary,
+  EvaluationRun,
 } from "@/lib/types/m2";
 
 // ===== 상수 =====
@@ -93,7 +96,8 @@ function formatDurationMs(durationMs: number | null | undefined): string {
 }
 
 function downloadFile(filename: string, content: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
+  const prefix = mimeType === "text/csv" ? "\uFEFF" : "";
+  const blob = new Blob([prefix + content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -148,6 +152,53 @@ export function RedTeamTab({ targetUrl }: RedTeamTabProps) {
   const startRedteam = useM2Store((s) => s.startRedteam);
   const setRedteamResult = useM2Store((s) => s.setRedteamResult);
   const stopRedteam = useM2Store((s) => s.stopRedteam);
+
+  const [isLoadingPrevious, setIsLoadingPrevious] = useState(false);
+
+  const { data: evaluationRuns } = useQuery({
+    queryKey: ["m2", "evaluation-runs", selectedExperimentId],
+    queryFn: () => listEvaluationRuns(selectedExperimentId!),
+    enabled: !!selectedExperimentId,
+  });
+
+  const completedRedteamRuns = useMemo(() => {
+    if (!evaluationRuns || !selectedSuiteId) return [];
+    return evaluationRuns.filter(
+      (r: EvaluationRun) =>
+        r.suite_id === selectedSuiteId &&
+        r.status === "completed" &&
+        r.artifact_path != null &&
+        r.aggregate_metrics == null
+    );
+  }, [evaluationRuns, selectedSuiteId]);
+
+  const loadPreviousRedteam = async (runId: string) => {
+    setIsLoadingPrevious(true);
+    try {
+      const data = await getEvaluationRunResults(runId);
+      const findings = (data.findings ?? []) as SecurityFinding[];
+      const categorySummary = (data.category_summary ?? []) as RedteamCategorySummary[];
+      const result: RedteamResultData = {
+        redteam_id: runId,
+        total_tests: (data.total_tests ?? 0) as number,
+        passed_tests: (data.passed_tests ?? 0) as number,
+        failed_tests: (data.failed_tests ?? 0) as number,
+        execution_time_ms: (data.execution_time_ms ?? 0) as number,
+        system_time_ms: (data.system_time_ms ?? null) as number | null,
+        promptfoo_time_ms: (data.promptfoo_time_ms ?? null) as number | null,
+        generate_time_ms: (data.generate_time_ms ?? 0) as number,
+        evaluate_time_ms: (data.evaluate_time_ms ?? 0) as number,
+        category_summary: categorySummary,
+        findings,
+      };
+      setRedteamResult(result);
+      toastRef.current.success("이전 보안 테스트 결과를 불러왔습니다.");
+    } catch (err) {
+      toastRef.current.error(err instanceof Error ? err.message : "보안 테스트 결과를 불러올 수 없습니다.");
+    } finally {
+      setIsLoadingPrevious(false);
+    }
+  };
 
   // Plugin selection state
   const [selectedPlugins, setSelectedPlugins] = useState<Record<string, boolean>>(() => {
@@ -495,6 +546,34 @@ export function RedTeamTab({ targetUrl }: RedTeamTabProps) {
           </p>
         )}
       </section>
+
+      {/* ===== 이전 보안 테스트 기록 ===== */}
+      {completedRedteamRuns.length > 0 && (
+        <section className="space-y-2 rounded-lg border border-gray-200 p-4">
+          <h3 className="text-base font-semibold">이전 보안 테스트 기록</h3>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="이전 보안 테스트 선택"
+              className="w-full rounded border px-3 py-2 text-sm"
+              value={redteamResult?.redteam_id ?? ""}
+              onChange={(e) => {
+                if (e.target.value) void loadPreviousRedteam(e.target.value);
+              }}
+              disabled={isLoadingPrevious || isRedteamRunning}
+            >
+              <option value="">보안 테스트 기록을 선택하세요</option>
+              {completedRedteamRuns.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {new Date(r.created_at).toLocaleString()} — 보안 이슈 {r.security_findings_count ?? 0}건
+                </option>
+              ))}
+            </select>
+            {isLoadingPrevious && (
+              <span className="text-sm text-blue-600">불러오는 중...</span>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* ===== 실행 버튼 ===== */}
       <div className="space-y-2">

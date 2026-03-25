@@ -307,6 +307,53 @@ async def run_benchmark(
     )
 
 
+@router.put("/suites/{suite_id}/benchmark")
+async def save_benchmark_result(
+    suite_id: UUID,
+    result: dict,
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[dict]:
+    """벤치마크 결과를 S3에 저장한다."""
+    import json
+
+    path = f"test-suites/{suite_id}_benchmark.json"
+    storage_adapter.upload(
+        storage_adapter.default_bucket,
+        path,
+        json.dumps(result, ensure_ascii=False).encode("utf-8"),
+    )
+    return APIResponse(
+        status="success",
+        data={"artifact_path": path},
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/suites/{suite_id}/benchmark")
+async def get_benchmark_result(
+    suite_id: UUID,
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[dict]:
+    """S3에서 벤치마크 결과를 조회한다."""
+    import json
+
+    path = f"test-suites/{suite_id}_benchmark.json"
+    try:
+        raw = storage_adapter.download(storage_adapter.default_bucket, path)
+        data = json.loads(raw)
+    except Exception:
+        return APIResponse(
+            status="success",
+            data={},
+            metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+        )
+    return APIResponse(
+        status="success",
+        data=data,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
 # =============================================================================
 # 배치 생성 API (Story 2.5)
 # =============================================================================

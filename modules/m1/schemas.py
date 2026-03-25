@@ -410,13 +410,15 @@ class BatchProgressResponse(BaseModel):
 class TransferTestCasesRequest(BaseModel):
     """M1→M2 TestSuite 전달 요청 스키마.
 
-    검증 완료된 TestCase 배열을 받아 PASSED 항목만 필터링하여
+    검증 완료된 TestCase 배열을 받아 시스템 판정(validation_status)과
+    전문가 판정(gold_labels) 모두 PASSED인 항목만 필터링하여
     M2 테스트 모듈로 전달하기 위한 요청.
 
     Args:
         experiment_id: 실험 ID (experiments FK).
         suite_name: 생성할 TestSuite 이름.
         test_cases: 전달할 TestCase 배열 (빈 리스트 금지).
+        gold_labels: 전문가 판정 배열. test_cases와 1:1 대응.
         system_prompt: test-agent에 적용할 시스템 프롬프트 (Optional).
         source_document_path: 원본 문서 S3 경로 (Optional). M2에서 test-agent /configure 시 s3_document_paths로 전달.
     """
@@ -424,6 +426,7 @@ class TransferTestCasesRequest(BaseModel):
     experiment_id: UUID
     suite_name: str = Field(..., min_length=1, max_length=255)
     test_cases: list[TestCase]
+    gold_labels: list[ValidationStatus]
     system_prompt: str | None = None
     source_document_path: str | None = None
 
@@ -434,6 +437,16 @@ class TransferTestCasesRequest(BaseModel):
         if len(v) == 0:
             raise ValueError("test_cases must contain at least one TestCase")
         return v
+
+    @model_validator(mode="after")
+    def validate_gold_labels_length(self) -> "TransferTestCasesRequest":
+        """test_cases와 gold_labels의 길이가 일치하는지 검증한다."""
+        if len(self.test_cases) != len(self.gold_labels):
+            raise ValueError(
+                f"test_cases({len(self.test_cases)})와 "
+                f"gold_labels({len(self.gold_labels)}) 길이가 일치하지 않습니다"
+            )
+        return self
 
 
 class TransferTestCasesResponse(BaseModel):

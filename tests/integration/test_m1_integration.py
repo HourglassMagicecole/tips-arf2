@@ -743,6 +743,11 @@ class TestTransferToM2Integration:
                 experiment_id=experiment_id,
                 suite_name="전달 스위트",
                 test_cases=cases,
+                gold_labels=[
+                    ValidationStatus.PASSED,
+                    ValidationStatus.PASSED,
+                    ValidationStatus.PASSED,
+                ],
             )
             result = await service.transfer_to_m2(request)
 
@@ -784,6 +789,7 @@ class TestTransferToM2Integration:
                 experiment_id=experiment_id,
                 suite_name="실패 스위트",
                 test_cases=cases,
+                gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
             )
 
             with pytest.raises(DataGenerationError) as exc_info:
@@ -814,6 +820,7 @@ class TestTransferToM2Integration:
                 experiment_id=fake_experiment_id,
                 suite_name="미존재 스위트",
                 test_cases=cases,
+                gold_labels=[ValidationStatus.PASSED],
             )
 
             with pytest.raises(DataGenerationError) as exc_info:
@@ -851,6 +858,7 @@ class TestTransferToM2Integration:
                 experiment_id=experiment_id,
                 suite_name="스키마 스위트",
                 test_cases=cases,
+                gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
             )
             result = await service.transfer_to_m2(request)
 
@@ -904,6 +912,7 @@ class TestSchemaConversionIntegration:
             experiment_id=uuid4(),
             suite_name="직렬화 테스트",
             test_cases=cases,
+            gold_labels=[ValidationStatus.PASSED, ValidationStatus.PASSED],
         )
 
         data = request.model_dump(mode="json")

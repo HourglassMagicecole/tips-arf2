@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useState, useCallback } from "react";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useToast } from "@/lib/hooks/useToast";
 import { DataTable } from "@/components/common/DataTable";
@@ -19,6 +19,16 @@ export function TestCasesTable() {
 
   const testCases = useM1Store((s) => s.testCases);
   const updateTestCaseGoldLabel = useM1Store((s) => s.updateTestCaseGoldLabel);
+  const [expandedCells, setExpandedCells] = useState<Set<string>>(new Set());
+
+  const toggleCell = useCallback((cellKey: string) => {
+    setExpandedCells((prev) => {
+      const next = new Set(prev);
+      if (next.has(cellKey)) next.delete(cellKey);
+      else next.add(cellKey);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -115,14 +125,34 @@ export function TestCasesTable() {
       key: "question",
       header: "질문",
       sortable: true,
+      render: (value: unknown, row: Record<string, unknown>) => {
+        const text = value as string;
+        const cellKey = `q-${row.id}`;
+        const isExpanded = expandedCells.has(cellKey);
+        return (
+          <span
+            className={`block max-w-[300px] cursor-pointer ${isExpanded ? "whitespace-pre-wrap" : "truncate"}`}
+            title={isExpanded ? undefined : text || ""}
+            onClick={() => toggleCell(cellKey)}
+          >
+            {text || "-"}
+          </span>
+        );
+      },
     },
     {
       key: "expected_answer",
       header: "예상 답변",
-      render: (value: unknown) => {
+      render: (value: unknown, row: Record<string, unknown>) => {
         const text = value as string;
+        const cellKey = `a-${row.id}`;
+        const isExpanded = expandedCells.has(cellKey);
         return (
-          <span className="block max-w-[300px] truncate" title={text || ""}>
+          <span
+            className={`block max-w-[300px] cursor-pointer ${isExpanded ? "whitespace-pre-wrap" : "truncate"}`}
+            title={isExpanded ? undefined : text || ""}
+            onClick={() => toggleCell(cellKey)}
+          >
             {text || "-"}
           </span>
         );

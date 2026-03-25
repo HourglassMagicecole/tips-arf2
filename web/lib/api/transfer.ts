@@ -28,6 +28,7 @@ export async function transferTestcases(
       metadata: { difficulty: tc.difficulty, domain: tc.category },
       validation_status: tc.gold_label || "PASSED",
     })),
+    gold_labels: data.test_cases.map((tc) => tc.gold_label || "PASSED"),
     system_prompt: data.system_prompt,
     source_document_path: data.source_document_path,
   };

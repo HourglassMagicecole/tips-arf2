@@ -112,6 +112,8 @@ const MOCK_EVALUATION_RUNS = [
     },
     total_cases: 50,
     passed_cases: 42,
+    artifact_path: "evaluations/eval-run-1/results.json",
+    transferred_at: "2026-03-17T00:06:00Z",
     created_at: "2026-03-17T00:00:00Z",
     completed_at: "2026-03-17T00:05:00Z",
   },
@@ -584,7 +586,7 @@ describe("FE-5.1 AC-1: 실험/TestSuite/M2 baseline 선택 + 경로 자동 채�
 
     await waitFor(() => {
       expect(
-        screen.getByText(/먼저 M2 평가를 실행해야 baseline 비교가 가능합니다/)
+        screen.getByText(/M2 평가 실행 후.*M3로 전달.*버튼을 눌러야 baseline 비교가 가능합니다/)
       ).toBeInTheDocument();
     });
   });

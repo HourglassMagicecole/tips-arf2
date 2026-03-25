@@ -186,6 +186,11 @@ async def get_suite_cases(
             id=str(tc.id),
             query=tc.input.query,
             expected_answer=tc.expected_output.response,
+            context=tc.input.context,
+            retrieval_gt=tc.expected_output.retrieval_gt,
+            difficulty=tc.metadata.difficulty,
+            category=tc.metadata.domain,
+            validation_status=tc.validation_status.value,
         )
         for tc in test_suite.test_cases
     ]
@@ -513,6 +518,7 @@ async def create_evaluation_run(
         artifact_path=record.artifact_path,
         started_at=record.started_at,
         completed_at=record.completed_at,
+        transferred_at=record.transferred_at,
         created_at=record.created_at,
     )
     return APIResponse(
@@ -554,6 +560,7 @@ async def list_evaluation_runs(
             artifact_path=r.artifact_path,
             started_at=r.started_at,
             completed_at=r.completed_at,
+            transferred_at=r.transferred_at,
             created_at=r.created_at,
         )
         for r in records
@@ -596,12 +603,119 @@ async def get_evaluation_run(
         artifact_path=record.artifact_path,
         started_at=record.started_at,
         completed_at=record.completed_at,
+        transferred_at=record.transferred_at,
         created_at=record.created_at,
     )
     return APIResponse(
         status="success",
         data=resp,
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.put("/evaluation-runs/{run_id}/expert-verdicts")
+async def save_expert_verdicts(
+    run_id: UUID,
+    verdicts: list[dict],
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[dict]:
+    """전문가 판정을 S3 평가 결과 파일에 추가 저장한다.
+
+    Args:
+        run_id: 평가 실행 UUID.
+        verdicts: 전문가 판정 목록 [{testcase_id, verdict, query, ...}].
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[dict]: 저장 결과.
+    """
+    import json
+
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    record = await service.get_evaluation_run(run_id)
+
+    if not record.artifact_path:
+        raise HTTPException(status_code=404, detail="평가 결과 파일이 없습니다.")
+
+    try:
+        raw = storage_adapter.download(
+            storage_adapter.default_bucket,
+            record.artifact_path,
+        )
+        data = json.loads(raw)
+    except Exception as e:
+        raise HTTPException(
+            status_code=404,
+            detail=f"평가 결과 파일을 읽을 수 없습니다: {e}",
+        ) from e
+
+    data["expert_verdicts"] = verdicts
+
+    try:
+        storage_adapter.upload(
+            storage_adapter.default_bucket,
+            record.artifact_path,
+            json.dumps(data, ensure_ascii=False).encode("utf-8"),
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"전문가 판정 저장 실패: {e}",
+        ) from e
+
+    return APIResponse(
+        status="success",
+        data={"saved_verdicts": len(verdicts)},
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/evaluation-runs/{run_id}/results")
+async def get_evaluation_run_results(
+    run_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    storage_adapter: StorageAdapter = Depends(get_storage_adapter),  # noqa: B008
+) -> APIResponse[dict]:
+    """S3에 저장된 평가 결과를 조회한다.
+
+    Args:
+        run_id: 평가 실행 UUID.
+        session: DB 세션 (DI).
+        storage_adapter: S3 어댑터 (DI).
+
+    Returns:
+        APIResponse[dict]: S3에 저장된 평가 결과 JSON.
+    """
+    import json
+
+    service = M2Service(session=session, storage_adapter=storage_adapter)
+    record = await service.get_evaluation_run(run_id)
+
+    if not record.artifact_path:
+        raise HTTPException(status_code=404, detail="평가 결과 파일이 없습니다.")
+
+    try:
+        raw = storage_adapter.download(
+            storage_adapter.default_bucket,
+            record.artifact_path,
+        )
+        data = json.loads(raw)
+    except Exception as e:
+        raise HTTPException(
+            status_code=404,
+            detail=f"평가 결과 파일을 읽을 수 없습니다: {e}",
+        ) from e
+
+    return APIResponse(
+        status="success",
+        data=data,
+        metadata={
+            "evaluation_run_id": str(run_id),
+            "artifact_path": record.artifact_path,
+            "requested_at": datetime.now(timezone.utc).isoformat(),
+        },
     )
 
 
@@ -687,6 +801,7 @@ async def complete_evaluation_run(
         artifact_path=record.artifact_path,
         started_at=record.started_at,
         completed_at=record.completed_at,
+        transferred_at=record.transferred_at,
         created_at=record.created_at,
     )
     return APIResponse(

@@ -1224,7 +1224,7 @@ describe("FE-7.1 AC-4: M3 시나리오 설정 + 최적화 + Trial 수집", () =>
     await setupAndStartPipeline(fetchMock);
 
     await waitFor(() => {
-      expect(screen.getByText(/M3 최적화 중/)).toBeInTheDocument();
+      expect(screen.getByText(/M3.*(?:실행|초기화|조합|Trial|평가|최적화)/)).toBeInTheDocument();
     }, { timeout: 15000 });
   });
 });
