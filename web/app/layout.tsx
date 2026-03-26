@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'TIPS-ARF',
+  title: 'Agent Reliability Framework',
   description: 'AI Agent 신뢰성 평가 및 최적화 플랫폼',
 };
 

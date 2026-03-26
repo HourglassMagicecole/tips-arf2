@@ -52,7 +52,7 @@ export default function Sidebar() {
     <aside className="flex h-screen w-64 flex-col border-r bg-white">
       {/* 앱 제목 */}
       <div className="flex h-14 items-center border-b px-4">
-        <span className="text-lg font-bold tracking-tight">TIPS-ARF</span>
+        <span className="text-lg font-bold tracking-tight">Agent Reliability Framework</span>
       </div>
 
       {/* 네비게이션 메뉴 */}
