@@ -19,6 +19,7 @@ import {
   configureTestAgent,
 } from "@/lib/api/m2";
 import { getPerfEvalState, savePerfEvalState } from "@/lib/api/perfEval";
+import { transferResults } from "@/lib/api/transfer";
 import type { MetricInfo, ExpertResult, EvaluationSnapshot } from "@/lib/types/m2";
 import type { Measurement } from "@/lib/types/scoring";
 import {
@@ -438,6 +439,24 @@ export function M2PerfEvaluationTab() {
           const f1Result = calcF1Score(expertVerdicts, autoPassStatuses);
 
           recordRound(systemTimeMs, f1Result.f1, f1Result);
+
+          // M3로 자동 전달
+          try {
+            await transferResults({
+              evaluation_run_id: asyncResp.evaluation_run_id,
+              results: snapshot.results.map((r) => ({
+                testcase_id: String(r.testcase_id ?? ""),
+                actual_output: String(r.actual_output ?? ""),
+                metrics: (r.metrics as Record<string, number | null> | undefined) ?? {},
+                pass_status: Boolean(r.pass_status),
+                latency_ms: Number(r.llm_time_ms ?? 0),
+              })),
+              aggregate_metrics: snapshot.metric_scores,
+            });
+          } catch {
+            // 전달 실패해도 측정은 계속
+          }
+
           break;
         }
 
@@ -826,7 +845,12 @@ export function M2PerfEvaluationTab() {
       )}
 
       {/* 초기화 / Excel 다운로드 — 항상 표시 */}
-      <div className="flex gap-2">
+      <div className="flex justify-between">
+        {hasMeasurements ? (
+          <Button variant="outline" onClick={handleExcelDownload}>
+            Excel 다운로드
+          </Button>
+        ) : <div />}
         <Button variant="outline" onClick={async () => {
           if (selectedExperimentId) {
             try {
@@ -841,11 +865,6 @@ export function M2PerfEvaluationTab() {
         }}>
           측정 초기화
         </Button>
-        {hasMeasurements && (
-          <Button variant="outline" onClick={handleExcelDownload}>
-            Excel 다운로드
-          </Button>
-        )}
       </div>
     </div>
   );

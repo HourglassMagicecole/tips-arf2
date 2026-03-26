@@ -14,7 +14,6 @@ import { useM3Store } from '@/lib/store/m3Store';
 import { useScoringStore } from '@/lib/store/scoringStore';
 
 const menuItems = [
-  { label: '성능 평가', href: '/scoring', icon: BarChart3 },
   { label: '데이터 생성', href: '/data-generation', icon: Database },
   { label: '테스트 평가', href: '/test-evaluation', icon: TestTube2 },
   { label: '최적화', href: '/optimization', icon: Settings2 },

@@ -805,7 +805,10 @@ export function PerfEvaluationTab() {
           )}
 
           {/* 초기화 / Excel 다운로드 */}
-          <div className="flex gap-2">
+          <div className="flex justify-between">
+            <Button variant="outline" onClick={handleExcelDownload}>
+              Excel 다운로드
+            </Button>
             <Button variant="outline" onClick={async () => {
               // perf-m1-* TestSuite 삭제
               if (selectedExperimentId) {
@@ -823,9 +826,6 @@ export function PerfEvaluationTab() {
               reset();
             }}>
               측정 초기화
-            </Button>
-            <Button variant="outline" onClick={handleExcelDownload}>
-              Excel 다운로드
             </Button>
           </div>
         </div>
