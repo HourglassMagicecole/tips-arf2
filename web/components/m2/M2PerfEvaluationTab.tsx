@@ -15,6 +15,7 @@ import {
   runEvaluationAsync,
   getTaskStatus,
   listEvaluationRuns,
+  deleteEvaluationRun,
   configureTestAgent,
 } from "@/lib/api/m2";
 import { getPerfEvalState, savePerfEvalState } from "@/lib/api/perfEval";
@@ -162,10 +163,24 @@ export function M2PerfEvaluationTab() {
         if (saved?.state_json) {
           const s = saved.state_json as Record<string, unknown>;
           if (s.measurements && s.currentRound) {
+            const restored = s as Parameters<typeof useM2PerfStore.setState>[0];
             useM2PerfStore.setState({
-              ...(s as Parameters<typeof useM2PerfStore.setState>[0]),
+              ...restored,
               experimentId: selectedExperimentId,
             });
+            // roundExpertResults가 null이면 roundHistory에서 복원
+            const restoredState = useM2PerfStore.getState();
+            if (!restoredState.roundExpertResults && restoredState.roundHistory.length > 0) {
+              const currentRecord = restoredState.roundHistory.find(
+                (r) => r.round === restoredState.currentRound,
+              );
+              if (currentRecord?.expertResults) {
+                useM2PerfStore.setState({
+                  roundExpertResults: currentRecord.expertResults,
+                  expertCollectionStatus: "done",
+                });
+              }
+            }
           }
         }
       } catch {
@@ -177,22 +192,15 @@ export function M2PerfEvaluationTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedExperimentId, allSuites, perfSuites.length]);
 
-  // --- 라운드 완료 시 서버에 자동 저장 ---
+  // --- 상태 변경 시 서버에 자동 저장 ---
   useEffect(() => {
-    if (!selectedExperimentId || measurements.speed.length === 0) return;
+    if (!selectedExperimentId || (measurements.speed.length === 0 && !roundExpertResults)) return;
+    // 실험 ID가 일치할 때만 저장
     const state = useM2PerfStore.getState();
-    const stateToSave = {
-      currentRound: state.currentRound,
-      selectedMetricKeys: state.selectedMetricKeys,
-      measurements: state.measurements,
-      roundHistory: state.roundHistory,
-      autoEvalStatus: state.autoEvalStatus,
-      expertCollectionStatus: state.expertCollectionStatus,
-    };
-    void savePerfEvalState(selectedExperimentId, "M2", stateToSave).catch(() => {
-      // 저장 실패는 무시
-    });
-  }, [selectedExperimentId, measurements.speed.length]);
+    if (state.experimentId !== selectedExperimentId) return;
+    const { perfSuites: _ps, setPerfSuites: _1, setSelectedMetricKeys: _2, startMeasurement: _3, setExpertResults: _4, setExpertCollectionStatus: _5, updateExpertVerdict: _6, startAutoEval: _7, setAutoSnapshot: _8, recordRound: _9, nextRound: _10, reset: _11, ...stateToSave } = state;
+    void savePerfEvalState(selectedExperimentId, "M2", stateToSave).catch(() => {});
+  }, [selectedExperimentId, measurements.speed.length, roundExpertResults, autoEvalStatus]);
 
   // --- 메트릭 로드 ---
   const { data: metrics, isLoading: metricsLoading } = useQuery({
@@ -273,7 +281,10 @@ export function M2PerfEvaluationTab() {
       }
 
       // Agent 설정 (Suite의 system_prompt, 문서 경로 적용)
-      const suite = perfSuites.find((s) => s.id === suiteId);
+      // perfSuites와 allSuites 양쪽에서 찾기 (복원 시 perfSuites ID가 다를 수 있음)
+      const currentPerfSuites = useM2PerfStore.getState().perfSuites;
+      const suite = currentPerfSuites.find((s) => s.id === suiteId)
+        ?? allSuites?.find((s) => s.id === suiteId);
       if (suite) {
         const payload: Record<string, unknown> = {};
         if (suite.system_prompt) payload.system_prompt = suite.system_prompt;
@@ -294,6 +305,7 @@ export function M2PerfEvaluationTab() {
         if (cancelledRef.current) return;
         const tc = cases[i];
         let actualResponse: string;
+        let retrievedContexts: string[] = [];
 
         try {
           const chatBody: Record<string, unknown> = { query: tc.query };
@@ -305,8 +317,10 @@ export function M2PerfEvaluationTab() {
           const chatJson = await chatRes.json();
           const chatData = chatJson.status === "success" ? chatJson.data : chatJson;
           actualResponse = chatData?.answer ?? "[Agent 응답 실패]";
+          retrievedContexts = chatData?.retrieved_contexts ?? [];
         } catch {
           actualResponse = "[Agent 응답 실패]";
+          retrievedContexts = [];
         }
 
         results.push({
@@ -315,6 +329,7 @@ export function M2PerfEvaluationTab() {
           expected_response: tc.expected_answer ?? "",
           actual_response: actualResponse,
           verdict: "pass",
+          retrieved_contexts: retrievedContexts,
         });
 
         if (!cancelledRef.current) {
@@ -352,12 +367,14 @@ export function M2PerfEvaluationTab() {
 
     try {
       const actualResponses = roundExpertResults.map((r) => r.actual_response);
+      const retrievedCtxs = roundExpertResults.map((r) => r.retrieved_contexts ?? []);
       const asyncResp = await runEvaluationAsync({
         experiment_id: selectedExperimentId,
         suite_id: currentSuite.id,
         metric_names: selectedMetricKeys,
         agent_endpoint: TEST_AGENT_CHAT_URL,
         actual_responses: actualResponses,
+        retrieved_contexts: retrievedCtxs,
       });
 
       startAutoEval(asyncResp.task_id, asyncResp.evaluation_run_id);
@@ -805,22 +822,31 @@ export function M2PerfEvaluationTab() {
             </Card>
           )}
 
-          {/* 초기화 / Excel 다운로드 */}
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => {
-              reset();
-              if (selectedExperimentId) {
-                void savePerfEvalState(selectedExperimentId, "M2", {}).catch(() => {});
-              }
-            }}>
-              측정 초기화
-            </Button>
-            <Button variant="outline" onClick={handleExcelDownload}>
-              Excel 다운로드
-            </Button>
-          </div>
         </div>
       )}
+
+      {/* 초기화 / Excel 다운로드 — 항상 표시 */}
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={async () => {
+          if (selectedExperimentId) {
+            try {
+              const evalRuns = await listEvaluationRuns(selectedExperimentId);
+              await Promise.allSettled(evalRuns.map((r) => deleteEvaluationRun(r.id)));
+            } catch {
+              // 삭제 실패 무시
+            }
+            void savePerfEvalState(selectedExperimentId, "M2", {}).catch(() => {});
+          }
+          reset();
+        }}>
+          측정 초기화
+        </Button>
+        {hasMeasurements && (
+          <Button variant="outline" onClick={handleExcelDownload}>
+            Excel 다운로드
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

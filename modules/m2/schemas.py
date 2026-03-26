@@ -609,6 +609,7 @@ class AsyncEvaluationRequest(BaseModel):
     metric_names: list[str] = Field(..., min_length=1)
     agent_endpoint: str = Field(default="async", description="평가 대상 Agent URL")
     actual_responses: list[str] | None = Field(default=None, description="전문가 평가에서 수집한 Agent 응답 목록")
+    retrieved_contexts: list[list[str]] | None = Field(default=None, description="Agent가 검색한 context 목록 (케이스별)")
 
 
 class AsyncRedTeamRequest(BaseModel):

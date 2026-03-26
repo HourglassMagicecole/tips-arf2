@@ -64,12 +64,20 @@ export function exportM2PerfExcel(params: {
     [],
     ["TestSuite 목록"],
     ["#", "Suite 이름", "생성일", "케이스 수"],
-    ...params.perfSuites.map((s, i) => [
-      i + 1,
-      s.name,
-      new Date(s.created_at).toLocaleString(),
-      s.total_cases,
-    ]),
+    ...(params.perfSuites.length > 0
+      ? params.perfSuites.map((s, i) => [
+          i + 1,
+          s.name,
+          new Date(s.created_at).toLocaleString(),
+          s.total_cases,
+        ])
+      : params.roundHistory.map((r, i) => [
+          i + 1,
+          r.suite?.name ?? `라운드 ${r.round}`,
+          r.suite?.created_at ? new Date(r.suite.created_at).toLocaleString() : "-",
+          r.expertResults?.length ?? "-",
+        ])
+    ),
   ];
   const wsSettings = XLSX.utils.aoa_to_sheet(settingsData);
   wsSettings["!cols"] = [{ wch: 10 }, { wch: 40 }, { wch: 25 }, { wch: 12 }];

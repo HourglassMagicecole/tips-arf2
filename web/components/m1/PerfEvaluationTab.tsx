@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { generateTestCases, runBenchmark, listTemplates } from "@/lib/api/m1";
-import { uploadSuite } from "@/lib/api/m2";
+import { uploadSuite, listSuites, deleteSuite } from "@/lib/api/m2";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useM1PerfStore } from "@/lib/store/m1PerfStore";
 import { getSeedForRound, exportPerfExcel } from "@/lib/utils/m1PerfUtils";
@@ -806,11 +806,21 @@ export function PerfEvaluationTab() {
 
           {/* 초기화 / Excel 다운로드 */}
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => {
-              reset();
+            <Button variant="outline" onClick={async () => {
+              // perf-m1-* TestSuite 삭제
               if (selectedExperimentId) {
+                try {
+                  const allSuites = await listSuites();
+                  const perfSuites = allSuites.filter(
+                    (s) => s.experiment_id === selectedExperimentId && s.name.startsWith("perf-m1-"),
+                  );
+                  await Promise.allSettled(perfSuites.map((s) => deleteSuite(s.id)));
+                } catch {
+                  // 삭제 실패 무시
+                }
                 void savePerfEvalState(selectedExperimentId, "M1", {}).catch(() => {});
               }
+              reset();
             }}>
               측정 초기화
             </Button>

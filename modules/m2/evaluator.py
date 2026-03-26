@@ -254,7 +254,7 @@ class M2Evaluator:
         aggregate_scores = self._aggregate_scores(per_case_scores, validated_metrics)
 
         # 10. 개별 TestCase 결과 구성 (UI 테이블 표시용)
-        case_results = self._build_case_results(test_suite, per_case_scores)
+        case_results = self._build_case_results(test_suite, per_case_scores, selected_metric_names=metric_names)
 
         # 11. EvaluationResponse 반환
         return EvaluationResponse(
@@ -379,6 +379,7 @@ class M2Evaluator:
             test_suite_for_eval,
             per_case_scores,
             actual_outputs=actual_outputs,
+            selected_metric_names=validated_metrics,
         )
 
         return EvaluationResponse(
@@ -438,6 +439,7 @@ class M2Evaluator:
         agent_url: str,
         progress_callback: ProgressCallback | None = None,
         actual_responses: list[str] | None = None,
+        actual_retrieved_contexts: list[list[str]] | None = None,
     ) -> EvaluationResponse:
         """TestSuite 전체를 실제 Agent 응답 기준으로 배치 평가한다.
 
@@ -458,7 +460,10 @@ class M2Evaluator:
         if actual_responses is not None and len(actual_responses) == len(test_suite.test_cases):
             # 전문가 평가에서 수집한 응답 재사용 — Agent 재호출 건너뜀
             agent_time_ms = 0.0
-            retrieved_contexts: list[list[str]] = [tc.input.context for tc in test_suite.test_cases]
+            if actual_retrieved_contexts is not None and len(actual_retrieved_contexts) == len(test_suite.test_cases):
+                retrieved_contexts: list[list[str]] = actual_retrieved_contexts
+            else:
+                retrieved_contexts: list[list[str]] = [tc.input.context for tc in test_suite.test_cases]
         else:
             # Agent 호출로 응답 수집
             agent_start = time.monotonic()
@@ -696,8 +701,14 @@ class M2Evaluator:
         # 11. 응답 구성
         scores = per_case_scores[0]
         metrics_dict = scores.model_dump(exclude_none=True)
-        metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
-        pass_status = all(v >= 0.5 for v in metric_values) if metric_values else True
+        if metric_names:
+            metric_values = [
+                v for k, v in metrics_dict.items()
+                if k in metric_names and isinstance(v, (int, float))
+            ]
+        else:
+            metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
+        pass_status = all(v >= 0.5 - 1e-9 for v in metric_values) if metric_values else True
 
         return SingleCaseEvaluationResponse(
             case_index=case_index,
@@ -764,12 +775,15 @@ class M2Evaluator:
         test_suite: TestSuite,
         per_case_scores: list[MetricScores],
         actual_outputs: list[str] | None = None,
+        selected_metric_names: list[str] | None = None,
     ) -> list[dict]:
         """개별 TestCase 결과를 UI 테이블 표시용 딕셔너리 리스트로 변환한다.
 
         Args:
             test_suite: 평가 대상 TestSuite.
             per_case_scores: 개별 TestCase 메트릭 점수 리스트.
+            actual_outputs: 실제 Agent 응답 목록.
+            selected_metric_names: 사용자가 선택한 메트릭 이름 목록. 주어지면 이 메트릭만으로 pass_status 판정.
 
         Returns:
             각 TestCase의 평가 결과 딕셔너리 리스트.
@@ -778,9 +792,15 @@ class M2Evaluator:
         for i, case in enumerate(test_suite.test_cases):
             scores = per_case_scores[i] if i < len(per_case_scores) else MetricScores()
             metrics_dict = scores.model_dump(exclude_none=True)
-            # pass_status: 모든 메트릭이 None이 아닌 값 중 0.5 이상이면 PASS
-            metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
-            pass_status = all(v >= 0.5 for v in metric_values) if metric_values else True
+            # pass_status: 선택된 메트릭만으로 판정 (0.5 이상이면 PASS)
+            if selected_metric_names:
+                metric_values = [
+                    v for k, v in metrics_dict.items()
+                    if k in selected_metric_names and isinstance(v, (int, float))
+                ]
+            else:
+                metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
+            pass_status = all(v >= 0.5 - 1e-9 for v in metric_values) if metric_values else True
 
             results.append(
                 {

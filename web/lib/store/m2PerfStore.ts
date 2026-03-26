@@ -14,7 +14,7 @@ export interface M2RoundRecord {
   f1: number;
   f1Detail: { tp: number; fp: number; fn: number; tn: number; precision: number; recall: number };
   expertResults: ExpertResult[];
-  autoResults: Array<{ testcase_id: string; pass_status: boolean }>;
+  autoResults: Array<{ testcase_id: string; pass_status: boolean; metrics?: Record<string, number | null> }>;
 }
 
 interface M2PerfStore {
@@ -109,6 +109,7 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
     const autoResults = state.roundAutoSnapshot?.results?.map((r) => ({
       testcase_id: String(r.testcase_id),
       pass_status: Boolean(r.pass_status),
+      metrics: (r.metrics as Record<string, number | null> | undefined) ?? {},
     })) ?? [];
 
     set({

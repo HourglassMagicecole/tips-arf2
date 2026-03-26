@@ -122,6 +122,7 @@ export interface AsyncEvaluationRequest {
   metric_names: string[];
   agent_endpoint: string;
   actual_responses?: string[] | null;
+  retrieved_contexts?: string[][] | null;
 }
 
 export interface AsyncTaskSubmitResponse {
@@ -180,6 +181,7 @@ export interface ExpertResult {
   expected_response: string;
   actual_response: string;
   verdict: "pass" | "fail" | null;
+  retrieved_contexts?: string[];
 }
 
 export interface SingleCaseEvaluationRequest {

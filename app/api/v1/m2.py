@@ -898,7 +898,10 @@ async def run_evaluation_async(
                 request.metric_names,
                 request.agent_endpoint,
             ],
-            kwargs={"actual_responses": request.actual_responses},
+            kwargs={
+                "actual_responses": request.actual_responses,
+                "retrieved_contexts": request.retrieved_contexts,
+            },
             queue="evaluation",
         )
     except Exception as e:
