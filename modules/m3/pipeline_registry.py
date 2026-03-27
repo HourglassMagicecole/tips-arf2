@@ -64,22 +64,22 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="bm25",
                 description="전통 TF-IDF 기반 키워드 검색 (Lexical)",
-                default_parameters={"top_k": 10},
+                default_parameters={"top_k": 5},
             ),
             ModuleInfo(
                 module_type="vectordb",
                 description="임베딩 기반 의미 검색 (Semantic)",
-                default_parameters={"top_k": 10, "embedding_model": "openai"},
+                default_parameters={"top_k": 5, "embedding_model": "openai"},
             ),
             ModuleInfo(
                 module_type="hybrid_rrf",
                 description="RRF 알고리즘으로 Sparse+Dense 융합",
-                default_parameters={"top_k": 10, "rrf_k": 60},
+                default_parameters={"top_k": 5, "rrf_k": 60},
             ),
             ModuleInfo(
                 module_type="hybrid_cc",
                 description="Convex Combination으로 Sparse+Dense 융합",
-                default_parameters={"top_k": 10},
+                default_parameters={"top_k": 5},
             ),
         ],
         # 3. Passage Augmenter (패시지 증강) — 2종
@@ -87,7 +87,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="prev_next_augmenter",
                 description="인접 패시지를 함께 반환",
-                default_parameters={"num_prev": 1, "num_next": 1, "top_k": 10},
+                default_parameters={"num_prev": 1, "num_next": 1, "top_k": 5},
             ),
             ModuleInfo(
                 module_type="pass_passage_augmenter",
