@@ -186,13 +186,13 @@ describe("9.2-UNIT: m2PerfUtils 순수 함수", () => {
       expect(result.tn).toBe(0);
     });
 
-    it("9.2-UNIT-002: 전부 일치 (모두 fail) -> F1 = 1.0", async () => {
+    it("9.2-UNIT-002: 전부 일치 (모두 fail) -> F1 = 0 (TP 없음)", async () => {
       const { calcF1Score } = await import("@/lib/utils/m2PerfUtils");
       const result = calcF1Score(
         ["fail", "fail", "fail"],
         [false, false, false],
       );
-      expect(result.f1).toBe(1.0);
+      expect(result.f1).toBe(0);
       expect(result.tp).toBe(0);
       expect(result.tn).toBe(3);
     });
@@ -217,10 +217,10 @@ describe("9.2-UNIT: m2PerfUtils 순수 함수", () => {
       expect(result.f1).toBeCloseTo(2 / 3, 5);
     });
 
-    it("9.2-UNIT-004: 빈 배열 -> F1 = 1.0 (분모 0)", async () => {
+    it("9.2-UNIT-004: 빈 배열 -> F1 = 0 (분모 0)", async () => {
       const { calcF1Score } = await import("@/lib/utils/m2PerfUtils");
       const result = calcF1Score([], []);
-      expect(result.f1).toBe(1.0);
+      expect(result.f1).toBe(0);
     });
 
     it("9.2-UNIT-005: 완전 불일치 — expert 모두 pass, auto 모두 fail -> F1 = 0", async () => {
@@ -326,7 +326,7 @@ describe("9.2-STORE: m2PerfStore 상태 관리", () => {
     expect(state.autoEvalRunId).toBeNull();
     expect(state.isRunning).toBe(false);
     expect(state.runTimestamp).toBeNull();
-    expect(state.measurements).toEqual({ speed: [], accuracy: [] });
+    expect(state.measurements).toEqual({ speed: [], accuracy: [], loss: [] });
     expect(state.roundHistory).toEqual([]);
     expect(state.errors).toBe(0);
   });
@@ -364,7 +364,7 @@ describe("9.2-STORE: m2PerfStore 상태 관리", () => {
     expect(state.currentRound).toBe(1);
     expect(state.isRunning).toBe(true);
     expect(state.runTimestamp).toBeGreaterThan(0);
-    expect(state.measurements).toEqual({ speed: [], accuracy: [] });
+    expect(state.measurements).toEqual({ speed: [], accuracy: [], loss: [] });
     expect(state.roundHistory).toEqual([]);
     expect(state.errors).toBe(0);
   });
@@ -443,7 +443,7 @@ describe("9.2-STORE: m2PerfStore 상태 관리", () => {
 
     act(() => {
       useM2PerfStore.getState().startMeasurement();
-      useM2PerfStore.getState().recordRound(450, 0.85);
+      useM2PerfStore.getState().recordRound(450, 0.85, 0.15);
     });
 
     const state = useM2PerfStore.getState();
@@ -458,7 +458,7 @@ describe("9.2-STORE: m2PerfStore 상태 관리", () => {
 
     act(() => {
       useM2PerfStore.getState().startMeasurement();
-      useM2PerfStore.getState().recordRound(450, 0.85);
+      useM2PerfStore.getState().recordRound(450, 0.85, 0.15);
       useM2PerfStore.getState().nextRound();
     });
 
@@ -477,14 +477,14 @@ describe("9.2-STORE: m2PerfStore 상태 관리", () => {
 
     act(() => {
       useM2PerfStore.getState().startMeasurement();
-      useM2PerfStore.getState().recordRound(450, 0.85);
+      useM2PerfStore.getState().recordRound(450, 0.85, 0.15);
       useM2PerfStore.getState().reset();
       useM2PerfStore.setState({ experimentId: "exp-1" });
     });
 
     const state = useM2PerfStore.getState();
     expect(state.currentRound).toBe(0);
-    expect(state.measurements).toEqual({ speed: [], accuracy: [] });
+    expect(state.measurements).toEqual({ speed: [], accuracy: [], loss: [] });
     expect(state.isRunning).toBe(false);
     expect(state.runTimestamp).toBeNull();
   });
@@ -496,11 +496,11 @@ describe("9.2-STORE: m2PerfStore 상태 관리", () => {
       useM2PerfStore.getState().startMeasurement();
 
       // 라운드 1
-      useM2PerfStore.getState().recordRound(300, 0.90);
+      useM2PerfStore.getState().recordRound(300, 0.90, 0.10);
       useM2PerfStore.getState().nextRound();
 
       // 라운드 2
-      useM2PerfStore.getState().recordRound(500, 0.75);
+      useM2PerfStore.getState().recordRound(500, 0.75, 0.25);
     });
 
     const state = useM2PerfStore.getState();
@@ -1332,9 +1332,9 @@ describe("9.2-STATS: 측정 통계 테이블 (AC-8)", () => {
         useM2PerfStore.getState().reset();
       useM2PerfStore.setState({ experimentId: "exp-1" });
         useM2PerfStore.getState().startMeasurement();
-        useM2PerfStore.getState().recordRound(300, 0.90);
+        useM2PerfStore.getState().recordRound(300, 0.90, 0.10);
         useM2PerfStore.getState().nextRound();
-        useM2PerfStore.getState().recordRound(500, 0.80);
+        useM2PerfStore.getState().recordRound(500, 0.80, 0.20);
       });
     } catch {
       // store 없으면 무시
@@ -1429,7 +1429,7 @@ describe("9.2-CTRL: 초기화 및 Excel 다운로드 (AC-9)", () => {
         useM2PerfStore.getState().reset();
       useM2PerfStore.setState({ experimentId: "exp-1" });
         useM2PerfStore.getState().startMeasurement();
-        useM2PerfStore.getState().recordRound(450, 0.85);
+        useM2PerfStore.getState().recordRound(450, 0.85, 0.15);
       });
     } catch {
       // store 없으면 무시
@@ -1464,7 +1464,7 @@ describe("9.2-CTRL: 초기화 및 Excel 다운로드 (AC-9)", () => {
     await waitFor(() => {
       const state = useM2PerfStore.getState();
       expect(state.currentRound).toBe(0);
-      expect(state.measurements).toEqual({ speed: [], accuracy: [] });
+      expect(state.measurements).toEqual({ speed: [], accuracy: [], loss: [] });
     });
   });
 

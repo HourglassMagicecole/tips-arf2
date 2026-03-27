@@ -29,28 +29,47 @@ services:
     command: sh -c "alembic upgrade head && python scripts/seed_templates.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
   # =========================
-  # Streamlit 프론트엔드
+  # Streamlit 프론트엔드 (비활성화 — Next.js로 전환)
   # =========================
-  streamlit:
+  # streamlit:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.streamlit
+  #   ports:
+  #     - "8501:8501"
+  #   env_file:
+  #     - path: .env
+  #       required: false
+  #   environment:
+  #     - PYTHONPATH=/app
+  #     - API_BASE_URL=http://api:8000
+  #     - DATABASE_URL=postgresql+asyncpg://tips_arf2:tips_arf2_password@postgres:5432/tips_arf2
+  #     - S3_ENDPOINT_URL=http://minio:9000
+  #     - S3_ACCESS_KEY=minioadmin
+  #     - S3_SECRET_KEY=minioadmin
+  #   depends_on:
+  #     - api
+  #   volumes:
+  #     - .:/app
+
+  # =========================
+  # Next.js 프론트엔드
+  # =========================
+  web:
     build:
       context: .
-      dockerfile: Dockerfile.streamlit
+      dockerfile: Dockerfile.web
     ports:
-      - "8501:8501"
+      - "3000:3000"
     env_file:
       - path: .env
         required: false
     environment:
-      - PYTHONPATH=/app
       - API_BASE_URL=http://api:8000
-      - DATABASE_URL=postgresql+asyncpg://tips_arf2:tips_arf2_password@postgres:5432/tips_arf2
-      - S3_ENDPOINT_URL=http://minio:9000
-      - S3_ACCESS_KEY=minioadmin
-      - S3_SECRET_KEY=minioadmin
+      - BACKEND_INTERNAL_URL=http://api:8000
+      - TEST_AGENT_URL=http://test-agent:8100
     depends_on:
       - api
-    volumes:
-      - .:/app
 
   # =========================
   # Celery Worker

@@ -12,6 +12,7 @@ export interface M2RoundRecord {
   suite: TestSuite;
   speedMs: number;
   f1: number;
+  loss: number;
   f1Detail: { tp: number; fp: number; fn: number; tn: number; precision: number; recall: number };
   expertResults: ExpertResult[];
   autoResults: Array<{ testcase_id: string; pass_status: boolean; metrics?: Record<string, number | null> }>;
@@ -30,7 +31,7 @@ interface M2PerfStore {
   autoEvalRunId: string | null;
   isRunning: boolean;
   runTimestamp: number | null;
-  measurements: { speed: Measurement[]; accuracy: Measurement[] };
+  measurements: { speed: Measurement[]; accuracy: Measurement[]; loss: Measurement[] };
   roundHistory: M2RoundRecord[];
   errors: number;
 
@@ -42,7 +43,7 @@ interface M2PerfStore {
   updateExpertVerdict: (index: number, verdict: "pass" | "fail") => void;
   startAutoEval: (taskId: string, runId: string) => void;
   setAutoSnapshot: (snapshot: EvaluationSnapshot) => void;
-  recordRound: (speedMs: number, f1: number, f1Detail?: { tp: number; fp: number; fn: number; tn: number; precision: number; recall: number }) => void;
+  recordRound: (speedMs: number, f1: number, loss: number, f1Detail?: { tp: number; fp: number; fn: number; tn: number; precision: number; recall: number }) => void;
   nextRound: () => void;
   reset: () => void;
 }
@@ -60,7 +61,7 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
   autoEvalRunId: null,
   isRunning: false,
   runTimestamp: null,
-  measurements: { speed: [], accuracy: [] },
+  measurements: { speed: [], accuracy: [], loss: [] },
   roundHistory: [],
   errors: 0,
 
@@ -78,7 +79,7 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
       autoEvalRunId: null,
       isRunning: true,
       runTimestamp: Date.now(),
-      measurements: { speed: [], accuracy: [] },
+      measurements: { speed: [], accuracy: [], loss: [] },
       roundHistory: [],
       errors: 0,
     }),
@@ -102,7 +103,7 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
   setAutoSnapshot: (snapshot) =>
     set({ roundAutoSnapshot: snapshot, autoEvalStatus: "done" }),
 
-  recordRound: (speedMs, f1, f1Detail) => {
+  recordRound: (speedMs, f1, loss, f1Detail) => {
     const state = get();
     const currentSuite = state.perfSuites[state.currentRound - 1] ?? null;
     const expertResults = state.roundExpertResults ?? [];
@@ -116,6 +117,7 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
       measurements: {
         speed: [...state.measurements.speed, { round: state.currentRound, value: speedMs }],
         accuracy: [...state.measurements.accuracy, { round: state.currentRound, value: f1 }],
+        loss: [...state.measurements.loss, { round: state.currentRound, value: loss }],
       },
       roundHistory: [
         ...state.roundHistory,
@@ -124,6 +126,7 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
           suite: currentSuite as TestSuite,
           speedMs,
           f1,
+          loss,
           f1Detail: f1Detail ?? { tp: 0, fp: 0, fn: 0, tn: 0, precision: 0, recall: 0 },
           expertResults,
           autoResults,
@@ -157,7 +160,7 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
       autoEvalRunId: null,
       isRunning: false,
       runTimestamp: null,
-      measurements: { speed: [], accuracy: [] },
+      measurements: { speed: [], accuracy: [], loss: [] },
       roundHistory: [],
       errors: 0,
     }),

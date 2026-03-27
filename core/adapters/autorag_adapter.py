@@ -387,7 +387,7 @@ class AutoRAGAdapter:
         if top_k is not None:
             result["top_k"] = top_k
         elif node_type not in ("passage_filter", "passage_compressor"):
-            result["top_k"] = 10  # AutoRAG 대부분 노드의 기본값
+            result["top_k"] = 5  # AutoRAG 노드 기본값
         return result
 
     @classmethod
@@ -718,6 +718,7 @@ class AutoRAGAdapter:
         self,
         result_dir: str,
         weak_threshold: float = _DEFAULT_WEAK_THRESHOLD,
+        objective_metric_names: list[str] | None = None,
     ) -> OptimizationResult:
         """AutoRAG 최적화 결과 디렉토리를 OptimizationResult로 변환한다.
 
@@ -753,16 +754,21 @@ class AutoRAGAdapter:
                 trial = self._parse_single_trial(trial_path)
                 trials.append(trial)
 
-            # 최적 trial 결정 (메트릭 평균이 가장 높은 trial)
-            best_trial = max(
-                trials,
-                key=lambda t: sum(t.metrics.values()) / max(len(t.metrics), 1),
-            )
+            # 선택된 메트릭 기준으로 평균 계산하는 헬퍼
+            def _avg_score(t: TrialResult) -> float:
+                if objective_metric_names:
+                    scores = [t.metrics[m] for m in objective_metric_names if m in t.metrics]
+                else:
+                    scores = list(t.metrics.values())
+                return sum(scores) / max(len(scores), 1)
+
+            # 최적 trial 결정 (선택된 기준 메트릭 평균이 가장 높은 trial)
+            best_trial = max(trials, key=_avg_score)
 
             # improvement_rate 계산 (최악 대비 최적)
             if len(trials) > 1:
-                worst_avg = min(sum(t.metrics.values()) / max(len(t.metrics), 1) for t in trials)
-                best_avg = sum(best_trial.metrics.values()) / max(len(best_trial.metrics), 1)
+                worst_avg = min(_avg_score(t) for t in trials)
+                best_avg = _avg_score(best_trial)
                 improvement_rate = ((best_avg - worst_avg) / max(worst_avg, 1e-9)) * 100
             else:
                 improvement_rate = self._calculate_single_trial_improvement(trial_dirs[0])
@@ -1057,7 +1063,10 @@ class AutoRAGAdapter:
                 raise RuntimeError(f"autorag evaluate 실패 (code={result.returncode}): {combined[-5000:]}")
 
             # 결과 파싱
-            return self.parse_optimization_result(abs_project_dir)
+            return self.parse_optimization_result(
+                abs_project_dir,
+                objective_metric_names=config.ragas_metrics if config.ragas_metrics else None,
+            )
 
         except OptimizationError:
             raise

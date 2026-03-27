@@ -254,6 +254,7 @@ export function M2PerfEvaluationTab() {
 
   const speedStats = calcSimpleStats(measurements.speed);
   const accuracyStats = calcSimpleStats(measurements.accuracy);
+  const lossStats = calcSimpleStats(measurements.loss ?? []);
   const hasMeasurements = measurements.speed.length >= 1;
   const showStats = measurements.speed.length >= 1;
 
@@ -438,7 +439,7 @@ export function M2PerfEvaluationTab() {
           const autoPassStatuses = snapshot.results.map((r) => r.pass_status);
           const f1Result = calcF1Score(expertVerdicts, autoPassStatuses);
 
-          recordRound(systemTimeMs, f1Result.f1, f1Result);
+          recordRound(systemTimeMs, f1Result.f1, f1Result.loss, f1Result);
 
           // M3로 자동 전달
           try {
@@ -806,6 +807,16 @@ export function M2PerfEvaluationTab() {
                       <TableCell>{accuracyStats.std.toFixed(4)}</TableCell>
                       <TableCell>{accuracyStats.count}</TableCell>
                     </TableRow>
+                    {lossStats && (
+                      <TableRow>
+                        <TableCell>Loss (불일치율)</TableCell>
+                        <TableCell>{lossStats.mean.toFixed(4)}</TableCell>
+                        <TableCell>{lossStats.min.toFixed(4)}</TableCell>
+                        <TableCell>{lossStats.max.toFixed(4)}</TableCell>
+                        <TableCell>{lossStats.std.toFixed(4)}</TableCell>
+                        <TableCell>{lossStats.count}</TableCell>
+                      </TableRow>
+                    )}
                   </TableBody>
                 </Table>
 
@@ -821,6 +832,7 @@ export function M2PerfEvaluationTab() {
                           <TableHead className="w-20">회차</TableHead>
                           <TableHead>처리 속도(시스템,ms)</TableHead>
                           <TableHead>F1 Score</TableHead>
+                          <TableHead>Loss</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -830,6 +842,9 @@ export function M2PerfEvaluationTab() {
                             <TableCell>{m.value.toFixed(1)}</TableCell>
                             <TableCell>
                               {measurements.accuracy[i]?.value.toFixed(4) ?? "-"}
+                            </TableCell>
+                            <TableCell>
+                              {measurements.loss?.[i]?.value.toFixed(4) ?? "-"}
                             </TableCell>
                           </TableRow>
                         ))}

@@ -119,11 +119,15 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
       {hasExpertData && totalCompared > 0 ? (
         <div className="rounded border border-blue-200 bg-blue-50 p-4" data-testid="nfr-p04-dashboard">
           <h3 className="mb-2 text-sm font-semibold text-blue-800">전문가 평가 비교</h3>
-          <div className="grid grid-cols-3 gap-3 text-sm">
+          <div className="grid grid-cols-4 gap-3 text-sm">
             <div className="rounded border bg-white p-3">
               <div className="text-gray-600">F1 Score</div>
               <div className="text-base font-semibold">{f1Score.toFixed(4)}</div>
               <div className="text-xs text-gray-400">P={precision.toFixed(2)} R={recall.toFixed(2)}</div>
+            </div>
+            <div className="rounded border bg-white p-3">
+              <div className="text-gray-600">Loss (불일치율)</div>
+              <div className="text-base font-semibold">{lossValue.toFixed(4)}</div>
             </div>
             <div className="rounded border bg-white p-3">
               <div className="text-gray-600">일치 건수</div>

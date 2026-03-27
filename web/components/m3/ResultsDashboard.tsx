@@ -75,7 +75,6 @@ export function ResultsDashboard({ optimizationRunId }: ResultsDashboardProps) {
       <MetricImprovementTable reportData={reportData} />
       <TrialComparisonTable reportData={reportData} />
       <MetricBarCharts reportData={reportData} />
-      <FeedbackSection reportData={reportData} />
       <DownloadSection optimizationRunId={optimizationRunId} toast={toast} />
     </div>
   );
@@ -143,7 +142,7 @@ function MetricImprovementTable({ reportData }: { reportData: OptimizationReport
   if (reportData.improvement_basis === "unavailable") {
     return (
       <div className="rounded border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700">
-        비교 가능한 메트릭이 없어 메트릭별 개선 내역을 표시할 수 없습니다.
+        비교 가능한 메트릭이 없어 기준 메트릭 개선 내역을 표시할 수 없습니다.
       </div>
     );
   }
@@ -156,7 +155,7 @@ function MetricImprovementTable({ reportData }: { reportData: OptimizationReport
   return (
     <details open={isOpen} onToggle={(e) => setIsOpen((e.target as HTMLDetailsElement).open)}>
       <summary className="cursor-pointer text-lg font-semibold">
-        메트릭별 개선 내역
+        기준 메트릭 개선 내역
       </summary>
       <div className="mt-2">
         <table className="w-full text-sm border">
@@ -223,10 +222,8 @@ function TrialComparisonTable({ reportData }: { reportData: OptimizationReportRe
               <th className="px-3 py-2 text-left">Trial ID</th>
               <th className="px-3 py-2 text-left">노드 조합</th>
               <th className="px-3 py-2 text-left">파라미터</th>
-              <th className="px-3 py-2 text-left">최종 평가용</th>
-              <th className="px-3 py-2 text-left">참고용</th>
-              <th className="px-3 py-2 text-left">기준 평균</th>
-              <th className="px-3 py-2 text-left">최저 대비</th>
+              <th className="px-3 py-2 text-left">Baseline</th>
+              <th className="px-3 py-2 text-left">최종 평가</th>
               <th className="px-3 py-2 text-left">검색/생성 시간</th>
               <th className="px-3 py-2 text-left">평가 시간</th>
               <th className="px-3 py-2 text-left">상태</th>
@@ -235,24 +232,24 @@ function TrialComparisonTable({ reportData }: { reportData: OptimizationReportRe
           </thead>
           <tbody>
             {trials.map((trial) => {
-              const { objective, reference } = splitMetricScores(
-                trial.metrics,
-                reportData.improvement_metric_names
-              );
               return (
                 <tr key={trial.trial_id} className="border-t">
                   <td className="px-3 py-2">{trial.trial_id}</td>
                   <td className="px-3 py-2 text-xs">{formatNodeCombo(trial.node_configs)}</td>
                   <td className="px-3 py-2 text-xs">{formatNodeParams(trial.node_configs)}</td>
-                  <td className="px-3 py-2 text-xs">{formatMetricScores(objective)}</td>
-                  <td className="px-3 py-2 text-xs">{formatMetricScores(reference)}</td>
-                  <td className="px-3 py-2">
-                    {trial.average_score !== null ? trial.average_score.toFixed(4) : "-"}
-                  </td>
-                  <td className="px-3 py-2">
-                    {trial.improvement_vs_worst_pct !== null
-                      ? `${trial.improvement_vs_worst_pct.toFixed(1)}%`
+                  <td className="px-3 py-2 text-xs">
+                    {reportData.per_metric_improvements.length > 0
+                      ? reportData.per_metric_improvements
+                          .map((m) => `${m.metric}: ${m.baseline.toFixed(4)}`)
+                          .join(", ")
                       : "-"}
+                  </td>
+                  <td className="px-3 py-2 text-xs">
+                    {reportData.per_metric_improvements.length > 0
+                      ? reportData.per_metric_improvements
+                          .map((m) => `${m.metric}: ${(trial.metrics[m.metric] ?? 0).toFixed(4)}`)
+                          .join(", ")
+                      : formatMetricScores(trial.metrics)}
                   </td>
                   <td className="px-3 py-2">{formatDurationDetail(trial.duration_seconds)}</td>
                   <td className="px-3 py-2">

@@ -15,6 +15,7 @@ export function calcF1Score(
   autoPassStatuses: boolean[],
 ): {
   f1: number;
+  loss: number;
   tp: number;
   fp: number;
   fn: number;
@@ -31,10 +32,12 @@ export function calcF1Score(
     else if (expertPass && !autoPass) fn++;
     else tn++;
   }
-  const precision = tp + fp > 0 ? tp / (tp + fp) : 1;
-  const recall = tp + fn > 0 ? tp / (tp + fn) : 1;
-  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 1;
-  return { f1, tp, fp, fn, tn, precision, recall };
+  const total = tp + fp + fn + tn;
+  const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
+  const recall = tp + fn > 0 ? tp / (tp + fn) : 0;
+  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+  const loss = total > 0 ? (fp + fn) / total : 0;
+  return { f1, loss, tp, fp, fn, tn, precision, recall };
 }
 
 /**
@@ -123,9 +126,9 @@ export function exportM2PerfExcel(params: {
   ];
   XLSX.utils.book_append_sheet(wb, wsDetail, "전문가 판정 상세");
 
-  // --- 시트 3: 처리 속도 및 F1 Score ---
+  // --- 시트 3: 처리 속도 및 검증 정확도 ---
   const metricsHeader = [
-    "회차", "Suite 이름", "처리 속도(ms)", "F1 Score",
+    "회차", "Suite 이름", "처리 속도(ms)", "F1 Score", "Loss",
     "Precision", "Recall", "TP", "FP", "FN", "TN",
   ];
   const metricsRows = params.roundHistory.map((r) => [
@@ -133,6 +136,7 @@ export function exportM2PerfExcel(params: {
     r.suite.name,
     Number(r.speedMs.toFixed(2)),
     Number(r.f1.toFixed(4)),
+    Number((r.loss ?? 0).toFixed(4)),
     Number(r.f1Detail.precision.toFixed(4)),
     Number(r.f1Detail.recall.toFixed(4)),
     r.f1Detail.tp,
@@ -156,25 +160,27 @@ export function exportM2PerfExcel(params: {
 
   const speeds = params.roundHistory.map((r) => r.speedMs);
   const f1s = params.roundHistory.map((r) => r.f1);
+  const losses = params.roundHistory.map((r) => r.loss ?? 0);
   const speedSummary = calcSummary(speeds);
   const f1Summary = calcSummary(f1s);
+  const lossSummary = calcSummary(losses);
 
   const summaryRows = [
     [],
-    ["통계 요약", "", "처리 속도(ms)", "F1 Score"],
-    ["평균", "", Number(speedSummary.mean.toFixed(2)), Number(f1Summary.mean.toFixed(4))],
-    ["최솟값", "", Number(speedSummary.min.toFixed(2)), Number(f1Summary.min.toFixed(4))],
-    ["최댓값", "", Number(speedSummary.max.toFixed(2)), Number(f1Summary.max.toFixed(4))],
-    ["표준편차", "", Number(speedSummary.std.toFixed(2)), Number(f1Summary.std.toFixed(4))],
-    ["측정 횟수", "", speedSummary.count, f1Summary.count],
+    ["통계 요약", "", "처리 속도(ms)", "F1 Score", "Loss"],
+    ["평균", "", Number(speedSummary.mean.toFixed(2)), Number(f1Summary.mean.toFixed(4)), Number(lossSummary.mean.toFixed(4))],
+    ["최솟값", "", Number(speedSummary.min.toFixed(2)), Number(f1Summary.min.toFixed(4)), Number(lossSummary.min.toFixed(4))],
+    ["최댓값", "", Number(speedSummary.max.toFixed(2)), Number(f1Summary.max.toFixed(4)), Number(lossSummary.max.toFixed(4))],
+    ["표준편차", "", Number(speedSummary.std.toFixed(2)), Number(f1Summary.std.toFixed(4)), Number(lossSummary.std.toFixed(4))],
+    ["측정 횟수", "", speedSummary.count, f1Summary.count, lossSummary.count],
   ];
 
   const wsMetrics = XLSX.utils.aoa_to_sheet([metricsHeader, ...metricsRows, ...summaryRows]);
   wsMetrics["!cols"] = [
-    { wch: 6 }, { wch: 25 }, { wch: 15 }, { wch: 10 },
+    { wch: 6 }, { wch: 25 }, { wch: 15 }, { wch: 10 }, { wch: 10 },
     { wch: 10 }, { wch: 10 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 6 },
   ];
-  XLSX.utils.book_append_sheet(wb, wsMetrics, "처리 속도 및 F1 Score");
+  XLSX.utils.book_append_sheet(wb, wsMetrics, "처리 속도 및 검증 정확도");
 
   // --- 다운로드 ---
   const timestamp = new Date().toISOString().slice(0, 10);

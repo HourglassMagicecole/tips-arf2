@@ -396,50 +396,6 @@ export default function OptimizationPage() {
 
         {/* ===== 설정 섹션 ===== */}
         <>
-            {/* ===== 자동 추천 (AC-4) ===== */}
-            {autoRecommendations.length > 0 && (
-              <section className="space-y-2">
-                <h3 className="text-lg font-semibold">약점 기반 자동 분석</h3>
-                <table className="w-full text-sm border">
-                  <thead>
-                    <tr className="bg-gray-50">
-                      <th className="px-3 py-2 text-left">영역</th>
-                      <th className="px-3 py-2 text-left">대상 노드</th>
-                      <th className="px-3 py-2 text-left">트리거 메트릭</th>
-                      <th className="px-3 py-2 text-left">현재 상태</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {autoRecommendations.map((row, i) => {
-                      const allIncluded = row.recommended_nodes.every(
-                        (n) =>
-                          store.nodeSelections[n] &&
-                          store.nodeSelections[n].modules.length > 0
-                      );
-                      return (
-                        <tr key={i} className="border-t">
-                          <td className="px-3 py-2" data-area={row.focus_area}>{row.focus_area}</td>
-                          <td className="px-3 py-2" data-nodes={row.recommended_nodes.join(",")}>
-                            {row.recommended_nodes.join(", ")}
-                          </td>
-                          <td className="px-3 py-2 text-xs text-gray-600">
-                            {row.trigger_metrics}
-                          </td>
-                          <td className="px-3 py-2">
-                            <span
-                              data-status={allIncluded ? "kept" : "modified"}
-                              className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium ${allIncluded ? "bg-green-100 text-green-700" : "bg-orange-100 text-orange-700"}`}
-                            >
-                              {allIncluded ? "추천 유지됨" : "수정됨"}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </section>
-            )}
 
             {/* ===== 파이프라인 노드 설정 (AC-2) ===== */}
             {registryLoading ? (
