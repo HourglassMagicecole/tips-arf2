@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     s3_bucket: str = "tips-arf2"
     openai_api_key: str = ""
     chroma_persist_dir: str = "/tmp/chroma_data"
-    top_k: int = 1
+    top_k: int = 5
     m2_agent_llm_model: str = "gpt-4o-mini"
 
     model_config = {"env_prefix": "", "case_sensitive": False}

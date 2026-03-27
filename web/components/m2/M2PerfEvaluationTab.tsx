@@ -85,6 +85,7 @@ export function M2PerfEvaluationTab() {
   const startAutoEval = useM2PerfStore((s) => s.startAutoEval);
   const setAutoSnapshot = useM2PerfStore((s) => s.setAutoSnapshot);
   const recordRound = useM2PerfStore((s) => s.recordRound);
+  const retryRound = useM2PerfStore((s) => s.retryRound);
   const nextRound = useM2PerfStore((s) => s.nextRound);
   const reset = useM2PerfStore((s) => s.reset);
 
@@ -473,6 +474,27 @@ export function M2PerfEvaluationTab() {
     }
   }, [currentSuite, selectedExperimentId, roundExpertResults, selectedMetricKeys, startAutoEval, setAutoSnapshot, recordRound]);
 
+  // --- 재시도 ---
+  const handleRetryRound = useCallback(async () => {
+    // 기존 라운드의 EvaluationRun 삭제
+    const state = useM2PerfStore.getState();
+    if (state.autoEvalRunId) {
+      try {
+        await deleteEvaluationRun(state.autoEvalRunId);
+      } catch {
+        // 삭제 실패 무시
+      }
+    }
+    retryRound();
+    setAutoError(null);
+    // 현재 라운드 Suite의 Agent 응답 수집 재시작
+    const freshState = useM2PerfStore.getState();
+    const retrySuite = perfSuites[freshState.currentRound - 1];
+    if (retrySuite) {
+      void collectResponses(retrySuite.id);
+    }
+  }, [retryRound, perfSuites, collectResponses]);
+
   // --- 다음 라운드 ---
   const handleNextRound = useCallback(() => {
     const state = useM2PerfStore.getState();
@@ -754,15 +776,24 @@ export function M2PerfEvaluationTab() {
               </>
             )}
 
-            {/* 다음 라운드 버튼 */}
-            {autoEvalStatus === "done" && (
-              <div className="flex justify-start border-t pt-4">
+            {/* 다음 라운드 / 재시도 버튼 */}
+            {(autoEvalStatus === "done" || autoError) && (
+              <div className="flex justify-start gap-2 border-t pt-4">
+                {autoEvalStatus === "done" && (
+                  <Button
+                    onClick={handleNextRound}
+                    disabled={isComplete}
+                    variant="outline"
+                  >
+                    다음 라운드
+                  </Button>
+                )}
                 <Button
-                  onClick={handleNextRound}
-                  disabled={isComplete}
+                  onClick={handleRetryRound}
                   variant="outline"
+                  data-testid="m2-retry-round-btn"
                 >
-                  다음 라운드
+                  재시도
                 </Button>
               </div>
             )}

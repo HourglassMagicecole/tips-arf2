@@ -82,8 +82,10 @@ export function PerfEvaluationTab() {
   const setRoundResult = useM1PerfStore((s) => s.setRoundResult);
   const updateGoldLabel = useM1PerfStore((s) => s.updateGoldLabel);
   const recordBenchmark = useM1PerfStore((s) => s.recordBenchmark);
+  const retryRound = useM1PerfStore((s) => s.retryRound);
   const nextRound = useM1PerfStore((s) => s.nextRound);
   const reset = useM1PerfStore((s) => s.reset);
+  const errorMessage = useM1PerfStore((s) => s.errorMessage);
 
   // --- 템플릿 목록 ---
   const { data: templates } = useQuery({
@@ -204,9 +206,13 @@ export function PerfEvaluationTab() {
       lastSystemPromptRef.current = result.system_prompt ?? null;
       setRoundResult(result.test_cases, speedMs);
     },
-    onError: () => {
+    onError: (err) => {
       if (!mountedRef.current) return;
-      useM1PerfStore.setState((s) => ({ errors: s.errors + 1, isRunning: false }));
+      useM1PerfStore.setState((s) => ({
+        errors: s.errors + 1,
+        isRunning: false,
+        errorMessage: err instanceof Error ? err.message : "QA 생성에 실패했습니다.",
+      }));
     },
   });
 
@@ -248,9 +254,12 @@ export function PerfEvaluationTab() {
       if (!mountedRef.current) return;
       recordBenchmark(result.f1, result);
     },
-    onError: () => {
+    onError: (err) => {
       if (!mountedRef.current) return;
-      useM1PerfStore.setState((s) => ({ errors: s.errors + 1 }));
+      useM1PerfStore.setState((s) => ({
+        errors: s.errors + 1,
+        errorMessage: err instanceof Error ? err.message : "벤치마크 실행에 실패했습니다.",
+      }));
     },
   });
 
@@ -261,6 +270,29 @@ export function PerfEvaluationTab() {
     generateMutation.mutate(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startMeasurement]);
+
+  // --- 재시도 핸들러 ---
+  const handleRetryRound = useCallback(async () => {
+    const round = currentRound;
+    const ts = runTimestamp;
+    // 기존 라운드의 TestSuite 삭제
+    if (selectedExperimentId && ts) {
+      const suiteName = `perf-m1-${ts}-${round}`;
+      try {
+        const allSuites = await listSuites();
+        const target = allSuites.filter(
+          (s) => s.experiment_id === selectedExperimentId && s.name === suiteName,
+        );
+        await Promise.allSettled(target.map((s) => deleteSuite(s.id)));
+      } catch {
+        // 삭제 실패 무시
+      }
+    }
+    retryRound();
+    useM1PerfStore.setState({ isRunning: true });
+    generateMutation.mutate(round);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryRound, currentRound, runTimestamp, selectedExperimentId]);
 
   // --- 다음 라운드 핸들러 ---
   const handleNextRound = useCallback(() => {
@@ -601,6 +633,22 @@ export function PerfEvaluationTab() {
         </div>
       )}
 
+      {/* --- 에러 메시지 + 재시도 버튼 --- */}
+      {errorMessage && (
+        <div className="space-y-2" data-testid="m1-error-section">
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="m1-error-message">
+            {errorMessage}
+          </div>
+          <Button
+            onClick={handleRetryRound}
+            variant="outline"
+            data-testid="m1-retry-round-btn"
+          >
+            재시도
+          </Button>
+        </div>
+      )}
+
       {/* --- 테스트케이스 섹션 --- */}
       {roundTestCases && roundTestCases.length > 0 && (
         <Card>
@@ -719,13 +767,22 @@ export function PerfEvaluationTab() {
                 </Button>
               )}
               {benchmarkDone && (
-                <Button
-                  onClick={handleNextRound}
-                  disabled={isComplete}
-                  variant="outline"
-                >
-                  다음 라운드
-                </Button>
+                <>
+                  <Button
+                    onClick={handleNextRound}
+                    disabled={isComplete}
+                    variant="outline"
+                  >
+                    다음 라운드
+                  </Button>
+                  <Button
+                    onClick={handleRetryRound}
+                    variant="outline"
+                    data-testid="m1-retry-round-btn"
+                  >
+                    재시도
+                  </Button>
+                </>
               )}
             </div>
           </CardContent>

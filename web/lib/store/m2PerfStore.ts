@@ -44,6 +44,7 @@ interface M2PerfStore {
   startAutoEval: (taskId: string, runId: string) => void;
   setAutoSnapshot: (snapshot: EvaluationSnapshot) => void;
   recordRound: (speedMs: number, f1: number, loss: number, f1Detail?: { tp: number; fp: number; fn: number; tn: number; precision: number; recall: number }) => void;
+  retryRound: () => void;
   nextRound: () => void;
   reset: () => void;
 }
@@ -115,12 +116,12 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
 
     set({
       measurements: {
-        speed: [...state.measurements.speed, { round: state.currentRound, value: speedMs }],
-        accuracy: [...state.measurements.accuracy, { round: state.currentRound, value: f1 }],
-        loss: [...state.measurements.loss, { round: state.currentRound, value: loss }],
+        speed: [...state.measurements.speed.filter((m) => m.round !== state.currentRound), { round: state.currentRound, value: speedMs }],
+        accuracy: [...state.measurements.accuracy.filter((m) => m.round !== state.currentRound), { round: state.currentRound, value: f1 }],
+        loss: [...state.measurements.loss.filter((m) => m.round !== state.currentRound), { round: state.currentRound, value: loss }],
       },
       roundHistory: [
-        ...state.roundHistory,
+        ...state.roundHistory.filter((r) => r.round !== state.currentRound),
         {
           round: state.currentRound,
           suite: currentSuite as TestSuite,
@@ -134,6 +135,22 @@ export const useM2PerfStore = create<M2PerfStore>((set, get) => ({
       ],
     });
   },
+
+  retryRound: () =>
+    set((state) => ({
+      roundExpertResults: null,
+      roundAutoSnapshot: null,
+      expertCollectionStatus: "idle",
+      autoEvalStatus: "idle",
+      autoEvalTaskId: null,
+      autoEvalRunId: null,
+      roundHistory: state.roundHistory.filter((r) => r.round !== state.currentRound),
+      measurements: {
+        speed: state.measurements.speed.filter((m) => m.round !== state.currentRound),
+        accuracy: state.measurements.accuracy.filter((m) => m.round !== state.currentRound),
+        loss: state.measurements.loss.filter((m) => m.round !== state.currentRound),
+      },
+    })),
 
   nextRound: () =>
     set((state) => ({

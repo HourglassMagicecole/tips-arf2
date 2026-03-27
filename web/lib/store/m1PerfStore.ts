@@ -42,6 +42,7 @@ interface M1PerfStore {
   measurements: { speed: Measurement[]; accuracy: Measurement[] };
   roundHistory: RoundRecord[];
   errors: number;
+  errorMessage: string | null;
 
   setConfig: (field: string, value: unknown) => void;
   setSeedRows: (rows: SeedRow[]) => void;
@@ -49,6 +50,7 @@ interface M1PerfStore {
   setRoundResult: (testCases: TestCaseItem[], speedMs: number) => void;
   updateGoldLabel: (id: string, label: string) => void;
   recordBenchmark: (f1: number) => void;
+  retryRound: () => void;
   nextRound: () => void;
   reset: () => void;
 }
@@ -78,6 +80,7 @@ export const useM1PerfStore = create<M1PerfStore>((set, get) => ({
   measurements: { speed: [], accuracy: [] },
   roundHistory: [],
   errors: 0,
+  errorMessage: null,
 
   setConfig: (field: string, value: unknown) => {
     set({ [field]: value } as Partial<M1PerfStore>);
@@ -99,6 +102,7 @@ export const useM1PerfStore = create<M1PerfStore>((set, get) => ({
       measurements: { speed: [], accuracy: [] },
       roundHistory: [],
       errors: 0,
+      errorMessage: null,
     });
   },
 
@@ -133,16 +137,16 @@ export const useM1PerfStore = create<M1PerfStore>((set, get) => ({
       benchmarkDone: true,
       measurements: {
         speed: [
-          ...measurements.speed,
+          ...measurements.speed.filter((m) => m.round !== currentRound),
           { round: currentRound, value: roundSpeed ?? 0 },
         ],
         accuracy: [
-          ...measurements.accuracy,
+          ...measurements.accuracy.filter((m) => m.round !== currentRound),
           { round: currentRound, value: f1 },
         ],
       },
       roundHistory: [
-        ...roundHistory,
+        ...roundHistory.filter((r) => r.round !== currentRound),
         {
           round: currentRound,
           seedRow: currentSeedRow,
@@ -152,6 +156,23 @@ export const useM1PerfStore = create<M1PerfStore>((set, get) => ({
           testCases: roundTestCases ?? [],
         },
       ],
+    });
+  },
+
+  retryRound: () => {
+    const { currentRound, measurements, roundHistory } = get();
+    set({
+      roundTestCases: null,
+      roundSpeed: null,
+      roundBenchmarkResult: null,
+      benchmarkDone: false,
+      isRunning: false,
+      errorMessage: null,
+      measurements: {
+        speed: measurements.speed.filter((m) => m.round !== currentRound),
+        accuracy: measurements.accuracy.filter((m) => m.round !== currentRound),
+      },
+      roundHistory: roundHistory.filter((r) => r.round !== currentRound),
     });
   },
 
@@ -181,6 +202,7 @@ export const useM1PerfStore = create<M1PerfStore>((set, get) => ({
       measurements: { speed: [], accuracy: [] },
       roundHistory: [],
       errors: 0,
+      errorMessage: null,
     });
   },
 }));

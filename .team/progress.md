@@ -9,9 +9,9 @@
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Epic 9 완료. Story 9.1(M1), 9.2(M2) 구현 완료. Story 9.3(M3) 불필요로 스킵. |
+| Status | Hotfix hotfix_20260327_retry_round 완료. M1/M2 성능 평가 라운드 재시도 기능 추가. |
 | Next Action | 프로젝트 완료 또는 추가 작업 |
-| Updated | 2026-03-26 09:33 |
+| Updated | 2026-03-27 15:58 |
 
 ---
 
@@ -21,6 +21,9 @@ Route: lightweight
 
 - triage recorded — severity: P2 — 성능 평가를 M1/M2/M3 각 페이지에서 개별 진행하도록 분산 (2026-03-25)
 P2 classification
+
+- triage recorded — severity: P1 — M1/M2 성능 평가 라운드 재시도 기능 부재 (2026-03-27)
+Route: lightweight
 
 ## 유지보수 백로그
 - [x] 2026-03-25 M1 데이터 생성 페이지에 성능 측정 기능 추가 (생성 소요 시간, 검증 정확도) — 완료 (Story 9.1)
