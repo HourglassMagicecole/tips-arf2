@@ -68,7 +68,7 @@ export function SeedDataUploader() {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      handleFile(files[0]);
+      Array.from(files).forEach((file) => handleFile(file));
     }
     // input 초기화 (동일 파일 재선택 가능)
     if (fileInputRef.current) {
@@ -91,7 +91,7 @@ export function SeedDataUploader() {
     setIsDragging(false);
     const files = e.dataTransfer.files;
     if (files && files.length > 0) {
-      handleFile(files[0]);
+      Array.from(files).forEach((file) => handleFile(file));
     }
   };
 
@@ -129,6 +129,7 @@ export function SeedDataUploader() {
             ref={fileInputRef}
             type="file"
             accept={ACCEPTED_EXTENSIONS}
+            multiple
             className="hidden"
             onChange={handleInputChange}
           />
