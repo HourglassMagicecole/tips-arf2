@@ -412,16 +412,17 @@ export default function OptimizationPage() {
 
             {/* ===== 평가 메트릭 + 기준 메트릭 (AC-3) ===== */}
             <section className="space-y-3">
-              <h3 className="text-lg font-semibold">메트릭 선택</h3>
+              <h3 className="text-lg font-semibold">평가 메트릭</h3>
+              <p className="text-sm text-gray-500">4개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
               <div className="flex flex-wrap gap-3">
                 {ALL_METRICS.map((metric) => (
-                  <label key={metric} className="flex items-center gap-1.5 text-sm">
+                  <label key={metric} className="flex items-center gap-1.5 text-sm opacity-80">
                     <input
                       type="checkbox"
                       role="checkbox"
                       aria-label={metric}
-                      checked={store.selectedMetrics.includes(metric)}
-                      onChange={(e) => handleMetricToggle(metric, e.target.checked)}
+                      checked
+                      disabled
                       className="h-4 w-4 rounded border-gray-300"
                     />
                     {metric}

@@ -708,7 +708,8 @@ class M2Evaluator:
             ]
         else:
             metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
-        pass_status = all(v >= 0.5 - 1e-9 for v in metric_values) if metric_values else True
+        # 4개 메트릭 평균 >= 0.7이면 Pass (hotfix_20260327)
+        pass_status = (sum(metric_values) / len(metric_values)) >= 0.7 - 1e-9 if metric_values else True
 
         return SingleCaseEvaluationResponse(
             case_index=case_index,
@@ -792,7 +793,7 @@ class M2Evaluator:
         for i, case in enumerate(test_suite.test_cases):
             scores = per_case_scores[i] if i < len(per_case_scores) else MetricScores()
             metrics_dict = scores.model_dump(exclude_none=True)
-            # pass_status: 선택된 메트릭만으로 판정 (0.5 이상이면 PASS)
+            # pass_status: 선택된 메트릭 평균 >= 0.7이면 PASS (hotfix_20260327)
             if selected_metric_names:
                 metric_values = [
                     v for k, v in metrics_dict.items()
@@ -800,7 +801,7 @@ class M2Evaluator:
                 ]
             else:
                 metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
-            pass_status = all(v >= 0.5 - 1e-9 for v in metric_values) if metric_values else True
+            pass_status = (sum(metric_values) / len(metric_values)) >= 0.7 - 1e-9 if metric_values else True
 
             results.append(
                 {

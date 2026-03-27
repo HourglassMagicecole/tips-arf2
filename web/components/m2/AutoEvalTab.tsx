@@ -18,6 +18,7 @@ import { ErrorAlert } from "@/components/common/ErrorAlert";
 import type { MetricInfo, EvaluationSnapshot } from "@/lib/types/m2";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
+const FIXED_METRIC_KEYS = ["context_precision", "context_recall", "answer_relevancy", "faithfulness"];
 
 type RunCompletionState = {
   status: "idle" | "pending" | "completed" | "failed";
@@ -83,27 +84,13 @@ export function AutoEvalTab({
     userTouchedMetrics.current = false;
   }, [selectedSuiteId]);
 
-  // 메트릭 로드 시 또는 suite 변경 시 visible 메트릭 전부 선택 (사용자가 아직 수동 조작 안 한 경우)
+  // 메트릭 4개 고정 설정
   useEffect(() => {
     if (!metrics || metrics.length === 0) return;
-    if (userTouchedMetrics.current) return;
-    if (selectedMetricKeys.length > 0) return;
-    const visibleKeys = metrics
-      .filter((m) => !HIDDEN_METRIC_KEYS.has(m.name))
-      .map((m) => m.name);
-    if (visibleKeys.length > 0) {
-      setSelectedMetricKeys(visibleKeys);
-    }
-  }, [metrics, selectedMetricKeys.length, setSelectedMetricKeys]);
-
-  const toggleMetric = (metricName: string) => {
-    userTouchedMetrics.current = true;
-    if (selectedMetricKeys.includes(metricName)) {
-      setSelectedMetricKeys(selectedMetricKeys.filter((m) => m !== metricName));
-      return;
-    }
-    setSelectedMetricKeys([...selectedMetricKeys, metricName]);
-  };
+    if (selectedMetricKeys.length === FIXED_METRIC_KEYS.length &&
+        FIXED_METRIC_KEYS.every((k) => selectedMetricKeys.includes(k))) return;
+    setSelectedMetricKeys(FIXED_METRIC_KEYS);
+  }, [metrics, selectedMetricKeys, setSelectedMetricKeys]);
 
   const runAutoEvaluation = useCallback(async () => {
     if (!selectedSuiteId || !selectedExperimentId || selectedMetricKeys.length === 0) return;
@@ -269,19 +256,20 @@ export function AutoEvalTab({
     <section className="space-y-4 rounded-lg border border-gray-200 p-4">
       <h2 className="text-lg font-semibold">자동 평가</h2>
 
+      <p className="text-sm text-gray-500">4개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <h3 className="font-medium">Retrieval</h3>
           {isLoading && <LoadingSpinner size="sm" label="메트릭 로딩 중..." />}
           {!isLoading &&
             groupedMetrics.retrieval.map((metric) => (
-              <label key={metric.name} className="flex items-start gap-2 text-sm">
+              <label key={metric.name} className="flex items-start gap-2 text-sm opacity-80">
                 <input
                   type="checkbox"
                   className="mt-1"
                   aria-label={metric.display_name ?? metric.name}
-                  checked={selectedMetricKeys.includes(metric.name)}
-                  onChange={() => toggleMetric(metric.name)}
+                  checked={FIXED_METRIC_KEYS.includes(metric.name)}
+                  disabled
                 />
                 <span>
                   <span>{metric.display_name ?? metric.name}</span>
@@ -297,13 +285,13 @@ export function AutoEvalTab({
           <h3 className="font-medium">Generation</h3>
           {!isLoading &&
             groupedMetrics.generation.map((metric) => (
-              <label key={metric.name} className="flex items-start gap-2 text-sm">
+              <label key={metric.name} className="flex items-start gap-2 text-sm opacity-80">
                 <input
                   type="checkbox"
                   className="mt-1"
                   aria-label={metric.display_name ?? metric.name}
-                  checked={selectedMetricKeys.includes(metric.name)}
-                  onChange={() => toggleMetric(metric.name)}
+                  checked={FIXED_METRIC_KEYS.includes(metric.name)}
+                  disabled
                 />
                 <span>
                   <span>{metric.display_name ?? metric.name}</span>

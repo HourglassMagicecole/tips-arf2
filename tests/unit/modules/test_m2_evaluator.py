@@ -1171,3 +1171,197 @@ class TestEvaluateSingleCase:
         call_args = ragas.run_evaluation.call_args
         # positional args: (cases, metrics, actual_responses)
         assert call_args[0][2] == [agent_response]
+
+
+# ==============================================================================
+# Hotfix: pass_status 판정 로직 변경 테스트 (4개 메트릭 평균 >= 0.7)
+# ==============================================================================
+
+
+class TestPassStatusAverage:
+    """pass_status가 4개 메트릭(context_precision, context_recall,
+    answer_relevancy, faithfulness) 평균 >= 0.7으로 판정되는지 검증한다."""
+
+    def test_build_case_results_avg_above_threshold_pass(self, sample_test_suite):
+        """4개 메트릭 평균 >= 0.7이면 Pass."""
+        scores = [
+            MetricScores(
+                context_precision=0.8,
+                context_recall=0.7,
+                answer_relevancy=0.6,
+                faithfulness=0.8,
+            )
+        ]
+        # 평균 = (0.8 + 0.7 + 0.6 + 0.8) / 4 = 0.725 >= 0.7 → Pass
+        results = M2Evaluator._build_case_results(
+            sample_test_suite,
+            scores,
+            selected_metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+        )
+        assert results[0]["pass_status"] is True
+
+    def test_build_case_results_avg_below_threshold_fail(self, sample_test_suite):
+        """4개 메트릭 평균 < 0.7이면 Fail."""
+        scores = [
+            MetricScores(
+                context_precision=0.5,
+                context_recall=0.5,
+                answer_relevancy=0.5,
+                faithfulness=0.5,
+            )
+        ]
+        # 평균 = 0.5 < 0.7 → Fail
+        results = M2Evaluator._build_case_results(
+            sample_test_suite,
+            scores,
+            selected_metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+        )
+        assert results[0]["pass_status"] is False
+
+    def test_build_case_results_one_zero_but_avg_pass(self, sample_test_suite):
+        """개별 메트릭이 0이어도 평균 >= 0.7이면 Pass (AC-2)."""
+        scores = [
+            MetricScores(
+                context_precision=0.0,
+                context_recall=0.95,
+                answer_relevancy=0.95,
+                faithfulness=0.9,
+            )
+        ]
+        # 평균 = (0.0 + 0.95 + 0.95 + 0.9) / 4 = 0.7 → Pass
+        results = M2Evaluator._build_case_results(
+            sample_test_suite,
+            scores,
+            selected_metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+        )
+        assert results[0]["pass_status"] is True
+
+    def test_build_case_results_empty_metrics_default_pass(self, sample_test_suite):
+        """메트릭 값이 없을 때(빈 배열) 기본 Pass."""
+        scores = [MetricScores()]
+        results = M2Evaluator._build_case_results(
+            sample_test_suite,
+            scores,
+            selected_metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+        )
+        assert results[0]["pass_status"] is True
+
+    @pytest.mark.asyncio
+    async def test_single_case_avg_above_threshold_pass(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ):
+        """evaluate_single_case: 4개 메트릭 평균 >= 0.7이면 Pass."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(
+                context_precision=0.8,
+                context_recall=0.7,
+                answer_relevancy=0.6,
+                faithfulness=0.8,
+            ),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        with patch.object(
+            M2Evaluator,
+            "_call_agent",
+            new_callable=AsyncMock,
+            return_value=("mocked response", ["ctx"]),
+        ):
+            result = await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        # 평균 = 0.725 >= 0.7
+        assert result.pass_status is True
+
+    @pytest.mark.asyncio
+    async def test_single_case_avg_below_threshold_fail(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ):
+        """evaluate_single_case: 4개 메트릭 평균 < 0.7이면 Fail."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(
+                context_precision=0.5,
+                context_recall=0.5,
+                answer_relevancy=0.5,
+                faithfulness=0.5,
+            ),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        with patch.object(
+            M2Evaluator,
+            "_call_agent",
+            new_callable=AsyncMock,
+            return_value=("mocked response", ["ctx"]),
+        ):
+            result = await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        # 평균 = 0.5 < 0.7
+        assert result.pass_status is False
+
+    @pytest.mark.asyncio
+    async def test_single_case_one_zero_avg_pass(
+        self, mock_deps, sample_test_suite, mock_suite_record, cost_record_mock
+    ):
+        """evaluate_single_case: 개별 메트릭 0이어도 평균 >= 0.7이면 Pass."""
+        session, storage, ragas, cost_tracker = mock_deps
+        session.get = AsyncMock(return_value=mock_suite_record)
+        storage.download.return_value = sample_test_suite.model_dump_json().encode()
+        ragas.run_evaluation.return_value = [
+            MetricScores(
+                context_precision=0.0,
+                context_recall=0.95,
+                answer_relevancy=0.95,
+                faithfulness=0.9,
+            ),
+        ]
+        cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
+
+        evaluator = M2Evaluator(
+            session=session,
+            storage_adapter=storage,
+            ragas_adapter=ragas,
+            cost_tracker=cost_tracker,
+        )
+        with patch.object(
+            M2Evaluator,
+            "_call_agent",
+            new_callable=AsyncMock,
+            return_value=("mocked response", ["ctx"]),
+        ):
+            result = await evaluator.evaluate_single_case(
+                suite_id=mock_suite_record.id,
+                case_index=0,
+                metric_names=["context_precision", "context_recall", "answer_relevancy", "faithfulness"],
+                agent_url="http://test-agent:8100/chat",
+            )
+
+        # 평균 = (0 + 0.95 + 0.95 + 0.9) / 4 = 0.7 → Pass
+        assert result.pass_status is True

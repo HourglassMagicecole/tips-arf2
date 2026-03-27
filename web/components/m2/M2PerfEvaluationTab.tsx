@@ -42,6 +42,7 @@ import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
+const FIXED_METRIC_KEYS = ["context_precision", "context_recall", "answer_relevancy", "faithfulness"];
 const TEST_AGENT_CHAT_URL = "http://test-agent:8100/chat";
 
 export function M2PerfEvaluationTab() {
@@ -221,23 +222,13 @@ export function M2PerfEvaluationTab() {
     return { retrieval, generation };
   }, [metrics]);
 
-  // 메트릭 로드 시 기본 전체 선택
+  // 메트릭 4개 고정 설정
   useEffect(() => {
-    if (!metrics || selectedMetricKeys.length > 0) return;
-    const defaults = metrics
-      .filter((m) => !HIDDEN_METRIC_KEYS.has(m.name))
-      .map((m) => m.name);
-    if (defaults.length > 0) setSelectedMetricKeys(defaults);
-  }, [metrics, selectedMetricKeys.length, setSelectedMetricKeys]);
-
-  const toggleMetric = useCallback((metricName: string) => {
-    const current = useM2PerfStore.getState().selectedMetricKeys;
-    if (current.includes(metricName)) {
-      setSelectedMetricKeys(current.filter((m) => m !== metricName));
-    } else {
-      setSelectedMetricKeys([...current, metricName]);
-    }
-  }, [setSelectedMetricKeys]);
+    if (!metrics || metrics.length === 0) return;
+    if (selectedMetricKeys.length === FIXED_METRIC_KEYS.length &&
+        FIXED_METRIC_KEYS.every((k) => selectedMetricKeys.includes(k))) return;
+    setSelectedMetricKeys(FIXED_METRIC_KEYS);
+  }, [metrics, selectedMetricKeys, setSelectedMetricKeys]);
 
   // --- 통계 계산 ---
   const calcSimpleStats = (arr: Measurement[]) => {
@@ -577,20 +568,20 @@ export function M2PerfEvaluationTab() {
           <CardTitle className="text-lg">메트릭 선택</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          <p className="text-sm text-gray-500">4개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <h3 className="font-medium">Retrieval</h3>
               {metricsLoading && <LoadingSpinner size="sm" label="메트릭 로딩 중..." />}
               {!metricsLoading &&
                 groupedMetrics.retrieval.map((metric) => (
-                  <label key={metric.name} className="flex items-start gap-2 text-sm">
+                  <label key={metric.name} className="flex items-start gap-2 text-sm opacity-80">
                     <input
                       type="checkbox"
                       className="mt-1"
                       aria-label={metric.display_name ?? metric.name}
-                      checked={selectedMetricKeys.includes(metric.name)}
-                      onChange={() => toggleMetric(metric.name)}
-                      disabled={currentRound > 0}
+                      checked={FIXED_METRIC_KEYS.includes(metric.name)}
+                      disabled
                     />
                     <span>
                       <span>{metric.display_name ?? metric.name}</span>
@@ -606,14 +597,13 @@ export function M2PerfEvaluationTab() {
               <h3 className="font-medium">Generation</h3>
               {!metricsLoading &&
                 groupedMetrics.generation.map((metric) => (
-                  <label key={metric.name} className="flex items-start gap-2 text-sm">
+                  <label key={metric.name} className="flex items-start gap-2 text-sm opacity-80">
                     <input
                       type="checkbox"
                       className="mt-1"
                       aria-label={metric.display_name ?? metric.name}
-                      checked={selectedMetricKeys.includes(metric.name)}
-                      onChange={() => toggleMetric(metric.name)}
-                      disabled={currentRound > 0}
+                      checked={FIXED_METRIC_KEYS.includes(metric.name)}
+                      disabled
                     />
                     <span>
                       <span>{metric.display_name ?? metric.name}</span>

@@ -5,13 +5,13 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | Maintenance Epic 9: 성능 평가 페이지별 분산 |
-| Story | - |
-| State | PROJECT_COMPLETE |
+| Story | hotfix_20260327_metric_avg |
+| State | HOTFIX_USER_VERIFY |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix hotfix_20260327_retry_round 완료. M1/M2 성능 평가 라운드 재시도 기능 추가. |
-| Next Action | 프로젝트 완료 또는 추가 작업 |
-| Updated | 2026-03-27 15:58 |
+| Status | Dev 구현 완료. 사용자 확인 대기. |
+| Next Action | 사용자가 M2 자동 평가 결과 확인 |
+| Updated | 2026-03-27 18:17 |
 
 ---
 
@@ -23,6 +23,9 @@ Route: lightweight
 P2 classification
 
 - triage recorded — severity: P1 — M1/M2 성능 평가 라운드 재시도 기능 부재 (2026-03-27)
+Route: lightweight
+
+- triage recorded — severity: P1 — M2 pass/fail 판정 기준 변경: 4개 메트릭 평균 ≥ 0.7 + 메트릭 선택 고정 (2026-03-27)
 Route: lightweight
 
 ## 유지보수 백로그
