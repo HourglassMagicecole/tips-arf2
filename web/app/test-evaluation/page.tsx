@@ -282,7 +282,7 @@ export default function TestEvaluationPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="테스트 평가 (M2)"
+        title="테스트 자동화 프레임워크 (M2)"
         description="테스트 실행 결과를 평가하고 분석합니다."
       />
 

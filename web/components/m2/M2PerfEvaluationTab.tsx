@@ -768,16 +768,18 @@ export function M2PerfEvaluationTab() {
 
             {/* 다음 라운드 / 재시도 버튼 */}
             {(autoEvalStatus === "done" || autoError) && (
-              <div className="flex justify-start gap-2 border-t pt-4">
-                {autoEvalStatus === "done" && (
-                  <Button
-                    onClick={handleNextRound}
-                    disabled={isComplete}
-                    variant="outline"
-                  >
-                    다음 라운드
-                  </Button>
-                )}
+              <div className="flex justify-between border-t pt-4">
+                <div>
+                  {autoEvalStatus === "done" && (
+                    <Button
+                      onClick={handleNextRound}
+                      disabled={isComplete}
+                      variant="outline"
+                    >
+                      다음 라운드
+                    </Button>
+                  )}
+                </div>
                 <Button
                   onClick={handleRetryRound}
                   variant="outline"

@@ -316,6 +316,61 @@ export function PerfEvaluationTab() {
     });
   }, [numRounds, numQuestions, difficultyDistribution, language, seedRows, roundHistory, measurements]);
 
+  // --- JSON 설정 업로드 ---
+  const jsonInputRef = useRef<HTMLInputElement>(null);
+  const handleJsonUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const json = JSON.parse(ev.target?.result as string);
+        // 기본 설정 적용
+        if (json.numRounds) setConfig("numRounds", json.numRounds);
+        if (json.numQuestions) setConfig("numQuestions", json.numQuestions);
+        if (json.language) setConfig("language", json.language);
+        if (json.difficultyDistribution) setConfig("difficultyDistribution", json.difficultyDistribution);
+        // seedRows 매칭
+        if (Array.isArray(json.seedRows)) {
+          const mapped = json.seedRows.map((row: { seedDataName?: string; agentType?: string; domainCategory?: string }) => {
+            const seedName = (row.seedDataName ?? "").normalize("NFC");
+            const file = uploadedFiles.find((f) =>
+              f.name.normalize("NFC") === seedName ||
+              f.s3_path.normalize("NFC").endsWith(`/${seedName}`)
+            );
+            const tmpl = templates?.find((t) => t.agent_type === row.agentType);
+            return {
+              seedDataPath: file?.s3_path ?? "",
+              seedDataName: row.seedDataName ?? "",
+              templateId: tmpl?.id ?? "",
+              templateName: row.agentType ?? "",
+              domainCategory: row.domainCategory ?? "",
+            };
+          });
+          setSeedRows(mapped);
+          // 매칭 실패 항목 경고
+          const unmatched: string[] = [];
+          mapped.forEach((r: { seedDataPath: string; seedDataName: string; templateId: string; templateName: string }) => {
+            if (!r.seedDataPath) unmatched.push(`시드: ${r.seedDataName}`);
+            if (!r.templateId) unmatched.push(`Agent 유형: ${r.templateName}`);
+          });
+          console.log("[PerfConfig] uploadedFiles:", uploadedFiles.map((f) => ({ name: f.name, s3_path: f.s3_path })));
+          console.log("[PerfConfig] templates:", templates?.map((t) => ({ id: t.id, agent_type: t.agent_type })));
+          console.log("[PerfConfig] mapped:", mapped);
+          if (unmatched.length > 0) {
+            console.warn("[PerfConfig] 매칭 실패:", unmatched);
+            alert(`매칭 실패 항목:\n${unmatched.join("\n")}\n\n해당 파일을 먼저 업로드하거나 Agent 유형을 확인하세요.`);
+          }
+        }
+      } catch {
+        alert("JSON 파일 파싱에 실패했습니다.");
+      }
+    };
+    reader.readAsText(file);
+    // 같은 파일 재선택 허용
+    e.target.value = "";
+  }, [uploadedFiles, templates, setConfig, setSeedRows]);
+
   const hasMeasurements = measurements.speed.length > 0;
 
   return (
@@ -422,19 +477,36 @@ export function PerfEvaluationTab() {
                   )}
                 </div>
               ))}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setSeedRows([
-                    ...seedRows,
-                    { seedDataPath: "", seedDataName: "", templateId: "", templateName: "", domainCategory: "" },
-                  ])
-                }
-                disabled={currentRound > 0}
-              >
-                행 추가
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setSeedRows([
+                      ...seedRows,
+                      { seedDataPath: "", seedDataName: "", templateId: "", templateName: "", domainCategory: "" },
+                    ])
+                  }
+                  disabled={currentRound > 0}
+                >
+                  행 추가
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => jsonInputRef.current?.click()}
+                  disabled={currentRound > 0}
+                >
+                  JSON 설정 업로드
+                </Button>
+                <input
+                  ref={jsonInputRef}
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  onChange={handleJsonUpload}
+                />
+              </div>
               <p className="text-xs text-gray-500">
                 유효한 행 {validRows.length}개가 라운드마다 순환됩니다.
               </p>
@@ -750,24 +822,24 @@ export function PerfEvaluationTab() {
             </Table>
 
             {/* 벤치마크 / 다음 라운드 버튼 */}
-            <div className="mt-4 flex justify-start gap-2 border-t pt-4">
-              {!benchmarkDone && (
-                <Button
-                  onClick={() => benchmarkMutation.mutate()}
-                  disabled={benchmarkMutation.isPending}
-                >
-                  {benchmarkMutation.isPending ? (
-                    <>
-                      <LoadingSpinner size="sm" />
-                      <span className="ml-2">벤치마크 실행 중...</span>
-                    </>
-                  ) : (
-                    "벤치마크 실행"
-                  )}
-                </Button>
-              )}
-              {benchmarkDone && (
-                <>
+            <div className="mt-4 flex justify-between border-t pt-4">
+              <div className="flex gap-2">
+                {!benchmarkDone && (
+                  <Button
+                    onClick={() => benchmarkMutation.mutate()}
+                    disabled={benchmarkMutation.isPending}
+                  >
+                    {benchmarkMutation.isPending ? (
+                      <>
+                        <LoadingSpinner size="sm" />
+                        <span className="ml-2">벤치마크 실행 중...</span>
+                      </>
+                    ) : (
+                      "벤치마크 실행"
+                    )}
+                  </Button>
+                )}
+                {benchmarkDone && (
                   <Button
                     onClick={handleNextRound}
                     disabled={isComplete}
@@ -775,14 +847,16 @@ export function PerfEvaluationTab() {
                   >
                     다음 라운드
                   </Button>
-                  <Button
-                    onClick={handleRetryRound}
-                    variant="outline"
-                    data-testid="m1-retry-round-btn"
-                  >
-                    재시도
-                  </Button>
-                </>
+                )}
+              </div>
+              {benchmarkDone && (
+                <Button
+                  onClick={handleRetryRound}
+                  variant="outline"
+                  data-testid="m1-retry-round-btn"
+                >
+                  재시도
+                </Button>
               )}
             </div>
           </CardContent>

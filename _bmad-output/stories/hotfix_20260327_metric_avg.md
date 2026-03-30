@@ -69,6 +69,10 @@ review
 
 ## Lifecycle Log
 
+### HOTFIX_USER_VERIFY — 2026-03-27 19:05
+- Approved — 사용자 확인 완료.
+
+
 ### HOTFIX_IMPL — 2026-03-27 18:17
 - done — pass/fail 평균 ≥ 0.7 변경, 메트릭 4개 고정 (M2+M3). 테스트 50/50 통과.
 

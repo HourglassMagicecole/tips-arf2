@@ -14,9 +14,9 @@ import { useM3Store } from '@/lib/store/m3Store';
 import { useScoringStore } from '@/lib/store/scoringStore';
 
 const menuItems = [
-  { label: '데이터 생성', href: '/data-generation', icon: Database },
-  { label: '테스트 평가', href: '/test-evaluation', icon: TestTube2 },
-  { label: '최적화', href: '/optimization', icon: Settings2 },
+  { label: '합성 데이터 생성', href: '/data-generation', icon: Database },
+  { label: '테스트 자동화 프레임워크', href: '/test-evaluation', icon: TestTube2 },
+  { label: 'LLM/RAG 최적화', href: '/optimization', icon: Settings2 },
   { label: '실험 관리', href: '/experiments', icon: FlaskConical },
 ];
 

@@ -1,0 +1,18 @@
+{
+  "numRounds": 10,
+  "numQuestions": 5,
+  "language": "ko",
+  "difficultyDistribution": { "easy": 0.34, "medium": 0.33, "hard": 0.33 },
+  "seedRows": [
+    { "seedDataName": "01_역량진단_기술.md", "agentType": "역량진단", "domainCategory": "기술" },
+    { "seedDataName": "02_역량진단_금융.md", "agentType": "역량진단", "domainCategory": "금융" },
+    { "seedDataName": "03_역량진단_의료.md", "agentType": "역량진단", "domainCategory": "의료" },
+    { "seedDataName": "04_상담_심리.md", "agentType": "상담", "domainCategory": "심리" },
+    { "seedDataName": "05_상담_교육.md", "agentType": "상담", "domainCategory": "교육" },
+    { "seedDataName": "06_상담_금융.md", "agentType": "상담", "domainCategory": "금융" },
+    { "seedDataName": "07_학습멘토_교육.md", "agentType": "학습멘토", "domainCategory": "교육" },
+    { "seedDataName": "08_학습멘토_기술.md", "agentType": "학습멘토", "domainCategory": "기술" },
+    { "seedDataName": "09_학습멘토_의료.md", "agentType": "학습멘토", "domainCategory": "의료" },
+    { "seedDataName": "10_역량진단_기타.md", "agentType": "역량진단", "domainCategory": "기타" }
+  ]
+}

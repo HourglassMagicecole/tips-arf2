@@ -14,9 +14,9 @@ import {
 /** URL pathname 세그먼트 → 한글 라벨 매핑 */
 const labelMap: Record<string, string> = {
   scoring: '성능 평가',
-  'data-generation': '데이터 생성',
-  'test-evaluation': '테스트 평가',
-  optimization: '최적화',
+  'data-generation': '합성 데이터 생성',
+  'test-evaluation': '테스트 자동화 프레임워크',
+  optimization: 'LLM/RAG 최적화',
   experiments: '실험 관리',
 };
 

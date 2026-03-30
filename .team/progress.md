@@ -5,13 +5,13 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | Maintenance Epic 9: 성능 평가 페이지별 분산 |
-| Story | hotfix_20260327_metric_avg |
-| State | HOTFIX_USER_VERIFY |
+| Story | - |
+| State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Dev 구현 완료. 사용자 확인 대기. |
-| Next Action | 사용자가 M2 자동 평가 결과 확인 |
-| Updated | 2026-03-27 18:17 |
+| Status | Hotfix hotfix_20260327_metric_avg 완료. pass/fail 4개 메트릭 평균 ≥ 0.7 + 메트릭 고정. |
+| Next Action | 프로젝트 완료 또는 추가 작업 |
+| Updated | 2026-03-27 19:05 |
 
 ---
 

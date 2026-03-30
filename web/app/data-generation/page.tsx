@@ -133,7 +133,7 @@ export default function DataGenerationPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="데이터 생성 (M1)"
+        title="합성 데이터 생성 (M1)"
         description="합성 테스트 데이터를 생성하고 관리합니다."
       />
       <ExperimentSelector />
