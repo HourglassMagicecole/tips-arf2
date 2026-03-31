@@ -453,11 +453,23 @@ export default function OptimizationPage() {
                   className="w-full rounded border px-3 py-2 text-sm"
                 >
                   <option value="">비교 기준을 선택하세요</option>
-                  {filteredEvaluationRuns.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.id} — {new Date(r.created_at).toLocaleString()}
-                    </option>
-                  ))}
+                  {filteredEvaluationRuns.map((r) => {
+                    let metricStr = "";
+                    try {
+                      const metrics = r.aggregate_metrics;
+                      if (metrics && typeof metrics === "object" && !Array.isArray(metrics)) {
+                        metricStr = Object.entries(metrics as Record<string, unknown>)
+                          .filter(([k, v]) => k !== "security_redteam" && typeof v === "number")
+                          .map(([k, v]) => `${k}: ${(v as number).toFixed(2)}`)
+                          .join(" / ");
+                      }
+                    } catch { /* ignore */ }
+                    return (
+                      <option key={r.id} value={r.id}>
+                        {new Date(r.created_at).toLocaleString()}{metricStr ? ` — ${metricStr}` : ""}
+                      </option>
+                    );
+                  })}
                 </select>
               )}
             </div>
