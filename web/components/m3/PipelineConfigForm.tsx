@@ -17,6 +17,8 @@ export interface PipelineConfigFormProps {
   onNodeSelectionsChange: (
     selections: Record<string, { modules: ModuleSelection[] }>
   ) => void;
+  /** 제목 옆에 렌더링할 추가 요소 (예: JSON 업로드 버튼) */
+  headerExtra?: React.ReactNode;
 }
 
 // ---------- Component ----------
@@ -25,6 +27,7 @@ export function PipelineConfigForm({
   registry,
   nodeSelections,
   onNodeSelectionsChange,
+  headerExtra,
 }: PipelineConfigFormProps) {
   const nodeEntries = useMemo(
     () => Object.entries(registry.nodes),
@@ -134,7 +137,10 @@ export function PipelineConfigForm({
 
   return (
     <div className="space-y-2">
-      <h3 className="text-lg font-semibold">파이프라인 노드 설정</h3>
+      <div className="flex items-center gap-3">
+        <h3 className="text-lg font-semibold">파이프라인 노드 설정</h3>
+        {headerExtra}
+      </div>
       {nodeEntries.map(([nodeType, modules]) => {
         const isRequired = REQUIRED_NODES.has(nodeType);
         const isChecked = isRequired

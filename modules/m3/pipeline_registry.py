@@ -41,17 +41,17 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="query_decompose",
                 description="LLM으로 복잡한 질의를 단순 질의로 분해",
-                default_parameters={"llm": "openai", "temperature": 0.7},
+                default_parameters={"llm": "openai", "model": "gpt-5-nano", "temperature": 0.7},
             ),
             ModuleInfo(
                 module_type="hyde",
                 description="가상 문서 생성으로 검색 품질 향상",
-                default_parameters={"llm": "openai", "max_token": 512},
+                default_parameters={"llm": "openai", "model": "gpt-5-nano", "max_token": 512},
             ),
             ModuleInfo(
                 module_type="multi_query_expansion",
                 description="여러 변형 질의 생성",
-                default_parameters={"llm": "openai", "temperature": 0.7},
+                default_parameters={"llm": "openai", "model": "gpt-5-nano", "temperature": 0.7},
             ),
             ModuleInfo(
                 module_type="pass_query_expansion",
@@ -130,7 +130,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="rankgpt",
                 description="GPT 기반 Listwise Reranker",
-                default_parameters={},
+                default_parameters={"llm": "openai", "model": "gpt-5-nano"},
             ),
             ModuleInfo(
                 module_type="jina_reranker",
@@ -221,7 +221,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="tree_summarize",
                 description="LlamaIndex 기반 재귀 요약",
-                default_parameters={"llm": "openai", "chat_model": "gpt-4"},
+                default_parameters={"llm": "openai", "chat_model": "gpt-5-nano"},
             ),
             ModuleInfo(
                 module_type="pass_compressor",
@@ -231,7 +231,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="refine",
                 description="반복 정제 기반 압축",
-                default_parameters={"llm": "openai"},
+                default_parameters={"llm": "openai", "model": "gpt-5-nano"},
             ),
             ModuleInfo(
                 module_type="longllmlingua",
@@ -276,7 +276,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="llama_index_llm",
                 description="LlamaIndex 기반 LLM",
-                default_parameters={"llm": "openai", "model": "gpt-4o-mini"},
+                default_parameters={"llm": "openai", "model": "gpt-5-nano"},
             ),
             ModuleInfo(
                 module_type="vllm",
@@ -286,7 +286,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="openai_llm",
                 description="OpenAI API",
-                default_parameters={"llm": "gpt-4o-mini", "batch": 4},
+                default_parameters={"llm": "gpt-5-nano", "batch": 4},
             ),
             ModuleInfo(
                 module_type="vllm_api",

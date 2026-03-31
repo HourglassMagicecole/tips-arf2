@@ -1,0 +1,74 @@
+{
+  "nodes": {
+    "query_expansion": {
+      "modules": [
+        {"module_type": "query_decompose", "parameters": {"llm": "openai", "model": "gpt-5-nano", "temperature": "0.7"}},
+        {"module_type": "hyde", "parameters": {"llm": "openai", "model": "gpt-5-nano", "max_token": "512"}},
+        {"module_type": "multi_query_expansion", "parameters": {"llm": "openai", "model": "gpt-5-nano", "temperature": "0.7"}},
+        {"module_type": "pass_query_expansion", "parameters": {}}
+      ]
+    },
+    "retrieval": {
+      "modules": [
+        //{"module_type": "bm25", "parameters": {"top_k": "5"}},
+        //{"module_type": "vectordb", "parameters": {"top_k": "5", "embedding_model": "openai"}},
+        {"module_type": "hybrid_rrf", "parameters": {"top_k": "5", "rrf_k": "60"}},
+        //{"module_type": "hybrid_cc", "parameters": {"top_k": "5"}}
+      ]
+    },
+    "passage_augmenter": {
+      "modules": [
+        {"module_type": "prev_next_augmenter", "parameters": {"num_prev": "1", "num_next": "1", "top_k": "5"}},
+        {"module_type": "pass_passage_augmenter", "parameters": {}}
+      ]
+    },
+    "passage_reranker": {
+      "modules": [
+        {"module_type": "pass_reranker", "parameters": {}},
+        {"module_type": "rankgpt", "parameters": {"llm": "openai", "model": "gpt-5-nano"}},
+        {"module_type": "flashrank_reranker", "parameters": {}},
+        {"module_type": "time_reranker", "parameters": {}}
+        // {"module_type": "cohere_reranker", "parameters": {}},    // COHERE_API_KEY 필요
+        // {"module_type": "jina_reranker", "parameters": {}},      // JINAAI_API_KEY 필요
+        // {"module_type": "voyageai_reranker", "parameters": {}},  // VOYAGE_API_KEY 필요
+        // {"module_type": "mixedbreadai_reranker", "parameters": {}} // MXBAI_API_KEY 필요
+      ]
+    },
+    "passage_filter": {
+      "modules": [
+        {"module_type": "pass_passage_filter", "parameters": {}},
+        {"module_type": "similarity_threshold_cutoff", "parameters": {"threshold": "0.5"}},
+        //{"module_type": "similarity_percentile_cutoff", "parameters": {"percentile": "0.5"}},
+        //{"module_type": "threshold_cutoff", "parameters": {"threshold": "0.5"}},
+        //{"module_type": "percentile_cutoff", "parameters": {"percentile": "0.5"}}
+        // {"module_type": "recency_filter", "parameters": {}}  // corpus last_modified_datetime 메타데이터 필요
+      ]
+    },
+    "passage_compressor": {
+      "modules": [
+        //{"module_type": "tree_summarize", "parameters": {"llm": "openai", "chat_model": "gpt-5-nano"}},
+        {"module_type": "pass_compressor", "parameters": {}},
+        {"module_type": "refine", "parameters": {"llm": "openai", "model": "gpt-5-nano"}}
+        // {"module_type": "longllmlingua", "parameters": {"model_name": "NousResearch/Llama-2-7b-hf", "target_token": "300"}} // GPU 필요
+      ]
+    },
+    "prompt_maker": {
+      "modules": [
+        {"module_type": "fstring", "parameters": {"prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "}},
+        //{"module_type": "chat_fstring", "parameters": {"prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "}},
+        //{"module_type": "long_context_reorder", "parameters": {"prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "}},
+        //{"module_type": "window_replacement", "parameters": {"prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: ", "window_size": "3"}}
+      ]
+    },
+    "generator": {
+      "modules": [
+        {"module_type": "llama_index_llm", "parameters": {"llm": "openai", "model": "gpt-5-nano"}},
+        //{"module_type": "openai_llm", "parameters": {"llm": "gpt-5-nano", "batch": "4"}}
+        // {"module_type": "vllm", "parameters": {"model": "meta-llama/Llama-2-7b-hf", "max_tokens": "512"}}     // GPU 필요
+        // {"module_type": "vllm_api", "parameters": {"model": "meta-llama/Llama-2-7b-hf", "api_base": "http://localhost:8000", "max_tokens": "512"}} // GPU 필요
+      ]
+    }
+  },
+  "metrics": ["faithfulness", "answer_relevancy", "context_precision", "context_recall"],
+  "objectiveMetrics": ["faithfulness"]
+}

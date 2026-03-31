@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import PageHeader from "@/components/layout/PageHeader";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
@@ -253,6 +253,76 @@ export default function OptimizationPage() {
     [store]
   );
 
+  // ---------- JSON 설정 업로드 ----------
+
+  const jsonInputRef = useRef<HTMLInputElement>(null);
+  const handleJsonUpload = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          // JSONC: 주석 제거 + trailing comma 정리
+          const raw = (ev.target?.result as string)
+            .replace(/\/\/.*$/gm, "")
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/,\s*([}\]])/g, "$1");
+          const json = JSON.parse(raw);
+
+          // nodes 반영
+          if (json.nodes && typeof json.nodes === "object") {
+            const selections: Record<string, { modules: ModuleSelection[] }> = {};
+            for (const [nodeType, nodeVal] of Object.entries(json.nodes)) {
+              const node = nodeVal as { modules?: ModuleSelection[] };
+              if (!registry?.nodes[nodeType]) {
+                console.warn(`[M3 JSON] 알 수 없는 node_type: ${nodeType}`);
+              }
+              if (Array.isArray(node.modules)) {
+                const validModules = node.modules.map((mod) => {
+                  if (
+                    registry?.nodes[nodeType] &&
+                    !registry.nodes[nodeType].some(
+                      (rm: PipelineModule) => rm.module_type === mod.module_type
+                    )
+                  ) {
+                    console.warn(
+                      `[M3 JSON] 알 수 없는 module_type: ${nodeType}/${mod.module_type}`
+                    );
+                  }
+                  return {
+                    module_type: mod.module_type,
+                    parameters: mod.parameters ?? {},
+                  };
+                });
+                selections[nodeType] = { modules: validModules };
+              }
+            }
+            store.setNodeSelections(selections);
+          }
+
+          // metrics 반영 (optional)
+          if (Array.isArray(json.metrics)) {
+            store.setSelectedMetrics(json.metrics);
+          }
+
+          // objectiveMetrics 반영 (optional)
+          if (json.objectiveMetrics !== undefined) {
+            store.setObjectiveMetrics(
+              Array.isArray(json.objectiveMetrics) ? json.objectiveMetrics : null
+            );
+          }
+        } catch {
+          alert("JSON 파일 파싱에 실패했습니다.");
+        }
+      };
+      reader.readAsText(file);
+      // 같은 파일 재선택 허용
+      e.target.value = "";
+    },
+    [store, registry]
+  );
+
   // ---------- Render ----------
 
   return (
@@ -406,6 +476,25 @@ export default function OptimizationPage() {
                   registry={registry}
                   nodeSelections={store.nodeSelections}
                   onNodeSelectionsChange={store.setNodeSelections}
+                  headerExtra={
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => jsonInputRef.current?.click()}
+                        disabled={store.isOptimizing}
+                        className="rounded border border-gray-300 bg-white px-3 py-1 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        JSON 설정 업로드
+                      </button>
+                      <input
+                        ref={jsonInputRef}
+                        type="file"
+                        accept=".json,.jsonc"
+                        className="hidden"
+                        onChange={handleJsonUpload}
+                      />
+                    </>
+                  }
                 />
               )
             )}

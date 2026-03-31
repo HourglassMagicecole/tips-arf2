@@ -1,0 +1,21 @@
+{
+  "nodes": {
+    "retrieval": {
+      "modules": [
+        {"module_type": "bm25", "parameters": {"top_k": "5"}}
+      ]
+    },
+    "prompt_maker": {
+      "modules": [
+        {"module_type": "fstring", "parameters": {"prompt": "Read the passages and answer the query.\n\nQuery: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "}}
+      ]
+    },
+    "generator": {
+      "modules": [
+        {"module_type": "llama_index_llm", "parameters": {"llm": "openai", "model": "gpt-5-nano"}}
+      ]
+    }
+  },
+  "metrics": ["faithfulness", "answer_relevancy", "context_precision", "context_recall"],
+  "objectiveMetrics": ["faithfulness"]
+}

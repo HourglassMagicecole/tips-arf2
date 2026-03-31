@@ -822,14 +822,7 @@ export function M2PerfEvaluationTab() {
                       <TableCell>{speedStats.std.toFixed(1)}</TableCell>
                       <TableCell>{speedStats.count}</TableCell>
                     </TableRow>
-                    <TableRow>
-                      <TableCell>검증 정확도 (F1)</TableCell>
-                      <TableCell>{accuracyStats.mean.toFixed(4)}</TableCell>
-                      <TableCell>{accuracyStats.min.toFixed(4)}</TableCell>
-                      <TableCell>{accuracyStats.max.toFixed(4)}</TableCell>
-                      <TableCell>{accuracyStats.std.toFixed(4)}</TableCell>
-                      <TableCell>{accuracyStats.count}</TableCell>
-                    </TableRow>
+                    {/* F1 Score 행 제거됨 */}
                     {lossStats && (
                       <TableRow>
                         <TableCell>Loss (불일치율)</TableCell>
@@ -854,7 +847,6 @@ export function M2PerfEvaluationTab() {
                         <TableRow>
                           <TableHead className="w-20">회차</TableHead>
                           <TableHead>처리 속도(시스템,ms)</TableHead>
-                          <TableHead>F1 Score</TableHead>
                           <TableHead>Loss</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -863,9 +855,6 @@ export function M2PerfEvaluationTab() {
                           <TableRow key={m.round}>
                             <TableCell>{m.round}</TableCell>
                             <TableCell>{m.value.toFixed(1)}</TableCell>
-                            <TableCell>
-                              {measurements.accuracy[i]?.value.toFixed(4) ?? "-"}
-                            </TableCell>
                             <TableCell>
                               {measurements.loss?.[i]?.value.toFixed(4) ?? "-"}
                             </TableCell>

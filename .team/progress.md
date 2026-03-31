@@ -9,9 +9,9 @@
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix hotfix_20260327_metric_avg 완료. pass/fail 4개 메트릭 평균 ≥ 0.7 + 메트릭 고정. |
+| Status | Hotfix hotfix_20260331_m3_json_config 완료. M3 JSON/JSONC 설정 업로드 + LLM gpt-5-nano 전환. |
 | Next Action | 프로젝트 완료 또는 추가 작업 |
-| Updated | 2026-03-27 19:05 |
+| Updated | 2026-03-31 11:04 |
 
 ---
 
@@ -26,6 +26,9 @@ P2 classification
 Route: lightweight
 
 - triage recorded — severity: P1 — M2 pass/fail 판정 기준 변경: 4개 메트릭 평균 ≥ 0.7 + 메트릭 선택 고정 (2026-03-27)
+Route: lightweight
+
+- triage recorded — severity: P1 — M3 파이프라인 노드 설정 JSON 파일 업로드 기능 추가 (2026-03-31)
 Route: lightweight
 
 ## 유지보수 백로그

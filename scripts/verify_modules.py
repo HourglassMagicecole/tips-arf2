@@ -82,7 +82,7 @@ BASELINE = {
             "Read the passages and answer the query.\n\n" "Query: {query}\n\nPassage: {retrieved_contents}\n\nAnswer: "
         ),
     },
-    "generator": {"module_type": "openai_llm", "llm": "gpt-4o-mini", "batch": 1},
+    "generator": {"module_type": "openai_llm", "llm": "gpt-5-nano", "batch": 1},
 }
 
 # 중간 노드(augmenter, reranker, filter, compressor)는
@@ -149,7 +149,7 @@ MODULES_TO_TEST = {
     ],
     "passage_compressor": [
         {"module_type": "pass_compressor"},
-        {"module_type": "tree_summarize", "llm": "openai", "chat_model": "gpt-4o-mini"},
+        {"module_type": "tree_summarize", "llm": "openai", "chat_model": "gpt-5-nano"},
         {"module_type": "refine", "llm": "openai"},
         {"module_type": "longllmlingua", "model_name": "NousResearch/Llama-2-7b-hf", "target_token": 100},
     ],
@@ -173,8 +173,8 @@ MODULES_TO_TEST = {
         },
     ],
     "generator": [
-        {"module_type": "openai_llm", "llm": "gpt-4o-mini", "batch": 1},
-        {"module_type": "llama_index_llm", "llm": "openai", "model": "gpt-4o-mini"},
+        {"module_type": "openai_llm", "llm": "gpt-5-nano", "batch": 1},
+        {"module_type": "llama_index_llm", "llm": "openai", "model": "gpt-5-nano"},
         {"module_type": "vllm", "model": "meta-llama/Llama-2-7b-hf"},
         {
             "module_type": "vllm_api",

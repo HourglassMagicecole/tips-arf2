@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     s3_bucket_name: str = "tips-arf2"
 
     # --- LLM Models ---
-    default_llm_model: str = "gpt-4o-mini"
+    default_llm_model: str = "gpt-5-nano"
     m1_llm_model: str | None = None
     m2_agent_llm_model: str | None = None
     m2_m3_eval_llm_model: str | None = None
