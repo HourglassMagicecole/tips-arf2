@@ -9,9 +9,9 @@
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix 3건 완료 (M3 OOM + OpenAI 재시도 + fallback 모델) |
+| Status | Hotfix 4건 완료 (M3 OOM + OpenAI 재시도 + fallback 모델 + 자동 실행) |
 | Next Action | 대기 — 새 작업 요청 시 BUG_TRIAGE 또는 MAINT_EPIC |
-| Updated | 2026-04-03 15:54 |
+| Updated | 2026-04-03 18:31 |
 
 ---
 
@@ -38,6 +38,9 @@ Route: lightweight
 Route: lightweight
 
 - triage recorded — severity: P1 — test-agent OpenAI API fallback 모델 전략 도입: 1차 모델 실패 시 gpt-5.4-nano로 전환 (2026-04-03)
+Route: lightweight
+
+- triage recorded — severity: P1 — M1/M2 성능 평가 자동 실행 기능 부재: 100회차 수동 클릭 필요 (2026-04-03)
 Route: lightweight
 
 ## 유지보수 백로그

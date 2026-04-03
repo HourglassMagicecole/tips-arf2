@@ -33,11 +33,14 @@ import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 
 export function PerfEvaluationTab() {
   const mountedRef = useRef(true);
+  const autoRunRef = useRef(false);
+  const [autoRunActive, setAutoRunActive] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      autoRunRef.current = false;
     };
   }, []);
 
@@ -208,6 +211,8 @@ export function PerfEvaluationTab() {
     },
     onError: (err) => {
       if (!mountedRef.current) return;
+      autoRunRef.current = false;
+      setAutoRunActive(false);
       useM1PerfStore.setState((s) => ({
         errors: s.errors + 1,
         isRunning: false,
@@ -256,6 +261,8 @@ export function PerfEvaluationTab() {
     },
     onError: (err) => {
       if (!mountedRef.current) return;
+      autoRunRef.current = false;
+      setAutoRunActive(false);
       useM1PerfStore.setState((s) => ({
         errors: s.errors + 1,
         errorMessage: err instanceof Error ? err.message : "벤치마크 실행에 실패했습니다.",
@@ -302,6 +309,63 @@ export function PerfEvaluationTab() {
     generateMutation.mutate(nextRoundNum);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextRound, currentRound]);
+
+  // --- 자동 실행 시작 ---
+  const handleAutoRunAll = useCallback(() => {
+    autoRunRef.current = true;
+    setAutoRunActive(true);
+    const state = useM1PerfStore.getState();
+    if (state.currentRound === 0) {
+      // 처음부터 시작
+      handleStartMeasurement();
+    } else if (state.benchmarkDone && !state.isRunning) {
+      // 중간에서 재개 — 이미 benchmark 완료된 상태이므로 다음 라운드로
+      if (state.currentRound < state.numRounds) {
+        handleNextRound();
+      }
+    }
+    // generate가 진행 중이거나 benchmark 대기 중이면 useEffect가 처리
+  }, [handleStartMeasurement, handleNextRound]);
+
+  // --- 자동 실행 중지 ---
+  const handleStopAutoRun = useCallback(() => {
+    autoRunRef.current = false;
+    setAutoRunActive(false);
+  }, []);
+
+  // --- 자동 실행 useEffect: generate 완료 → benchmark 자동 트리거 ---
+  useEffect(() => {
+    if (!autoRunRef.current) return;
+    if (!mountedRef.current) return;
+    // generate가 끝나면 isRunning=false, roundTestCases가 있고, benchmarkDone=false
+    const state = useM1PerfStore.getState();
+    if (
+      !state.isRunning &&
+      state.roundTestCases &&
+      state.roundTestCases.length > 0 &&
+      !state.benchmarkDone &&
+      !benchmarkMutation.isPending
+    ) {
+      benchmarkMutation.mutate();
+    }
+  }, [isRunning, roundTestCases, benchmarkDone]);
+
+  // --- 자동 실행 useEffect: benchmark 완료 → 다음 라운드 자동 트리거 ---
+  useEffect(() => {
+    if (!autoRunRef.current) return;
+    if (!mountedRef.current) return;
+    const state = useM1PerfStore.getState();
+    if (state.benchmarkDone) {
+      if (state.currentRound >= state.numRounds) {
+        // 완료
+        autoRunRef.current = false;
+        setAutoRunActive(false);
+      } else {
+        // 다음 라운드로
+        handleNextRound();
+      }
+    }
+  }, [benchmarkDone, handleNextRound]);
 
   // --- Excel 다운로드 ---
   const handleExcelDownload = useCallback(() => {
@@ -685,14 +749,35 @@ export function PerfEvaluationTab() {
             )}
           </div>
 
-          {/* 측정 시작 버튼 */}
-          <div className="flex justify-start border-t pt-4">
+          {/* 측정 시작 / 자동 실행 / 중지 버튼 */}
+          <div className="flex justify-start gap-2 border-t pt-4">
             <Button
               onClick={handleStartMeasurement}
-              disabled={!canStart || isRunning || currentRound > 0}
+              disabled={!canStart || isRunning || currentRound > 0 || autoRunActive}
             >
               측정 시작
             </Button>
+            {!autoRunActive ? (
+              <Button
+                onClick={handleAutoRunAll}
+                disabled={
+                  !canStart ||
+                  isRunning ||
+                  isComplete ||
+                  (currentRound > 0 && !benchmarkDone)
+                }
+                variant="outline"
+              >
+                자동 실행
+              </Button>
+            ) : (
+              <Button
+                onClick={handleStopAutoRun}
+                variant="destructive"
+              >
+                중지
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -821,10 +906,10 @@ export function PerfEvaluationTab() {
               </TableBody>
             </Table>
 
-            {/* 벤치마크 / 다음 라운드 버튼 */}
+            {/* 벤치마크 / 다음 라운드 / 자동 실행 중지 버튼 */}
             <div className="mt-4 flex justify-between border-t pt-4">
               <div className="flex gap-2">
-                {!benchmarkDone && (
+                {!benchmarkDone && !autoRunActive && (
                   <Button
                     onClick={() => benchmarkMutation.mutate()}
                     disabled={benchmarkMutation.isPending}
@@ -839,7 +924,7 @@ export function PerfEvaluationTab() {
                     )}
                   </Button>
                 )}
-                {benchmarkDone && (
+                {benchmarkDone && !autoRunActive && (
                   <Button
                     onClick={handleNextRound}
                     disabled={isComplete}
@@ -848,8 +933,21 @@ export function PerfEvaluationTab() {
                     다음 라운드
                   </Button>
                 )}
+                {autoRunActive && (
+                  <>
+                    <Button
+                      onClick={handleStopAutoRun}
+                      variant="destructive"
+                    >
+                      중지
+                    </Button>
+                    <span className="flex items-center text-sm text-gray-500">
+                      자동 실행 중...
+                    </span>
+                  </>
+                )}
               </div>
-              {benchmarkDone && (
+              {benchmarkDone && !autoRunActive && (
                 <Button
                   onClick={handleRetryRound}
                   variant="outline"
@@ -954,6 +1052,8 @@ export function PerfEvaluationTab() {
                 }
                 void savePerfEvalState(selectedExperimentId, "M1", {}).catch(() => {});
               }
+              autoRunRef.current = false;
+              setAutoRunActive(false);
               reset();
             }}>
               측정 초기화

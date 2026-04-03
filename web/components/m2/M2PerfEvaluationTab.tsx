@@ -96,6 +96,10 @@ export function M2PerfEvaluationTab() {
   const [autoError, setAutoError] = useState<string | null>(null);
   const cancelledRef = useRef(false);
 
+  // --- 자동 실행 상태 (전체 라운드 반복) ---
+  const autoRunRef = useRef(false);
+  const [autoRunActive, setAutoRunActive] = useState(false);
+
   // --- Suite 목록 로드 (실험 선택 후에만) ---
   const { data: allSuites } = useQuery({
     queryKey: ["m2", "suites", selectedExperimentId],
@@ -355,16 +359,25 @@ export function M2PerfEvaluationTab() {
 
   // --- 자동 평가 실행 ---
   const handleAutoEval = useCallback(async () => {
-    if (!currentSuite || !selectedExperimentId || !roundExpertResults) return;
+    // store에서 최신 값을 직접 읽기 (클로저 stale 방지)
+    const freshState = useM2PerfStore.getState();
+    const freshExperimentId = useM1Store.getState().selectedExperimentId;
+    const freshRound = freshState.currentRound;
+    const freshSuite = freshRound > 0 && freshRound <= totalRounds
+      ? perfSuites[freshRound - 1]
+      : null;
+    const freshExpertResults = freshState.roundExpertResults;
+
+    if (!freshSuite || !freshExperimentId || !freshExpertResults) return;
     setAutoRunning(true);
     setAutoError(null);
 
     try {
-      const actualResponses = roundExpertResults.map((r) => r.actual_response);
-      const retrievedCtxs = roundExpertResults.map((r) => r.retrieved_contexts ?? []);
+      const actualResponses = freshExpertResults.map((r) => r.actual_response);
+      const retrievedCtxs = freshExpertResults.map((r) => r.retrieved_contexts ?? []);
       const asyncResp = await runEvaluationAsync({
-        experiment_id: selectedExperimentId,
-        suite_id: currentSuite.id,
+        experiment_id: freshExperimentId,
+        suite_id: freshSuite.id,
         metric_names: selectedMetricKeys,
         agent_endpoint: TEST_AGENT_CHAT_URL,
         actual_responses: actualResponses,
@@ -400,7 +413,7 @@ export function M2PerfEvaluationTab() {
           if (!evalResult) throw new Error("평가 결과를 받지 못했습니다.");
 
           const metricScores = (evalResult.metric_scores ?? {}) as Record<string, number | null>;
-          const totalCases = (evalResult.total_cases ?? roundExpertResults.length) as number;
+          const totalCases = (evalResult.total_cases ?? freshExpertResults.length) as number;
           const systemTimeMs = (evalResult.system_time_ms ?? 0) as number;
           const agentTimeMs = (evalResult.agent_time_ms ?? 0) as number;
           const llmTimeMs = (evalResult.llm_time_ms ?? 0) as number;
@@ -427,7 +440,7 @@ export function M2PerfEvaluationTab() {
           setAutoSnapshot(snapshot);
 
           // F1 계산
-          const expertVerdicts = roundExpertResults.map((r) => r.verdict ?? "pass") as Array<"pass" | "fail">;
+          const expertVerdicts = freshExpertResults.map((r) => r.verdict ?? "pass") as Array<"pass" | "fail">;
           const autoPassStatuses = snapshot.results.map((r) => r.pass_status);
           const f1Result = calcF1Score(expertVerdicts, autoPassStatuses);
 
@@ -460,6 +473,9 @@ export function M2PerfEvaluationTab() {
       }
     } catch (err) {
       setAutoError(err instanceof Error ? err.message : "자동 평가 실행에 실패했습니다.");
+      // 자동 실행 중이면 중지
+      autoRunRef.current = false;
+      setAutoRunActive(false);
     } finally {
       setAutoRunning(false);
     }
@@ -497,6 +513,82 @@ export function M2PerfEvaluationTab() {
       void collectResponses(nextSuite.id);
     }
   }, [nextRound, perfSuites, collectResponses]);
+
+  // --- 자동 실행: expertCollectionStatus === "done" 대기 헬퍼 ---
+  const waitForExpertDone = useCallback(() => new Promise<void>((resolve) => {
+    const check = () => {
+      if (!autoRunRef.current) { resolve(); return; }
+      const s = useM2PerfStore.getState();
+      if (s.expertCollectionStatus === "done") { resolve(); return; }
+      setTimeout(check, 500);
+    };
+    check();
+  }), []);
+
+  // --- 자동 실행 시작 ---
+  const handleAutoRunAll = useCallback(async () => {
+    autoRunRef.current = true;
+    setAutoRunActive(true);
+    setAutoError(null);
+
+    try {
+      const state = useM2PerfStore.getState();
+
+      // 처음부터 시작
+      if (state.currentRound === 0) {
+        handleStartMeasurement();
+      } else if (state.autoEvalStatus === "done" && !state.isRunning) {
+        // 중간에서 재개 — 이미 autoEval 완료된 상태이므로 다음 라운드로
+        const nextRoundNum = state.currentRound + 1;
+        if (nextRoundNum <= totalRounds) {
+          handleNextRound();
+        }
+      }
+      // 이미 수집/평가 진행 중이면 그 상태부터 루프 진입
+
+      // 자동 실행 루프
+      while (autoRunRef.current) {
+        const s1 = useM2PerfStore.getState();
+        // 완료 확인
+        if (s1.currentRound > 0 && s1.autoEvalStatus === "done" && s1.currentRound >= totalRounds) {
+          break;
+        }
+
+        // 1. Agent 응답 수집 완료 대기
+        await waitForExpertDone();
+        if (!autoRunRef.current) break;
+
+        // 2. 자동 평가가 아직 안 됐으면 실행
+        const s2 = useM2PerfStore.getState();
+        if (s2.autoEvalStatus === "idle" && s2.expertCollectionStatus === "done" && s2.roundExpertResults && s2.roundExpertResults.length > 0) {
+          await handleAutoEval();
+          if (!autoRunRef.current) break;
+        }
+
+        // 3. 완료 확인
+        const s3 = useM2PerfStore.getState();
+        if (s3.currentRound >= totalRounds) {
+          break;
+        }
+
+        // 4. 다음 라운드로 (내부에서 collectResponses 호출)
+        if (s3.autoEvalStatus === "done") {
+          handleNextRound();
+        }
+      }
+    } catch (err) {
+      setAutoError(err instanceof Error ? err.message : "자동 실행 중 오류가 발생했습니다.");
+    } finally {
+      autoRunRef.current = false;
+      setAutoRunActive(false);
+    }
+  }, [handleStartMeasurement, handleNextRound, handleAutoEval, waitForExpertDone, totalRounds]);
+
+  // --- 자동 실행 중지 ---
+  const handleStopAutoRun = useCallback(() => {
+    autoRunRef.current = false;
+    setAutoRunActive(false);
+  }, []);
 
   // --- Excel 다운로드 ---
   const handleExcelDownload = useCallback(() => {
@@ -616,14 +708,40 @@ export function M2PerfEvaluationTab() {
             </div>
           </div>
 
-          {/* 측정 시작 버튼 */}
-          <div className="flex justify-start border-t pt-4">
+          {/* 측정 시작 / 자동 실행 / 중지 버튼 */}
+          <div className="flex justify-start gap-2 border-t pt-4">
             <Button
               onClick={handleStartMeasurement}
-              disabled={!canStart}
+              disabled={!canStart || currentRound > 0 || autoRunActive}
             >
               측정 시작
             </Button>
+            {!autoRunActive ? (
+              <Button
+                onClick={() => void handleAutoRunAll()}
+                disabled={
+                  isComplete ||
+                  autoRunning ||
+                  (currentRound > 0 && autoEvalStatus !== "done" && expertCollectionStatus !== "done" && expertCollectionStatus !== "idle") ||
+                  (perfSuites.length === 0 || selectedMetricKeys.length === 0)
+                }
+                variant="outline"
+              >
+                자동 실행
+              </Button>
+            ) : (
+              <>
+                <Button
+                  onClick={handleStopAutoRun}
+                  variant="destructive"
+                >
+                  중지
+                </Button>
+                <span className="flex items-center text-sm text-gray-600">
+                  자동 실행 중... 라운드 {currentRound}/{totalRounds}
+                </span>
+              </>
+            )}
           </div>
         </CardContent>
       </Card>
