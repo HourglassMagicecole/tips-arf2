@@ -5,13 +5,13 @@
 |------|-----|
 | Phase | Maintenance |
 | Epic | Maintenance Epic 9: 성능 평가 페이지별 분산 |
-| Story | - |
+| Story | — |
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix hotfix_20260331_m3_json_config 완료. M3 JSON/JSONC 설정 업로드 + LLM gpt-5-nano 전환. |
-| Next Action | 프로젝트 완료 또는 추가 작업 |
-| Updated | 2026-03-31 11:04 |
+| Status | Hotfix 2건 완료 (M3 OOM + OpenAI 재시도) |
+| Next Action | 대기 — 새 작업 요청 시 BUG_TRIAGE 또는 MAINT_EPIC |
+| Updated | 2026-04-03 09:22 |
 
 ---
 
@@ -29,6 +29,12 @@ Route: lightweight
 Route: lightweight
 
 - triage recorded — severity: P1 — M3 파이프라인 노드 설정 JSON 파일 업로드 기능 추가 (2026-03-31)
+Route: lightweight
+
+- triage recorded — severity: P1 — M3 AutoRAG subprocess OOM Kill (exit code=-9): capture_output=True가 대량 로그를 메모리 버퍼링 (2026-04-01)
+Route: lightweight
+
+- triage recorded — severity: P1 — test-agent OpenAI API gpt-5-nano 간헐적 500 에러, 재시도 로직 부재 (2026-04-02)
 Route: lightweight
 
 ## 유지보수 백로그

@@ -1041,26 +1041,29 @@ class AutoRAGAdapter:
 
             self._logger.info("run_optimization_start", cmd=cmd, timeout=timeout)
 
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                timeout=timeout,
-                cwd=abs_project_dir,
-            )
+            # OOM 방지: stdout은 버리고 stderr만 임시 파일로 캡처
+            with tempfile.NamedTemporaryFile(
+                mode="w+", suffix="_autorag_stderr.log", delete=False
+            ) as stderr_tmp:
+                stderr_path = stderr_tmp.name
 
-            if result.returncode != 0:
-                stderr_text = (
-                    result.stderr.decode("utf-8", errors="replace")
-                    if isinstance(result.stderr, bytes)
-                    else str(result.stderr)
-                )
-                stdout_text = (
-                    result.stdout.decode("utf-8", errors="replace")
-                    if isinstance(result.stdout, bytes)
-                    else str(result.stdout)
-                )
-                combined = (stderr_text.strip() + "\n" + stdout_text.strip()).strip()
-                raise RuntimeError(f"autorag evaluate 실패 (code={result.returncode}): {combined[-5000:]}")
+            try:
+                with open(stderr_path, "w") as stderr_f:
+                    result = subprocess.run(
+                        cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=stderr_f,
+                        timeout=timeout,
+                        cwd=abs_project_dir,
+                    )
+
+                if result.returncode != 0:
+                    stderr_text = Path(stderr_path).read_text(errors="replace")
+                    raise RuntimeError(
+                        f"autorag evaluate 실패 (code={result.returncode}): {stderr_text[-5000:]}"
+                    )
+            finally:
+                Path(stderr_path).unlink(missing_ok=True)
 
             # 결과 파싱
             return self.parse_optimization_result(

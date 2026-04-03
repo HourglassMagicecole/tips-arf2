@@ -780,6 +780,119 @@ class TestRunOptimization:
         assert "NOT_INSTALLED" in exc_info.value.error_code
 
 
+# ==============================================================================
+# Hotfix: OOM Kill regression — capture_output=True 사용 금지 검증
+# ==============================================================================
+
+
+class TestSubprocessNoCapture:
+    """Hotfix regression: subprocess.run에서 capture_output=True를 사용하지 않는지 검증."""
+
+    @patch("core.adapters.autorag_adapter.subprocess.run")
+    def test_no_capture_output_in_subprocess_call(
+        self,
+        mock_run: MagicMock,
+        adapter: AutoRAGAdapter,
+        valid_config: OptimizationYAMLConfig,
+    ) -> None:
+        """subprocess.run 호출 시 capture_output 키워드가 사용되지 않아야 한다."""
+        mock_run.return_value = MagicMock(returncode=0)
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
+            mock_parse.return_value = MagicMock(spec=OptimizationResult)
+            adapter.run_optimization(valid_config)
+
+        call_kwargs = mock_run.call_args[1]
+        assert "capture_output" not in call_kwargs, (
+            "capture_output=True는 OOM을 유발하므로 사용 금지"
+        )
+
+    @patch("core.adapters.autorag_adapter.subprocess.run")
+    def test_stdout_is_devnull(
+        self,
+        mock_run: MagicMock,
+        adapter: AutoRAGAdapter,
+        valid_config: OptimizationYAMLConfig,
+    ) -> None:
+        """stdout이 subprocess.DEVNULL로 리다이렉트되어야 한다."""
+        mock_run.return_value = MagicMock(returncode=0)
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
+            mock_parse.return_value = MagicMock(spec=OptimizationResult)
+            adapter.run_optimization(valid_config)
+
+        call_kwargs = mock_run.call_args[1]
+        assert call_kwargs.get("stdout") == subprocess.DEVNULL
+
+    @patch("core.adapters.autorag_adapter.subprocess.run")
+    def test_stderr_redirected_to_file(
+        self,
+        mock_run: MagicMock,
+        adapter: AutoRAGAdapter,
+        valid_config: OptimizationYAMLConfig,
+    ) -> None:
+        """stderr가 파일 객체로 리다이렉트되어야 한다."""
+        mock_run.return_value = MagicMock(returncode=0)
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            patch.object(adapter, "parse_optimization_result") as mock_parse,
+        ):
+            mock_parse.return_value = MagicMock(spec=OptimizationResult)
+            adapter.run_optimization(valid_config)
+
+        call_kwargs = mock_run.call_args[1]
+        stderr_val = call_kwargs.get("stderr")
+        # stderr는 파일 객체여야 함 (DEVNULL이나 PIPE가 아님)
+        assert stderr_val is not None
+        assert stderr_val != subprocess.DEVNULL
+        assert stderr_val != subprocess.PIPE
+
+    @patch("core.adapters.autorag_adapter.subprocess.run")
+    def test_nonzero_returncode_reads_stderr_from_file(
+        self,
+        mock_run: MagicMock,
+        adapter: AutoRAGAdapter,
+        valid_config: OptimizationYAMLConfig,
+    ) -> None:
+        """returncode != 0일 때 stderr 내용이 에러 메시지에 포함되어야 한다."""
+        def write_stderr_and_fail(*args, **kwargs):
+            """Mock이 stderr 파일에 에러를 쓰고 실패 코드를 반환."""
+            stderr_f = kwargs.get("stderr")
+            if stderr_f and hasattr(stderr_f, "write"):
+                stderr_f.write("CUDA OOM error details here")
+            return MagicMock(returncode=1)
+
+        mock_run.side_effect = write_stderr_and_fail
+        with (
+            patch.object(
+                adapter,
+                "_download_and_prepare_data",
+                return_value=("/tmp/qa.parquet", "/tmp/corpus.parquet"),
+            ),
+            pytest.raises(OptimizationError) as exc_info,
+        ):
+            adapter.run_optimization(valid_config)
+
+        # 에러 메시지에 stderr 내용이 포함되어야 함
+        assert "CUDA OOM error details here" in str(exc_info.value)
+
+
 class TestExtractBestConfig:
     """Task 3: extract_best_config 단위 테스트."""
 

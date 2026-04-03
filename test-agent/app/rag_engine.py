@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+import logging
+import time
+
 import chromadb
+import openai
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from openai import OpenAI
 
 from app.config import settings
 from app.models import ChatResponse
 
+logger = logging.getLogger(__name__)
+
 # ChromaDB 컬렉션 이름 (고정)
 COLLECTION_NAME = "test_agent_docs"
+
+# OpenAI API 재시도 설정
+MAX_RETRIES = 3
+RETRY_BACKOFF_SECONDS = [1, 2, 4]
+RETRYABLE_STATUS_CODES = {500, 502, 503, 529}
 
 
 class RagEngine:
@@ -126,7 +137,8 @@ class RagEngine:
             },
         ]
 
-        response = self._openai.chat.completions.create(
+        response = self._call_with_retry(
+            self._openai.chat.completions.create,
             model=self._model,
             messages=messages,
         )
@@ -180,6 +192,35 @@ class RagEngine:
         self._embedding_model = "text-embedding-3-small"
         self._document_count = 0
 
+    def _call_with_retry(self, func, **kwargs):
+        """OpenAI API 호출을 재시도 로직으로 래핑한다.
+
+        서버 에러(500, 502, 503, 529)는 최대 3회 재시도 (exponential backoff).
+        400계열 에러는 재시도 없이 즉시 실패.
+
+        Args:
+            func: 호출할 OpenAI API 함수.
+            **kwargs: API 함수에 전달할 키워드 인자.
+
+        Returns:
+            API 응답 객체.
+
+        Raises:
+            openai.APIStatusError: 재시도 불가능한 에러 또는 최대 재시도 초과 시.
+        """
+        last_exception = None
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                return func(**kwargs)
+            except openai.APIStatusError as e:
+                if e.status_code not in RETRYABLE_STATUS_CODES:
+                    raise
+                last_exception = e
+                logger.warning(f"OpenAI API 재시도 {attempt}/{MAX_RETRIES}: {e}")
+                if attempt < MAX_RETRIES:
+                    time.sleep(RETRY_BACKOFF_SECONDS[attempt - 1])
+        raise last_exception
+
     def _get_embeddings(self, texts: list[str], model: str) -> list[list[float]]:
         """OpenAI 임베딩 API로 벡터를 생성한다.
 
@@ -190,7 +231,8 @@ class RagEngine:
         Returns:
             벡터 리스트 (list[list[float]]).
         """
-        response = self._openai.embeddings.create(
+        response = self._call_with_retry(
+            self._openai.embeddings.create,
             input=texts,
             model=model,
         )

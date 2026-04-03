@@ -1,6 +1,6 @@
 {
-  "numRounds": 10,
-  "numQuestions": 5,
+  "numRounds": 100,
+  "numQuestions": 10,
   "language": "ko",
   "difficultyDistribution": { "easy": 0.34, "medium": 0.33, "hard": 0.33 },
   "seedRows": [

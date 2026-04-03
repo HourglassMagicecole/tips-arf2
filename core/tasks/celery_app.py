@@ -59,6 +59,8 @@ celery_app.conf.update(
     task_track_started=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    # OOM 방지: 매 task 후 worker 프로세스 재시작 → 메모리 해제
+    worker_max_tasks_per_child=1,
     # 4개 큐 라우팅 (ADR-006)
     task_routes={
         "m1.*": {"queue": "generation"},
