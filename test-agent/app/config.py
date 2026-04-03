@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     chroma_persist_dir: str = "/tmp/chroma_data"
     top_k: int = 5
     m2_agent_llm_model: str = "gpt-4o-mini"
+    m2_agent_fallback_llm_model: str = "gpt-5.4-nano"
 
     model_config = {"env_prefix": "", "case_sensitive": False}
 

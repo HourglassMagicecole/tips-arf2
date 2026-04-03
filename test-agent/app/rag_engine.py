@@ -23,6 +23,9 @@ MAX_RETRIES = 3
 RETRY_BACKOFF_SECONDS = [1, 2, 4]
 RETRYABLE_STATUS_CODES = {500, 502, 503, 529}
 
+# Fallback 전략: 각 모델당 최대 시도 횟수 (1회 호출 + 1회 재시도)
+FALLBACK_MAX_ATTEMPTS = 2
+
 
 class RagEngine:
     """RAG 파이프라인 엔진.
@@ -137,9 +140,10 @@ class RagEngine:
             },
         ]
 
-        response = self._call_with_retry(
+        response, used_model = self._call_with_fallback(
             self._openai.chat.completions.create,
-            model=self._model,
+            primary_model=self._model,
+            fallback_model=settings.m2_agent_fallback_llm_model,
             messages=messages,
         )
         answer = response.choices[0].message.content or ""
@@ -147,7 +151,7 @@ class RagEngine:
         return ChatResponse(
             answer=answer,
             retrieved_contexts=retrieved_contexts,
-            model=self._model,
+            model=used_model,
         )
 
     def update_system_prompt(self, system_prompt: str) -> dict:
@@ -192,11 +196,54 @@ class RagEngine:
         self._embedding_model = "text-embedding-3-small"
         self._document_count = 0
 
+    def _call_with_fallback(self, func, *, primary_model: str, fallback_model: str, **kwargs):
+        """chat() 전용: 1차 모델 → fallback 모델 순으로 시도한다.
+
+        각 모델에 대해 최대 FALLBACK_MAX_ATTEMPTS회(1회 호출 + 1회 재시도) 시도.
+        서버 에러(500, 502, 503, 529)만 재시도, 400계열은 즉시 실패.
+
+        Args:
+            func: 호출할 OpenAI API 함수.
+            primary_model: 1차 시도 모델명.
+            fallback_model: fallback 모델명.
+            **kwargs: API 함수에 전달할 키워드 인자 (model 제외).
+
+        Returns:
+            (API 응답 객체, 사용된 모델명) 튜플.
+
+        Raises:
+            openai.APIStatusError: 모든 시도 실패 시.
+        """
+        models = [primary_model, fallback_model]
+        last_exception = None
+
+        for model in models:
+            for attempt in range(1, FALLBACK_MAX_ATTEMPTS + 1):
+                try:
+                    response = func(model=model, **kwargs)
+                    return response, model
+                except openai.APIStatusError as e:
+                    if e.status_code not in RETRYABLE_STATUS_CODES:
+                        raise
+                    last_exception = e
+                    logger.warning(
+                        f"OpenAI API 호출 실패 (model={model}, "
+                        f"attempt={attempt}/{FALLBACK_MAX_ATTEMPTS}): {e}"
+                    )
+                    if attempt < FALLBACK_MAX_ATTEMPTS:
+                        time.sleep(RETRY_BACKOFF_SECONDS[0])
+
+            logger.warning(f"모델 {model} 실패, fallback으로 전환 시도")
+
+        raise last_exception
+
     def _call_with_retry(self, func, **kwargs):
         """OpenAI API 호출을 재시도 로직으로 래핑한다.
 
         서버 에러(500, 502, 503, 529)는 최대 3회 재시도 (exponential backoff).
         400계열 에러는 재시도 없이 즉시 실패.
+
+        _get_embeddings() 등 fallback이 필요 없는 호출에 사용한다.
 
         Args:
             func: 호출할 OpenAI API 함수.

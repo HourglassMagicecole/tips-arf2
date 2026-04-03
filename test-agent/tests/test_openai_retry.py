@@ -1,9 +1,9 @@
-"""OpenAI API 재시도 로직 regression 테스트.
+"""OpenAI API 재시도 및 fallback 로직 regression 테스트.
 
-RagEngine._call_with_retry 메서드의 동작을 검증한다:
-1. 서버 에러(500) -> 재시도 후 성공
-2. 클라이언트 에러(400) -> 재시도 없이 즉시 실패
-3. 최대 재시도 초과 -> 최종 실패
+RagEngine의 재시도/fallback 동작을 검증한다:
+1. _call_with_retry: 임베딩용 — 동일 모델 최대 3회 재시도
+2. _call_with_fallback: chat용 — 1차 모델 2회 → fallback 모델 2회
+3. 서버 에러(500/502/503/529)만 재시도, 400계열 즉시 실패
 """
 
 from __future__ import annotations
@@ -14,7 +14,12 @@ import httpx
 import openai
 import pytest
 
-from app.rag_engine import MAX_RETRIES, RETRYABLE_STATUS_CODES, RagEngine
+from app.rag_engine import (
+    FALLBACK_MAX_ATTEMPTS,
+    MAX_RETRIES,
+    RETRYABLE_STATUS_CODES,
+    RagEngine,
+)
 
 
 def _make_api_status_error(status_code: int) -> openai.APIStatusError:
@@ -28,6 +33,11 @@ def _make_api_status_error(status_code: int) -> openai.APIStatusError:
         response=mock_response,
         body={"error": {"message": "test error", "type": "server_error"}},
     )
+
+
+# ──────────────────────────────────────────────
+# _call_with_retry (임베딩용, 기존 로직 유지)
+# ──────────────────────────────────────────────
 
 
 class TestCallWithRetryServerError:
@@ -74,7 +84,7 @@ class TestCallWithRetryServerError:
     @patch("app.rag_engine.OpenAI")
     def test_retryable_status_codes_are_correct(self, mock_openai_cls, mock_sleep):
         """재시도 대상 상태 코드가 500, 502, 503, 529인지 확인."""
-        assert RETRYABLE_STATUS_CODES == {500, 502, 503, 529}
+        assert {500, 502, 503, 529} == RETRYABLE_STATUS_CODES
 
 
 class TestCallWithRetryClientError:
@@ -158,27 +168,236 @@ class TestCallWithRetryMaxRetriesExceeded:
         assert MAX_RETRIES == 3
 
 
-class TestChatRetryIntegration:
-    """chat() 메서드에서 재시도 로직이 동작하는지 통합 검증."""
+# ──────────────────────────────────────────────
+# _call_with_fallback (chat 전용 fallback 전략)
+# ──────────────────────────────────────────────
+
+
+class TestCallWithFallback:
+    """_call_with_fallback() 메서드 단위 테스트."""
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_primary_model_success_no_fallback(self, mock_openai_cls, mock_sleep):
+        """1차 모델이 성공하면 fallback을 사용하지 않는다."""
+        engine = RagEngine()
+
+        mock_func = MagicMock(return_value="primary_response")
+
+        result, used_model = engine._call_with_fallback(
+            mock_func,
+            primary_model="gpt-5-nano",
+            fallback_model="gpt-5.4-nano",
+            messages=[],
+        )
+
+        assert result == "primary_response"
+        assert used_model == "gpt-5-nano"
+        assert mock_func.call_count == 1
+        mock_func.assert_called_once_with(model="gpt-5-nano", messages=[])
+        mock_sleep.assert_not_called()
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_primary_fails_once_then_succeeds(self, mock_openai_cls, mock_sleep):
+        """1차 모델이 1회 실패 후 재시도에서 성공하면 fallback 불필요."""
+        engine = RagEngine()
+
+        mock_func = MagicMock(
+            side_effect=[
+                _make_api_status_error(500),
+                "retry_success",
+            ]
+        )
+
+        result, used_model = engine._call_with_fallback(
+            mock_func,
+            primary_model="gpt-5-nano",
+            fallback_model="gpt-5.4-nano",
+            messages=[],
+        )
+
+        assert result == "retry_success"
+        assert used_model == "gpt-5-nano"
+        assert mock_func.call_count == 2
+        mock_sleep.assert_called_once()
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_primary_fails_all_fallback_succeeds(self, mock_openai_cls, mock_sleep):
+        """1차 모델 2회 실패 → fallback 모델 첫 시도에서 성공."""
+        engine = RagEngine()
+
+        mock_func = MagicMock(
+            side_effect=[
+                _make_api_status_error(500),  # primary attempt 1
+                _make_api_status_error(500),  # primary attempt 2
+                "fallback_response",  # fallback attempt 1
+            ]
+        )
+
+        result, used_model = engine._call_with_fallback(
+            mock_func,
+            primary_model="gpt-5-nano",
+            fallback_model="gpt-5.4-nano",
+            messages=[],
+        )
+
+        assert result == "fallback_response"
+        assert used_model == "gpt-5.4-nano"
+        # primary 2회 + fallback 1회 = 3회
+        assert mock_func.call_count == 3
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_all_models_fail_raises_last_error(self, mock_openai_cls, mock_sleep):
+        """1차 모델 2회 + fallback 모델 2회 모두 실패하면 마지막 에러를 raise."""
+        engine = RagEngine()
+
+        mock_func = MagicMock(
+            side_effect=[
+                _make_api_status_error(500),  # primary attempt 1
+                _make_api_status_error(500),  # primary attempt 2
+                _make_api_status_error(502),  # fallback attempt 1
+                _make_api_status_error(503),  # fallback attempt 2
+            ]
+        )
+
+        with pytest.raises(openai.APIStatusError) as exc_info:
+            engine._call_with_fallback(
+                mock_func,
+                primary_model="gpt-5-nano",
+                fallback_model="gpt-5.4-nano",
+                messages=[],
+            )
+
+        # 마지막 에러(503)가 raise되어야 한다
+        assert exc_info.value.status_code == 503
+        assert mock_func.call_count == 4  # 2 + 2
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_client_error_no_retry_no_fallback(self, mock_openai_cls, mock_sleep):
+        """400계열 에러는 재시도/fallback 없이 즉시 실패한다."""
+        engine = RagEngine()
+
+        mock_func = MagicMock(side_effect=_make_api_status_error(400))
+
+        with pytest.raises(openai.APIStatusError) as exc_info:
+            engine._call_with_fallback(
+                mock_func,
+                primary_model="gpt-5-nano",
+                fallback_model="gpt-5.4-nano",
+                messages=[],
+            )
+
+        assert exc_info.value.status_code == 400
+        assert mock_func.call_count == 1
+        mock_sleep.assert_not_called()
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_fallback_max_attempts_is_2(self, mock_openai_cls, mock_sleep):
+        """FALLBACK_MAX_ATTEMPTS 상수가 2인지 확인."""
+        assert FALLBACK_MAX_ATTEMPTS == 2
+
+
+# ──────────────────────────────────────────────
+# chat() 통합 검증 (fallback 전략)
+# ──────────────────────────────────────────────
+
+
+class TestChatFallbackIntegration:
+    """chat() 메서드에서 fallback 로직이 동작하는지 통합 검증."""
+
+    def _setup_engine(self):
+        """테스트용 엔진을 설정한다."""
+        engine = RagEngine()
+        engine._configured = True
+        engine._system_prompt = "테스트"
+        engine._model = "gpt-5-nano"
+        engine._embedding_model = "text-embedding-3-small"
+        engine._collection = MagicMock()
+        engine._collection.count.return_value = 0
+        return engine
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_chat_primary_success(self, mock_openai_cls, mock_sleep):
+        """chat() — 1차 모델 성공 시 해당 모델명이 ChatResponse.model에 반환된다."""
+        engine = self._setup_engine()
+
+        success_response = MagicMock()
+        choice = MagicMock()
+        choice.message.content = "1차 모델 답변"
+        success_response.choices = [choice]
+
+        engine._openai.chat.completions.create = MagicMock(
+            return_value=success_response
+        )
+
+        result = engine.chat("테스트 질문")
+
+        assert result.answer == "1차 모델 답변"
+        assert result.model == "gpt-5-nano"
+        assert engine._openai.chat.completions.create.call_count == 1
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_chat_fallback_success_returns_fallback_model(self, mock_openai_cls, mock_sleep):
+        """chat() — 1차 모델 실패 후 fallback 성공 시 fallback 모델명이 반환된다."""
+        engine = self._setup_engine()
+
+        success_response = MagicMock()
+        choice = MagicMock()
+        choice.message.content = "fallback 답변"
+        success_response.choices = [choice]
+
+        engine._openai.chat.completions.create = MagicMock(
+            side_effect=[
+                _make_api_status_error(500),  # primary attempt 1
+                _make_api_status_error(500),  # primary attempt 2
+                success_response,  # fallback attempt 1
+            ]
+        )
+
+        result = engine.chat("테스트 질문")
+
+        assert result.answer == "fallback 답변"
+        assert result.model == "gpt-5.4-nano"
+        assert engine._openai.chat.completions.create.call_count == 3
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_chat_all_fail_raises_error(self, mock_openai_cls, mock_sleep):
+        """chat() — 1차 모델 + fallback 모두 실패 시 에러가 발생한다."""
+        engine = self._setup_engine()
+
+        engine._openai.chat.completions.create = MagicMock(
+            side_effect=[
+                _make_api_status_error(500),  # primary attempt 1
+                _make_api_status_error(500),  # primary attempt 2
+                _make_api_status_error(500),  # fallback attempt 1
+                _make_api_status_error(500),  # fallback attempt 2
+            ]
+        )
+
+        with pytest.raises(openai.APIStatusError):
+            engine.chat("테스트 질문")
+
+        assert engine._openai.chat.completions.create.call_count == 4
 
     @patch("app.rag_engine.time.sleep")
     @patch("app.rag_engine.OpenAI")
     def test_chat_retries_on_server_error(self, mock_openai_cls, mock_sleep):
-        """chat() 호출 시 OpenAI 500 에러가 발생하면 재시도 후 성공한다."""
-        engine = RagEngine()
+        """chat() — 1차 모델 1회 실패 후 재시도 성공."""
+        engine = self._setup_engine()
 
-        # 성공 응답 Mock
         success_response = MagicMock()
         choice = MagicMock()
         choice.message.content = "테스트 답변"
         success_response.choices = [choice]
 
-        # 임베딩 Mock (검색을 위해 필요)
-        embed_response = MagicMock()
-        embed_response.data = [MagicMock(embedding=[0.1] * 768)]
-        engine._openai.embeddings.create = MagicMock(return_value=embed_response)
-
-        # chat completion: 첫 호출 500, 두 번째 성공
         engine._openai.chat.completions.create = MagicMock(
             side_effect=[
                 _make_api_status_error(500),
@@ -186,22 +405,20 @@ class TestChatRetryIntegration:
             ]
         )
 
-        # 엔진 설정 (빈 문서로 설정하여 검색 스킵)
-        engine._configured = True
-        engine._system_prompt = "테스트"
-        engine._model = "gpt-5-nano"
-        engine._embedding_model = "text-embedding-3-small"
-        engine._collection = MagicMock()
-        engine._collection.count.return_value = 0
-
         result = engine.chat("테스트 질문")
 
         assert result.answer == "테스트 답변"
+        assert result.model == "gpt-5-nano"
         assert engine._openai.chat.completions.create.call_count == 2
 
 
+# ──────────────────────────────────────────────
+# _get_embeddings (기존 재시도 로직 유지 확인)
+# ──────────────────────────────────────────────
+
+
 class TestEmbeddingsRetryIntegration:
-    """_get_embeddings() 메서드에서 재시도 로직이 동작하는지 통합 검증."""
+    """_get_embeddings() 메서드에서 기존 재시도 로직(fallback 없음)이 유지되는지 검증."""
 
     @patch("app.rag_engine.time.sleep")
     @patch("app.rag_engine.OpenAI")
@@ -226,3 +443,36 @@ class TestEmbeddingsRetryIntegration:
         assert len(result) == 1
         assert len(result[0]) == 768
         assert engine._openai.embeddings.create.call_count == 2
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_embeddings_max_retries_3(self, mock_openai_cls, mock_sleep):
+        """_get_embeddings()는 최대 3회 재시도한다 (fallback 없음)."""
+        engine = RagEngine()
+
+        engine._openai.embeddings.create = MagicMock(
+            side_effect=[
+                _make_api_status_error(500) for _ in range(MAX_RETRIES)
+            ]
+        )
+
+        with pytest.raises(openai.APIStatusError) as exc_info:
+            engine._get_embeddings(["테스트"], "text-embedding-3-small")
+
+        assert exc_info.value.status_code == 500
+        assert engine._openai.embeddings.create.call_count == MAX_RETRIES
+
+    @patch("app.rag_engine.time.sleep")
+    @patch("app.rag_engine.OpenAI")
+    def test_embeddings_uses_call_with_retry_not_fallback(self, mock_openai_cls, mock_sleep):
+        """_get_embeddings()는 _call_with_retry를 사용하며 fallback 전략을 사용하지 않는다."""
+        engine = RagEngine()
+
+        success_response = MagicMock()
+        success_response.data = [MagicMock(embedding=[0.1] * 768)]
+        engine._openai.embeddings.create = MagicMock(return_value=success_response)
+
+        # _call_with_fallback가 호출되지 않는지 확인
+        with patch.object(engine, "_call_with_fallback") as mock_fallback:
+            engine._get_embeddings(["테스트"], "text-embedding-3-small")
+            mock_fallback.assert_not_called()

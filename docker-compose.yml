@@ -170,6 +170,8 @@ services:
       - S3_SECRET_KEY=minioadmin
       - S3_BUCKET=tips-arf2
       - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - M2_AGENT_LLM_MODEL=${M2_AGENT_LLM_MODEL:-gpt-5-nano}
+      - M2_AGENT_FALLBACK_LLM_MODEL=${M2_AGENT_FALLBACK_LLM_MODEL:-gpt-5.4-nano}
     depends_on:
       minio:
         condition: service_healthy
