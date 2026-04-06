@@ -311,9 +311,10 @@ class TestRunEvaluation:
                 create=True,
             ),
         ):
-            result = adapter.run_evaluation(sample_test_cases)
+            result, eval_time_ms = adapter.run_evaluation(sample_test_cases)
         mock_evaluate.assert_called_once()
         assert all(isinstance(m, MetricScores) for m in result)
+        assert isinstance(eval_time_ms, float)
 
     def test_default_metrics(self, sample_test_cases, mock_eval_result, monkeypatch) -> None:
         """metrics 파라미터 None 시 기본 메트릭 세트 사용."""
@@ -354,7 +355,7 @@ class TestRunEvaluation:
             ),
         ):
             # unsupported_metric은 무시되어야 한다
-            result = adapter.run_evaluation(sample_test_cases, metrics=["faithfulness", "unsupported_metric"])
+            result, eval_time_ms = adapter.run_evaluation(sample_test_cases, metrics=["faithfulness", "unsupported_metric"])
         assert isinstance(result, list)
 
     def test_evaluate_failure_raises_error(self, sample_test_cases, monkeypatch) -> None:

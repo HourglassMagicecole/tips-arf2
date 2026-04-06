@@ -342,24 +342,34 @@ class RAGASAdapter:
                             params.pop("temperature", None)
                             return params
 
+                if _is_reasoning_model:
                     _base_llm = _ReasoningChatOpenAI(**_llm_kwargs)
                 else:
                     _base_llm = LCChatOpenAI(**_llm_kwargs)
 
                 self._ragas_llm = LangchainLLMWrapper(_base_llm)
 
+            self._logger.info("ragas_evaluate_call")
+
+            import time as _time
+
+            _eval_start = _time.monotonic()
             ragas_result = evaluate(
                 dataset=dataset,
                 metrics=metric_instances,
                 llm=self._ragas_llm,
             )
+            _eval_end = _time.monotonic()
+            _eval_time_ms = (_eval_end - _eval_start) * 1000
+
+            self._logger.info("ragas_evaluate_done", evaluate_time_ms=_eval_time_ms)
 
             result = self.dataset_to_metric_scores(ragas_result)
             self._logger.info(
                 "run_evaluation_complete",
                 result_count=len(result),
             )
-            return result
+            return result, _eval_time_ms
         except DataGenerationError:
             raise
         except Exception as e:

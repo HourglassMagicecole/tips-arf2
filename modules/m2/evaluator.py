@@ -204,9 +204,8 @@ class M2Evaluator:
 
         # 5. RAGAS 평가 (RAGAS 메트릭이 있을 때만)
         if ragas_metrics:
-            llm_start = time.monotonic()
             try:
-                per_case_scores = await asyncio.to_thread(
+                per_case_scores, evaluate_time_ms = await asyncio.to_thread(
                     self._ragas_adapter.run_evaluation, test_suite.test_cases, ragas_metrics
                 )
             except DataGenerationError as e:
@@ -215,8 +214,7 @@ class M2Evaluator:
                     error_code="EVALUATION_FAILED",
                     details=e.details,
                 ) from e
-            llm_end = time.monotonic()
-            llm_time_ms = (llm_end - llm_start) * 1000
+            llm_time_ms = evaluate_time_ms
         else:
             # 커스텀 메트릭만 요청된 경우: LLM 미호출 → llm_time_ms 0으로 고정
             per_case_scores = [MetricScores() for _ in test_suite.test_cases]
@@ -226,7 +224,7 @@ class M2Evaluator:
         if custom_metrics:
             per_case_scores = CustomMetrics.compute_all(test_suite.test_cases, per_case_scores)
 
-        # 7. 성능 측정 종료
+        # 7. 성능 측정 종료 — system_time = 전체 - evaluate() 시간
         total_end = time.monotonic()
         system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
 
@@ -325,9 +323,8 @@ class M2Evaluator:
                     len(test_suite_for_eval.test_cases) + 1,
                     total_progress_units,
                 )
-            llm_start = time.monotonic()
             try:
-                per_case_scores = await asyncio.to_thread(
+                per_case_scores, evaluate_time_ms = await asyncio.to_thread(
                     self._ragas_adapter.run_evaluation,
                     test_suite_for_eval.test_cases,
                     ragas_metrics,
@@ -339,8 +336,7 @@ class M2Evaluator:
                     error_code="EVALUATION_FAILED",
                     details=e.details,
                 ) from e
-            llm_end = time.monotonic()
-            llm_time_ms = (llm_end - llm_start) * 1000
+            llm_time_ms = evaluate_time_ms
         else:
             per_case_scores = [MetricScores() for _ in test_suite_for_eval.test_cases]
             llm_time_ms = 0.0
@@ -352,7 +348,7 @@ class M2Evaluator:
             )
 
         total_end = time.monotonic()
-        # agent_time_ms는 이 메서드 밖에서 측정된 값이므로 빼지 않는다
+        # system_time = 전체 - evaluate() 시간
         system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
 
         if ragas_metrics:
@@ -654,9 +650,8 @@ class M2Evaluator:
 
         # 7. RAGAS 평가 (실제 응답 전달)
         if ragas_metrics:
-            llm_start = time.monotonic()
             try:
-                per_case_scores = await asyncio.to_thread(
+                per_case_scores, evaluate_time_ms = await asyncio.to_thread(
                     self._ragas_adapter.run_evaluation,
                     [single_case],
                     ragas_metrics,
@@ -668,8 +663,7 @@ class M2Evaluator:
                     error_code="EVALUATION_FAILED",
                     details=e.details,
                 ) from e
-            llm_end = time.monotonic()
-            llm_time_ms = (llm_end - llm_start) * 1000
+            llm_time_ms = evaluate_time_ms
         else:
             per_case_scores = [MetricScores()]
             llm_time_ms = 0.0
@@ -678,7 +672,7 @@ class M2Evaluator:
         if custom_metrics:
             per_case_scores = CustomMetrics.compute_all([single_case], per_case_scores)
 
-        # 9. 성능 측정 종료
+        # 9. 성능 측정 종료 — system_time = 전체 - evaluate() 시간 - agent 시간
         total_end = time.monotonic()
         system_time_ms = abs((total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000)
 

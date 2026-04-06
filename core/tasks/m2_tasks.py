@@ -99,10 +99,14 @@ def run_evaluation(
     )
 
     try:
+        import time as _time
+
+        _task_start = _time.monotonic()
+
         from core.tasks.worker_deps import get_worker_event_loop
 
         loop = get_worker_event_loop()
-        result = loop.run_until_complete(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses, retrieved_contexts=retrieved_contexts))
+        result = loop.run_until_complete(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses, retrieved_contexts=retrieved_contexts, task_start=_task_start))
         return result
     except (ConnectionError, TimeoutError):
         # Celery autoretry_for가 처리하도록 그대로 re-raise
@@ -138,6 +142,7 @@ async def _async_run_evaluation(
     agent_endpoint: str,
     actual_responses: list[str] | None = None,
     retrieved_contexts: list[list[str]] | None = None,
+    task_start: float = 0.0,
 ) -> dict:
     """비동기 평가 실행 (asyncio.run()으로 호출됨).
 
@@ -232,7 +237,14 @@ async def _async_run_evaluation(
             # status 갱신 완료 대기 (이미 완료되었을 가능성 높음)
             await status_task
 
-            # 4. 결과 S3 저장
+            # 4. system_time_ms 재계산: [Task received ~ Task succeeded] - [evaluate_call ~ evaluate_done]
+            import time as _time
+
+            _task_end = _time.monotonic()
+            _total_task_ms = (_task_end - task_start) * 1000
+            eval_response.system_time_ms = abs(_total_task_ms - eval_response.llm_time_ms)
+
+            # 5. 결과 S3 저장
             import json
 
             artifact_path = f"evaluations/{evaluation_run_id}/results.json"
