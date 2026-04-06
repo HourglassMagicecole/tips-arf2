@@ -99,7 +99,10 @@ def run_evaluation(
     )
 
     try:
-        result = asyncio.run(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses, retrieved_contexts=retrieved_contexts))
+        from core.tasks.worker_deps import get_worker_event_loop
+
+        loop = get_worker_event_loop()
+        result = loop.run_until_complete(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses, retrieved_contexts=retrieved_contexts))
         return result
     except (ConnectionError, TimeoutError):
         # Celery autoretry_for가 처리하도록 그대로 re-raise
@@ -187,12 +190,23 @@ async def _async_run_evaluation(
 
     async with session_factory() as session:
         try:
-            # 2. 상태 갱신: running
+            import asyncio
+
+            # 2. 상태 갱신(running)을 별도 세션에서 비동기로 실행
+            async def _update_status_background():
+                try:
+                    async with session_factory() as status_session:
+                        status_service = M2Service(session=status_session, storage_adapter=storage_adapter)
+                        await status_service.update_evaluation_run(
+                            run_id=UUID(evaluation_run_id),
+                            status="running",
+                        )
+                except Exception:
+                    logger.warning("failed_to_update_run_status", evaluation_run_id=evaluation_run_id)
+
+            status_task = asyncio.create_task(_update_status_background())
+
             service = M2Service(session=session, storage_adapter=storage_adapter)
-            await service.update_evaluation_run(
-                run_id=UUID(evaluation_run_id),
-                status="running",
-            )
 
             async def _report_eval_progress(step: str, completed: int, total: int) -> None:
                 task_self.update_state(
@@ -200,7 +214,7 @@ async def _async_run_evaluation(
                     meta={"step": step, "completed": completed, "total": total},
                 )
 
-            # 3. 평가 실행
+            # 3. 평가 실행 (status 갱신과 동시에 진행)
             evaluator = M2Evaluator(
                 session=session,
                 storage_adapter=storage_adapter,
@@ -215,6 +229,8 @@ async def _async_run_evaluation(
                 actual_responses=actual_responses,
                 actual_retrieved_contexts=retrieved_contexts,
             )
+            # status 갱신 완료 대기 (이미 완료되었을 가능성 높음)
+            await status_task
 
             # 4. 결과 S3 저장
             import json

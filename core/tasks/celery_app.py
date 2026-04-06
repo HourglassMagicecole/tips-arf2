@@ -19,6 +19,7 @@ import os
 from urllib.parse import urlparse, urlunparse
 
 from celery import Celery
+from celery.signals import worker_process_init
 
 # Redis URL: Worker 독립 프로세스 특성상 os.getenv 사용 (Settings 미사용)
 _redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -59,8 +60,8 @@ celery_app.conf.update(
     task_track_started=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
-    # OOM 방지: 매 task 후 worker 프로세스 재시작 → 메모리 해제
-    worker_max_tasks_per_child=1,
+    # OOM 방지: worker별 --max-tasks-per-child CLI 옵션으로 제어
+    # worker-eval(M2): 100 (커넥션 재사용), worker(M1/M3): 1 (OOM 방지)
     # 4개 큐 라우팅 (ADR-006)
     task_routes={
         "m1.*": {"queue": "generation"},
@@ -85,6 +86,36 @@ celery_app.conf.update(
         },
     },
 )
+
+
+# ==============================================================================
+# Worker 프로세스 시작 시 무거운 모듈 사전 import
+# ==============================================================================
+
+
+@worker_process_init.connect
+def preload_worker_deps(**kwargs):
+    """Worker 프로세스 시작 시 RAGAS 모듈 + 공통 DI 의존성을 사전 초기화한다.
+
+    매 task마다 소요되던 ~5초(RAGAS import 3초 + DI init 1.3초)를
+    worker 시작 시 1회로 줄인다. task received 시점에는 캐시된 객체를 바로 사용.
+    """
+    # 1. RAGAS/AutoRAG 모듈 사전 import
+    try:
+        from core.adapters.ragas_adapter import RAGASAdapter
+
+        adapter = RAGASAdapter()
+        adapter._ensure_imports()
+    except Exception:
+        pass  # import 실패해도 worker는 정상 시작 — task 시점에 재시도됨
+
+    # 2. 공통 DI 의존성 사전 초기화 (DB, S3, CostTracker)
+    try:
+        from core.tasks.worker_deps import preload_common_deps
+
+        preload_common_deps()
+    except Exception:
+        pass  # 초기화 실패해도 worker는 정상 시작 — task 시점에 재생성됨
 
 
 # ==============================================================================

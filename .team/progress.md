@@ -9,9 +9,9 @@
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix 4건 완료 (M3 OOM + OpenAI 재시도 + fallback 모델 + 자동 실행) |
+| Status | Hotfix 5건 완료 (M3 OOM + OpenAI 재시도 + fallback + 자동실행 + Worker 최적화) |
 | Next Action | 대기 — 새 작업 요청 시 BUG_TRIAGE 또는 MAINT_EPIC |
-| Updated | 2026-04-03 18:31 |
+| Updated | 2026-04-06 13:34 |
 
 ---
 
@@ -41,6 +41,9 @@ Route: lightweight
 Route: lightweight
 
 - triage recorded — severity: P1 — M1/M2 성능 평가 자동 실행 기능 부재: 100회차 수동 클릭 필요 (2026-04-03)
+Route: lightweight
+
+- triage recorded — severity: P1 — Worker 매 task마다 AutoRAG/RAGAS import ~3초 소요, 사전 import로 최적화 필요 (2026-04-03)
 Route: lightweight
 
 ## 유지보수 백로그

@@ -2,6 +2,9 @@
 
 모든 Celery task 파일에서 공통으로 필요한 인프라(DB, S3, CostTracker)를
 한 곳에서 초기화한다. 모듈별 어댑터/서비스는 각 팩토리 함수에서 추가한다.
+
+worker_process_init signal에서 preload_common_deps()를 호출하면,
+_common_deps_cache에 캐시되어 이후 init_m*_worker_deps()에서 재사용된다.
 """
 
 import os
@@ -9,6 +12,44 @@ import os
 import structlog
 
 logger = structlog.get_logger(__name__)
+
+# worker_process_init에서 사전 초기화된 공통 의존성 캐시
+_common_deps_cache: dict | None = None
+# worker 프로세스 전체에서 공유하는 이벤트 루프 (asyncio.run() 대신 사용)
+_worker_event_loop = None
+
+
+def preload_common_deps() -> None:
+    """worker_process_init에서 호출하여 공통 의존성 사전 초기화 + DB 커넥션 워밍업."""
+    global _common_deps_cache  # noqa: PLW0603
+    _common_deps_cache = _init_common_deps()
+    # 공유 이벤트 루프에서 DB 커넥션 워밍업 — 첫 task의 커넥션 생성 비용 제거
+    try:
+        loop = get_worker_event_loop()
+
+        async def _warmup():
+            async with _common_deps_cache["session_factory"]() as session:
+                from sqlalchemy import text
+                await session.execute(text("SELECT 1"))
+
+        loop.run_until_complete(_warmup())
+    except Exception:
+        logger.warning("db_warmup_failed")
+
+
+def get_worker_event_loop():
+    """worker 프로세스 공유 이벤트 루프를 반환한다.
+
+    asyncio.run() 대신 이 루프를 사용하면 DB 커넥션이 루프 간 충돌하지 않는다.
+    max_tasks_per_child > 1인 worker에서 필수.
+    """
+    import asyncio
+
+    global _worker_event_loop  # noqa: PLW0603
+    if _worker_event_loop is None or _worker_event_loop.is_closed():
+        _worker_event_loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(_worker_event_loop)
+    return _worker_event_loop
 
 
 def _init_common_deps() -> dict:
@@ -21,7 +62,7 @@ def _init_common_deps() -> dict:
     from core.database import get_session_factory, init_db
     from core.middleware.cost_tracker import LLMCostTracker
 
-    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"), use_null_pool=True)
+    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"))
     session_factory = get_session_factory()
     storage_adapter = StorageAdapter(
         endpoint_url=os.getenv("S3_ENDPOINT_URL", "http://minio:9000"),
@@ -46,7 +87,7 @@ def init_m1_worker_deps() -> dict:
     from core.adapters.autorag_adapter import AutoRAGAdapter
     from core.config import get_settings
 
-    common = _init_common_deps()
+    common = _common_deps_cache if _common_deps_cache is not None else _init_common_deps()
     settings = get_settings()
     autorag_adapter = AutoRAGAdapter(
         storage_adapter=common["storage_adapter"],
@@ -68,7 +109,7 @@ def init_m2_worker_deps():
     from core.adapters.promptfoo_adapter import PromptfooAdapter
     from core.adapters.ragas_adapter import RAGASAdapter
 
-    common = _init_common_deps()
+    common = _common_deps_cache if _common_deps_cache is not None else _init_common_deps()
     ragas_adapter = RAGASAdapter()
     promptfoo_adapter = PromptfooAdapter()
     return (
@@ -92,7 +133,7 @@ def init_m3_worker_deps() -> dict:
     from modules.m3.analyzer import M3Analyzer
     from modules.m3.service import M3Service
 
-    common = _init_common_deps()
+    common = _common_deps_cache if _common_deps_cache is not None else _init_common_deps()
     autorag_adapter = AutoRAGAdapter(
         storage_adapter=common["storage_adapter"],
         default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
@@ -133,7 +174,7 @@ def init_pipeline_worker_deps() -> dict:
     """
     from core.adapters.autorag_adapter import AutoRAGAdapter
 
-    common = _init_common_deps()
+    common = _common_deps_cache if _common_deps_cache is not None else _init_common_deps()
     autorag_adapter = AutoRAGAdapter(
         storage_adapter=common["storage_adapter"],
         default_bucket=os.getenv("S3_BUCKET_NAME", "tips-arf2"),
