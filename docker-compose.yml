@@ -95,6 +95,7 @@ services:
       - S3_ACCESS_KEY=minioadmin
       - S3_SECRET_KEY=minioadmin
       - RAGAS_DO_NOT_TRACK=true
+      - WORKER_EVAL=1
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,7 +115,7 @@ services:
       dockerfile: Dockerfile.worker
     command: ["celery", "-A", "core.tasks.celery_app", "worker",
               "-Q", "default,optimization",
-              "-c", "4",
+              "-c", "1",
               "--max-tasks-per-child=1",
               "-l", "info",
               "-n", "heavy@%h"]

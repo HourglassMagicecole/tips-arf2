@@ -19,7 +19,7 @@ import os
 from urllib.parse import urlparse, urlunparse
 
 from celery import Celery
-from celery.signals import worker_process_init
+from celery.signals import task_postrun, worker_process_init
 
 # Redis URL: Worker 독립 프로세스 특성상 os.getenv 사용 (Settings 미사용)
 _redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -95,11 +95,15 @@ celery_app.conf.update(
 
 @worker_process_init.connect
 def preload_worker_deps(**kwargs):
-    """Worker 프로세스 시작 시 RAGAS 모듈 + 공통 DI 의존성을 사전 초기화한다.
+    """Worker 프로세스 시작 시 사전 초기화.
 
-    매 task마다 소요되던 ~5초(RAGAS import 3초 + DI init 1.3초)를
-    worker 시작 시 1회로 줄인다. task received 시점에는 캐시된 객체를 바로 사용.
+    WORKER_EVAL=1 (worker-eval): RAGAS import + DI 캐시 + DB 워밍업
+    그 외 (worker-heavy): 모두 건너뜀 (max-tasks-per-child=1이라 효과 없고, OOM 방지)
     """
+    is_eval_worker = os.getenv("WORKER_EVAL", "") == "1"
+    if not is_eval_worker:
+        return  # heavy worker는 사전 초기화 생략 — 메모리 절약
+
     # 1. RAGAS/AutoRAG 모듈 사전 import
     try:
         from core.adapters.ragas_adapter import RAGASAdapter
@@ -109,13 +113,36 @@ def preload_worker_deps(**kwargs):
     except Exception:
         pass  # import 실패해도 worker는 정상 시작 — task 시점에 재시도됨
 
-    # 2. 공통 DI 의존성 사전 초기화 (DB, S3, CostTracker)
+    # 2. 공통 DI 의존성 사전 초기화 + DB 워밍업
     try:
         from core.tasks.worker_deps import preload_common_deps
 
-        preload_common_deps()
+        preload_common_deps(warmup_db=True)
     except Exception:
         pass  # 초기화 실패해도 worker는 정상 시작 — task 시점에 재생성됨
+
+
+# ==============================================================================
+# Task 완료 후 구분선 로그 (Task succeeded 로그 이후 출력)
+# ==============================================================================
+
+_TASK_SYSTEM_TIME_KEYS = {
+    "m1.generate": lambda r: r.get("generation_time_seconds", 0) * 1000,
+    "m1.benchmark": lambda r: r.get("system_time_seconds", 0) * 1000,
+    "m2.evaluate": lambda r: r.get("evaluation_result", {}).get("system_time_ms", 0),
+}
+
+
+@task_postrun.connect
+def _log_task_separator(sender=None, retval=None, state=None, **kwargs):
+    """Task 실행 완전 종료 후 구분선 + 시스템 처리 시간 출력."""
+    if state != "SUCCESS":
+        return
+    task_name = getattr(sender, "name", "")
+    extractor = _TASK_SYSTEM_TIME_KEYS.get(task_name)
+    if extractor and isinstance(retval, dict):
+        sys_ms = extractor(retval)
+        print(f"\n──── ✅ {task_name} 완료 (system: {sys_ms:.0f}ms) ────────────────────────────\n\n")
 
 
 # ==============================================================================

@@ -19,22 +19,28 @@ _common_deps_cache: dict | None = None
 _worker_event_loop = None
 
 
-def preload_common_deps() -> None:
-    """worker_process_init에서 호출하여 공통 의존성 사전 초기화 + DB 커넥션 워밍업."""
+def preload_common_deps(warmup_db: bool = False) -> None:
+    """worker_process_init에서 호출하여 공통 의존성을 사전 초기화한다.
+
+    Args:
+        warmup_db: True면 공유 이벤트 루프에서 DB 커넥션 워밍업 실행.
+                   worker-eval(max_tasks_per_child>1)에서만 True로 호출.
+                   worker(heavy, max_tasks_per_child=1)에서는 False (asyncio.run 충돌 방지).
+    """
     global _common_deps_cache  # noqa: PLW0603
     _common_deps_cache = _init_common_deps()
-    # 공유 이벤트 루프에서 DB 커넥션 워밍업 — 첫 task의 커넥션 생성 비용 제거
-    try:
-        loop = get_worker_event_loop()
+    if warmup_db:
+        try:
+            loop = get_worker_event_loop()
 
-        async def _warmup():
-            async with _common_deps_cache["session_factory"]() as session:
-                from sqlalchemy import text
-                await session.execute(text("SELECT 1"))
+            async def _warmup():
+                async with _common_deps_cache["session_factory"]() as session:
+                    from sqlalchemy import text
+                    await session.execute(text("SELECT 1"))
 
-        loop.run_until_complete(_warmup())
-    except Exception:
-        logger.warning("db_warmup_failed")
+            loop.run_until_complete(_warmup())
+        except Exception:
+            logger.warning("db_warmup_failed")
 
 
 def get_worker_event_loop():
