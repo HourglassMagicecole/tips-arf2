@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { generateTestCases, runBenchmark, listTemplates } from "@/lib/api/m1";
+import { generateTestCasesAsync, runBenchmarkAsync, getM1TaskStatus, listTemplates } from "@/lib/api/m1";
 import { uploadSuite, listSuites, deleteSuite } from "@/lib/api/m2";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useM1PerfStore } from "@/lib/store/m1PerfStore";
@@ -186,13 +186,14 @@ export function PerfEvaluationTab() {
   // --- 총 라운드 도달 여부 ---
   const isComplete = currentRound > 0 && benchmarkDone && currentRound >= numRounds;
 
-  // --- QA 생성 ---
+  // --- QA 생성 (비동기 Celery task + 폴링) ---
   const generateMutation = useMutation({
     mutationFn: async (round: number) => {
       const row = getSeedForRound(validRows, round - 1);
       if (!row || !row.templateId) throw new Error("필수 조건 미충족");
 
-      const result = await generateTestCases({
+      // 1. 비동기 생성 task 제출
+      const { task_id } = await generateTestCasesAsync({
         template_id: row.templateId,
         num_questions: numQuestions,
         seed_data_path: row.seedDataPath,
@@ -200,7 +201,60 @@ export function PerfEvaluationTab() {
         domain: row.domainCategory || undefined,
         language,
       });
-      return result;
+
+      // 2. 폴링으로 완료 대기
+      const pollInterval = 2000; // 2초
+      const maxPolls = 150; // 최대 5분
+      let polls = 0;
+      while (polls < maxPolls) {
+        await new Promise((resolve) => setTimeout(resolve, pollInterval));
+        polls++;
+        if (!mountedRef.current) throw new Error("컴포넌트 언마운트됨");
+
+        const status = await getM1TaskStatus(task_id);
+        if (status.state === "SUCCESS" && status.result) {
+          // 백엔드 GenerationResponse → 프론트엔드 형식 변환
+          const raw = status.result as {
+            test_cases: Array<{
+              id: string;
+              input: { query: string; context?: string[] };
+              expected_output: { response: string; retrieval_gt?: string[] };
+              metadata: { domain?: string; difficulty?: string; tags?: string[]; agent_type?: string };
+              validation_status: string;
+            }>;
+            total_generated: number;
+            generation_time_seconds: number;
+            llm_time_seconds: number | null;
+            estimated_cost_usd: number | null;
+            system_prompt?: string | null;
+          };
+          return {
+            test_cases: raw.test_cases.map((tc) => ({
+              id: tc.id,
+              question: tc.input.query,
+              expected_answer: tc.expected_output.response,
+              difficulty: tc.metadata?.difficulty ?? "",
+              category: tc.metadata?.agent_type ?? tc.metadata?.domain ?? "",
+              gold_label: "PASSED" as const,
+              context: tc.input.context ?? [],
+              retrieval_gt: tc.expected_output.retrieval_gt ?? [],
+            })),
+            total_generated: raw.total_generated,
+            generation_time_seconds: raw.generation_time_seconds,
+            llm_time_seconds: raw.llm_time_seconds ?? null,
+            estimated_cost_usd: raw.estimated_cost_usd ?? null,
+            system_prompt: raw.system_prompt ?? null,
+          };
+        }
+        if (status.state === "FAILURE") {
+          const errMsg = typeof status.error === "object"
+            ? status.error?.message ?? "테스트케이스 생성 작업 실패"
+            : "테스트케이스 생성 작업 실패";
+          throw new Error(errMsg);
+        }
+        // PENDING, STARTED, PROGRESS — 계속 폴링
+      }
+      throw new Error("테스트케이스 생성 작업 타임아웃 (5분 초과)");
     },
     onSuccess: (result) => {
       if (!mountedRef.current) return;
@@ -221,19 +275,58 @@ export function PerfEvaluationTab() {
     },
   });
 
-  // --- 벤치마크 실행 ---
+  // --- 벤치마크 실행 (비동기 Celery task + 폴링) ---
   const benchmarkMutation = useMutation({
     mutationFn: async () => {
       if (!roundTestCases) throw new Error("테스트케이스 없음");
-      const result = await runBenchmark({
+
+      // 1. 비동기 벤치마크 task 제출
+      const { task_id } = await runBenchmarkAsync({
         test_cases: roundTestCases,
         gold_labels: roundTestCases.map((tc) => tc.gold_label),
       });
 
+      // 2. 폴링으로 완료 대기
+      const pollInterval = 2000; // 2초
+      const maxPolls = 150; // 최대 5분
+      let polls = 0;
+      while (polls < maxPolls) {
+        await new Promise((resolve) => setTimeout(resolve, pollInterval));
+        polls++;
+        if (!mountedRef.current) throw new Error("컴포넌트 언마운트됨");
+
+        const status = await getM1TaskStatus(task_id);
+        if (status.state === "SUCCESS" && status.result) {
+          return status.result as {
+            precision: number;
+            recall: number;
+            f1: number;
+            meets_nfr: boolean;
+            total: number;
+            true_positive: number;
+            false_positive: number;
+            true_negative: number;
+            false_negative: number;
+            predicted_labels: string[];
+          };
+        }
+        if (status.state === "FAILURE") {
+          const errMsg = typeof status.error === "object"
+            ? status.error?.message ?? "벤치마크 작업 실패"
+            : "벤치마크 작업 실패";
+          throw new Error(errMsg);
+        }
+        // PENDING, STARTED, PROGRESS — 계속 폴링
+      }
+      throw new Error("벤치마크 작업 타임아웃 (5분 초과)");
+    },
+    onSuccess: async (result) => {
+      if (!mountedRef.current) return;
+
       // TestSuite 업로드 (M2에서 사용 가능하도록)
       const ts = runTimestamp ?? Date.now();
       const suiteName = `perf-m1-${ts}-${currentRound}`;
-      const testCasesPayload = roundTestCases.map((tc, i) => ({
+      const testCasesPayload = roundTestCases!.map((tc, i) => ({
         input: { query: tc.question, context: tc.context ?? [] },
         expected_output: { response: tc.expected_answer, retrieval_gt: tc.retrieval_gt ?? [] },
         metadata: { domain: tc.category || null, difficulty: tc.difficulty || "medium" },
@@ -253,10 +346,6 @@ export function PerfEvaluationTab() {
         console.warn("[PerfEval] TestSuite 업로드 실패 (벤치마크 결과는 유지):", err);
       }
 
-      return result;
-    },
-    onSuccess: (result) => {
-      if (!mountedRef.current) return;
       recordBenchmark(result.f1, result);
     },
     onError: (err) => {

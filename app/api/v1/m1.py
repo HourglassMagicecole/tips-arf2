@@ -24,10 +24,13 @@ from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
-from core.exceptions import DataGenerationError
+from core.exceptions import ARFBaseError, DataGenerationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.schemas.response import APIResponse
+from core.tasks.celery_app import celery_app
 from core.tasks.m1_tasks import run_batch_generation
+from core.tasks.m1_tasks import run_benchmark as run_benchmark_task
+from core.tasks.m1_tasks import run_generate as run_generate_task
 from modules.m1.schemas import (
     BatchGenerationRequest,
     BatchGenerationResponse,
@@ -208,6 +211,36 @@ async def generate_test_cases(
     return APIResponse(
         status="success",
         data=result,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.post("/generate/async", status_code=202)
+async def generate_test_cases_async(
+    request: GenerationRequest,
+) -> APIResponse[dict]:
+    """비동기 테스트케이스 생성. Celery 작업을 제출하고 task_id를 반환한다.
+
+    Args:
+        request: 생성 요청 (template_id, num_questions 등).
+
+    Returns:
+        APIResponse[dict] (HTTP 202): task_id, status.
+    """
+    # Pydantic 모델 → dict 변환 (Celery JSON 직렬화)
+    request_data = request.model_dump(mode="json")
+
+    task = run_generate_task.apply_async(
+        args=[request_data],
+        queue="generation",
+    )
+
+    return APIResponse(
+        status="success",
+        data={
+            "task_id": task.id,
+            "status": "submitted",
+        },
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
 
@@ -477,5 +510,89 @@ async def get_batch_progress(
     return APIResponse(
         status="success",
         data=progress,
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# =============================================================================
+# 비동기 벤치마크 API
+# =============================================================================
+
+
+@router.post("/benchmark/async", status_code=202)
+async def run_benchmark_async(
+    request: BenchmarkRequest,
+) -> APIResponse[dict]:
+    """비동기 벤치마크 실행. Celery 작업을 제출하고 task_id를 반환한다.
+
+    Args:
+        request: 벤치마크 요청 (test_cases, gold_labels).
+
+    Returns:
+        APIResponse[dict] (HTTP 202): task_id, status.
+    """
+    # Pydantic 모델 → dict 변환 (Celery JSON 직렬화)
+    test_cases_data = [tc.model_dump(mode="json") for tc in request.test_cases]
+    gold_labels_data = [gl.value for gl in request.gold_labels]
+
+    task = run_benchmark_task.apply_async(
+        args=[test_cases_data, gold_labels_data],
+        queue="generation",
+    )
+
+    return APIResponse(
+        status="success",
+        data={
+            "task_id": task.id,
+            "status": "submitted",
+        },
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# =============================================================================
+# 비동기 작업 상태 조회 (M1 공통)
+# =============================================================================
+
+
+@router.get("/tasks/{task_id}/status")
+async def get_task_status(task_id: str) -> APIResponse[dict]:
+    """Celery 비동기 작업 상태를 조회한다.
+
+    AsyncResult를 통해 작업 상태(PENDING/STARTED/PROGRESS/SUCCESS/FAILURE)를 반환한다.
+
+    Args:
+        task_id: Celery 작업 ID.
+
+    Returns:
+        APIResponse[dict]: task_id, state, progress, result, error.
+    """
+    result = celery_app.AsyncResult(task_id)
+    progress = None
+    task_result = None
+    error = None
+
+    if result.state == "PROGRESS":
+        progress = result.info
+    elif result.state == "STARTED":
+        progress = result.info if result.info else None
+    elif result.state == "SUCCESS":
+        task_result = result.result
+    elif result.state == "FAILURE":
+        exc = result.result
+        if isinstance(exc, ARFBaseError):
+            error = {"code": exc.error_code, "message": exc.message}
+        else:
+            error = {"code": "UNKNOWN_ERROR", "message": str(exc)}
+
+    return APIResponse(
+        status="success",
+        data={
+            "task_id": task_id,
+            "state": result.state,
+            "progress": progress,
+            "result": task_result,
+            "error": error,
+        },
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )

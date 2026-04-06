@@ -1,12 +1,14 @@
-"""M1 Celery 작업: 배치 생성, 피드백 기반 자동 생성.
+"""M1 Celery 작업: 배치 생성, 피드백 기반 자동 생성, 벤치마크.
 
-비동기 배치 테스트케이스 생성과 피드백 기반 자동 생성을 위한 Celery 작업을 정의한다.
-비즈니스 로직은 포함하지 않고, M1Service 메서드를 호출하는 것만 수행한다.
+비동기 배치 테스트케이스 생성, 피드백 기반 자동 생성, 벤치마크 정확도 측정을 위한
+Celery 작업을 정의한다.
+비즈니스 로직은 포함하지 않고, M1Service/M1Validator 메서드를 호출하는 것만 수행한다.
 
 데이터 전달 규칙 (fatal_implications #4):
     - Celery task 인자로 S3 파일 경로(str)만 전달한다.
     - 대용량 데이터를 직접 전달하지 않는다.
     - 생성 결과(TestSuite)는 S3 경로로만 전달한다.
+    - 예외: 벤치마크 task는 test_cases/gold_labels를 직접 전달한다 (소량 데이터).
 """
 
 import asyncio
@@ -294,3 +296,237 @@ async def _async_feedback_generate(
 
         result = await service.generate_from_feedback(request)
         return result.model_dump(mode="json")
+
+
+# ==============================================================================
+# 테스트케이스 생성 Celery task (비동기)
+# ==============================================================================
+
+
+@celery_app.task(
+    bind=True,
+    name="m1.generate",
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def run_generate(
+    self,
+    request_data: dict,
+) -> dict:
+    """테스트케이스 생성 Celery 작업.
+
+    M1Service.generate_test_cases()를 호출하여 합성 테스트케이스를 생성한다.
+    Celery Worker는 동기 환경이므로 공유 이벤트 루프로 async 코드를 실행한다.
+
+    Args:
+        self: Celery task 인스턴스 (bind=True).
+        request_data: GenerationRequest를 dict로 직렬화한 데이터.
+
+    Returns:
+        dict: GenerationResponse를 dict로 변환한 결과.
+
+    Raises:
+        DataGenerationError: 생성 실패 시.
+    """
+    self.update_state(
+        state="PROGRESS",
+        meta={"step": "initializing", "completed": 0, "total": 1},
+    )
+
+    try:
+        import time as _time
+
+        _task_start = _time.monotonic()
+
+        from core.tasks.worker_deps import get_worker_event_loop
+
+        loop = get_worker_event_loop()
+        result = loop.run_until_complete(
+            _async_run_generate(self, request_data, task_start=_task_start)
+        )
+        return result
+    except DataGenerationError:
+        logger.error("generate_task_failed")
+        raise
+    except Exception as e:
+        logger.error("generate_task_unexpected_error", error=str(e))
+        raise DataGenerationError(
+            message=f"테스트케이스 생성 작업 실패: {e}",
+            error_code="GENERATE_TASK_FAILED",
+            details={"original_error": str(e)},
+        ) from e
+
+
+async def _async_run_generate(
+    task_self,
+    request_data: dict,
+    task_start: float = 0.0,
+) -> dict:
+    """비동기 테스트케이스 생성 실행 (공유 이벤트 루프에서 호출됨).
+
+    Args:
+        task_self: Celery task 인스턴스 (진행률 업데이트용).
+        request_data: GenerationRequest dict 데이터.
+        task_start: task 시작 시점 (monotonic).
+
+    Returns:
+        dict: GenerationResponse를 dict로 변환한 결과.
+    """
+    from core.tasks.worker_deps import init_m1_worker_deps
+    from modules.m1.schemas import GenerationRequest
+    from modules.m1.service import M1Service
+
+    # 1. Worker DI 초기화
+    deps = init_m1_worker_deps()
+
+    task_self.update_state(
+        state="PROGRESS",
+        meta={"step": "generating", "completed": 0, "total": 1},
+    )
+
+    # 2. dict → Pydantic 모델 변환
+    request = GenerationRequest.model_validate(request_data)
+
+    # 3. 생성 실행
+    session_factory = deps["session_factory"]
+    async with session_factory() as session:
+        service = M1Service(
+            session=session,
+            autorag_adapter=deps["autorag_adapter"],
+            cost_tracker=deps["cost_tracker"],
+            storage_adapter=deps["storage_adapter"],
+        )
+        result = await service.generate_test_cases(request)
+
+    # 4. system_time 재계산: [Task received ~ Task succeeded] - LLM 시간
+    import time as _time
+
+    _task_end = _time.monotonic()
+    _total_task_s = _task_end - task_start
+    _llm_time_s = result.llm_time_seconds or 0.0
+    result.generation_time_seconds = round(abs(_total_task_s - _llm_time_s), 3)
+
+    return result.model_dump(mode="json")
+
+
+# ==============================================================================
+# 벤치마크 정확도 측정 Celery task
+# ==============================================================================
+
+
+@celery_app.task(
+    bind=True,
+    name="m1.benchmark",
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def run_benchmark(
+    self,
+    test_cases: list[dict],
+    gold_labels: list[str],
+) -> dict:
+    """벤치마크 정확도 측정 Celery 작업.
+
+    M1Validator.benchmark_accuracy()를 호출하여 골드 레이블 대비 정확도를 측정한다.
+    Celery Worker는 동기 환경이므로 공유 이벤트 루프로 async 코드를 실행한다.
+
+    Args:
+        self: Celery task 인스턴스 (bind=True).
+        test_cases: 테스트케이스 목록 (dict로 직렬화됨).
+        gold_labels: 전문가 골드 레이블 목록.
+
+    Returns:
+        dict: BenchmarkResult를 dict로 변환한 결과.
+
+    Raises:
+        DataGenerationError: 벤치마크 실패 시.
+    """
+    self.update_state(
+        state="PROGRESS",
+        meta={"step": "initializing", "completed": 0, "total": 2},
+    )
+
+    try:
+        import time as _time
+
+        _task_start = _time.monotonic()
+
+        from core.tasks.worker_deps import get_worker_event_loop
+
+        loop = get_worker_event_loop()
+        result = loop.run_until_complete(
+            _async_run_benchmark(self, test_cases, gold_labels, task_start=_task_start)
+        )
+        return result
+    except DataGenerationError:
+        logger.error("benchmark_task_failed")
+        raise
+    except Exception as e:
+        logger.error("benchmark_task_unexpected_error", error=str(e))
+        raise DataGenerationError(
+            message=f"벤치마크 작업 실패: {e}",
+            error_code="BENCHMARK_TASK_FAILED",
+            details={"original_error": str(e)},
+        ) from e
+
+
+async def _async_run_benchmark(
+    task_self,
+    test_cases_data: list[dict],
+    gold_labels: list[str],
+    task_start: float = 0.0,
+) -> dict:
+    """비동기 벤치마크 실행 (공유 이벤트 루프에서 호출됨).
+
+    Args:
+        task_self: Celery task 인스턴스 (진행률 업데이트용).
+        test_cases_data: 테스트케이스 dict 목록.
+        gold_labels: 전문가 골드 레이블 목록.
+        task_start: task 시작 시점 (monotonic).
+
+    Returns:
+        dict: BenchmarkResult를 dict로 변환한 결과.
+    """
+    from core.adapters.ragas_adapter import RAGASAdapter
+    from core.schemas.test_case import TestCase, ValidationStatus
+    from core.tasks.worker_deps import _common_deps_cache, _init_common_deps
+    from modules.m1.validator import M1Validator
+
+    # 1. Worker DI 초기화
+    common = _common_deps_cache if _common_deps_cache is not None else _init_common_deps()
+    ragas_adapter = RAGASAdapter()
+    cost_tracker = common["cost_tracker"]
+
+    task_self.update_state(
+        state="PROGRESS",
+        meta={"step": "benchmarking", "completed": 1, "total": 2},
+    )
+
+    # 2. dict → Pydantic 모델 변환
+    test_cases = [TestCase.model_validate(tc) for tc in test_cases_data]
+    gold_label_enums = [ValidationStatus(gl) for gl in gold_labels]
+
+    # 3. 벤치마크 실행
+    validator = M1Validator(ragas_adapter, cost_tracker)
+    result = await validator.benchmark_accuracy(test_cases, gold_label_enums)
+
+    # 4. system_time 재계산: [Task received ~ Task succeeded] - RAGAS evaluate 시간
+    #    validator 내부의 validate_test_cases가 RAGAS를 호출하므로
+    #    validation_time_seconds가 전체 검증 시간 (LLM 포함)
+    import time as _time
+
+    _task_end = _time.monotonic()
+    _total_task_s = _task_end - task_start
+    # BenchmarkResult에는 별도 llm_time이 없으므로, validation_time을 LLM 시간으로 간주
+    _llm_time_s = result.validation_time_seconds if hasattr(result, 'validation_time_seconds') else 0.0
+    result_dict = result.model_dump(mode="json")
+    result_dict["system_time_seconds"] = round(abs(_total_task_s - _llm_time_s), 3)
+    result_dict["total_task_seconds"] = round(_total_task_s, 3)
+
+    return result_dict

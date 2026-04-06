@@ -79,9 +79,9 @@ services:
       context: .
       dockerfile: Dockerfile.worker
     command: ["celery", "-A", "core.tasks.celery_app", "worker",
-              "-Q", "evaluation",
+              "-Q", "evaluation,generation",
               "-c", "4",
-              "--max-tasks-per-child=100",
+              "--max-tasks-per-child=10",
               "-l", "info",
               "-n", "eval@%h"]
     env_file:
@@ -106,14 +106,14 @@ services:
       - .:/app
 
   # =========================
-  # Celery Worker — M1/M3/Pipeline (OOM 방지: 매 task 후 프로세스 재시작)
+  # Celery Worker — M3/Pipeline (OOM 방지: 매 task 후 프로세스 재시작)
   # =========================
   worker:
     build:
       context: .
       dockerfile: Dockerfile.worker
     command: ["celery", "-A", "core.tasks.celery_app", "worker",
-              "-Q", "default,generation,optimization",
+              "-Q", "default,optimization",
               "-c", "4",
               "--max-tasks-per-child=1",
               "-l", "info",

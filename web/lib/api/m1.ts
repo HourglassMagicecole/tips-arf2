@@ -103,6 +103,18 @@ export async function generateTestCases(
   };
 }
 
+/** POST /api/v1/m1/generate/async
+ * 비동기 테스트케이스 생성 — Celery task 제출 후 task_id 반환
+ */
+export async function generateTestCasesAsync(
+  data: GenerateRequest
+): Promise<{ task_id: string; status: string }> {
+  return apiFetch<{ task_id: string; status: string }>("/api/v1/m1/generate/async", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
 /** POST /api/v1/m1/seed-data (multipart) */
 export async function uploadSeedData(
   file: File
@@ -184,4 +196,41 @@ export async function getBenchmarkResult(
     `/api/v1/m1/suites/${suiteId}/benchmark`,
     { method: "GET" }
   );
+}
+
+/** POST /api/v1/m1/benchmark/async
+ * 비동기 벤치마크 실행 — Celery task 제출 후 task_id 반환
+ */
+export async function runBenchmarkAsync(
+  data: BenchmarkRequest
+): Promise<{ task_id: string; status: string }> {
+  const backendPayload = {
+    test_cases: data.test_cases.map((tc) => ({
+      id: tc.id,
+      input: { query: tc.question, context: tc.context ?? [] },
+      expected_output: { response: tc.expected_answer, retrieval_gt: tc.retrieval_gt ?? [] },
+      metadata: { difficulty: tc.difficulty, domain: tc.category },
+      validation_status: "PENDING",
+    })),
+    gold_labels: data.gold_labels,
+  };
+  return apiFetch<{ task_id: string; status: string }>("/api/v1/m1/benchmark/async", {
+    method: "POST",
+    body: JSON.stringify(backendPayload),
+  });
+}
+
+/** GET /api/v1/m1/tasks/{taskId}/status
+ * M1 비동기 작업 상태 조회 (벤치마크 등)
+ */
+export async function getM1TaskStatus(
+  taskId: string
+): Promise<{
+  task_id: string;
+  state: string;
+  progress?: { step?: string; completed?: number; total?: number } | null;
+  result?: Record<string, unknown> | null;
+  error?: { code?: string; message?: string } | null;
+}> {
+  return apiFetch(`/api/v1/m1/tasks/${taskId}/status`, { method: "GET" });
 }

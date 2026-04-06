@@ -151,9 +151,13 @@ class M1Service:
                     # 7. 도메인 메타데이터 적용
                     test_cases = self._apply_domain_metadata(test_cases, request, template)
 
-                # 시스템 시간 = 전체 시간 - LLM 호출 시간
-                system_time = total_timer.elapsed - llm_timer.elapsed
-                llm_time = llm_timer.elapsed
+                # LLM 시간 = qa_parallel_dispatch ~ qa_generation_complete (순수 LLM 구간)
+                adapter_llm_gen_sec = getattr(self._autorag_adapter, "_last_timing", {}).get(
+                    "llm_generation_sec", llm_timer.elapsed
+                )
+                llm_time = adapter_llm_gen_sec
+                # 시스템 시간 = 전체 시간 - LLM 시간
+                system_time = total_timer.elapsed - llm_time
 
             finally:
                 # 임시 디렉토리 정리 (성공/실패 모두)
