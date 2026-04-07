@@ -126,10 +126,20 @@ def preload_worker_deps(**kwargs):
 # Task 완료 후 구분선 로그 (Task succeeded 로그 이후 출력)
 # ==============================================================================
 
+def _m3_combo_summary(r: dict) -> str:
+    """m3.run_combination 결과 요약 문자열 생성."""
+    if r.get("error"):
+        return "FAILED"
+    elapsed = r.get("task_elapsed_seconds", 0)
+    return f"total: {elapsed:.1f}s"
+
+
 _TASK_SYSTEM_TIME_KEYS = {
-    "m1.generate": lambda r: r.get("generation_time_seconds", 0) * 1000,
-    "m1.benchmark": lambda r: r.get("system_time_seconds", 0) * 1000,
-    "m2.evaluate": lambda r: r.get("evaluation_result", {}).get("system_time_ms", 0),
+    "m1.generate": lambda r: f"system: {r.get('generation_time_seconds', 0) * 1000:.0f}ms",
+    "m1.benchmark": lambda r: f"system: {r.get('system_time_seconds', 0) * 1000:.0f}ms",
+    "m2.evaluate": lambda r: f"system: {r.get('evaluation_result', {}).get('system_time_ms', 0):.0f}ms",
+    "m3.run_combination": _m3_combo_summary,
+    "m3.finalize_optimization": lambda r: f"system: {r.get('system_elapsed_seconds', 0) * 1000:.0f}ms",
 }
 
 
@@ -141,8 +151,8 @@ def _log_task_separator(sender=None, retval=None, state=None, **kwargs):
     task_name = getattr(sender, "name", "")
     extractor = _TASK_SYSTEM_TIME_KEYS.get(task_name)
     if extractor and isinstance(retval, dict):
-        sys_ms = extractor(retval)
-        print(f"\n──── ✅ {task_name} 완료 (system: {sys_ms:.0f}ms) ────────────────────────────\n\n")
+        summary = extractor(retval)
+        print(f"\n──── ✅ {task_name} 완료 ({summary}) ────────────────────────────\n\n")
 
 
 # ==============================================================================

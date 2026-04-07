@@ -90,11 +90,8 @@ function SummaryCards({ reportData }: { reportData: OptimizationReportResponse }
   );
 
   const trialComps = reportData.trial_comparisons;
-  const maxPipelineDuration = trialComps.length > 0
-    ? Math.max(...trialComps.map((t) => t.duration_seconds))
-    : null;
-  const maxRagasDuration = trialComps.length > 0
-    ? Math.max(...trialComps.map((t) => t.ragas_duration_seconds ?? 0))
+  const avgPipelineDuration = trialComps.length > 0
+    ? trialComps.reduce((sum, t) => sum + t.duration_seconds, 0) / trialComps.length
     : null;
 
   return (
@@ -106,20 +103,13 @@ function SummaryCards({ reportData }: { reportData: OptimizationReportResponse }
           value={reportData.best_trial_id !== null ? `ID ${reportData.best_trial_id}` : "-"}
         />
         <MetricCard label="최대 성능 개선율" value={improvementValue} />
+        {avgPipelineDuration !== null && (
+          <MetricCard
+            label="검색/생성 실행 시간 (평균)"
+            value={formatDuration(avgPipelineDuration)}
+          />
+        )}
       </div>
-
-      {trialComps.length > 0 && maxPipelineDuration !== null && maxRagasDuration !== null && (
-        <div className="flex gap-4 flex-wrap">
-          <MetricCard
-            label="검색/생성 실행 시간 (최대)"
-            value={formatDuration(maxPipelineDuration)}
-          />
-          <MetricCard
-            label="평가 시간 (최대)"
-            value={formatDuration(maxRagasDuration)}
-          />
-        </div>
-      )}
 
       {reportData.improvement_reference && (
         <p className="text-xs text-gray-500">{reportData.improvement_reference}</p>

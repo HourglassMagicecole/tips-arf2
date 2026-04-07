@@ -243,6 +243,10 @@ def run_combination(
         dict: {"trials": [...], "combo_result": {...}} — OptimizationResult 직렬화.
               실패 시 {"trials": [], "combo_result": None, "error": str}.
     """
+    import time as _time
+
+    _task_start = _time.perf_counter()
+
     from modules.m3.schemas import PipelineConfigRequest
 
     self.update_state(
@@ -251,19 +255,19 @@ def run_combination(
     )
 
     try:
-        import time
-
         deps = init_m3_worker_deps()
         service = deps["service"]
         combo_request = PipelineConfigRequest(**combo_config_json)
 
-        autorag_start = time.perf_counter()
+        autorag_start = _time.perf_counter()
         combo_result = service.run_single_combination(combo_request)
-        autorag_elapsed = time.perf_counter() - autorag_start
+        autorag_elapsed = _time.perf_counter() - autorag_start
 
-        # AutoRAG 내부 duration_seconds를 실제 subprocess 소요 시간으로 교체
+        _task_elapsed = _time.perf_counter() - _task_start
+
+        # AutoRAG 내부 duration_seconds를 Task received~succeeded 기준으로 교체
         updated_trials = [
-            t.model_copy(update={"duration_seconds": round(autorag_elapsed, 1)}) for t in combo_result.trials
+            t.model_copy(update={"duration_seconds": round(_task_elapsed, 1)}) for t in combo_result.trials
         ]
         combo_result = combo_result.model_copy(update={"trials": updated_trials})
 
@@ -272,12 +276,14 @@ def run_combination(
             combo_index=combo_index,
             trial_count=len(combo_result.trials),
             autorag_elapsed=round(autorag_elapsed, 1),
+            task_elapsed=round(_task_elapsed, 1),
         )
 
         return {
             "trials": [t.model_dump(mode="json") for t in combo_result.trials],
             "combo_result": combo_result.model_dump(mode="json"),
             "error": None,
+            "task_elapsed_seconds": round(_task_elapsed, 1),
         }
 
     except OptimizationError as e:
