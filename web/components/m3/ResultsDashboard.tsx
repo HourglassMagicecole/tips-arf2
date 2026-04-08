@@ -27,6 +27,7 @@ import {
   formatMetricScores,
   splitMetricScores,
 } from "@/lib/utils/m3ConfigUtils";
+import { exportOptimizationExcel } from "@/lib/utils/m3ExcelUtils";
 
 // Zero-width space to prevent getByText exact-match collisions
 const ZWS = "\u200B";
@@ -75,7 +76,7 @@ export function ResultsDashboard({ optimizationRunId }: ResultsDashboardProps) {
       <MetricImprovementTable reportData={reportData} />
       <TrialComparisonTable reportData={reportData} />
       <MetricBarCharts reportData={reportData} />
-      <DownloadSection optimizationRunId={optimizationRunId} toast={toast} />
+      <DownloadSection optimizationRunId={optimizationRunId} reportData={reportData} toast={toast} />
     </div>
   );
 }
@@ -394,9 +395,11 @@ function FeedbackSection({ reportData }: { reportData: OptimizationReportRespons
 
 function DownloadSection({
   optimizationRunId,
+  reportData,
   toast,
 }: {
   optimizationRunId: string;
+  reportData: OptimizationReportResponse;
   toast: ReturnType<typeof useToast>;
 }) {
   const [isDownloading, setIsDownloading] = useState(false);
@@ -424,15 +427,32 @@ function DownloadSection({
     }
   };
 
+  const handleExcelDownload = () => {
+    try {
+      exportOptimizationExcel(reportData);
+    } catch (err) {
+      const msg = `Excel 다운로드 실패: ${err instanceof Error ? err.message : "알 수 없는 에러"}`;
+      toast.error(msg);
+    }
+  };
+
   return (
     <div className="space-y-2">
-      <button
-        onClick={handleDownload}
-        disabled={isDownloading}
-        className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-      >
-        {isDownloading ? "다운로드 중..." : "최적 설정 YAML 다운로드"}
-      </button>
+      <div className="flex gap-3">
+        <button
+          onClick={handleDownload}
+          disabled={isDownloading}
+          className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+        >
+          {isDownloading ? "다운로드 중..." : "최적 설정 YAML 다운로드"}
+        </button>
+        <button
+          onClick={handleExcelDownload}
+          className="rounded bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
+        >
+          Excel 다운로드
+        </button>
+      </div>
       {downloadError && (
         <p className="text-sm text-red-600">{downloadError}</p>
       )}
