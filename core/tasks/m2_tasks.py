@@ -99,14 +99,10 @@ def run_evaluation(
     )
 
     try:
-        import time as _time
-
-        _task_start = _time.monotonic()
-
         from core.tasks.worker_deps import get_worker_event_loop
 
         loop = get_worker_event_loop()
-        result = loop.run_until_complete(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses, retrieved_contexts=retrieved_contexts, task_start=_task_start))
+        result = loop.run_until_complete(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses, retrieved_contexts=retrieved_contexts))
         return result
     except (ConnectionError, TimeoutError):
         # Celery autoretry_for가 처리하도록 그대로 re-raise
@@ -142,7 +138,6 @@ async def _async_run_evaluation(
     agent_endpoint: str,
     actual_responses: list[str] | None = None,
     retrieved_contexts: list[list[str]] | None = None,
-    task_start: float = 0.0,
 ) -> dict:
     """비동기 평가 실행 (asyncio.run()으로 호출됨).
 
@@ -237,12 +232,17 @@ async def _async_run_evaluation(
             # status 갱신 완료 대기 (이미 완료되었을 가능성 높음)
             await status_task
 
-            # 4. system_time_ms 재계산: [Task received ~ Task succeeded] - [evaluate_call ~ evaluate_done]
-            import time as _time
+            # 4. system_time_ms 재계산: Celery task_prerun~현재 runtime - LLM 시간.
+            #    signal 기반이므로 Celery 로그 "succeeded in Xs"와 ±1ms 내 일치.
+            from core.tasks.timing import compute_system_time, get_task_runtime_seconds
 
-            _task_end = _time.monotonic()
-            _total_task_ms = (_task_end - task_start) * 1000
-            eval_response.system_time_ms = abs(_total_task_ms - eval_response.llm_time_ms)
+            _task_id = getattr(getattr(task_self, "request", None), "id", None)
+            _task_runtime_s = get_task_runtime_seconds(_task_id)
+            _llm_time_s = (eval_response.llm_time_ms or 0.0) / 1000.0
+            _system_time_s = compute_system_time(_task_runtime_s, _llm_time_s)
+            if _system_time_s is not None:
+                eval_response.system_time_ms = _system_time_s * 1000
+            # else: fallback — service(M2Evaluator)가 계산한 값 유지
 
             # 5. 결과 S3 저장
             import json

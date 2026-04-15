@@ -48,6 +48,12 @@ celery_app = Celery(
     backend=_result_backend_url,
 )
 
+# hotfix_20260415_system_time: task_prerun/task_postrun signal 기반 runtime 측정 헬퍼 등록.
+# M1/M2/M3 task에서 system_time 계산 시 Celery runtime 기준과 ±1ms 내로 일치시키기 위함.
+from core.tasks.timing import register_runtime_signals  # noqa: E402
+
+register_runtime_signals()
+
 celery_app.conf.update(
     # 기본 큐: task_routes에 매칭되지 않는 태스크 처리
     task_default_queue="default",

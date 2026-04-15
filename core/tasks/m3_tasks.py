@@ -245,8 +245,7 @@ def run_combination(
     """
     import time as _time
 
-    _task_start = _time.perf_counter()
-
+    from core.tasks.timing import compute_system_time, get_task_runtime_seconds
     from modules.m3.schemas import PipelineConfigRequest
 
     self.update_state(
@@ -263,11 +262,23 @@ def run_combination(
         combo_result = service.run_single_combination(combo_request)
         autorag_elapsed = _time.perf_counter() - autorag_start
 
-        _task_elapsed = _time.perf_counter() - _task_start
+        # hotfix_20260415_system_time: Celery runtime 기준으로 system_time 산출.
+        # signal 기반이므로 Celery 로그 "succeeded in Xs"와 ±1ms 내 일치.
+        # AC-3: duration_seconds = Celery runtime - AutoRAG 내부 시간.
+        _task_id = getattr(getattr(self, "request", None), "id", None)
+        _task_runtime_s = get_task_runtime_seconds(_task_id)
+        _system_time_s = compute_system_time(_task_runtime_s, autorag_elapsed)
+        # signal 미발화 시 fallback: 기존 task_elapsed 방식 대체.
+        if _system_time_s is None:
+            _system_time_s = _time.perf_counter() - autorag_start
+        _task_elapsed = _task_runtime_s if _task_runtime_s is not None else (
+            _time.perf_counter() - autorag_start + autorag_elapsed
+        )
 
-        # AutoRAG 내부 duration_seconds를 Task received~succeeded 기준으로 교체
+        # AutoRAG 내부 duration_seconds를 Celery runtime - AutoRAG 시간 기준으로 교체
         updated_trials = [
-            t.model_copy(update={"duration_seconds": round(_task_elapsed, 1)}) for t in combo_result.trials
+            t.model_copy(update={"duration_seconds": round(_system_time_s, 1)})
+            for t in combo_result.trials
         ]
         combo_result = combo_result.model_copy(update={"trials": updated_trials})
 
@@ -277,6 +288,7 @@ def run_combination(
             trial_count=len(combo_result.trials),
             autorag_elapsed=round(autorag_elapsed, 1),
             task_elapsed=round(_task_elapsed, 1),
+            system_time=round(_system_time_s, 1),
         )
 
         return {

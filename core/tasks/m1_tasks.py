@@ -337,15 +337,11 @@ def run_generate(
     )
 
     try:
-        import time as _time
-
-        _task_start = _time.monotonic()
-
         from core.tasks.worker_deps import get_worker_event_loop
 
         loop = get_worker_event_loop()
         result = loop.run_until_complete(
-            _async_run_generate(self, request_data, task_start=_task_start)
+            _async_run_generate(self, request_data)
         )
         return result
     except DataGenerationError:
@@ -363,18 +359,17 @@ def run_generate(
 async def _async_run_generate(
     task_self,
     request_data: dict,
-    task_start: float = 0.0,
 ) -> dict:
     """비동기 테스트케이스 생성 실행 (공유 이벤트 루프에서 호출됨).
 
     Args:
         task_self: Celery task 인스턴스 (진행률 업데이트용).
         request_data: GenerationRequest dict 데이터.
-        task_start: task 시작 시점 (monotonic).
 
     Returns:
         dict: GenerationResponse를 dict로 변환한 결과.
     """
+    from core.tasks.timing import compute_system_time, get_task_runtime_seconds
     from core.tasks.worker_deps import init_m1_worker_deps
     from modules.m1.schemas import GenerationRequest
     from modules.m1.service import M1Service
@@ -401,13 +396,17 @@ async def _async_run_generate(
         )
         result = await service.generate_test_cases(request)
 
-    # 4. system_time 재계산: [Task received ~ Task succeeded] - LLM 시간
-    import time as _time
-
-    _task_end = _time.monotonic()
-    _total_task_s = _task_end - task_start
+    # 4. system_time 재계산: Celery task_prerun~현재 runtime - LLM 시간.
+    #    signal 기반이므로 Celery 로그 "succeeded in Xs" 값과 ±1ms 내 일치.
+    #    signal이 발화하지 않은 환경(동기 실행/테스트)에서는 fallback으로
+    #    service 레이어가 계산한 generation_time_seconds를 그대로 사용한다.
+    _task_id = getattr(getattr(task_self, "request", None), "id", None)
+    _task_runtime_s = get_task_runtime_seconds(_task_id)
     _llm_time_s = result.llm_time_seconds or 0.0
-    result.generation_time_seconds = round(abs(_total_task_s - _llm_time_s), 3)
+    _system_time_s = compute_system_time(_task_runtime_s, _llm_time_s)
+    if _system_time_s is not None:
+        result.generation_time_seconds = round(_system_time_s, 3)
+    # else: fallback — service에서 계산한 값 유지
 
     return result.model_dump(mode="json")
 

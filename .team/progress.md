@@ -9,9 +9,9 @@
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix 5건 완료 (M3 OOM + OpenAI 재시도 + fallback + 자동실행 + Worker 최적화) |
+| Status | Hotfix 6건 완료 (system_time 측정 Celery runtime 기준 정렬 추가) |
 | Next Action | 대기 — 새 작업 요청 시 BUG_TRIAGE 또는 MAINT_EPIC |
-| Updated | 2026-04-06 13:34 |
+| Updated | 2026-04-15 14:53 |
 
 ---
 
@@ -45,6 +45,9 @@ Route: lightweight
 
 - triage recorded — severity: P1 — Worker 매 task마다 AutoRAG/RAGAS import ~3초 소요, 사전 import로 최적화 필요 (2026-04-03)
 Route: lightweight
+
+- triage recorded — severity: P1 — M1/M2/M3 system_time 측정값이 Celery 보고 시간(succeeded in Xs)과 ~10ms 어긋남: `_time.monotonic()`을 task 함수 내부에서 잡아 직렬화/역직렬화 오버헤드 누락 (2026-04-15)
+Route: full
 
 ## 유지보수 백로그
 - [x] 2026-03-25 M1 데이터 생성 페이지에 성능 측정 기능 추가 (생성 소요 시간, 검증 정확도) — 완료 (Story 9.1)

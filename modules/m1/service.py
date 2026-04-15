@@ -184,10 +184,13 @@ class M1Service:
 
             estimated_cost = getattr(cost_record, "estimated_cost_usd", None)
 
+            # hotfix_20260415_system_time: task 레이어의 DB 'system_time'과 이름 충돌을
+            # 피하기 위해 service 내부 값은 pipeline_overhead_sec로 표기.
+            # (이 값은 task 레이어에서 generation_time_seconds로 덮어써지는 "내부 관측용" 값.)
             self._logger.info(
                 "generate_test_cases_complete",
                 total_generated=len(test_cases),
-                system_time=round(system_time, 4),
+                pipeline_overhead_sec=round(system_time, 4),
                 llm_time=round(llm_time, 4),
             )
 
@@ -746,11 +749,12 @@ class M1Service:
             self._session.add(record)
             await self._session.commit()
 
+            # hotfix_20260415_system_time: task 레이어 DB 'system_time'과 이름 충돌 방지.
             self._logger.info(
                 "process_batch_complete",
                 suite_id=str(suite_id),
                 total_cases=len(all_test_cases),
-                system_time=round(system_time, 4),
+                pipeline_overhead_sec=round(system_time, 4),
                 llm_time=round(total_llm_time, 4),
             )
 
