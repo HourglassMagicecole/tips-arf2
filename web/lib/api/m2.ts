@@ -2,7 +2,7 @@
  * M2 API 함수 (23개 엔드포인트)
  */
 
-import { apiFetch } from "./client";
+import { apiFetch, ApiError } from "./client";
 import type {
   TestSuite,
   TestCase,
@@ -28,6 +28,21 @@ import type {
   PrioritizeRequest,
   PrioritizeResponse,
 } from "../types/m2";
+
+/**
+ * SUITE_NOT_FOUND 에러 여부 판정.
+ *
+ * backend `modules/m2/evaluator.py`의 `EvaluationError(error_code="SUITE_NOT_FOUND")`가
+ * APIResponse.error.code로 내려오는 케이스 + HTTP 404 케이스를 모두 포함한다.
+ * UI는 이 함수로 "stale suite_id" 시그널을 식별하여 suite 목록을 invalidate한다.
+ */
+export function isSuiteNotFoundError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    if (err.code === "SUITE_NOT_FOUND") return true;
+    if (err.statusCode === 404) return true;
+  }
+  return false;
+}
 
 /** GET /api/v1/m2/suites */
 export async function listSuites(): Promise<TestSuite[]> {

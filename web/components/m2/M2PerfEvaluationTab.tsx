@@ -4,7 +4,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useM2PerfStore } from "@/lib/store/m2PerfStore";
 import { calcF1Score, filterPerfSuites, exportM2PerfExcel } from "@/lib/utils/m2PerfUtils";
@@ -17,10 +17,11 @@ import {
   listEvaluationRuns,
   deleteEvaluationRun,
   configureTestAgent,
+  isSuiteNotFoundError,
 } from "@/lib/api/m2";
 import { getPerfEvalState, savePerfEvalState } from "@/lib/api/perfEval";
 import { transferResults } from "@/lib/api/transfer";
-import type { MetricInfo, ExpertResult, EvaluationSnapshot } from "@/lib/types/m2";
+import type { MetricInfo, ExpertResult, EvaluationSnapshot, TestSuite } from "@/lib/types/m2";
 import type { Measurement } from "@/lib/types/scoring";
 import {
   Card,
@@ -62,6 +63,9 @@ export function M2PerfEvaluationTab() {
       return next;
     });
   }, []);
+
+  // --- React Query Client (stale suite 검증용) ---
+  const queryClient = useQueryClient();
 
   // --- Store ---
   const selectedExperimentId = useM1Store((s) => s.selectedExperimentId);
@@ -372,12 +376,44 @@ export function M2PerfEvaluationTab() {
     setAutoRunning(true);
     setAutoError(null);
 
+    // --- (A) 평가 실행 직전: 최신 suite 목록 강제 refetch + 현재 라운드 suite_id 검증 ---
+    // React Query 캐시/zustand store 가 DB 실상태와 어긋났을 때 SUITE_NOT_FOUND를 사전 차단한다.
+    let targetSuiteId = freshSuite.id;
+    try {
+      const freshAllSuites = await queryClient.fetchQuery<TestSuite[]>({
+        queryKey: ["m2", "suites", freshExperimentId],
+        queryFn: listSuites,
+      });
+      const freshExperimentSuites = (freshAllSuites ?? []).filter(
+        (s) => s.experiment_id === freshExperimentId,
+      );
+      const freshPerfSuites = filterPerfSuites(freshExperimentSuites);
+      const freshCurrentSuite = freshPerfSuites[freshRound - 1];
+      if (!freshCurrentSuite) {
+        // stale: 현재 라운드 자리에 해당하는 suite가 사라짐
+        setPerfSuites(freshPerfSuites);
+        setAutoError(
+          "선택된 TestSuite가 더 이상 존재하지 않습니다. 목록을 갱신했습니다. 다시 시도해주세요.",
+        );
+        autoRunRef.current = false;
+        setAutoRunActive(false);
+        setAutoRunning(false);
+        return;
+      }
+      // fresh 목록 기준 최신 suite_id 사용 (동일 순번의 id가 바뀐 경우 대비)
+      targetSuiteId = freshCurrentSuite.id;
+      // store 도 fresh 목록으로 동기화
+      setPerfSuites(freshPerfSuites);
+    } catch {
+      // refetch 자체가 실패하면 그대로 진행 (네트워크 오류는 아래 runEvaluationAsync에서 재시도)
+    }
+
     try {
       const actualResponses = freshExpertResults.map((r) => r.actual_response);
       const retrievedCtxs = freshExpertResults.map((r) => r.retrieved_contexts ?? []);
       const asyncResp = await runEvaluationAsync({
         experiment_id: freshExperimentId,
-        suite_id: freshSuite.id,
+        suite_id: targetSuiteId,
         metric_names: selectedMetricKeys,
         agent_endpoint: TEST_AGENT_CHAT_URL,
         actual_responses: actualResponses,
@@ -472,14 +508,24 @@ export function M2PerfEvaluationTab() {
         }
       }
     } catch (err) {
-      setAutoError(err instanceof Error ? err.message : "자동 평가 실행에 실패했습니다.");
+      // --- (B) API 에러 기반 자동 refetch: SUITE_NOT_FOUND 감지 시 suite 목록 invalidate ---
+      if (isSuiteNotFoundError(err)) {
+        await queryClient.invalidateQueries({
+          queryKey: ["m2", "suites", freshExperimentId],
+        });
+        setAutoError(
+          "선택된 TestSuite가 DB에서 삭제되었습니다. 목록을 갱신했습니다. 다시 시도해주세요.",
+        );
+      } else {
+        setAutoError(err instanceof Error ? err.message : "자동 평가 실행에 실패했습니다.");
+      }
       // 자동 실행 중이면 중지
       autoRunRef.current = false;
       setAutoRunActive(false);
     } finally {
       setAutoRunning(false);
     }
-  }, [currentSuite, selectedExperimentId, roundExpertResults, selectedMetricKeys, startAutoEval, setAutoSnapshot, recordRound]);
+  }, [currentSuite, selectedExperimentId, roundExpertResults, selectedMetricKeys, startAutoEval, setAutoSnapshot, recordRound, queryClient, totalRounds, perfSuites, setPerfSuites]);
 
   // --- 재시도 ---
   const handleRetryRound = useCallback(async () => {

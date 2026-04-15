@@ -9,9 +9,9 @@
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix 6건 완료 (system_time 측정 Celery runtime 기준 정렬 추가) |
+| Status | Hotfix 7건 완료 (최근: M2 stale suite_id 방어) |
 | Next Action | 대기 — 새 작업 요청 시 BUG_TRIAGE 또는 MAINT_EPIC |
-| Updated | 2026-04-15 14:53 |
+| Updated | 2026-04-15 17:26 |
 
 ---
 
@@ -48,6 +48,9 @@ Route: lightweight
 
 - triage recorded — severity: P1 — M1/M2/M3 system_time 측정값이 Celery 보고 시간(succeeded in Xs)과 ~10ms 어긋남: `_time.monotonic()`을 task 함수 내부에서 잡아 직렬화/역직렬화 오버헤드 누락 (2026-04-15)
 Route: full
+
+- triage recorded — severity: P1 — M2 평가 실행 시 stale suite_id로 SUITE_NOT_FOUND: UI의 perfSuites 캐시가 DB 실제 상태와 불일치. 평가 직전 refetch+검증 + API 에러 시 자동 refetch 방어 (2026-04-15)
+Route: lightweight
 
 ## 유지보수 백로그
 - [x] 2026-03-25 M1 데이터 생성 페이지에 성능 측정 기능 추가 (생성 소요 시간, 검증 정확도) — 완료 (Story 9.1)
