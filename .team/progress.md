@@ -9,9 +9,9 @@
 | State | PROJECT_COMPLETE |
 | Plan | — |
 | Mode | auto |
-| Status | Hotfix 7건 완료 (최근: M2 stale suite_id 방어) |
+| Status | Hotfix 8건 완료 (최근: M3 duration_seconds + task_received signal + UI 레이블) |
 | Next Action | 대기 — 새 작업 요청 시 BUG_TRIAGE 또는 MAINT_EPIC |
-| Updated | 2026-04-15 17:26 |
+| Updated | 2026-04-15 19:38 |
 
 ---
 
@@ -50,6 +50,9 @@ Route: lightweight
 Route: full
 
 - triage recorded — severity: P1 — M2 평가 실행 시 stale suite_id로 SUITE_NOT_FOUND: UI의 perfSuites 캐시가 DB 실제 상태와 불일치. 평가 직전 refetch+검증 + API 에러 시 자동 refetch 방어 (2026-04-15)
+Route: lightweight
+
+- triage recorded — severity: P1 — M3 trial.duration_seconds가 system overhead(~2s)만 저장되어 UI "파이프라인 실행 시간"이 실제 소요(Celery runtime ~58s)와 불일치. Celery task runtime 전체로 교체 (2026-04-15)
 Route: lightweight
 
 ## 유지보수 백로그

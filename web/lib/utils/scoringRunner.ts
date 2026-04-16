@@ -451,7 +451,7 @@ export async function runM3Phase(
         initializing: "초기화 중...",
         deps_ready: "의존성 준비 완료",
         running: "실행 준비 중...",
-        autorag_running: "검색/생성 실행 중...",
+        autorag_running: "최적화 실행 중...",
         running_combination: "조합 실행 중...",
         ragas_evaluating: "메트릭 평가 중...",
         merging_results: "결과 병합 중...",
@@ -503,7 +503,7 @@ export async function runM3Phase(
 
     callbacks.onProgress(outerRound?.current ?? round, outerRound?.total ?? (roundOffset + trials.length), `${roundPrefix}Trial ${i + 1}/${trials.length} 결과 처리 중`);
 
-    // Speed: duration_seconds = 검색/생성 실행 시간 (최적화 페이지와 동일, 분 단위)
+    // Speed: duration_seconds = 최적화 실행 시간 (분 단위)
     const speedMin = trial.duration_seconds / 60;
     speedMeasurements.push({ round, value: speedMin });
     callbacks.onMeasurement("m3_optimization_speed", { round, value: speedMin });

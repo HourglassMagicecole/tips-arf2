@@ -46,7 +46,7 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
   },
   {
     key: "m3_optimization_speed",
-    label: "Trial 검색/생성 실행 시간",
+    label: "Trial 최적화 실행 시간",
     unit: "min",
     target: 3,
     weight: 0.1,

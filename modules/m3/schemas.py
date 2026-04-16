@@ -113,14 +113,24 @@ class CandidateComparisonDetail(BaseModel):
 
 
 class TrialComparisonDetail(BaseModel):
-    """리포트용 Trial별 조합 비교 상세."""
+    """리포트용 Trial별 조합 비교 상세.
+
+    duration_seconds: Trial 전체 실행 시간 (Celery task received~succeeded 구간, 초).
+        signal 미발화 시 AutoRAG adapter가 파싱한 값(fallback).
+    """
 
     trial_id: int
     node_configs: list[NodeConfigDetail] = Field(default_factory=list)
     metrics: dict[str, float] = Field(default_factory=dict)
     average_score: float | None = None
     improvement_vs_worst_pct: float | None = None
-    duration_seconds: float
+    duration_seconds: float = Field(
+        ...,
+        description=(
+            "Trial 전체 실행 시간 (Celery task received~succeeded 구간, 초). "
+            "signal 미발화 시 AutoRAG adapter가 파싱한 값(fallback)."
+        ),
+    )
     ragas_duration_seconds: float | None = None
     status: str
     is_selected: bool = False

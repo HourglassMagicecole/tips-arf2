@@ -91,6 +91,32 @@ class TestRuntimeSignalLifecycle:
         assert timing.pop_finalized_runtime_seconds("task-3") == pytest.approx(1.0, abs=1e-9)
         assert timing.pop_finalized_runtime_seconds("task-3") is None
 
+    def test_received_signal_is_start_point_when_both_fire(self) -> None:
+        """task_received → (지연) → prerun → postrun 순서일 때, received 시점이 시작점."""
+        from unittest.mock import MagicMock
+
+        request = MagicMock(id="recv-task-1")
+        with patch("core.tasks.timing.time.monotonic") as mock_mono:
+            # received=100.0, prerun=102.5, postrun=160.0 → runtime = 60.0
+            mock_mono.side_effect = [100.0, 102.5, 160.0]
+            timing._on_task_received(sender=None, request=request)
+            timing._on_task_prerun(task_id="recv-task-1")  # setdefault라 무시됨
+            timing._on_task_postrun(task_id="recv-task-1")
+        assert timing.get_finalized_runtime_seconds("recv-task-1") == pytest.approx(
+            60.0, abs=1e-9
+        )
+
+    def test_prerun_fallback_when_received_not_fired(self) -> None:
+        """task_received가 발화하지 않으면 prerun이 fallback 시작점으로 사용된다."""
+        with patch("core.tasks.timing.time.monotonic") as mock_mono:
+            mock_mono.side_effect = [50.0, 51.5]
+            # received 생략
+            timing._on_task_prerun(task_id="fb-task-1")
+            timing._on_task_postrun(task_id="fb-task-1")
+        assert timing.get_finalized_runtime_seconds("fb-task-1") == pytest.approx(
+            1.5, abs=1e-9
+        )
+
     def test_signal_handlers_accept_celery_kwargs(self) -> None:
         """Celery signal 핸들러가 sender/task 등 추가 kwargs를 허용한다.
 
@@ -245,3 +271,19 @@ class TestM3TaskUsesTimingHelper:
         system_time = timing.compute_system_time(runtime_s, autorag_elapsed)
 
         assert system_time == pytest.approx(20.0, abs=1e-6)
+
+    def test_m3_trial_duration_equals_celery_runtime(self) -> None:
+        """hotfix_20260415_m3_duration: trial.duration_seconds = Celery runtime 전체.
+
+        소스 레벨 inspection으로 trial.duration_seconds 대입이 _task_runtime_s
+        기준으로 이뤄지는지 확인한다 (system overhead가 아닌 전체 runtime).
+        """
+        import inspect
+
+        from core.tasks import m3_tasks
+
+        src = inspect.getsource(m3_tasks.run_combination)
+        # 교체 후 코드: round(_task_runtime_s, 1) 로 duration_seconds 갱신
+        assert 'update={"duration_seconds": round(_task_runtime_s' in src
+        # 교체 전(system overhead) 코드가 남아있지 않아야 함
+        assert 'update={"duration_seconds": round(_system_time_s' not in src

@@ -79,7 +79,7 @@ const METRIC_LABELS: Record<MetricKey, string> = {
   m1_validation_accuracy: "합성데이터 검증 정확도(F1 Score)",
   m2_processing_speed: "테스트프레임워크 처리 속도(시스템)",
   m2_accuracy: "테스트프레임워크 정확도(F1 Score)",
-  m3_optimization_speed: "Trial 검색/생성 실행 시간",
+  m3_optimization_speed: "Trial 최적화 실행 시간",
   m3_improvement_rate: "LLM/RAG 최적화 개선도",
 };
 

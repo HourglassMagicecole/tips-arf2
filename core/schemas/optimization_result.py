@@ -22,7 +22,13 @@ class TrialResult(BaseModel):
     trial_id: int = Field(..., description="Trial 고유 번호")
     config: dict[str, Any] = Field(..., description="노드별 모듈 + 하이퍼파라미터")
     metrics: dict[str, float] = Field(..., description="평가 지표별 점수")
-    duration_seconds: float = Field(..., description="파이프라인 실행 시간 (초)")
+    duration_seconds: float = Field(
+        ...,
+        description=(
+            "Trial 전체 실행 시간 (Celery task received~succeeded 구간, 초). "
+            "signal 미발화 시 AutoRAG adapter가 파싱한 값(fallback)."
+        ),
+    )
     ragas_duration_seconds: float | None = Field(default=None, description="RAGAS 평가 시간 (초)")
     status: str = Field(..., description="Trial 상태 (completed, failed, timeout)")
     project_dir: str | None = Field(default=None, description="Trial이 실행된 로컬 project_dir")

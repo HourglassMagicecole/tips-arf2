@@ -106,7 +106,7 @@ function SummaryCards({ reportData }: { reportData: OptimizationReportResponse }
         <MetricCard label="최대 성능 개선율" value={improvementValue} />
         {avgPipelineDuration !== null && (
           <MetricCard
-            label="검색/생성 실행 시간 (평균)"
+            label="최적화 실행 시간 (평균)"
             value={formatDuration(avgPipelineDuration)}
           />
         )}
@@ -215,7 +215,7 @@ function TrialComparisonTable({ reportData }: { reportData: OptimizationReportRe
               <th className="px-3 py-2 text-left">파라미터</th>
               <th className="px-3 py-2 text-left">Baseline</th>
               <th className="px-3 py-2 text-left">최종 평가</th>
-              <th className="px-3 py-2 text-left">검색/생성 시간</th>
+              <th className="px-3 py-2 text-left">최적화 실행 시간</th>
               <th className="px-3 py-2 text-left">평가 시간</th>
               <th className="px-3 py-2 text-left">상태</th>
               <th className="px-3 py-2 text-left">최종 선택</th>

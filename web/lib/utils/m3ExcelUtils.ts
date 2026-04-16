@@ -44,7 +44,7 @@ export function exportOptimizationExcel(
     ],
     ["최대 성능 개선율", improvementRateStr],
     [
-      "검색/생성 실행 시간 (평균)",
+      "최적화 실행 시간 (평균)",
       avgDuration !== null ? formatDuration(avgDuration) : "-",
     ],
     ["개선 기준", basisLabel],

@@ -262,40 +262,41 @@ def run_combination(
         combo_result = service.run_single_combination(combo_request)
         autorag_elapsed = _time.perf_counter() - autorag_start
 
-        # hotfix_20260415_system_time: Celery runtime 기준으로 system_time 산출.
+        # hotfix_20260415_m3_duration: trial.duration_seconds = Celery task runtime 전체.
         # signal 기반이므로 Celery 로그 "succeeded in Xs"와 ±1ms 내 일치.
-        # AC-3: duration_seconds = Celery runtime - AutoRAG 내부 시간.
+        # 의미: "Trial 전체 실행 시간 (Celery task received~succeeded 구간)".
+        # system_time은 디버그 로그용으로만 계산 (trial 값에 쓰지 않음).
         _task_id = getattr(getattr(self, "request", None), "id", None)
         _task_runtime_s = get_task_runtime_seconds(_task_id)
         _system_time_s = compute_system_time(_task_runtime_s, autorag_elapsed)
-        # signal 미발화 시 fallback: 기존 task_elapsed 방식 대체.
-        if _system_time_s is None:
-            _system_time_s = _time.perf_counter() - autorag_start
-        _task_elapsed = _task_runtime_s if _task_runtime_s is not None else (
-            _time.perf_counter() - autorag_start + autorag_elapsed
-        )
 
-        # AutoRAG 내부 duration_seconds를 Celery runtime - AutoRAG 시간 기준으로 교체
-        updated_trials = [
-            t.model_copy(update={"duration_seconds": round(_system_time_s, 1)})
-            for t in combo_result.trials
-        ]
-        combo_result = combo_result.model_copy(update={"trials": updated_trials})
+        # signal 발화 시: Celery runtime 전체로 duration_seconds 교체.
+        # signal 미발화 시(동기/테스트): AutoRAG adapter가 파싱한 원래 duration_seconds 유지.
+        if _task_runtime_s is not None:
+            updated_trials = [
+                t.model_copy(update={"duration_seconds": round(_task_runtime_s, 1)})
+                for t in combo_result.trials
+            ]
+            combo_result = combo_result.model_copy(update={"trials": updated_trials})
 
         logger.info(
             "combination_completed",
             combo_index=combo_index,
             trial_count=len(combo_result.trials),
             autorag_elapsed=round(autorag_elapsed, 1),
-            task_elapsed=round(_task_elapsed, 1),
-            system_time=round(_system_time_s, 1),
+            task_elapsed=round(_task_runtime_s or 0.0, 1),
+            system_time=round(_system_time_s or 0.0, 1),
         )
 
         return {
             "trials": [t.model_dump(mode="json") for t in combo_result.trials],
             "combo_result": combo_result.model_dump(mode="json"),
             "error": None,
-            "task_elapsed_seconds": round(_task_elapsed, 1),
+            "task_elapsed_seconds": round(
+                _task_runtime_s if _task_runtime_s is not None
+                else (_time.perf_counter() - autorag_start),
+                1,
+            ),
         }
 
     except OptimizationError as e:

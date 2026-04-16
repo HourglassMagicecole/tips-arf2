@@ -1,17 +1,24 @@
 """Celery task runtime 측정 공통 헬퍼.
 
 hotfix_20260415_system_time: M1/M2/M3 task에서 DB에 저장하는 system_time이
-Celery가 로그에 찍는 'succeeded in Xs' 값(=task_prerun ~ task_postrun 구간)과
-~10ms 어긋나는 문제를 해결하기 위해 도입.
+Celery가 로그에 찍는 'succeeded in Xs' 값과 어긋나는 문제를 해결하기 위해 도입.
+
+hotfix_20260415_m3_duration (round 2): 측정 시작점을 task_prerun → task_received로
+확장. Celery가 broker에서 task를 수신한 시점부터 측정해, worker cold-start
+(process fork, AutoRAG import 등)까지 포함된 진짜 "Task received ~ succeeded"
+구간을 기록한다. task_prerun은 task_received가 발화하지 않는 환경
+(동기 Task.apply(), 일부 단위 테스트)을 위한 fallback으로 유지된다.
 
 구조:
-    - register_runtime_signals(): task_prerun/task_postrun signal에 핸들러를 1회만 연결.
-      Celery 앱 부팅 시 (core/tasks/celery_app.py) 호출.
-    - _on_task_prerun: task_id → 시작 시점(monotonic) 기록.
+    - register_runtime_signals(): task_received/task_prerun/task_postrun signal에
+      핸들러를 1회만 연결. Celery 앱 부팅 시 (core/tasks/celery_app.py) 호출.
+    - _on_task_received: request.id → 시작 시점(monotonic) 기록 (주 시작점).
+    - _on_task_prerun: task_id → 시작 시점(monotonic) 기록 (fallback, setdefault).
+      task_received가 이미 기록했으면 덮어쓰지 않는다.
     - _on_task_postrun: task_id → 최종 runtime(seconds) 저장 + start dict 정리.
     - get_task_runtime_seconds(task_id): task 본문 내부에서 "지금까지 경과된" runtime 조회.
-      prerun 이후 ~ postrun 이전 시점 호출용. task 반환값 직전에 호출하면
-      Celery가 보고하는 'succeeded in Xs' 값과 ±1ms 내로 일치한다.
+      received(또는 prerun) 이후 ~ postrun 이전 시점 호출용. task 반환값 직전에
+      호출하면 Celery가 보고하는 'Task received ~ succeeded' 구간과 ±수ms 내로 일치.
     - compute_system_time(runtime, llm_time): abs(runtime - llm_time)을 반환하는 산술 헬퍼.
       runtime이 None(signal 미발화 환경)이면 None 반환해 호출자 fallback을 허용.
 
@@ -47,12 +54,33 @@ def reset_runtime_state() -> None:
         _task_runtimes.clear()
 
 
-def _on_task_prerun(task_id: str | None = None, **_kwargs) -> None:
-    """task_prerun signal 핸들러: task_id → 시작 시점 기록."""
+def _on_task_received(sender=None, request=None, **_kwargs) -> None:
+    """task_received signal 핸들러: worker가 broker에서 task를 수신한 시점 기록.
+
+    task_prerun보다 이르게 발화하므로, worker cold-start(fork + import) 시간까지
+    포함된 진짜 "Task received ~ succeeded" 구간을 측정할 수 있다.
+
+    이미 시작 시점이 기록되어 있으면 유지(setdefault) — retry 시에도 최초 received
+    시점이 보존된다.
+    """
+    task_id = getattr(request, "id", None) if request is not None else None
     if not task_id:
         return
     with _lock:
-        _task_starts[task_id] = time.monotonic()
+        _task_starts.setdefault(task_id, time.monotonic())
+
+
+def _on_task_prerun(task_id: str | None = None, **_kwargs) -> None:
+    """task_prerun signal 핸들러: task_id → 시작 시점 기록 (fallback).
+
+    task_received가 이미 시작 시점을 기록했다면 setdefault로 인해 덮어쓰지 않는다.
+    동기 Task.apply() 실행이나 task_received signal이 발화하지 않는 일부 테스트
+    환경에서 시작 시점을 확보하기 위한 fallback 경로.
+    """
+    if not task_id:
+        return
+    with _lock:
+        _task_starts.setdefault(task_id, time.monotonic())
 
 
 def _on_task_postrun(task_id: str | None = None, **_kwargs) -> None:
@@ -124,9 +152,11 @@ def compute_system_time(
 
 
 def register_runtime_signals() -> None:
-    """task_prerun / task_postrun signal에 핸들러를 연결한다 (idempotent).
+    """task_received / task_prerun / task_postrun signal에 핸들러를 연결한다 (idempotent).
 
     Celery 앱 부팅 시 1회 호출하면 된다. 이미 연결된 경우 중복 연결하지 않는다.
+    task_received가 주 시작점이며, task_prerun은 received가 발화하지 않는
+    환경을 위한 fallback(setdefault 기반)으로 함께 연결된다.
     """
     global _signals_registered
     if _signals_registered:
@@ -134,8 +164,9 @@ def register_runtime_signals() -> None:
 
     # Celery 5.x signal. import를 모듈 최상위가 아닌 함수 내에서 수행해
     # 테스트 환경에서의 import 순서 민감도를 줄인다.
-    from celery.signals import task_postrun, task_prerun
+    from celery.signals import task_postrun, task_prerun, task_received
 
+    task_received.connect(_on_task_received, weak=False)
     task_prerun.connect(_on_task_prerun, weak=False)
     task_postrun.connect(_on_task_postrun, weak=False)
 
