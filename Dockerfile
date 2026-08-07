@@ -2,6 +2,12 @@
 # Stage 1: Node.js + Promptfoo 설치
 # ==================================
 FROM node:20-slim AS node-base
+# arm64(Apple Silicon)에는 better-sqlite3 prebuilt 바이너리가 없어 node-gyp 소스 빌드가 필요하다
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    make \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
 RUN npm install -g promptfoo@0.120.25
 
 # ==================================

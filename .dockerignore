@@ -4,4 +4,8 @@ web/.next
 .git
 __pycache__
 *.pyc
-.env
+
+# 비밀정보가 이미지 레이어에 구워지는 것을 막는다.
+# .env.prod 등 모든 변형을 제외하고, 값이 없는 템플릿만 예외로 포함시킨다.
+.env*
+!.env.example
