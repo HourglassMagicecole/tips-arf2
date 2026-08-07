@@ -697,7 +697,7 @@ describe("FE-4.1 acceptance", () => {
       // 전문가 평가 미완료 경고
       await waitFor(() => {
         const toasts = useToastStore.getState().toasts;
-        expect(toasts.some((t) => t.message.includes("전문가 평가를 먼저 실행해주세요"))).toBe(
+        expect(toasts.some((t) => t.message.includes("Agent 응답 수집을 먼저 실행해주세요"))).toBe(
           true
         );
       });

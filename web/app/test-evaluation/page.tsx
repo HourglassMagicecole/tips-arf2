@@ -274,7 +274,7 @@ export default function TestEvaluationPage() {
   }, [evaluationSnapshot, expertResults]);
 
   const tabs: Array<{ key: EvalTabKey; label: string }> = [
-    { key: "expert", label: "전문가 평가" },
+    { key: "expert", label: "Agent 응답 수집" },
     { key: "auto", label: "자동 평가" },
     { key: "redteam", label: "보안 테스트 (RED팀)" },
   ];
@@ -300,7 +300,7 @@ export default function TestEvaluationPage() {
           }`}
           onClick={() => setPageTab("evaluation")}
         >
-          테스트 평가
+          Agent 테스트
         </button>
         <button
           className={`px-4 py-2 text-sm font-medium ${
@@ -383,7 +383,13 @@ export default function TestEvaluationPage() {
                 onRunCompletionChange={setRunCompletion}
               />
 
-              <MetricCharts snapshot={evaluationSnapshot} expertResults={expertResults} />
+              {/*
+                전문가 판정과의 비교(F1/Loss, 케이스별 전문가 판정·일치 컬럼)는
+                M2 성능 평가 탭 전용이다. expertResults를 넘기지 않으면
+                MetricCharts의 hasExpertData가 false가 되어 해당 UI가 노출되지 않는다.
+                되살리려면 expertResults={expertResults} 를 다시 전달한다.
+              */}
+              <MetricCharts snapshot={evaluationSnapshot} />
 
               <section className="mt-4 space-y-2 rounded-lg border border-gray-200 p-4">
                 <h3 className="text-base font-semibold">결과 파일</h3>

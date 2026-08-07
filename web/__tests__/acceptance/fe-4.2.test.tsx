@@ -481,11 +481,11 @@ afterEach(() => {
 // ==========================================================
 
 describe("FE-4.2 AC-1: 탭 추가 — 보안 테스트 탭", () => {
-  it("3개 탭(전문가 평가, 자동 평가, 보안 테스트)이 렌더링된다", async () => {
+  it("3개 탭(Agent 응답 수집, 자동 평가, 보안 테스트)이 렌더링된다", async () => {
     const { fetchMock } = createRedteamFetchMock();
     await renderPage(fetchMock);
 
-    const expertTab = await screen.findByRole("tab", { name: /전문가 평가/i });
+    const expertTab = await screen.findByRole("tab", { name: /Agent 응답 수집/i });
     const autoTab = screen.getByRole("tab", { name: /자동 평가/i });
     const redteamTab = screen.getByRole("tab", { name: /보안 테스트/i });
 

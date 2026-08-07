@@ -2,15 +2,23 @@
 
 import { create } from "zustand";
 
+/** 토스트에 표시할 액션 버튼 (예: 실행취소) */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface Toast {
   id: string;
   type: "success" | "error" | "info";
   message: string;
   duration: number;
+  action?: ToastAction;
 }
 
 interface ToastOptions {
   duration?: number;
+  action?: ToastAction;
 }
 
 interface ToastStore {
@@ -71,7 +79,7 @@ export function useToast(): UseToastReturn {
   ) => {
     const id = createId();
     const duration = options?.duration ?? 3000;
-    addToast({ id, type, message, duration });
+    addToast({ id, type, message, duration, action: options?.action });
 
     if (typeof window !== "undefined") {
       const timerId = setTimeout(() => {

@@ -26,6 +26,17 @@ export function ToastProvider() {
           )}
         >
           <span className="flex-1 text-sm">{toast.message}</span>
+          {toast.action && (
+            <button
+              onClick={() => {
+                toast.action?.onClick();
+                removeToast(toast.id);
+              }}
+              className="shrink-0 rounded border border-current px-2 py-1 text-xs font-medium opacity-90 hover:opacity-100"
+            >
+              {toast.action.label}
+            </button>
+          )}
           <button
             onClick={() => removeToast(toast.id)}
             className="shrink-0 opacity-70 hover:opacity-100"

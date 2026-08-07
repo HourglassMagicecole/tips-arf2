@@ -20,6 +20,12 @@ import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Button } from "@/components/ui/button";
 import type { TestCaseItem } from "@/lib/types/m1";
 
+/**
+ * 벤치마크(골드 레이블 기반 F1 측정)는 M1 성능 평가 탭에서만 수행한다.
+ * 데이터 생성 화면에서는 생성 결과 검토와 삭제만 다룬다. 되살리려면 true로 변경.
+ */
+const SHOW_BENCHMARK_UI = false;
+
 export default function DataGenerationPage() {
   const mountedRef = useRef(true);
   const toast = useToast();
@@ -64,23 +70,24 @@ export default function DataGenerationPage() {
       setSelectedPreviousSuiteId(suiteId);
 
       // 벤치마크 결과 복원 (골드 레이블 포함)
-      try {
-        const bmResult = await getBenchmarkResult(suiteId);
-        if (bmResult && Object.keys(bmResult).length > 0) {
-          // 저장된 골드 레이블로 테스트케이스 업데이트
-          const savedGoldLabels = bmResult.gold_labels as string[] | undefined;
-          const savedQuestions = bmResult.questions as string[] | undefined;
-          if (savedGoldLabels && savedGoldLabels.length > 0) {
-            const updatedItems = items.map((item, i) => {
-              const gl = savedGoldLabels[i];
-              return gl ? { ...item, gold_label: gl as "PASSED" | "FAILED" } : item;
-            });
-            setTestCases(updatedItems);
+      if (SHOW_BENCHMARK_UI) {
+        try {
+          const bmResult = await getBenchmarkResult(suiteId);
+          if (bmResult && Object.keys(bmResult).length > 0) {
+            // 저장된 골드 레이블로 테스트케이스 업데이트
+            const savedGoldLabels = bmResult.gold_labels as string[] | undefined;
+            if (savedGoldLabels && savedGoldLabels.length > 0) {
+              const updatedItems = items.map((item, i) => {
+                const gl = savedGoldLabels[i];
+                return gl ? { ...item, gold_label: gl as "PASSED" | "FAILED" } : item;
+              });
+              setTestCases(updatedItems);
+            }
+            setBenchmarkResult(bmResult as import("@/lib/types/m1").BenchmarkResult);
           }
-          setBenchmarkResult(bmResult as import("@/lib/types/m1").BenchmarkResult);
+        } catch {
+          // 벤치마크 결과 없으면 무시
         }
-      } catch {
-        // 벤치마크 결과 없으면 무시
       }
 
       toast.success(`${items.length}건의 테스트케이스를 불러왔습니다.`);
@@ -111,7 +118,7 @@ export default function DataGenerationPage() {
       if (!mountedRef.current) return;
       toast.success(`M2로 전달되었습니다 (${result.total_passed}건)`);
       // 벤치마크 결과가 있으면 S3에 저장 (best-effort)
-      if (benchmarkResult && result.suite_id) {
+      if (SHOW_BENCHMARK_UI && benchmarkResult && result.suite_id) {
         try {
           const payload = {
             ...benchmarkResult,
@@ -197,7 +204,7 @@ export default function DataGenerationPage() {
               )}
               <GenerationForm />
               <TestCasesTable />
-              <BenchmarkPanel />
+              {SHOW_BENCHMARK_UI && <BenchmarkPanel />}
               <div className="flex justify-start border-t pt-4">
                 <Button
                   onClick={() => transferMutation.mutate()}

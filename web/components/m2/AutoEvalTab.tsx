@@ -10,7 +10,6 @@ import {
   runEvaluationAsync,
   getTaskStatus,
   getAvailableMetrics,
-  saveExpertVerdicts,
 } from "@/lib/api/m2";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
@@ -96,7 +95,7 @@ export function AutoEvalTab({
     if (!selectedSuiteId || !selectedExperimentId || selectedMetricKeys.length === 0) return;
 
     if (!expertResults || expertResults.length === 0) {
-      toast.error("전문가 평가를 먼저 실행해주세요");
+      toast.error("Agent 응답 수집을 먼저 실행해주세요");
       return;
     }
 
@@ -193,14 +192,8 @@ export function AutoEvalTab({
           setEvaluationSnapshot(snapshot, evaluationRunId ?? undefined);
           setFailedCaseNumbers([]);
 
-          // 전문가 판정을 S3에 저장 (best-effort)
-          if (evaluationRunId && expertResults && expertResults.length > 0) {
-            try {
-              await saveExpertVerdicts(evaluationRunId, expertResults);
-            } catch {
-              // 전문가 판정 저장 실패는 무시 (평가 결과 자체는 이미 저장됨)
-            }
-          }
+          // 전문가 판정 저장은 M2 성능 평가 탭에서만 수행한다.
+          // 테스트 평가 흐름의 verdict는 사람이 검토하지 않은 기본값이므로 저장하지 않는다.
 
           const message = "자동 평가가 완료되었습니다.";
           setRunStatus({ tone: "success", message });

@@ -31,6 +31,12 @@ import {
 } from "@/components/ui/table";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 
+/**
+ * 전체 라운드를 무인으로 연속 실행하는 「자동 실행」 버튼.
+ * 라운드마다 사람이 결과를 확인하도록 노출하지 않는다. 되살리려면 true로 변경.
+ */
+const SHOW_AUTO_RUN_UI = false;
+
 export function PerfEvaluationTab() {
   const mountedRef = useRef(true);
   const autoRunRef = useRef(false);
@@ -846,27 +852,28 @@ export function PerfEvaluationTab() {
             >
               측정 시작
             </Button>
-            {!autoRunActive ? (
-              <Button
-                onClick={handleAutoRunAll}
-                disabled={
-                  !canStart ||
-                  isRunning ||
-                  isComplete ||
-                  (currentRound > 0 && !benchmarkDone)
-                }
-                variant="outline"
-              >
-                자동 실행
-              </Button>
-            ) : (
-              <Button
-                onClick={handleStopAutoRun}
-                variant="destructive"
-              >
-                중지
-              </Button>
-            )}
+            {SHOW_AUTO_RUN_UI &&
+              (!autoRunActive ? (
+                <Button
+                  onClick={handleAutoRunAll}
+                  disabled={
+                    !canStart ||
+                    isRunning ||
+                    isComplete ||
+                    (currentRound > 0 && !benchmarkDone)
+                  }
+                  variant="outline"
+                >
+                  자동 실행
+                </Button>
+              ) : (
+                <Button
+                  onClick={handleStopAutoRun}
+                  variant="destructive"
+                >
+                  중지
+                </Button>
+              ))}
           </div>
         </CardContent>
       </Card>

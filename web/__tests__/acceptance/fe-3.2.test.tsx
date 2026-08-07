@@ -1077,7 +1077,9 @@ describe('AC-3: TestCasesTable — 생성 결과 테이블 + 인라인 편집', 
     });
   });
 
-  it('골드 레이블 셀 클릭 시 인라인 편집 모드로 전환된다', async () => {
+  // 명세 변경: 골드 레이블은 M1 성능 평가 탭의 벤치마크(F1)에서만 사용한다.
+  // 데이터 생성 화면에서는 노출하지 않는다 (TestCasesTable.SHOW_GOLD_LABEL_UI = false).
+  it('골드 레이블 편집 UI가 노출되지 않는다', async () => {
     const storeModule = await importModule<{
       useM1Store: {
         getState: () => {
@@ -1104,81 +1106,24 @@ describe('AC-3: TestCasesTable — 생성 결과 테이블 + 인라인 편집', 
       </Wrapper>
     );
 
-    // 골드 레이블 select 드롭다운이 존재하는지 확인
     await waitFor(() => {
       expect(screen.getByText('1단계: 회원가입')).toBeDefined();
     });
 
-    // 골드 레이블 select 요소들이 존재해야 함 (각 행마다 하나씩)
-    const goldLabelSelects = document.querySelectorAll('select');
-    expect(goldLabelSelects.length).toBeGreaterThan(0);
-
-    // PASSED/FAILED 옵션이 있어야 함
-    const firstSelect = goldLabelSelects[0] as HTMLSelectElement;
-    const options = Array.from(firstSelect.options).map(o => o.value);
-    expect(options).toContain('PASSED');
-    expect(options).toContain('FAILED');
-  });
-
-  it('골드 레이블 select 변경 시 m1Store만 업데이트된다 (서버 호출 없음)', async () => {
-    const storeModule = await importModule<{
-      useM1Store: {
-        getState: () => {
-          setTestCases: (cases: unknown[]) => void;
-          setSelectedExperimentId: (id: string) => void;
-          testCases: Array<{ id: string; gold_label: string }>;
-        };
-      };
-    }>('@/lib/store/m1Store');
-
-    act(() => {
-      storeModule.useM1Store.getState().setSelectedExperimentId('exp-1');
-      storeModule.useM1Store.getState().setTestCases(MOCK_TEST_CASES);
-    });
-
-    const fetchMock = mockFetchByUrl({});
-    vi.stubGlobal('fetch', fetchMock);
-
-    const mod = await importModule<{ TestCasesTable: React.FC }>(
-      '@/components/m1/TestCasesTable'
+    // 골드 레이블 컬럼 헤더와 PASSED/FAILED select가 모두 없어야 한다
+    expect(screen.queryByText('골드 레이블')).toBeNull();
+    const selects = Array.from(document.querySelectorAll('select')) as HTMLSelectElement[];
+    const goldLabelSelects = selects.filter((s) =>
+      Array.from(s.options).some((o) => o.value === 'PASSED')
     );
-    const Wrapper = createQueryWrapper();
-    render(
-      <Wrapper>
-        <mod.TestCasesTable />
-      </Wrapper>
-    );
-
-    // 테이블이 렌더링될 때까지 대기
-    await waitFor(() => {
-      expect(screen.getByText('1단계: 회원가입')).toBeDefined();
-    });
-
-    // 골드 레이블 select에서 PASSED 선택
-    const goldLabelSelects = document.querySelectorAll('select');
-    fireEvent.change(goldLabelSelects[0], { target: { value: 'PASSED' } });
-
-    // m1Store 업데이트 확인
-    await waitFor(() => {
-      const tc = storeModule.useM1Store.getState().testCases.find((t) => t.id === 'tc-1');
-      expect(tc?.gold_label).toBe('PASSED');
-    });
-
-    // 서버 호출이 없어야 함 (fetch 호출 중 PUT/PATCH 없음)
-    const mutateCalls = fetchMock.mock.calls.filter(
-      (call: unknown[]) => {
-        const method = (call[1] as RequestInit | undefined)?.method;
-        return method === 'PUT' || method === 'PATCH';
-      }
-    );
-    expect(mutateCalls.length).toBe(0);
+    expect(goldLabelSelects.length).toBe(0);
   });
 });
 
 // ============================================================
 // AC-4: 골드 레이블 CSV/JSON 일괄 업로드
 // ============================================================
-describe('AC-4: 골드 레이블 CSV/JSON 일괄 업로드', () => {
+describe('AC-4: 골드 레이블 업로드 UI 비노출 (명세 변경)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -1187,7 +1132,9 @@ describe('AC-4: 골드 레이블 CSV/JSON 일괄 업로드', () => {
     vi.unstubAllGlobals();
   });
 
-  it('"골드 레이블 업로드" 버튼이 존재한다', async () => {
+  // 골드 레이블은 M1 성능 평가 탭의 벤치마크에서만 사용하므로
+  // 데이터 생성 화면에서는 업로드 진입점을 제공하지 않는다.
+  it('"골드 레이블 업로드" 버튼이 노출되지 않는다', async () => {
     const storeModule = await importModule<{
       useM1Store: {
         getState: () => {
@@ -1215,204 +1162,129 @@ describe('AC-4: 골드 레이블 CSV/JSON 일괄 업로드', () => {
     );
 
     await waitFor(() => {
-      const uploadButton = screen.getByRole('button', { name: /골드.*레이블.*업로드|업로드/i });
-      expect(uploadButton).toBeDefined();
+      expect(screen.getByText('1단계: 회원가입')).toBeDefined();
+    });
+
+    expect(screen.queryByText('골드 레이블 업로드')).toBeNull();
+    expect(document.getElementById('gold-label-file-input')).toBeNull();
+  });
+});
+
+// ============================================================
+// AC-4b: 생성된 합성데이터 검토 — 선택 삭제 + 실행취소
+// ============================================================
+describe('AC-4b: 테스트케이스 선택 삭제', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function renderTable() {
+    const storeModule = await importModule<{
+      useM1Store: {
+        getState: () => {
+          setTestCases: (cases: unknown[]) => void;
+          setSelectedExperimentId: (id: string) => void;
+          testCases: Array<{ id: string }>;
+        };
+      };
+    }>('@/lib/store/m1Store');
+
+    act(() => {
+      storeModule.useM1Store.getState().setSelectedExperimentId('exp-1');
+      storeModule.useM1Store.getState().setTestCases(MOCK_TEST_CASES);
+    });
+
+    vi.stubGlobal('fetch', mockFetchByUrl({}));
+
+    const mod = await importModule<{ TestCasesTable: React.FC }>(
+      '@/components/m1/TestCasesTable'
+    );
+    // 실행취소 토스트를 검증하려면 ToastProvider가 함께 렌더링되어야 한다
+    const toastMod = await importModule<{ ToastProvider: React.FC }>(
+      '@/components/common/ToastProvider'
+    );
+    const Wrapper = createQueryWrapper();
+    render(
+      <Wrapper>
+        <>
+          <mod.TestCasesTable />
+          <toastMod.ToastProvider />
+        </>
+      </Wrapper>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('1단계: 회원가입')).toBeDefined();
+    });
+
+    return storeModule;
+  }
+
+  it('행마다 선택 체크박스가 표시된다', async () => {
+    await renderTable();
+
+    const checkboxes = screen.getAllByRole('checkbox', { name: '테스트케이스 선택' });
+    expect(checkboxes.length).toBe(MOCK_TEST_CASES.length);
+  });
+
+  it('선택 없이는 삭제 버튼이 비활성화된다', async () => {
+    await renderTable();
+
+    const deleteBtn = screen.getByRole('button', { name: /선택 삭제/ });
+    expect((deleteBtn as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('체크박스 선택 후 삭제 → 확인창 승인 시 m1Store에서 제거된다', async () => {
+    const storeModule = await renderTable();
+    const targetId = MOCK_TEST_CASES[0].id;
+
+    const checkboxes = screen.getAllByRole('checkbox', { name: '테스트케이스 선택' });
+    fireEvent.click(checkboxes[0]);
+
+    const deleteBtn = screen.getByRole('button', { name: /선택 삭제/ });
+    expect((deleteBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(deleteBtn);
+
+    // 확인창이 뜨고, 승인하기 전에는 삭제되지 않는다
+    const confirmBtn = await screen.findByRole('button', { name: '삭제' });
+    expect(
+      storeModule.useM1Store.getState().testCases.some((t) => t.id === targetId)
+    ).toBe(true);
+
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      const ids = storeModule.useM1Store.getState().testCases.map((t) => t.id);
+      expect(ids).not.toContain(targetId);
+      expect(ids.length).toBe(MOCK_TEST_CASES.length - 1);
     });
   });
 
-  it('CSV 파일 업로드 시 프론트엔드에서 파싱하여 m1Store에 매핑 업데이트한다', async () => {
-    const storeModule = await importModule<{
-      useM1Store: {
-        getState: () => {
-          setTestCases: (cases: unknown[]) => void;
-          setSelectedExperimentId: (id: string) => void;
-          testCases: Array<{ id: string; expected_answer: string }>;
-        };
-      };
-    }>('@/lib/store/m1Store');
+  it('삭제 후 실행취소 토스트로 원래 목록이 복원된다', async () => {
+    const storeModule = await renderTable();
 
-    act(() => {
-      storeModule.useM1Store.getState().setSelectedExperimentId('exp-1');
-      storeModule.useM1Store.getState().setTestCases(MOCK_TEST_CASES);
-    });
-
-    vi.stubGlobal('fetch', mockFetchByUrl({}));
-
-    // FileReader mock
-    const mockFileReaderInstance = {
-      readAsText: vi.fn(),
-      onload: null as ((event: ProgressEvent<FileReader>) => void) | null,
-      onerror: null as ((event: ProgressEvent<FileReader>) => void) | null,
-      result: null as string | null,
-    };
-
-    vi.stubGlobal('FileReader', vi.fn().mockImplementation(() => mockFileReaderInstance));
-
-    const mod = await importModule<{ TestCasesTable: React.FC }>(
-      '@/components/m1/TestCasesTable'
-    );
-    const Wrapper = createQueryWrapper();
-    render(
-      <Wrapper>
-        <mod.TestCasesTable />
-      </Wrapper>
-    );
-
-    // 골드 레이블 업로드용 파일 input 찾기
-    await waitFor(() => {
-      const fileInputs = document.querySelectorAll('input[type="file"]');
-      expect(fileInputs.length).toBeGreaterThan(0);
-    });
-
-    // CSV 파일 내용
-    const csvContent = 'id,gold_label\ntc-1,PASSED\ntc-2,FAILED\ntc-999,존재하지않는ID';
-    const csvFile = new File([csvContent], 'gold_labels.csv', { type: 'text/csv' });
-
-    // 파일 선택
-    const fileInput = document.querySelector('input[type="file"][accept*=".csv"]') ||
-      document.querySelectorAll('input[type="file"]')[document.querySelectorAll('input[type="file"]').length - 1];
-    fireEvent.change(fileInput as HTMLInputElement, { target: { files: [csvFile] } });
-
-    // FileReader onload 트리거
-    if (mockFileReaderInstance.onload) {
-      mockFileReaderInstance.result = csvContent;
-      mockFileReaderInstance.onload({ target: { result: csvContent } } as unknown as ProgressEvent<FileReader>);
-    }
-
-    // m1Store에 매핑 업데이트 확인
-    await waitFor(() => {
-      const tc1 = storeModule.useM1Store.getState().testCases.find((t) => t.id === 'tc-1');
-      expect(tc1?.gold_label).toBe('PASSED');
-    });
-  });
-
-  it('JSON 파일 업로드 시 프론트엔드에서 파싱하여 m1Store에 매핑 업데이트한다', async () => {
-    const storeModule = await importModule<{
-      useM1Store: {
-        getState: () => {
-          setTestCases: (cases: unknown[]) => void;
-          setSelectedExperimentId: (id: string) => void;
-          testCases: Array<{ id: string; gold_label: string }>;
-        };
-      };
-    }>('@/lib/store/m1Store');
-
-    act(() => {
-      storeModule.useM1Store.getState().setSelectedExperimentId('exp-1');
-      storeModule.useM1Store.getState().setTestCases(MOCK_TEST_CASES);
-    });
-
-    vi.stubGlobal('fetch', mockFetchByUrl({}));
-
-    const mockFileReaderInstance = {
-      readAsText: vi.fn(),
-      onload: null as ((event: ProgressEvent<FileReader>) => void) | null,
-      onerror: null as ((event: ProgressEvent<FileReader>) => void) | null,
-      result: null as string | null,
-    };
-
-    vi.stubGlobal('FileReader', vi.fn().mockImplementation(() => mockFileReaderInstance));
-
-    const mod = await importModule<{ TestCasesTable: React.FC }>(
-      '@/components/m1/TestCasesTable'
-    );
-    const Wrapper = createQueryWrapper();
-    render(
-      <Wrapper>
-        <mod.TestCasesTable />
-      </Wrapper>
-    );
-
-    const jsonContent = JSON.stringify([
-      { id: 'tc-1', gold_label: 'PASSED' },
-      { id: 'tc-3', gold_label: 'FAILED' },
-    ]);
-    const jsonFile = new File([jsonContent], 'gold_labels.json', { type: 'application/json' });
+    const checkboxes = screen.getAllByRole('checkbox', { name: '테스트케이스 선택' });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(screen.getByRole('button', { name: /선택 삭제/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '삭제' }));
 
     await waitFor(() => {
-      const fileInputs = document.querySelectorAll('input[type="file"]');
-      expect(fileInputs.length).toBeGreaterThan(0);
-    });
-
-    const fileInput = document.querySelector('input[type="file"][accept*=".json"]') ||
-      document.querySelectorAll('input[type="file"]')[document.querySelectorAll('input[type="file"]').length - 1];
-    fireEvent.change(fileInput as HTMLInputElement, { target: { files: [jsonFile] } });
-
-    if (mockFileReaderInstance.onload) {
-      mockFileReaderInstance.result = jsonContent;
-      mockFileReaderInstance.onload({ target: { result: jsonContent } } as unknown as ProgressEvent<FileReader>);
-    }
-
-    await waitFor(() => {
-      const tc1 = storeModule.useM1Store.getState().testCases.find((t) => t.id === 'tc-1');
-      expect(tc1?.gold_label).toBe('PASSED');
-    });
-  });
-
-  it('매핑 결과 (성공/미매칭 건수)가 토스트로 표시된다', async () => {
-    const storeModule = await importModule<{
-      useM1Store: {
-        getState: () => {
-          setTestCases: (cases: unknown[]) => void;
-          setSelectedExperimentId: (id: string) => void;
-        };
-      };
-    }>('@/lib/store/m1Store');
-
-    act(() => {
-      storeModule.useM1Store.getState().setSelectedExperimentId('exp-1');
-      storeModule.useM1Store.getState().setTestCases(MOCK_TEST_CASES);
-    });
-
-    vi.stubGlobal('fetch', mockFetchByUrl({}));
-
-    const mockFileReaderInstance = {
-      readAsText: vi.fn(),
-      onload: null as ((event: ProgressEvent<FileReader>) => void) | null,
-      onerror: null as ((event: ProgressEvent<FileReader>) => void) | null,
-      result: null as string | null,
-    };
-
-    vi.stubGlobal('FileReader', vi.fn().mockImplementation(() => mockFileReaderInstance));
-
-    const mod = await importModule<{ TestCasesTable: React.FC }>(
-      '@/components/m1/TestCasesTable'
-    );
-    const Wrapper = createQueryWrapper();
-    render(
-      <Wrapper>
-        <mod.TestCasesTable />
-      </Wrapper>
-    );
-
-    // CSV: 2건 성공 + 1건 미매칭 (tc-999는 존재하지 않음)
-    const csvContent = 'id,gold_label\ntc-1,답변1\ntc-2,답변2\ntc-999,없는ID';
-    const csvFile = new File([csvContent], 'labels.csv', { type: 'text/csv' });
-
-    await waitFor(() => {
-      const fileInputs = document.querySelectorAll('input[type="file"]');
-      expect(fileInputs.length).toBeGreaterThan(0);
-    });
-
-    const fileInput = document.querySelectorAll('input[type="file"]')[document.querySelectorAll('input[type="file"]').length - 1];
-    fireEvent.change(fileInput as HTMLInputElement, { target: { files: [csvFile] } });
-
-    if (mockFileReaderInstance.onload) {
-      mockFileReaderInstance.result = csvContent;
-      mockFileReaderInstance.onload({ target: { result: csvContent } } as unknown as ProgressEvent<FileReader>);
-    }
-
-    // 토스트에 성공/미매칭 건수 표시 확인
-    const toastModule = await importModule<{
-      useToastStore: { getState: () => { toasts: Array<{ message: string }> } };
-    }>('@/lib/hooks/useToast');
-
-    await waitFor(() => {
-      const toasts = toastModule.useToastStore.getState().toasts;
-      const hasResultToast = toasts.some(
-        (t) => t.message.includes('성공') || t.message.includes('미매칭') || /\d+건/.test(t.message)
+      expect(storeModule.useM1Store.getState().testCases.length).toBe(
+        MOCK_TEST_CASES.length - 1
       );
-      expect(hasResultToast).toBe(true);
+    });
+
+    const undoBtn = await screen.findByRole('button', { name: '실행취소' });
+    fireEvent.click(undoBtn);
+
+    await waitFor(() => {
+      const ids = storeModule.useM1Store.getState().testCases.map((t) => t.id);
+      expect(ids.length).toBe(MOCK_TEST_CASES.length);
+      expect(ids).toEqual(MOCK_TEST_CASES.map((t) => t.id));
     });
   });
 });
@@ -1980,7 +1852,8 @@ describe('AC-8: 페이지 레이아웃 확장', () => {
     vi.unstubAllGlobals();
   });
 
-  it('실험 선택 시 SeedDataUploader, GenerationForm, TestCasesTable, BenchmarkPanel이 표시된다', async () => {
+  // 명세 변경: BenchmarkPanel은 M1 성능 평가 탭 전용이며 데이터 생성 화면에는 표시하지 않는다.
+  it('실험 선택 시 SeedDataUploader, GenerationForm, TestCasesTable이 표시된다', async () => {
     const storeModule = await importModule<{
       useM1Store: {
         getState: () => {

@@ -46,6 +46,12 @@ const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
 const FIXED_METRIC_KEYS = ["context_precision", "context_recall", "answer_relevancy", "faithfulness"];
 const TEST_AGENT_CHAT_URL = "http://test-agent:8100/chat";
 
+/**
+ * 전체 라운드를 무인으로 연속 실행하는 「자동 실행」 버튼.
+ * 라운드마다 사람이 결과를 확인하도록 노출하지 않는다. 되살리려면 true로 변경.
+ */
+const SHOW_AUTO_RUN_UI = false;
+
 export function M2PerfEvaluationTab() {
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -762,32 +768,33 @@ export function M2PerfEvaluationTab() {
             >
               측정 시작
             </Button>
-            {!autoRunActive ? (
-              <Button
-                onClick={() => void handleAutoRunAll()}
-                disabled={
-                  isComplete ||
-                  autoRunning ||
-                  (currentRound > 0 && autoEvalStatus !== "done" && expertCollectionStatus !== "done" && expertCollectionStatus !== "idle") ||
-                  (perfSuites.length === 0 || selectedMetricKeys.length === 0)
-                }
-                variant="outline"
-              >
-                자동 실행
-              </Button>
-            ) : (
-              <>
+            {SHOW_AUTO_RUN_UI &&
+              (!autoRunActive ? (
                 <Button
-                  onClick={handleStopAutoRun}
-                  variant="destructive"
+                  onClick={() => void handleAutoRunAll()}
+                  disabled={
+                    isComplete ||
+                    autoRunning ||
+                    (currentRound > 0 && autoEvalStatus !== "done" && expertCollectionStatus !== "done" && expertCollectionStatus !== "idle") ||
+                    (perfSuites.length === 0 || selectedMetricKeys.length === 0)
+                  }
+                  variant="outline"
                 >
-                  중지
+                  자동 실행
                 </Button>
-                <span className="flex items-center text-sm text-gray-600">
-                  자동 실행 중... 라운드 {currentRound}/{totalRounds}
-                </span>
-              </>
-            )}
+              ) : (
+                <>
+                  <Button
+                    onClick={handleStopAutoRun}
+                    variant="destructive"
+                  >
+                    중지
+                  </Button>
+                  <span className="flex items-center text-sm text-gray-600">
+                    자동 실행 중... 라운드 {currentRound}/{totalRounds}
+                  </span>
+                </>
+              ))}
           </div>
         </CardContent>
       </Card>

@@ -254,11 +254,11 @@ afterEach(() => {
 });
 
 describe("FE-4.1 AC-2: ExpertEvalTab - 전문가 평가", () => {
-  it("전문가 평가 시작 클릭 → Agent 순차 호출 → 진행률 갱신 → 수집 완료", async () => {
+  it("Agent 응답 수집 시작 클릭 → Agent 순차 호출 → 진행률 갱신 → 수집 완료", async () => {
     const { fetchMock } = createExpertEvalFetchMock();
     await renderAndSelectSuite(fetchMock);
 
-    const startButton = await screen.findByRole("button", { name: /전문가 평가 시작/i });
+    const startButton = await screen.findByRole("button", { name: /Agent 응답 수집 시작/i });
     expect(startButton).toBeDefined();
 
     await act(async () => {
@@ -288,7 +288,7 @@ describe("FE-4.1 AC-2: ExpertEvalTab - 전문가 평가", () => {
     const { fetchMock } = createExpertEvalFetchMock({ agentFailIndex: 1 });
     await renderAndSelectSuite(fetchMock);
 
-    const startButton = await screen.findByRole("button", { name: /전문가 평가 시작/i });
+    const startButton = await screen.findByRole("button", { name: /Agent 응답 수집 시작/i });
 
     await act(async () => {
       fireEvent.click(startButton);
@@ -316,7 +316,7 @@ describe("FE-4.1 AC-2: ExpertEvalTab - 전문가 평가", () => {
     const { fetchMock } = createExpertEvalFetchMock();
     await renderAndSelectSuite(fetchMock);
 
-    const startButton = await screen.findByRole("button", { name: /전문가 평가 시작/i });
+    const startButton = await screen.findByRole("button", { name: /Agent 응답 수집 시작/i });
 
     await act(async () => {
       fireEvent.click(startButton);
@@ -355,7 +355,7 @@ describe("FE-4.1 AC-2: ExpertEvalTab - 전문가 평가", () => {
     const { fetchMock } = createExpertEvalFetchMock();
     await renderAndSelectSuite(fetchMock);
 
-    const startButton = await screen.findByRole("button", { name: /전문가 평가 시작/i });
+    const startButton = await screen.findByRole("button", { name: /Agent 응답 수집 시작/i });
 
     await act(async () => {
       fireEvent.click(startButton);
@@ -413,7 +413,7 @@ describe("FE-4.1 AC-2: ExpertEvalTab - 전문가 평가", () => {
     const { fetchMock } = createExpertEvalFetchMock();
     await renderAndSelectSuite(fetchMock);
 
-    const startButton = await screen.findByRole("button", { name: /전문가 평가 시작/i });
+    const startButton = await screen.findByRole("button", { name: /Agent 응답 수집 시작/i });
 
     await act(async () => {
       fireEvent.click(startButton);
@@ -463,7 +463,7 @@ describe("FE-4.1 AC-2: ExpertEvalTab - 전문가 평가", () => {
     const { fetchMock } = createExpertEvalFetchMock();
     await renderAndSelectSuite(fetchMock);
 
-    const startButton = await screen.findByRole("button", { name: /전문가 평가 시작/i });
+    const startButton = await screen.findByRole("button", { name: /Agent 응답 수집 시작/i });
 
     await act(async () => {
       fireEvent.click(startButton);
@@ -523,7 +523,7 @@ describe("FE-4.1 AC-2: ExpertEvalTab - 전문가 평가", () => {
     const { fetchMock } = createExpertEvalFetchMock();
     await renderAndSelectSuite(fetchMock);
 
-    const startButton = await screen.findByRole("button", { name: /전문가 평가 시작/i });
+    const startButton = await screen.findByRole("button", { name: /Agent 응답 수집 시작/i });
 
     await act(async () => {
       fireEvent.click(startButton);

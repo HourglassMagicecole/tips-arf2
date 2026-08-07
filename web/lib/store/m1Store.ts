@@ -24,6 +24,8 @@ interface M1Store {
   setTestCases: (cases: TestCaseItem[]) => void;
   clearTestCases: () => void;
   updateTestCaseGoldLabel: (id: string, goldLabel: string) => void;
+  /** 선택한 테스트케이스를 일괄 삭제한다. 실행취소는 setTestCases로 이전 목록을 되돌린다. */
+  removeTestCases: (ids: string[]) => void;
   // 생성 성능 지표
   generationMetrics: GenerationMetrics | null;
   generationSystemPrompt: string | null;
@@ -93,6 +95,11 @@ export const useM1Store = create<M1Store>((set) => ({
         tc.id === id ? { ...tc, gold_label: goldLabel as "PASSED" | "FAILED" } : tc
       ),
     })),
+  removeTestCases: (ids: string[]) =>
+    set((state) => {
+      const targets = new Set(ids);
+      return { testCases: state.testCases.filter((tc) => !targets.has(tc.id)) };
+    }),
 
   uploadedFiles: [],
   addUploadedFile: (file: { name: string; s3_path: string }) =>

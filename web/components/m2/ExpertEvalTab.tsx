@@ -5,6 +5,13 @@ import { useM2Store } from "@/lib/store/m2Store";
 import { ProgressBar } from "@/components/common/ProgressBar";
 import type { ExpertResult, TestSuite } from "@/lib/types/m2";
 
+/**
+ * 이 탭의 본래 역할은 Agent 응답 수집이며, 자동 평가(RAGAS)가 그 결과를 입력으로 사용한다.
+ * 사람의 Pass/Fail 판정은 M2 성능 평가 탭(F1 측정)에서만 수행하므로 여기서는 감춘다.
+ * 되살리려면 true로 변경.
+ */
+const SHOW_VERDICT_UI = false;
+
 type ExpertEvalTabProps = {
   selectedSuite: TestSuite | null;
 };
@@ -146,7 +153,7 @@ export function ExpertEvalTab({ selectedSuite }: ExpertEvalTabProps) {
         onClick={handleStartClick}
         disabled={!selectedSuite || isCollecting}
       >
-        {isCollecting ? "수집 중..." : isDone ? "전문가 평가 재실행" : "전문가 평가 시작"}
+        {isCollecting ? "수집 중..." : isDone ? "응답 재수집" : "Agent 응답 수집 시작"}
       </button>
 
       {(isCollecting || (isDone && collectionProgress)) && collectionProgress && (
@@ -162,19 +169,25 @@ export function ExpertEvalTab({ selectedSuite }: ExpertEvalTabProps) {
 
       {isDone && (
         <>
-          {/* 진행률 요약 패널 */}
-          <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
-            <div className="flex items-center gap-4 text-sm">
-              <span className="font-medium">{judgedCount}/{totalResults} 판정 완료</span>
-              <span className="text-green-700">Pass: {passCount}</span>
-              <span className="text-red-700">Fail: {failCount}</span>
-            </div>
-            {allJudged && (
-              <div className="mt-2 text-sm font-medium text-blue-600">
-                모든 케이스의 판정이 완료되었습니다.
+          {/* 판정 진행률 — 판정 UI와 함께 노출/숨김 */}
+          {SHOW_VERDICT_UI ? (
+            <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
+              <div className="flex items-center gap-4 text-sm">
+                <span className="font-medium">{judgedCount}/{totalResults} 판정 완료</span>
+                <span className="text-green-700">Pass: {passCount}</span>
+                <span className="text-red-700">Fail: {failCount}</span>
               </div>
-            )}
-          </div>
+              {allJudged && (
+                <div className="mt-2 text-sm font-medium text-blue-600">
+                  모든 케이스의 판정이 완료되었습니다.
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
+              <span className="font-medium">{totalResults}건의 Agent 응답을 수집했습니다.</span>
+            </div>
+          )}
 
           {/* 케이스별 Expander UI */}
           <div className="space-y-2">
@@ -215,17 +228,20 @@ function ExpertCaseExpander({
         <span>
           케이스 {index + 1}: {result.query}
         </span>
-        <span className="ml-2 text-xs">
-          {result.verdict === "pass" && (
-            <span className="rounded bg-green-100 px-2 py-0.5 text-green-700">Pass</span>
-          )}
-          {result.verdict === "fail" && (
-            <span className="rounded bg-red-100 px-2 py-0.5 text-red-700">Fail</span>
-          )}
-          {result.verdict === null && (
-            <span className="rounded bg-yellow-100 px-2 py-0.5 text-yellow-700">미판정</span>
-          )}
-        </span>
+        {/* 판정 뱃지 — 사람 판정은 M2 성능 평가 탭에서만 수행한다 */}
+        {SHOW_VERDICT_UI && (
+          <span className="ml-2 text-xs">
+            {result.verdict === "pass" && (
+              <span className="rounded bg-green-100 px-2 py-0.5 text-green-700">Pass</span>
+            )}
+            {result.verdict === "fail" && (
+              <span className="rounded bg-red-100 px-2 py-0.5 text-red-700">Fail</span>
+            )}
+            {result.verdict === null && (
+              <span className="rounded bg-yellow-100 px-2 py-0.5 text-yellow-700">미판정</span>
+            )}
+          </span>
+        )}
       </button>
 
       {isOpen && (
@@ -243,23 +259,25 @@ function ExpertCaseExpander({
             <div className="text-sm">{result.actual_response}</div>
           </div>
 
-          {/* 판정 버튼 */}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="rounded-md bg-green-600 px-3 py-1 text-sm font-medium text-white"
-              onClick={() => onVerdict("pass")}
-            >
-              Pass
-            </button>
-            <button
-              type="button"
-              className="rounded-md bg-red-600 px-3 py-1 text-sm font-medium text-white"
-              onClick={() => onVerdict("fail")}
-            >
-              Fail
-            </button>
-          </div>
+          {/* 판정 버튼 — 사람 판정은 M2 성능 평가 탭에서만 수행한다 */}
+          {SHOW_VERDICT_UI && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="rounded-md bg-green-600 px-3 py-1 text-sm font-medium text-white"
+                onClick={() => onVerdict("pass")}
+              >
+                Pass
+              </button>
+              <button
+                type="button"
+                className="rounded-md bg-red-600 px-3 py-1 text-sm font-medium text-white"
+                onClick={() => onVerdict("fail")}
+              >
+                Fail
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

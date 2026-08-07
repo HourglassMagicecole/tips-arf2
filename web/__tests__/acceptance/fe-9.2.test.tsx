@@ -618,7 +618,7 @@ describe("9.2-COMP: 상위 탭 구조 (AC-1)", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /테스트 평가/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Agent 테스트/i })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /성능 평가/i })).toBeInTheDocument();
     });
   });
@@ -633,7 +633,7 @@ describe("9.2-COMP: 상위 탭 구조 (AC-1)", () => {
     );
 
     await waitFor(() => {
-      const evalTab = screen.getByRole("button", { name: /테스트 평가/i });
+      const evalTab = screen.getByRole("button", { name: /Agent 테스트/i });
       // 활성 탭은 border-b-2 border-blue-600 스타일
       expect(evalTab.className).toMatch(/border-b-2/);
       expect(evalTab.className).toMatch(/border-blue-600/);
@@ -1520,7 +1520,7 @@ describe("9.2-REG: 기존 기능 회귀 방지 (AC-10)", () => {
 
     await waitFor(() => {
       // 기존 하위 탭 확인
-      expect(screen.getByRole("tab", { name: /전문가 평가/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Agent 응답 수집/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /자동 평가/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /보안 테스트/i })).toBeInTheDocument();
     });
@@ -1583,12 +1583,12 @@ describe("9.2-REG: 기존 기능 회귀 방지 (AC-10)", () => {
 
     // 다시 테스트 평가 탭으로 전환
     await waitFor(() => {
-      fireEvent.click(screen.getByRole("button", { name: /테스트 평가/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Agent 테스트/i }));
     });
 
     // 기존 하위 탭이 여전히 표시
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: /전문가 평가/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Agent 응답 수집/i })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /자동 평가/i })).toBeInTheDocument();
     });
   });
