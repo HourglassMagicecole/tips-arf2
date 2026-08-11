@@ -529,27 +529,29 @@ class TestM2TaskBaseOnFailure:
         # args[1]이 evaluation_run_id
         args = ("some_suite_id", self.EVAL_RUN_ID, ["metric"], "http://agent")
 
-        # asyncio.run을 Mock하여 _update_failed 코루틴 실행을 시뮬레이션
-        with patch("core.tasks.m2_tasks._M2TaskBase.on_failure.__module__", create=True):
-            # on_failure 내부의 asyncio.run을 패치
-            call_log = []
+        # hotfix_20260811_on_failure_loop: on_failure는 asyncio.run() 대신
+        # worker 공유 이벤트 루프를 사용한다 (asyncpg 커넥션 루프 충돌 방지).
+        call_log = []
 
-            def mock_asyncio_run(coro, *a, **kw):
-                if hasattr(coro, "close"):
-                    coro.close()
-                call_log.append("asyncio_run_called")
+        def mock_run_until_complete(coro, *a, **kw):
+            if hasattr(coro, "close"):
+                coro.close()
+            call_log.append("run_until_complete_called")
 
-            with patch("asyncio.run", side_effect=mock_asyncio_run):
-                task_instance.on_failure(
-                    exc=ConnectionError("max retries exceeded"),
-                    task_id="test-task-id",
-                    args=args,
-                    kwargs={},
-                    einfo=None,
-                )
+        mock_loop = MagicMock()
+        mock_loop.run_until_complete.side_effect = mock_run_until_complete
 
-            # asyncio.run이 호출되었는지 확인 (status 갱신 시도)
-            assert len(call_log) == 1
+        with patch("core.tasks.worker_deps.get_worker_event_loop", return_value=mock_loop):
+            task_instance.on_failure(
+                exc=ConnectionError("max retries exceeded"),
+                task_id="test-task-id",
+                args=args,
+                kwargs={},
+                einfo=None,
+            )
+
+        # worker 루프에서 status 갱신이 실행되었는지 확인
+        assert len(call_log) == 1
 
     def test_on_failure_skips_when_no_eval_run_id(self):
         """evaluation_run_id가 없으면 on_failure가 조기 반환한다."""

@@ -132,6 +132,7 @@ def preload_worker_deps(**kwargs):
 # Task 완료 후 구분선 로그 (Task succeeded 로그 이후 출력)
 # ==============================================================================
 
+
 def _m3_combo_summary(r: dict) -> str:
     """m3.run_combination 결과 요약 문자열 생성."""
     if r.get("error"):
@@ -149,12 +150,115 @@ _TASK_SYSTEM_TIME_KEYS = {
 }
 
 
+# ==============================================================================
+# postrun 시점 system_time 확정 (hotfix_20260811_system_time_finalize)
+#
+# task 본문에서 계산한 system_time은 Celery가 결과를 backend에 저장하는 시간
+# (mark_as_done)을 포함하지 못해 'succeeded in Xs' 로그보다 10~20ms 작았다.
+# Celery는 mark_as_done 이후에 runtime을 확정하므로, 그 값을 task 반환값 안에
+# 담는 것은 원리적으로 불가능하다(자기 자신의 저장 시간을 포함하는 값).
+#
+# 따라서 task_postrun 시점에 확정 runtime으로 다시 계산하고, backend에 저장된
+# 결과를 덮어써 UI가 읽는 값과 로그를 일치시킨다.
+#
+# 실행 순서: register_runtime_signals()가 이 모듈 상단(:55)에서 먼저 호출되므로
+# timing._on_task_postrun이 이 핸들러보다 먼저 실행되어 확정값을 기록한다.
+# ==============================================================================
+
+
+def _apply_m1_generate(r: dict, system_sec: float) -> None:
+    r["generation_time_seconds"] = round(system_sec, 3)
+
+
+def _apply_m2_evaluate(r: dict, system_sec: float) -> None:
+    result = r.get("evaluation_result")
+    if isinstance(result, dict):
+        result["system_time_ms"] = system_sec * 1000
+
+
+def _apply_m1_benchmark(r: dict, system_sec: float) -> None:
+    r["system_time_seconds"] = round(system_sec, 3)
+
+
+# task 이름 → (retval에서 LLM 시간(초) 추출, system_time을 retval에 반영)
+_TASK_TIMING_FINALIZERS = {
+    "m1.generate": (
+        lambda r: r.get("llm_time_seconds") or 0.0,
+        _apply_m1_generate,
+    ),
+    "m2.evaluate": (
+        lambda r: (r.get("evaluation_result", {}).get("llm_time_ms") or 0.0) / 1000.0,
+        _apply_m2_evaluate,
+    ),
+    "m1.benchmark": (
+        lambda r: r.get("ragas_time_seconds") or 0.0,
+        _apply_m1_benchmark,
+    ),
+}
+
+
+def _finalize_system_time(sender, task_id: str | None, retval: dict) -> None:
+    """확정 runtime으로 system_time을 재계산하고 backend 결과를 갱신한다.
+
+    signal이 발화하지 않은 환경에서는 runtime이 None이므로 task 본문에서
+    계산한 값을 그대로 둔다 (fallback).
+    """
+    task_name = getattr(sender, "name", "")
+    finalizer = _TASK_TIMING_FINALIZERS.get(task_name)
+    if finalizer is None or task_id is None:
+        return
+
+    from core.tasks.timing import pop_finalized_runtime_seconds
+
+    runtime_s = pop_finalized_runtime_seconds(task_id)
+    if runtime_s is None:
+        return
+
+    extract_llm_sec, apply_system = finalizer
+    try:
+        llm_s = extract_llm_sec(retval)
+        apply_system(retval, abs(runtime_s - (llm_s or 0.0)))
+    except Exception:
+        return  # retval 구조가 예상과 다르면 갱신하지 않는다
+
+    _overwrite_backend_result(sender, task_id, retval)
+
+
+def _overwrite_backend_result(sender, task_id: str, retval: dict) -> None:
+    """backend에 저장된 task 결과를 교체한다. UI는 이 값을 폴링으로 읽는다.
+
+    store_result()를 쓸 수 없는 이유:
+        celery/backends/base.py의 _store_result는 대상 task가 이미 SUCCESS면
+        갱신을 무시하고 조용히 반환한다(예외도 없다). 유실된 task가 성공 결과를
+        덮어쓰는 사고를 막기 위한 방어 로직이다. 여기서는 같은 task가 자신의
+        결과를 갱신하는 것이라 그 시나리오에 해당하지 않으므로, meta를 읽어
+        result만 교체한 뒤 저수준 set()으로 다시 쓴다.
+
+    실패해도 무시한다 — 구분선 로그는 갱신된 값으로 출력되고,
+    backend에는 task 본문이 계산한 값이 남는다.
+    """
+    import contextlib
+
+    with contextlib.suppress(Exception):
+        backend = sender.backend
+        # KV 계열 backend(Redis 등)만 지원. 그 외에는 갱신하지 않는다.
+        if not hasattr(backend, "set") or not hasattr(backend, "get_key_for_task"):
+            return
+        meta = backend.get_task_meta(task_id, cache=False)
+        if not isinstance(meta, dict) or meta.get("status") != "SUCCESS":
+            return
+        meta["result"] = retval
+        backend.set(backend.get_key_for_task(task_id), backend.encode(meta))
+
+
 @task_postrun.connect
-def _log_task_separator(sender=None, retval=None, state=None, **kwargs):
-    """Task 실행 완전 종료 후 구분선 + 시스템 처리 시간 출력."""
+def _log_task_separator(sender=None, task_id=None, retval=None, state=None, **kwargs):
+    """Task 실행 완전 종료 후 system_time 확정 + 구분선 로그 출력."""
     if state != "SUCCESS":
         return
     task_name = getattr(sender, "name", "")
+    if isinstance(retval, dict):
+        _finalize_system_time(sender, task_id, retval)
     extractor = _TASK_SYSTEM_TIME_KEYS.get(task_name)
     if extractor and isinstance(retval, dict):
         summary = extractor(retval)

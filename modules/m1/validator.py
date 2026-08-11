@@ -114,9 +114,14 @@ class M1Validator:
 
         # Step 2: 유효한 TestCase만 RAGAS에 전달
         estimated_cost = None
+        ragas_time_sec = 0.0
         if valid_cases:
             try:
-                metric_scores_list, _ = await asyncio.to_thread(self._ragas_adapter.run_evaluation, valid_cases)
+                metric_scores_list, _evaluate_time_ms = await asyncio.to_thread(
+                    self._ragas_adapter.run_evaluation, valid_cases
+                )
+                # RAGAS evaluate() 구간 — m1.benchmark의 LLM 시간 차감에 사용한다
+                ragas_time_sec = (_evaluate_time_ms or 0.0) / 1000.0
             except ValueError as e:
                 raise DataGenerationError(
                     message=f"RAGAS 평가 결과 매핑 실패: {e}",
@@ -182,6 +187,7 @@ class M1Validator:
             failed=failed_count,
             validation_time_seconds=round(elapsed, 3),
             estimated_cost_usd=estimated_cost,
+            ragas_time_seconds=round(ragas_time_sec, 4),
         )
 
     async def benchmark_accuracy(
@@ -255,4 +261,5 @@ class M1Validator:
             true_negative=tn,
             false_negative=fn,
             predicted_labels=[pl.value for pl in predicted_labels],
+            ragas_time_seconds=validation_result.ragas_time_seconds,
         )

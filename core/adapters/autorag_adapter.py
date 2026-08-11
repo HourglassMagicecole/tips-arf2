@@ -1042,9 +1042,7 @@ class AutoRAGAdapter:
             self._logger.info("run_optimization_start", cmd=cmd, timeout=timeout)
 
             # OOM 방지: stdout은 버리고 stderr만 임시 파일로 캡처
-            with tempfile.NamedTemporaryFile(
-                mode="w+", suffix="_autorag_stderr.log", delete=False
-            ) as stderr_tmp:
+            with tempfile.NamedTemporaryFile(mode="w+", suffix="_autorag_stderr.log", delete=False) as stderr_tmp:
                 stderr_path = stderr_tmp.name
 
             try:
@@ -1059,9 +1057,7 @@ class AutoRAGAdapter:
 
                 if result.returncode != 0:
                     stderr_text = Path(stderr_path).read_text(errors="replace")
-                    raise RuntimeError(
-                        f"autorag evaluate 실패 (code={result.returncode}): {stderr_text[-5000:]}"
-                    )
+                    raise RuntimeError(f"autorag evaluate 실패 (code={result.returncode}): {stderr_text[-5000:]}")
             finally:
                 Path(stderr_path).unlink(missing_ok=True)
 
@@ -1397,7 +1393,14 @@ class AutoRAGAdapter:
             # Step 3: OpenAI로 QA 쌍 병렬 생성
             t0 = _time.perf_counter()
             qa_pairs = self._generate_qa_with_openai(chunks, config, token_usage, max_workers=max_parallel)
-            timing["llm_generation_sec"] = round(_time.perf_counter() - t0, 4)
+            # LLM 시간 = qa_parallel_dispatch ~ 마지막 chunk_worker_done 구간.
+            # 함수 전체(_generate_qa_with_openai 호출~반환)를 쓰면 OpenAI 클라이언트 생성,
+            # executor 셋업, 응답 파싱, 결과 병합 같은 로컬 처리(~6ms)까지 LLM 시간에
+            # 섞여 system_time이 그만큼 작게 나온다.
+            _llm_window = getattr(self, "_last_llm_window_sec", None)
+            timing["llm_generation_sec"] = round(
+                _llm_window if _llm_window is not None else (_time.perf_counter() - t0), 4
+            )
             if not qa_pairs:
                 raise DataGenerationError(
                     message="QA 쌍을 생성하지 못했습니다.",
@@ -1507,6 +1510,8 @@ class AutoRAGAdapter:
             token_usage: 토큰 사용량 누적 딕셔너리
             max_workers: 병렬 API 호출 수 (기본 3, OpenAI rate limit 고려)
         """
+        import threading
+        import time as _time
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
         import openai
@@ -1529,6 +1534,21 @@ class AutoRAGAdapter:
             count = base_count + (1 if i < extra else 0)
             if count > 0:
                 chunk_assignments.append((i, chunk, count))
+
+        # LLM 구간 측정: qa_parallel_dispatch ~ 마지막 chunk_worker_done.
+        # 이 구간 밖(OpenAI 클라이언트 생성, executor 셋업, 응답 파싱, 결과 병합)은
+        # 로컬 처리이므로 system_time에 포함되어야 한다.
+        _llm_window_lock = threading.Lock()
+        _llm_window_start = _time.perf_counter()
+        _llm_window_end = _llm_window_start
+
+        def _mark_llm_done() -> None:
+            """worker 스레드에서 chunk_worker_done 시점을 기록한다 (최댓값 유지)."""
+            nonlocal _llm_window_end
+            now = _time.perf_counter()
+            with _llm_window_lock:
+                if now > _llm_window_end:
+                    _llm_window_end = now
 
         self._logger.info(
             "qa_parallel_dispatch",
@@ -1589,6 +1609,7 @@ class AutoRAGAdapter:
                 thread=thread_name,
                 llm_ms=round(llm_elapsed * 1000),
             )
+            _mark_llm_done()
 
             # --- 시스템 처리 ---
             chunk_input_tokens = 0
@@ -1721,6 +1742,8 @@ class AutoRAGAdapter:
 
         # 청크별 통계를 인스턴스에 저장
         self._last_chunk_stats = chunk_stats
+        # LLM 구간(dispatch ~ 마지막 done) — 호출부가 llm_generation_sec으로 사용한다
+        self._last_llm_window_sec = _llm_window_end - _llm_window_start
 
         if not qa_pairs:
             raise DataGenerationError(

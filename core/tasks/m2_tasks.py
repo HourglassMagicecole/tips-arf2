@@ -37,9 +37,9 @@ class _M2TaskBase(celery_app.Task):
         if not evaluation_run_id:
             return
         try:
-            import asyncio as _asyncio
             from uuid import UUID
 
+            from core.tasks.worker_deps import get_worker_event_loop
             from modules.m2.service import M2Service
 
             session_factory, storage_adapter, *_ = init_m2_worker_deps()
@@ -49,7 +49,13 @@ class _M2TaskBase(celery_app.Task):
                     service = M2Service(session=session, storage_adapter=storage_adapter)
                     await service.update_evaluation_run(run_id=UUID(evaluation_run_id), status="failed")
 
-            _asyncio.run(_update_failed())
+            # hotfix_20260811_on_failure_loop:
+            # asyncio.run()은 새 이벤트 루프를 만들어 worker 공유 루프에 묶인
+            # asyncpg 커넥션과 충돌한다(max_tasks_per_child > 1인 worker-eval에서 발생).
+            # 충돌 시 UPDATE가 실패하면서 트랜잭션이 idle in transaction으로 남고,
+            # 같은 행을 건드리는 후속 task가 락 대기에 빠진다.
+            loop = get_worker_event_loop()
+            loop.run_until_complete(_update_failed())
         except Exception:
             logger.warning("on_failure_status_update_failed", evaluation_run_id=evaluation_run_id)
 
@@ -102,7 +108,17 @@ def run_evaluation(
         from core.tasks.worker_deps import get_worker_event_loop
 
         loop = get_worker_event_loop()
-        result = loop.run_until_complete(_async_run_evaluation(self, suite_id, evaluation_run_id, metric_names, agent_endpoint, actual_responses=actual_responses, retrieved_contexts=retrieved_contexts))
+        result = loop.run_until_complete(
+            _async_run_evaluation(
+                self,
+                suite_id,
+                evaluation_run_id,
+                metric_names,
+                agent_endpoint,
+                actual_responses=actual_responses,
+                retrieved_contexts=retrieved_contexts,
+            )
+        )
         return result
     except (ConnectionError, TimeoutError):
         # Celery autoretry_for가 처리하도록 그대로 re-raise
@@ -128,6 +144,37 @@ def run_evaluation(
             error_code="ASYNC_TASK_FAILED",
             details={"original_error": str(e)},
         ) from e
+
+
+async def _drain_status_task(status_task, evaluation_run_id: str) -> None:
+    """백그라운드 status 갱신 task를 정리한다 (완료 대기 또는 취소).
+
+    이 task는 별도 세션으로 evaluation_runs 행을 UPDATE하므로, 정리하지 않으면
+    트랜잭션이 열린 채 남아 같은 행을 건드리는 후속 UPDATE가 락 대기에 빠진다.
+    여러 번 호출해도 안전하다 (이미 완료된 task는 즉시 반환).
+    """
+    if status_task is None:
+        return
+
+    import asyncio
+    import contextlib
+
+    if status_task.done():
+        # 예외가 있으면 회수해 "exception was never retrieved" 경고를 막는다
+        with contextlib.suppress(Exception):
+            status_task.exception()
+        return
+
+    try:
+        # 정상 완료를 잠깐 기다리고, 지연되면 취소한다
+        await asyncio.wait_for(asyncio.shield(status_task), timeout=5.0)
+    except (TimeoutError, asyncio.TimeoutError):
+        status_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await status_task
+        logger.warning("status_task_cancelled", evaluation_run_id=evaluation_run_id)
+    except Exception:
+        logger.warning("status_task_failed", evaluation_run_id=evaluation_run_id)
 
 
 async def _async_run_evaluation(
@@ -188,10 +235,12 @@ async def _async_run_evaluation(
             details={"original_error": str(init_err)},
         ) from init_err
 
+    import asyncio
+
+    status_task: asyncio.Task | None = None
+
     async with session_factory() as session:
         try:
-            import asyncio
-
             # 2. 상태 갱신(running)을 별도 세션에서 비동기로 실행
             async def _update_status_background():
                 try:
@@ -284,6 +333,7 @@ async def _async_run_evaluation(
 
         except EvaluationError:
             # 도메인 에러: 상태 갱신 후 re-raise
+            await _drain_status_task(status_task, evaluation_run_id)
             try:
                 await service.update_evaluation_run(
                     run_id=UUID(evaluation_run_id),
@@ -298,6 +348,7 @@ async def _async_run_evaluation(
             raise
         except Exception as e:
             # 예상치 못한 에러: 상태 갱신 후 EvaluationError 래핑
+            await _drain_status_task(status_task, evaluation_run_id)
             try:
                 await service.update_evaluation_run(
                     run_id=UUID(evaluation_run_id),
@@ -310,6 +361,14 @@ async def _async_run_evaluation(
                 error_code="ASYNC_TASK_FAILED",
                 details={"original_error": str(e)},
             ) from e
+        finally:
+            # hotfix_20260811_status_task_leak:
+            # 평가가 실패하면 `await status_task`(정상 경로)에 도달하지 못해,
+            # 별도 세션에서 evaluation_runs 행을 UPDATE 중이던 트랜잭션이
+            # 정리되지 않은 채 남는다. 그 상태에서 except 블록이 메인 세션으로
+            # 같은 행을 UPDATE하면 락 경합으로 task가 무한 대기한다
+            # (pg_stat_activity: idle in transaction ↔ Lock/transactionid).
+            await _drain_status_task(status_task, evaluation_run_id)
 
 
 @celery_app.task(

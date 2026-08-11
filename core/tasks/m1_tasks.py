@@ -340,9 +340,7 @@ def run_generate(
         from core.tasks.worker_deps import get_worker_event_loop
 
         loop = get_worker_event_loop()
-        result = loop.run_until_complete(
-            _async_run_generate(self, request_data)
-        )
+        result = loop.run_until_complete(_async_run_generate(self, request_data))
         return result
     except DataGenerationError:
         logger.error("generate_task_failed")
@@ -459,9 +457,7 @@ def run_benchmark(
         from core.tasks.worker_deps import get_worker_event_loop
 
         loop = get_worker_event_loop()
-        result = loop.run_until_complete(
-            _async_run_benchmark(self, test_cases, gold_labels, task_start=_task_start)
-        )
+        result = loop.run_until_complete(_async_run_benchmark(self, test_cases, gold_labels, task_start=_task_start))
         return result
     except DataGenerationError:
         logger.error("benchmark_task_failed")
@@ -515,17 +511,19 @@ async def _async_run_benchmark(
     validator = M1Validator(ragas_adapter, cost_tracker)
     result = await validator.benchmark_accuracy(test_cases, gold_label_enums)
 
-    # 4. system_time 재계산: [Task received ~ Task succeeded] - RAGAS evaluate 시간
-    #    validator 내부의 validate_test_cases가 RAGAS를 호출하므로
-    #    validation_time_seconds가 전체 검증 시간 (LLM 포함)
+    # 4. system_time = [Task received ~ Task succeeded] - RAGAS evaluate 구간
+    #    LLM 시간은 ragas_evaluate_call ~ ragas_evaluate_done (ragas_time_seconds).
+    #    이전에는 BenchmarkResult에 없는 validation_time_seconds를 hasattr로 찾다가
+    #    항상 0으로 잡혀 RAGAS 시간이 통째로 system_time에 포함됐다.
+    #    최종 값은 task_postrun에서 확정 runtime으로 다시 계산된다
+    #    (core/tasks/celery_app.py의 _finalize_system_time).
     import time as _time
 
     _task_end = _time.monotonic()
     _total_task_s = _task_end - task_start
-    # BenchmarkResult에는 별도 llm_time이 없으므로, validation_time을 LLM 시간으로 간주
-    _llm_time_s = result.validation_time_seconds if hasattr(result, 'validation_time_seconds') else 0.0
+    _llm_time_s = result.ragas_time_seconds or 0.0
     result_dict = result.model_dump(mode="json")
-    result_dict["system_time_seconds"] = round(abs(_total_task_s - _llm_time_s), 3)
+    result_dict["system_time_seconds"] = round(max(0.0, _total_task_s - _llm_time_s), 3)
     result_dict["total_task_seconds"] = round(_total_task_s, 3)
 
     return result_dict

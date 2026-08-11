@@ -192,6 +192,8 @@ class ValidationResult(BaseModel):
     failed: int
     validation_time_seconds: float
     estimated_cost_usd: float | None = None
+    # RAGAS evaluate() 구간 (ragas_evaluate_call ~ ragas_evaluate_done). LLM 시간 차감용.
+    ragas_time_seconds: float = 0.0
 
 
 class BenchmarkResult(BaseModel):
@@ -211,6 +213,8 @@ class BenchmarkResult(BaseModel):
     true_negative: int
     false_negative: int
     predicted_labels: list[str] = Field(default_factory=list)
+    # RAGAS evaluate() 구간 (ragas_evaluate_call ~ ragas_evaluate_done). LLM 시간 차감용.
+    ragas_time_seconds: float = 0.0
 
 
 class BenchmarkRequest(BaseModel):
