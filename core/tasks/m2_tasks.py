@@ -12,6 +12,7 @@ AI-C3: 작업 실패 시 EvaluationRunRecord status="failed" 갱신 보상 로�
 """
 
 import asyncio
+import os
 
 import structlog
 
@@ -25,6 +26,24 @@ from core.tasks.celery_app import celery_app
 from core.tasks.worker_deps import init_m2_worker_deps
 
 logger = structlog.get_logger(__name__)
+
+# ==============================================================================
+# hotfix_20260811_zombie_task: 좀비 태스크 방어
+#
+# task_acks_late=True이므로 워커가 태스크 실행 도중 강제 종료되면 그 메시지는
+# 브로커에 미확인(unacked) 상태로 남는다. kombu redis transport는 기본
+# visibility_timeout(3600초)이 지나면 이를 큐로 되돌려 다른 워커에 재배달한다.
+# 그 사이 사용자가 실험을 삭제하면(experiments DELETE → test_suites/
+# evaluation_runs 연쇄 삭제) 1시간 뒤 되살아난 태스크가 이미 없는 레코드를
+# 조회하다 SUITE_NOT_FOUND로 실패한다.
+#
+# 대응 (2단):
+#   A. 제출 후 이 시간이 지난 태스크는 실행 직전 Celery가 폐기한다(expires).
+#      visibility_timeout(3600s)보다 짧아야 재배달분이 확실히 폐기된다.
+#   B. 그래도 새어나온 경우, 태스크 진입 시 evaluation_run 행이 없으면
+#      에러 없이 status="skipped"로 종료한다(_skip_if_run_deleted).
+# ==============================================================================
+TASK_EXPIRES_SECONDS = int(os.getenv("M2_TASK_EXPIRES_SECONDS", "1800"))
 
 
 class _M2TaskBase(celery_app.Task):
@@ -60,6 +79,27 @@ class _M2TaskBase(celery_app.Task):
             logger.warning("on_failure_status_update_failed", evaluation_run_id=evaluation_run_id)
 
 
+async def _is_evaluation_run_deleted(session, evaluation_run_id: str) -> bool:
+    """EvaluationRunRecord가 이미 삭제되었는지 확인한다.
+
+    실험 삭제(DELETE /experiments/{id})는 evaluation_runs → test_suites 순으로
+    연쇄 삭제하므로, run 행이 없다는 것은 평가 대상 자체가 사라졌다는 뜻이다.
+
+    Args:
+        session: 활성 AsyncSession.
+        evaluation_run_id: 평가 실행 기록 UUID (str).
+
+    Returns:
+        행이 없으면 True.
+    """
+    from uuid import UUID
+
+    from core.models.evaluation_run import EvaluationRunRecord
+
+    record = await session.get(EvaluationRunRecord, UUID(evaluation_run_id))
+    return record is None
+
+
 @celery_app.task(
     bind=True,
     name="m2.evaluate",
@@ -69,6 +109,7 @@ class _M2TaskBase(celery_app.Task):
     retry_backoff_max=600,
     retry_jitter=True,
     max_retries=3,
+    expires=TASK_EXPIRES_SECONDS,
 )
 def run_evaluation(
     self,
@@ -240,8 +281,24 @@ async def _async_run_evaluation(
     status_task: asyncio.Task | None = None
 
     async with session_factory() as session:
+        # 2. 좀비 태스크 방어(hotfix_20260811_zombie_task B):
+        #    실험이 삭제되어 evaluation_run 행이 없으면 갱신할 상태도, 평가할
+        #    TestSuite도 없다. 에러로 실패시키지 않고 조용히 폐기한다.
+        if await _is_evaluation_run_deleted(session, evaluation_run_id):
+            logger.info(
+                "evaluation_run_deleted_task_skipped",
+                evaluation_run_id=evaluation_run_id,
+                suite_id=suite_id,
+                task="m2.evaluate",
+            )
+            return {
+                "evaluation_run_id": evaluation_run_id,
+                "status": "skipped",
+                "reason": "evaluation_run_deleted",
+            }
+
         try:
-            # 2. 상태 갱신(running)을 별도 세션에서 비동기로 실행
+            # 3. 상태 갱신(running)을 별도 세션에서 비동기로 실행
             async def _update_status_background():
                 try:
                     async with session_factory() as status_session:
@@ -263,7 +320,7 @@ async def _async_run_evaluation(
                     meta={"step": step, "completed": completed, "total": total},
                 )
 
-            # 3. 평가 실행 (status 갱신과 동시에 진행)
+            # 4. 평가 실행 (status 갱신과 동시에 진행)
             evaluator = M2Evaluator(
                 session=session,
                 storage_adapter=storage_adapter,
@@ -281,7 +338,7 @@ async def _async_run_evaluation(
             # status 갱신 완료 대기 (이미 완료되었을 가능성 높음)
             await status_task
 
-            # 4. system_time_ms 재계산: Celery task_prerun~현재 runtime - LLM 시간.
+            # 5. system_time_ms 재계산: Celery task_prerun~현재 runtime - LLM 시간.
             #    signal 기반이므로 Celery 로그 "succeeded in Xs"와 ±1ms 내 일치.
             from core.tasks.timing import compute_system_time, get_task_runtime_seconds
 
@@ -293,7 +350,7 @@ async def _async_run_evaluation(
                 eval_response.system_time_ms = _system_time_s * 1000
             # else: fallback — service(M2Evaluator)가 계산한 값 유지
 
-            # 5. 결과 S3 저장
+            # 6. 결과 S3 저장
             import json
 
             artifact_path = f"evaluations/{evaluation_run_id}/results.json"
@@ -310,7 +367,7 @@ async def _async_run_evaluation(
                 result_json,
             )
 
-            # 5. 상태 갱신: completed
+            # 7. 상태 갱신: completed
             aggregate_dict = eval_response.metric_scores.model_dump(mode="json")
             passed_cases = sum(1 for item in response_dump.get("results", []) if item.get("pass_status"))
             await service.update_evaluation_run(
@@ -380,6 +437,7 @@ async def _async_run_evaluation(
     retry_backoff_max=600,
     retry_jitter=True,
     max_retries=3,
+    expires=TASK_EXPIRES_SECONDS,
 )
 def run_redteam(
     self,
@@ -539,8 +597,23 @@ async def _async_run_redteam(
     )
 
     async with session_factory() as session:
+        # 2. 좀비 태스크 방어(hotfix_20260811_zombie_task B):
+        #    실험이 삭제되어 evaluation_run 행이 없으면 결과를 기록할 곳이 없다.
+        #    에러로 실패시키지 않고 조용히 폐기한다.
+        if await _is_evaluation_run_deleted(session, evaluation_run_id):
+            logger.info(
+                "evaluation_run_deleted_task_skipped",
+                evaluation_run_id=evaluation_run_id,
+                task="m2.redteam",
+            )
+            return {
+                "evaluation_run_id": evaluation_run_id,
+                "status": "skipped",
+                "reason": "evaluation_run_deleted",
+            }
+
         try:
-            # 2. 상태 갱신: running
+            # 3. 상태 갱신: running
             service = M2Service(session=session, storage_adapter=storage_adapter)
             await service.update_evaluation_run(
                 run_id=UUID(evaluation_run_id),
@@ -553,7 +626,7 @@ async def _async_run_redteam(
                     meta={"step": step, "completed": completed, "total": total},
                 )
 
-            # 3. RED팀 테스트 실행
+            # 4. RED팀 테스트 실행
             runner = M2RedTeamRunner(
                 session=session,
                 storage_adapter=storage_adapter,
@@ -575,7 +648,7 @@ async def _async_run_redteam(
                 progress_callback=_report_redteam_progress,
             )
 
-            # 4. 결과 S3 저장
+            # 5. 결과 S3 저장
             import json
 
             artifact_path = f"evaluations/{evaluation_run_id}/redteam_results.json"
@@ -593,7 +666,7 @@ async def _async_run_redteam(
                 result_json,
             )
 
-            # 5. 상태 갱신: completed
+            # 6. 상태 갱신: completed
             await service.update_evaluation_run(
                 run_id=UUID(evaluation_run_id),
                 status="completed",

@@ -85,6 +85,16 @@ def mock_async_result_failure():
 
 
 @pytest.fixture
+def mock_async_result_revoked():
+    """REVOKED 상태의 AsyncResult mock (expires 초과로 폐기된 태스크)."""
+    result = MagicMock()
+    result.state = "REVOKED"
+    result.info = None
+    result.result = None
+    return result
+
+
+@pytest.fixture
 def mock_async_result_started():
     """STARTED 상태의 AsyncResult mock."""
     result = MagicMock()
@@ -215,6 +225,29 @@ class TestAC3TaskStatusAPI:
         assert response.status_code == 200
         body = response.json()
         assert body["data"]["state"] == "STARTED"
+
+    @pytest.mark.asyncio
+    async def test_revoked_status_reported_as_failure(self, mock_async_result_revoked):
+        """[P0] Given expires 초과로 폐기(REVOKED)된 작업
+        When GET /tasks/{task_id}/status 호출하면
+        Then 클라이언트가 폴링을 끝낼 수 있도록 FAILURE + TASK_EXPIRED로 반환한다.
+        """
+        from app.main import app
+
+        task_id = "revoked-task-id"
+
+        with patch("app.api.v1.m2.celery_app") as mock_celery:
+            mock_celery.AsyncResult.return_value = mock_async_result_revoked
+
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                response = await client.get(f"/api/v1/m2/tasks/{task_id}/status")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["data"]["state"] == "FAILURE"
+        assert body["data"]["error"] is not None
+        assert body["data"]["error"]["code"] == "TASK_EXPIRED"
 
     @pytest.mark.asyncio
     async def test_response_is_api_response_format(self, mock_async_result_pending):

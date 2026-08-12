@@ -21,7 +21,9 @@ AC-5: 지수 백오프 재시도.
     - max_retries=3
     - 3회 초과 실패 시 EvaluationRunRecord status="failed"
 
-Mock: init_m2_worker_deps (Worker DI 초기화), asyncio.run (Worker 환경 시뮬레이션).
+Mock: init_m2_worker_deps (Worker DI 초기화), 비동기 실행부 (Worker 환경 시뮬레이션).
+      run_evaluation은 worker 공유 이벤트 루프를, run_redteam은 asyncio.run()을
+      사용하므로 Mock 대상이 다르다 (tests/helpers/celery_test_helpers.py 참조).
       StorageAdapter, RAGASAdapter, PromptfooAdapter, DB Session, LLMCostTracker -> Mock 허용 (외부).
 Internal: M2Evaluator, M2RedTeamRunner, M2Service, 스키마 -> 실제 객체 (내부 모듈 Mock 금지).
 AI-P2: 모든 Mock에 spec=TargetClass 사용.
@@ -34,7 +36,12 @@ import pytest
 
 from core.exceptions import ARFBaseError, EvaluationError, RedTeamError
 from core.tasks.celery_app import celery_app
-from tests.helpers.celery_test_helpers import make_mock_asyncio_run, make_mock_asyncio_run_error
+from tests.helpers.celery_test_helpers import (
+    make_mock_asyncio_run,
+    make_mock_asyncio_run_error,
+    make_mock_worker_loop,
+    make_mock_worker_loop_error,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -121,14 +128,16 @@ class TestAC1RunEvaluationExecution:
     METRIC_NAMES = ["context_precision", "context_recall"]
     AGENT_ENDPOINT = "http://agent:8080/predict"
 
+    # run_evaluation은 asyncio.run()이 아니라 worker 공유 이벤트 루프에서
+    # 비동기 본문을 실행한다(hotfix_20260811_on_failure_loop).
     @patch("core.tasks.m2_tasks.init_m2_worker_deps")
-    @patch("core.tasks.m2_tasks.asyncio")
-    def test_calls_asyncio_run(
+    @patch("core.tasks.worker_deps.get_worker_event_loop")
+    def test_runs_async_body_on_worker_loop(
         self,
-        mock_asyncio: MagicMock,
+        mock_get_loop: MagicMock,
         mock_init_deps: MagicMock,
     ):
-        """[P0] asyncio.run()으로 비동기 코드를 실행한다."""
+        """[P0] worker 공유 이벤트 루프로 비동기 코드를 실행한다."""
         from core.adapters.promptfoo_adapter import PromptfooAdapter
         from core.adapters.ragas_adapter import RAGASAdapter
         from core.adapters.storage_adapter import StorageAdapter
@@ -146,7 +155,8 @@ class TestAC1RunEvaluationExecution:
             "evaluation_run_id": self.EVAL_RUN_ID,
             "status": "completed",
         }
-        mock_asyncio.run.side_effect = make_mock_asyncio_run(expected)
+        mock_loop = make_mock_worker_loop(expected)
+        mock_get_loop.return_value = mock_loop
 
         with patch.object(run_evaluation, "update_state"):
             result = run_evaluation(
@@ -156,14 +166,14 @@ class TestAC1RunEvaluationExecution:
                 self.AGENT_ENDPOINT,
             )
 
-        mock_asyncio.run.assert_called_once()
+        mock_loop.run_until_complete.assert_called_once()
         assert result == expected
 
     @patch("core.tasks.m2_tasks.init_m2_worker_deps")
-    @patch("core.tasks.m2_tasks.asyncio")
+    @patch("core.tasks.worker_deps.get_worker_event_loop")
     def test_initial_progress_update(
         self,
-        mock_asyncio: MagicMock,
+        mock_get_loop: MagicMock,
         mock_init_deps: MagicMock,
     ):
         """[P0] 작업 시작 시 PROGRESS 상태로 update_state를 호출한다."""
@@ -180,7 +190,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = make_mock_asyncio_run({"status": "completed"})
+        mock_get_loop.return_value = make_mock_worker_loop({"status": "completed"})
 
         with patch.object(run_evaluation, "update_state") as mock_update:
             run_evaluation(
@@ -196,10 +206,10 @@ class TestAC1RunEvaluationExecution:
         assert first_call.kwargs.get("state") == "PROGRESS" or first_call[1].get("state") == "PROGRESS"
 
     @patch("core.tasks.m2_tasks.init_m2_worker_deps")
-    @patch("core.tasks.m2_tasks.asyncio")
+    @patch("core.tasks.worker_deps.get_worker_event_loop")
     def test_returns_dict_on_success(
         self,
-        mock_asyncio: MagicMock,
+        mock_get_loop: MagicMock,
         mock_init_deps: MagicMock,
     ):
         """[P0] 정상 완료 시 결과 dict를 반환한다."""
@@ -221,7 +231,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = make_mock_asyncio_run(expected)
+        mock_get_loop.return_value = make_mock_worker_loop(expected)
 
         with patch.object(run_evaluation, "update_state"):
             result = run_evaluation(
@@ -234,10 +244,10 @@ class TestAC1RunEvaluationExecution:
         assert result == expected
 
     @patch("core.tasks.m2_tasks.init_m2_worker_deps")
-    @patch("core.tasks.m2_tasks.asyncio")
+    @patch("core.tasks.worker_deps.get_worker_event_loop")
     def test_propagates_evaluation_error(
         self,
-        mock_asyncio: MagicMock,
+        mock_get_loop: MagicMock,
         mock_init_deps: MagicMock,
     ):
         """[P0] EvaluationError 발생 시 그대로 전파한다."""
@@ -259,7 +269,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(error)
+        mock_get_loop.return_value = make_mock_worker_loop_error(error)
 
         with (
             patch.object(run_evaluation, "update_state"),
@@ -276,10 +286,10 @@ class TestAC1RunEvaluationExecution:
         assert exc_info.value.error_code == "EVALUATION_FAILED"
 
     @patch("core.tasks.m2_tasks.init_m2_worker_deps")
-    @patch("core.tasks.m2_tasks.asyncio")
+    @patch("core.tasks.worker_deps.get_worker_event_loop")
     def test_wraps_unexpected_error_as_evaluation_error(
         self,
-        mock_asyncio: MagicMock,
+        mock_get_loop: MagicMock,
         mock_init_deps: MagicMock,
     ):
         """[P0] 예상치 못한 예외는 EvaluationError로 래핑한다."""
@@ -296,7 +306,7 @@ class TestAC1RunEvaluationExecution:
             MagicMock(spec=PromptfooAdapter),
             MagicMock(spec=LLMCostTracker),
         )
-        mock_asyncio.run.side_effect = make_mock_asyncio_run_error(RuntimeError("unexpected failure"))
+        mock_get_loop.return_value = make_mock_worker_loop_error(RuntimeError("unexpected failure"))
 
         with (
             patch.object(run_evaluation, "update_state"),

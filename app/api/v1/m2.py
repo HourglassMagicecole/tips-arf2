@@ -833,25 +833,36 @@ async def get_task_status(task_id: str) -> APIResponse[TaskStatusResponse]:
     progress = None
     task_result = None
     error = None
+    state = result.state
 
-    if result.state == "PROGRESS":
+    if state == "PROGRESS":
         progress = result.info
-    elif result.state == "STARTED":
+    elif state == "STARTED":
         progress = result.info if result.info else None
-    elif result.state == "SUCCESS":
+    elif state == "SUCCESS":
         task_result = result.result
-    elif result.state == "FAILURE":
+    elif state == "FAILURE":
         exc = result.result
         if isinstance(exc, ARFBaseError):
             error = {"code": exc.error_code, "message": exc.message}
         else:
             error = {"code": "UNKNOWN_ERROR", "message": str(exc)}
+    elif state == "REVOKED":
+        # hotfix_20260811_zombie_task:
+        # 제출 후 expires(기본 30분)를 넘긴 태스크는 Celery가 실행 직전 폐기하며
+        # REVOKED 상태가 된다. 클라이언트 폴링은 SUCCESS/FAILURE만 종료 조건으로
+        # 보므로, 그대로 노출하면 무한 진행 중으로 보인다. FAILURE로 정규화한다.
+        state = "FAILURE"
+        error = {
+            "code": "TASK_EXPIRED",
+            "message": "작업이 대기 시간을 초과하여 폐기되었습니다. 다시 실행해 주세요.",
+        }
 
     return APIResponse(
         status="success",
         data=TaskStatusResponse(
             task_id=task_id,
-            state=result.state,
+            state=state,
             progress=progress,
             result=task_result,
             error=error,
