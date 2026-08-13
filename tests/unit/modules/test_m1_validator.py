@@ -42,7 +42,7 @@ def mock_ragas_adapter():
     from core.adapters.ragas_adapter import RAGASAdapter
 
     adapter = MagicMock(spec=RAGASAdapter)
-    adapter.run_evaluation.return_value = [_HIGH_SCORES, _HIGH_SCORES]
+    adapter.run_evaluation.return_value = ([_HIGH_SCORES, _HIGH_SCORES], 0.0)
     return adapter
 
 
@@ -123,7 +123,7 @@ class TestValidateTestCases:
         from core.adapters.ragas_adapter import RAGASAdapter
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_LOW_SCORES]
+        ragas.run_evaluation.return_value = ([_LOW_SCORES], 0.0)
         cases = [
             TestCase(
                 input=TestCaseInput(query="q", context=["c"]),
@@ -178,7 +178,7 @@ class TestPreValidation:
     @pytest.mark.asyncio
     async def test_mixed_valid_invalid(self, mock_ragas_adapter, mock_cost_tracker, invalid_empty_query) -> None:
         """유효+무효 혼합: 유효만 RAGAS 전달."""
-        mock_ragas_adapter.run_evaluation.return_value = [_HIGH_SCORES]
+        mock_ragas_adapter.run_evaluation.return_value = ([_HIGH_SCORES], 0.0)
         valid = TestCase(
             input=TestCaseInput(query="유효한 질문", context=["ctx"]),
             expected_output=TestCaseExpectedOutput(response="유효한 응답", retrieval_gt=[]),
@@ -194,7 +194,7 @@ class TestPreValidation:
         from core.adapters.ragas_adapter import RAGASAdapter
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_HIGH_SCORES]
+        ragas.run_evaluation.return_value = ([_HIGH_SCORES], 0.0)
 
         invalid_case = TestCase(
             input=TestCaseInput(query=" ", context=[]),
@@ -219,7 +219,7 @@ class TestPreValidation:
         from core.adapters.ragas_adapter import RAGASAdapter
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_HIGH_SCORES, _HIGH_SCORES]
+        ragas.run_evaluation.return_value = ([_HIGH_SCORES, _HIGH_SCORES], 0.0)
 
         inv = TestCase(
             input=TestCaseInput(query=" ", context=[]),
@@ -327,7 +327,7 @@ class TestEdgeCases:
 
         ragas = MagicMock(spec=RAGASAdapter)
         # valid_cases 2개에 대해 점수 1개만 반환 -> zip(strict=True)에서 ValueError
-        ragas.run_evaluation.return_value = [_HIGH_SCORES]
+        ragas.run_evaluation.return_value = ([_HIGH_SCORES], 0.0)
         cases = [
             TestCase(
                 input=TestCaseInput(query=f"q{i}", context=[f"c{i}"]),
@@ -372,7 +372,7 @@ class TestBenchmarkAccuracy:
         from modules.m1.schemas import BenchmarkResult
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_HIGH_SCORES] * 5
+        ragas.run_evaluation.return_value = ([_HIGH_SCORES] * 5, 0.0)
         cases = [
             TestCase(
                 input=TestCaseInput(query=f"질문 {i}", context=[f"ctx {i}"]),
@@ -393,7 +393,7 @@ class TestBenchmarkAccuracy:
         from core.adapters.ragas_adapter import RAGASAdapter
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_LOW_SCORES] * 5
+        ragas.run_evaluation.return_value = ([_LOW_SCORES] * 5, 0.0)
         cases = [
             TestCase(
                 input=TestCaseInput(query=f"질문 {i}", context=[f"ctx {i}"]),
@@ -428,7 +428,7 @@ class TestBenchmarkAccuracy:
         from core.adapters.ragas_adapter import RAGASAdapter
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_HIGH_SCORES] * 3
+        ragas.run_evaluation.return_value = ([_HIGH_SCORES] * 3, 0.0)
         cases = [
             TestCase(
                 input=TestCaseInput(query=f"q{i}", context=[f"c{i}"]),
@@ -448,7 +448,7 @@ class TestBenchmarkAccuracy:
         from core.adapters.ragas_adapter import RAGASAdapter
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_LOW_SCORES] * 3
+        ragas.run_evaluation.return_value = ([_LOW_SCORES] * 3, 0.0)
         cases = [
             TestCase(
                 input=TestCaseInput(query=f"q{i}", context=[f"c{i}"]),
@@ -467,7 +467,7 @@ class TestBenchmarkAccuracy:
         from core.adapters.ragas_adapter import RAGASAdapter
 
         ragas = MagicMock(spec=RAGASAdapter)
-        ragas.run_evaluation.return_value = [_HIGH_SCORES]
+        ragas.run_evaluation.return_value = ([_HIGH_SCORES], 0.0)
 
         # invalid(FAILED) + valid(PASSED) 순서
         invalid_case = TestCase(
