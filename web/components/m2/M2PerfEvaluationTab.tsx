@@ -43,7 +43,13 @@ import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
-const FIXED_METRIC_KEYS = ["context_precision", "context_recall", "answer_relevancy", "faithfulness"];
+/**
+ * 평가 메트릭 3개 고정 (perf_20260813_eval_latency).
+ * context_precision은 retrieved_contexts 개수만큼 LLM을 순차 호출해(케이스당 5회)
+ * 평가 시간을 지배하는데, 기존 20건 데이터로 재계산했을 때 제거해도 pass/fail
+ * 판정이 100% 동일했다. 되살리려면 이 배열에 다시 추가하면 된다.
+ */
+const FIXED_METRIC_KEYS = ["context_recall", "answer_relevancy", "faithfulness"];
 const TEST_AGENT_CHAT_URL = "http://test-agent:8100/chat";
 
 /**
@@ -236,7 +242,7 @@ export function M2PerfEvaluationTab() {
     return { retrieval, generation };
   }, [metrics]);
 
-  // 메트릭 4개 고정 설정
+  // 메트릭 3개 고정 설정
   useEffect(() => {
     if (!metrics || metrics.length === 0) return;
     if (selectedMetricKeys.length === FIXED_METRIC_KEYS.length &&
@@ -712,7 +718,7 @@ export function M2PerfEvaluationTab() {
           <CardTitle className="text-lg">메트릭 선택</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-gray-500">4개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
+          <p className="text-sm text-gray-500">3개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <h3 className="font-medium">Retrieval</h3>
