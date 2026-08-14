@@ -120,6 +120,16 @@ export function PerfEvaluationTab() {
   const speedStats = calcSimpleStats(measurements.speed);
   const accuracyStats = calcSimpleStats(measurements.accuracy);
 
+  /**
+   * 문항당 생성 소요 시간 — 라운드별로 (소요 시간 ÷ 실제 생성된 문항 수)를 구한 뒤 통계를 낸다.
+   * 라운드마다 생성 문항 수가 다를 수 있어 "전체 평균 ÷ 전체 문항 수"로는 정확하지 않다.
+   */
+  const perCaseSpeedStats = calcSimpleStats(
+    roundHistory
+      .filter((r) => (r.testCases?.length ?? 0) > 0)
+      .map((r) => ({ round: r.round, value: r.speedMs / r.testCases.length })),
+  );
+
   // --- 실험 변경 시 즉시 reset (paint 전 동기 실행) ---
   const storeExpId = useM1PerfStore((s) => s.experimentId);
   useLayoutEffect(() => {
@@ -1076,6 +1086,7 @@ export function PerfEvaluationTab() {
                       <TableHead>최댓값</TableHead>
                       <TableHead>표준편차</TableHead>
                       <TableHead>측정 횟수</TableHead>
+                      <TableHead>문항당 평균(ms)</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1086,6 +1097,9 @@ export function PerfEvaluationTab() {
                       <TableCell>{speedStats.max.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.std.toFixed(1)}</TableCell>
                       <TableCell>{speedStats.count}</TableCell>
+                      <TableCell>
+                        {perCaseSpeedStats ? `${perCaseSpeedStats.mean.toFixed(1)} ms` : "-"}
+                      </TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell>검증 정확도 (F1)</TableCell>
@@ -1094,6 +1108,7 @@ export function PerfEvaluationTab() {
                       <TableCell>{accuracyStats.max.toFixed(4)}</TableCell>
                       <TableCell>{accuracyStats.std.toFixed(4)}</TableCell>
                       <TableCell>{accuracyStats.count}</TableCell>
+                      <TableCell>-</TableCell>
                     </TableRow>
                   </TableBody>
                 </Table>

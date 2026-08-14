@@ -292,6 +292,16 @@ export function M2PerfEvaluationTab() {
   const speedStats = calcSimpleStats(measurements.speed);
   const accuracyStats = calcSimpleStats(measurements.accuracy);
   const lossStats = calcSimpleStats(measurements.loss ?? []);
+
+  /**
+   * 문항당 처리 시간 — 라운드별로 (처리 시간 ÷ 실제 평가한 문항 수)를 구한 뒤 통계를 낸다.
+   * Suite마다 문항 수가 다를 수 있어 "전체 평균 ÷ 전체 문항 수"로는 정확하지 않다.
+   */
+  const perCaseSpeedStats = calcSimpleStats(
+    roundHistory
+      .filter((r) => (r.expertResults?.length ?? 0) > 0)
+      .map((r) => ({ round: r.round, value: r.speedMs / r.expertResults.length })),
+  );
   const hasMeasurements = measurements.speed.length >= 1;
   const showStats = measurements.speed.length >= 1;
 
@@ -1015,6 +1025,7 @@ export function M2PerfEvaluationTab() {
                       <TableHead>최댓값</TableHead>
                       <TableHead>표준편차</TableHead>
                       <TableHead>측정 횟수</TableHead>
+                      <TableHead>문항당 평균(ms)</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1025,6 +1036,9 @@ export function M2PerfEvaluationTab() {
                       <TableCell>{speedStats.max.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.std.toFixed(1)}</TableCell>
                       <TableCell>{speedStats.count}</TableCell>
+                      <TableCell>
+                        {perCaseSpeedStats ? `${perCaseSpeedStats.mean.toFixed(1)} ms` : "-"}
+                      </TableCell>
                     </TableRow>
                     {/* F1 Score 행 제거됨 */}
                     {lossStats && (
@@ -1035,6 +1049,7 @@ export function M2PerfEvaluationTab() {
                         <TableCell>{lossStats.max.toFixed(4)}</TableCell>
                         <TableCell>{lossStats.std.toFixed(4)}</TableCell>
                         <TableCell>{lossStats.count}</TableCell>
+                        <TableCell>-</TableCell>
                       </TableRow>
                     )}
                   </TableBody>
