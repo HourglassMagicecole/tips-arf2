@@ -1019,7 +1019,7 @@ export function M2PerfEvaluationTab() {
                   </TableHeader>
                   <TableBody>
                     <TableRow>
-                      <TableCell>처리 속도(ms)</TableCell>
+                      <TableCell>처리 시간(ms)</TableCell>
                       <TableCell>{speedStats.mean.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.min.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.max.toFixed(1)} ms</TableCell>
@@ -1050,7 +1050,7 @@ export function M2PerfEvaluationTab() {
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-20">회차</TableHead>
-                          <TableHead>처리 속도(ms)</TableHead>
+                          <TableHead>처리 시간(ms)</TableHead>
                           <TableHead>Loss</TableHead>
                         </TableRow>
                       </TableHeader>

@@ -1156,7 +1156,7 @@ describe("9.2-AUTO: 자동 평가 실행 및 F1 (AC-5, AC-6)", () => {
     });
   });
 
-  it("9.2-AUTO-003: 자동 평가 완료 후 처리 속도와 F1 Score가 표시된다", async () => {
+  it("9.2-AUTO-003: 자동 평가 완료 후 처리 시간과 F1 Score가 표시된다", async () => {
     const TestEvaluationPage = (await import("@/app/test-evaluation/page")).default;
 
     render(
@@ -1367,7 +1367,7 @@ describe("9.2-STATS: 측정 통계 테이블 (AC-8)", () => {
     });
   });
 
-  it("9.2-STATS-002: 처리 속도와 F1 Score 2개 지표가 모두 표시된다", async () => {
+  it("9.2-STATS-002: 처리 시간과 F1 Score 2개 지표가 모두 표시된다", async () => {
     const TestEvaluationPage = (await import("@/app/test-evaluation/page")).default;
 
     render(
@@ -1381,7 +1381,7 @@ describe("9.2-STATS: 측정 통계 테이블 (AC-8)", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getAllByText(/처리 속도/i).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/처리 시간/i).length).toBeGreaterThan(0);
       expect(screen.getAllByText(/F1 Score|검증 정확도/i).length).toBeGreaterThan(0);
     });
   });
