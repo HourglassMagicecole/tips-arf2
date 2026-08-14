@@ -18,7 +18,7 @@ import type { MetricInfo, EvaluationSnapshot } from "@/lib/types/m2";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
 const METRIC_PRESETS = {
-  current: ["context_recall", "answer_relevancy", "faithfulness"],
+  baseline: ["context_recall", "answer_relevancy", "faithfulness"],
   semsim3: ["context_recall", "answer_relevancy", "semantic_similarity"],
   semsim2: ["answer_relevancy", "semantic_similarity"],
 } as const;

@@ -45,8 +45,8 @@ import { ProgressBar } from "@/components/common/ProgressBar";
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
 
 const METRIC_PRESETS = {
-  /** 현행 — 환각·사실오류 탐지 O. 10케이스 약 8.3초. */
-  current: ["context_recall", "answer_relevancy", "faithfulness"],
+  /** 기준 구성 — faithfulness 유지. 환각·사실오류 탐지 O. 10케이스 약 7.6초. */
+  baseline: ["context_recall", "answer_relevancy", "faithfulness"],
   /** 실험1 — faithfulness를 semantic_similarity로 대체. LLM 호출 20개, 벽시계 중앙값 3.5초. */
   semsim3: ["context_recall", "answer_relevancy", "semantic_similarity"],
   /** 실험2 — context_recall까지 제거. LLM 호출 10개로 반감. */
