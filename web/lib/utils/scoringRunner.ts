@@ -132,7 +132,7 @@ export async function runM1Phase(
           },
         );
 
-        // 속도 측정: generation_time_seconds는 이미 시스템 처리 시간 (LLM 제외)
+        // 속도 측정: generation_time_seconds = Task received ~ succeeded 전체 소요 시간
         const speedMs = genResult.generation_time_seconds * 1000;
         speedMeasurements.push({ round, value: speedMs });
         callbacks.onMeasurement("m1_generation_speed", { round, value: speedMs });
@@ -309,7 +309,7 @@ export async function runM2Phase(
 
       const evalResult = taskResult.result?.evaluation_result;
       if (evalResult) {
-        // Speed: system_time_ms — 전체 시스템 처리 시간 (테스트 평가 페이지와 동일)
+        // Speed: system_time_ms = Task received ~ succeeded 전체 소요 시간 (테스트 평가 페이지와 동일)
         const speedMs = evalResult.system_time_ms ?? 0;
         speedMeasurements.push({ round, value: speedMs });
         callbacks.onMeasurement("m2_processing_speed", { round, value: speedMs });

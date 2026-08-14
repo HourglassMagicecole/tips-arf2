@@ -1,6 +1,15 @@
 """Celery task runtime 측정 공통 헬퍼.
 
-hotfix_20260415_system_time: M1/M2/M3 task에서 DB에 저장하는 system_time이
+change_20260814_elapsed: 화면과 DB에 기록하는 시간의 정의를
+    "태스크 런타임 - LLM 시간" → "태스크 런타임 전체(Task received ~ Task succeeded)"
+로 바꿨다. 이전에는 LLM 대기 시간을 빼서 프레임워크 오버헤드만 재고 있었는데,
+사용자가 체감하는 시간은 전체 소요 시간이라 정의를 일치시킨다.
+그에 따라 뺄셈 헬퍼(compute_system_time)는 제거했다 — 이제 호출자는
+get_task_runtime_seconds()가 준 값을 그대로 쓴다.
+필드 이름(system_time_ms, generation_time_seconds 등)은 기존 데이터·API 호환을
+위해 유지한다.
+
+hotfix_20260415_system_time: M1/M2/M3 task에서 DB에 저장하는 값이
 Celery가 로그에 찍는 'succeeded in Xs' 값과 어긋나는 문제를 해결하기 위해 도입.
 
 hotfix_20260415_m3_duration (round 2): 측정 시작점을 task_prerun → task_received로
@@ -34,8 +43,7 @@ task_postrun 시점에 pop_finalized_runtime_seconds()로 재계산한다
     - get_task_runtime_seconds(task_id): task 본문 내부에서 "지금까지 경과된" runtime 조회.
       received(또는 prerun) 이후 ~ postrun 이전 시점 호출용. task 반환값 직전에
       호출하면 Celery가 보고하는 'Task received ~ succeeded' 구간과 ±수ms 내로 일치.
-    - compute_system_time(runtime, llm_time): abs(runtime - llm_time)을 반환하는 산술 헬퍼.
-      runtime이 None(signal 미발화 환경)이면 None 반환해 호출자 fallback을 허용.
+      runtime이 None이면(signal 미발화 환경) 호출자가 자체 fallback을 쓴다.
 
 Thread-safety:
     - worker_max_tasks_per_child=1 설정에서도 Redis publish/ack는 별도 thread에서
@@ -186,24 +194,6 @@ def pop_finalized_runtime_seconds(task_id: str) -> float | None:
     """확정 runtime을 조회하고 dict에서 제거한다 (메모리 누수 방지)."""
     with _lock:
         return _task_runtimes.pop(task_id, None)
-
-
-def compute_system_time(
-    task_runtime_sec: float | None,
-    llm_time_sec: float,
-) -> float | None:
-    """abs(task_runtime - llm_time)을 반환한다. runtime이 None이면 None 반환.
-
-    Args:
-        task_runtime_sec: Celery task_prerun~현재 구간 (초). None이면 signal 미발화.
-        llm_time_sec: LLM/외부 라이브러리 소요 시간 (초).
-
-    Returns:
-        시스템 처리 시간(초). runtime이 None이면 None (호출자 fallback 필요).
-    """
-    if task_runtime_sec is None:
-        return None
-    return abs(task_runtime_sec - (llm_time_sec or 0.0))
 
 
 def register_runtime_signals() -> None:

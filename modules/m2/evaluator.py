@@ -255,9 +255,9 @@ class M2Evaluator:
         if custom_metrics:
             per_case_scores = CustomMetrics.compute_all(test_suite.test_cases, per_case_scores)
 
-        # 7. 성능 측정 종료 — system_time = 전체 - evaluate() 시간
+        # 7. 성능 측정 종료 — 전체 소요 시간 (change_20260814_elapsed).
         total_end = time.monotonic()
-        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
+        system_time_ms = (total_end - total_start) * 1000
 
         # 8. LLM 비용 추적 (RAGAS 메트릭이 있을 때만 — 커스텀 메트릭 전용 경로는 LLM 미사용)
         if ragas_metrics:
@@ -379,8 +379,10 @@ class M2Evaluator:
             )
 
         total_end = time.monotonic()
-        # system_time = 전체 - evaluate() 시간
-        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
+        # 전체 소요 시간 (change_20260814_elapsed). Agent 응답 수집은 이 함수
+        # 진입 전에 끝나므로 agent_time_ms를 더해야 "시작~완료" 전체가 된다.
+        # task 경로에서는 postrun이 Celery runtime 전체로 덮어쓰므로 이 값은 fallback이다.
+        system_time_ms = (total_end - total_start) * 1000 + agent_time_ms
 
         if ragas_metrics:
             try:
@@ -703,9 +705,10 @@ class M2Evaluator:
         if custom_metrics:
             per_case_scores = CustomMetrics.compute_all([single_case], per_case_scores)
 
-        # 9. 성능 측정 종료 — system_time = 전체 - evaluate() 시간 - agent 시간
+        # 9. 성능 측정 종료 — 이 구간 전체 소요 시간 (change_20260814_elapsed).
+        #    Agent 호출 시간도 포함한다 (체감 소요 시간).
         total_end = time.monotonic()
-        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000)
+        system_time_ms = (total_end - total_start) * 1000
 
         # 10. LLM 비용 추적
         if ragas_metrics:

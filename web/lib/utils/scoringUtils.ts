@@ -10,7 +10,7 @@ import type {
 export const METRIC_DEFINITIONS: MetricDefinition[] = [
   {
     key: "m1_generation_speed",
-    label: "합성데이터 생성 소요 시간(시스템)",
+    label: "합성데이터 생성 소요 시간",
     unit: "ms",
     target: 300,
     weight: 0.1,
@@ -28,7 +28,7 @@ export const METRIC_DEFINITIONS: MetricDefinition[] = [
   },
   {
     key: "m2_processing_speed",
-    label: "테스트프레임워크 처리 속도(시스템)",
+    label: "테스트프레임워크 처리 속도",
     unit: "ms",
     target: 300,
     weight: 0.1,

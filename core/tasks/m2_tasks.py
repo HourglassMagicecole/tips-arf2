@@ -338,16 +338,15 @@ async def _async_run_evaluation(
             # status 갱신 완료 대기 (이미 완료되었을 가능성 높음)
             await status_task
 
-            # 5. system_time_ms 재계산: Celery task_prerun~현재 runtime - LLM 시간.
+            # 5. system_time_ms = Celery [Task received ~ 현재] runtime 전체.
+            #    change_20260814_elapsed: LLM 시간을 빼지 않는다 — 체감 소요 시간을 기록한다.
             #    signal 기반이므로 Celery 로그 "succeeded in Xs"와 ±1ms 내 일치.
-            from core.tasks.timing import compute_system_time, get_task_runtime_seconds
+            from core.tasks.timing import get_task_runtime_seconds
 
             _task_id = getattr(getattr(task_self, "request", None), "id", None)
             _task_runtime_s = get_task_runtime_seconds(_task_id)
-            _llm_time_s = (eval_response.llm_time_ms or 0.0) / 1000.0
-            _system_time_s = compute_system_time(_task_runtime_s, _llm_time_s)
-            if _system_time_s is not None:
-                eval_response.system_time_ms = _system_time_s * 1000
+            if _task_runtime_s is not None:
+                eval_response.system_time_ms = _task_runtime_s * 1000
             # else: fallback — service(M2Evaluator)가 계산한 값 유지
 
             # 6. 결과 S3 저장

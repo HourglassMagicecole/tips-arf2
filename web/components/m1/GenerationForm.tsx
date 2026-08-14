@@ -343,7 +343,7 @@ export function GenerationForm() {
                 <p className="font-medium">{generationMetrics.total_generated}건</p>
               </div>
               <div>
-                <span className="text-gray-500">시스템 처리 시간</span>
+                <span className="text-gray-500">소요 시간</span>
                 <p className="font-medium">{(generationMetrics.generation_time_seconds * 1000).toFixed(0)}ms</p>
               </div>
               {generationMetrics.llm_time_seconds != null && (

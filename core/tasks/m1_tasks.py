@@ -367,7 +367,7 @@ async def _async_run_generate(
     Returns:
         dict: GenerationResponse를 dict로 변환한 결과.
     """
-    from core.tasks.timing import compute_system_time, get_task_runtime_seconds
+    from core.tasks.timing import get_task_runtime_seconds
     from core.tasks.worker_deps import init_m1_worker_deps
     from modules.m1.schemas import GenerationRequest
     from modules.m1.service import M1Service
@@ -394,16 +394,16 @@ async def _async_run_generate(
         )
         result = await service.generate_test_cases(request)
 
-    # 4. system_time 재계산: Celery task_prerun~현재 runtime - LLM 시간.
-    #    signal 기반이므로 Celery 로그 "succeeded in Xs" 값과 ±1ms 내 일치.
+    # 4. 소요 시간 재계산: Celery [Task received ~ 현재] runtime 전체.
+    #    change_20260814_elapsed: 이전에는 여기서 LLM 시간을 뺐으나, 화면에
+    #    표시할 값은 체감 소요 시간이므로 runtime을 그대로 쓴다.
+    #    signal 기반이라 Celery 로그 "succeeded in Xs" 값과 ±1ms 내 일치.
     #    signal이 발화하지 않은 환경(동기 실행/테스트)에서는 fallback으로
     #    service 레이어가 계산한 generation_time_seconds를 그대로 사용한다.
     _task_id = getattr(getattr(task_self, "request", None), "id", None)
     _task_runtime_s = get_task_runtime_seconds(_task_id)
-    _llm_time_s = result.llm_time_seconds or 0.0
-    _system_time_s = compute_system_time(_task_runtime_s, _llm_time_s)
-    if _system_time_s is not None:
-        result.generation_time_seconds = round(_system_time_s, 3)
+    if _task_runtime_s is not None:
+        result.generation_time_seconds = round(_task_runtime_s, 3)
     # else: fallback — service에서 계산한 값 유지
 
     return result.model_dump(mode="json")
@@ -511,19 +511,17 @@ async def _async_run_benchmark(
     validator = M1Validator(ragas_adapter, cost_tracker)
     result = await validator.benchmark_accuracy(test_cases, gold_label_enums)
 
-    # 4. system_time = [Task received ~ Task succeeded] - RAGAS evaluate 구간
-    #    LLM 시간은 ragas_evaluate_call ~ ragas_evaluate_done (ragas_time_seconds).
-    #    이전에는 BenchmarkResult에 없는 validation_time_seconds를 hasattr로 찾다가
-    #    항상 0으로 잡혀 RAGAS 시간이 통째로 system_time에 포함됐다.
+    # 4. system_time_seconds = [Task received ~ Task succeeded] 전체 구간.
+    #    change_20260814_elapsed: 이전에는 RAGAS evaluate 구간을 빼서 프레임워크
+    #    오버헤드만 남겼으나, 화면에 표시할 값은 체감 소요 시간이므로 전체를 쓴다.
     #    최종 값은 task_postrun에서 확정 runtime으로 다시 계산된다
     #    (core/tasks/celery_app.py의 _finalize_system_time).
     import time as _time
 
     _task_end = _time.monotonic()
     _total_task_s = _task_end - task_start
-    _llm_time_s = result.ragas_time_seconds or 0.0
     result_dict = result.model_dump(mode="json")
-    result_dict["system_time_seconds"] = round(max(0.0, _total_task_s - _llm_time_s), 3)
+    result_dict["system_time_seconds"] = round(_total_task_s, 3)
     result_dict["total_task_seconds"] = round(_total_task_s, 3)
 
     return result_dict

@@ -142,11 +142,11 @@ def _m3_combo_summary(r: dict) -> str:
 
 
 _TASK_SYSTEM_TIME_KEYS = {
-    "m1.generate": lambda r: f"system: {r.get('generation_time_seconds', 0) * 1000:.0f}ms",
-    "m1.benchmark": lambda r: f"system: {r.get('system_time_seconds', 0) * 1000:.0f}ms",
-    "m2.evaluate": lambda r: f"system: {r.get('evaluation_result', {}).get('system_time_ms', 0):.0f}ms",
+    "m1.generate": lambda r: f"총 소요: {r.get('generation_time_seconds', 0) * 1000:.0f}ms",
+    "m1.benchmark": lambda r: f"총 소요: {r.get('system_time_seconds', 0) * 1000:.0f}ms",
+    "m2.evaluate": lambda r: f"총 소요: {r.get('evaluation_result', {}).get('system_time_ms', 0):.0f}ms",
     "m3.run_combination": _m3_combo_summary,
-    "m3.finalize_optimization": lambda r: f"system: {r.get('system_elapsed_seconds', 0) * 1000:.0f}ms",
+    "m3.finalize_optimization": lambda r: f"총 소요: {r.get('system_elapsed_seconds', 0) * 1000:.0f}ms",
 }
 
 
@@ -166,46 +166,45 @@ _TASK_SYSTEM_TIME_KEYS = {
 # ==============================================================================
 
 
-def _apply_m1_generate(r: dict, system_sec: float) -> None:
-    r["generation_time_seconds"] = round(system_sec, 3)
+def _apply_m1_generate(r: dict, elapsed_sec: float) -> None:
+    r["generation_time_seconds"] = round(elapsed_sec, 3)
 
 
-def _apply_m2_evaluate(r: dict, system_sec: float) -> None:
+def _apply_m2_evaluate(r: dict, elapsed_sec: float) -> None:
     result = r.get("evaluation_result")
     if isinstance(result, dict):
-        result["system_time_ms"] = system_sec * 1000
+        result["system_time_ms"] = elapsed_sec * 1000
 
 
-def _apply_m1_benchmark(r: dict, system_sec: float) -> None:
-    r["system_time_seconds"] = round(system_sec, 3)
+def _apply_m1_benchmark(r: dict, elapsed_sec: float) -> None:
+    r["system_time_seconds"] = round(elapsed_sec, 3)
 
 
-# task 이름 → (retval에서 LLM 시간(초) 추출, system_time을 retval에 반영)
+def _apply_m3_finalize(r: dict, elapsed_sec: float) -> None:
+    r["system_elapsed_seconds"] = round(elapsed_sec, 2)
+
+
+# task 이름 → 확정 runtime(초)을 retval에 반영하는 함수
 _TASK_TIMING_FINALIZERS = {
-    "m1.generate": (
-        lambda r: r.get("llm_time_seconds") or 0.0,
-        _apply_m1_generate,
-    ),
-    "m2.evaluate": (
-        lambda r: (r.get("evaluation_result", {}).get("llm_time_ms") or 0.0) / 1000.0,
-        _apply_m2_evaluate,
-    ),
-    "m1.benchmark": (
-        lambda r: r.get("ragas_time_seconds") or 0.0,
-        _apply_m1_benchmark,
-    ),
+    "m1.generate": _apply_m1_generate,
+    "m2.evaluate": _apply_m2_evaluate,
+    "m1.benchmark": _apply_m1_benchmark,
+    "m3.finalize_optimization": _apply_m3_finalize,
 }
 
 
 def _finalize_system_time(sender, task_id: str | None, retval: dict) -> None:
-    """확정 runtime으로 system_time을 재계산하고 backend 결과를 갱신한다.
+    """확정 runtime을 retval에 반영하고 backend 결과를 갱신한다.
+
+    change_20260814_elapsed: 이전에는 abs(runtime - llm_time)으로 프레임워크
+    오버헤드만 남겼으나, 이제 태스크 런타임 전체를 그대로 기록한다.
 
     signal이 발화하지 않은 환경에서는 runtime이 None이므로 task 본문에서
     계산한 값을 그대로 둔다 (fallback).
     """
     task_name = getattr(sender, "name", "")
-    finalizer = _TASK_TIMING_FINALIZERS.get(task_name)
-    if finalizer is None or task_id is None:
+    apply_elapsed = _TASK_TIMING_FINALIZERS.get(task_name)
+    if apply_elapsed is None or task_id is None:
         return
 
     from core.tasks.timing import pop_finalized_runtime_seconds
@@ -214,10 +213,8 @@ def _finalize_system_time(sender, task_id: str | None, retval: dict) -> None:
     if runtime_s is None:
         return
 
-    extract_llm_sec, apply_system = finalizer
     try:
-        llm_s = extract_llm_sec(retval)
-        apply_system(retval, abs(runtime_s - (llm_s or 0.0)))
+        apply_elapsed(retval, runtime_s)
     except Exception:
         return  # retval 구조가 예상과 다르면 갱신하지 않는다
 

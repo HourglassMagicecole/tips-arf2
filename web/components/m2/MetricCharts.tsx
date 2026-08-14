@@ -107,7 +107,7 @@ export function MetricCharts({ snapshot, expertResults }: MetricChartsProps) {
           <div className="text-base font-semibold">{totalCases}</div>
         </div>
         <div className="rounded border p-3">
-          <div className="text-gray-600">시스템 처리 시간</div>
+          <div className="text-gray-600">소요 시간</div>
           <div className="text-base font-semibold">{formatMs(systemTime)}</div>
         </div>
         <div className="rounded border p-3">

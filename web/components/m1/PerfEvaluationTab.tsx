@@ -1080,7 +1080,7 @@ export function PerfEvaluationTab() {
                   </TableHeader>
                   <TableBody>
                     <TableRow>
-                      <TableCell>생성 소요 시간(시스템,ms)</TableCell>
+                      <TableCell>생성 소요 시간(ms)</TableCell>
                       <TableCell>{speedStats.mean.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.min.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.max.toFixed(1)} ms</TableCell>
@@ -1107,7 +1107,7 @@ export function PerfEvaluationTab() {
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-20">회차</TableHead>
-                          <TableHead>생성 소요 시간(시스템,ms) (ms)</TableHead>
+                          <TableHead>생성 소요 시간(ms)</TableHead>
                           <TableHead>F1 Score</TableHead>
                         </TableRow>
                       </TableHeader>

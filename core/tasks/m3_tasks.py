@@ -245,7 +245,7 @@ def run_combination(
     """
     import time as _time
 
-    from core.tasks.timing import compute_system_time, get_task_runtime_seconds
+    from core.tasks.timing import get_task_runtime_seconds
     from modules.m3.schemas import PipelineConfigRequest
 
     self.update_state(
@@ -265,10 +265,8 @@ def run_combination(
         # hotfix_20260415_m3_duration: trial.duration_seconds = Celery task runtime 전체.
         # signal 기반이므로 Celery 로그 "succeeded in Xs"와 ±1ms 내 일치.
         # 의미: "Trial 전체 실행 시간 (Celery task received~succeeded 구간)".
-        # system_time은 디버그 로그용으로만 계산 (trial 값에 쓰지 않음).
         _task_id = getattr(getattr(self, "request", None), "id", None)
         _task_runtime_s = get_task_runtime_seconds(_task_id)
-        _system_time_s = compute_system_time(_task_runtime_s, autorag_elapsed)
 
         # signal 발화 시: Celery runtime 전체로 duration_seconds 교체.
         # signal 미발화 시(동기/테스트): AutoRAG adapter가 파싱한 원래 duration_seconds 유지.
@@ -285,7 +283,6 @@ def run_combination(
             trial_count=len(combo_result.trials),
             autorag_elapsed=round(autorag_elapsed, 1),
             task_elapsed=round(_task_runtime_s or 0.0, 1),
-            system_time=round(_system_time_s or 0.0, 1),
         )
 
         return {

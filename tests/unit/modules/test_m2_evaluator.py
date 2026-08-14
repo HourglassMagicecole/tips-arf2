@@ -549,10 +549,10 @@ class TestRunEvaluationWithAgent:
         assert cost_tracker.track_call.call_args.kwargs["operation"] == "ragas_evaluation_batch"
 
     @pytest.mark.asyncio
-    async def test_run_evaluation_with_agent_excludes_agent_phase_from_system_time(
+    async def test_run_evaluation_with_agent_reports_agent_time_and_total_elapsed(
         self, mock_deps, sample_test_suite, mock_suite_record
     ) -> None:
-        """자동 평가 배치 경로에서 Agent phase는 agent_time_ms로 분리되고 system_time_ms에서는 제외된다."""
+        """배치 경로에서 Agent 대기 시간은 agent_time_ms로 따로 보고되고, 전체 소요 시간에도 포함된다."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
@@ -584,7 +584,8 @@ class TestRunEvaluationWithAgent:
 
         assert result.llm_time_ms == 0.0
         assert result.agent_time_ms >= 40.0
-        assert result.system_time_ms < result.agent_time_ms
+        # 전체 소요 시간은 Agent 대기 시간을 포함하므로 그보다 크거나 같다
+        assert result.system_time_ms >= result.agent_time_ms
 
 
 class TestRunEvaluationWithOutputs:
@@ -936,10 +937,14 @@ class TestEvaluateSingleCase:
         assert result.llm_time_ms >= 0
 
     @pytest.mark.asyncio
-    async def test_single_case_agent_latency_is_separated_from_system_time(
+    async def test_single_case_agent_latency_reported_and_included_in_elapsed(
         self, mock_deps, sample_test_suite, mock_suite_record
     ) -> None:
-        """단건 평가에서도 Agent 호출 대기 시간은 agent_time_ms로 분리된다."""
+        """Agent 대기 시간은 agent_time_ms로 따로 보고되고, 전체 소요 시간에도 포함된다.
+
+        change_20260814_elapsed: system_time_ms의 정의가 "전체 - LLM - Agent"에서
+        "구간 전체 소요"로 바뀌었다. agent_time_ms는 여전히 별도 필드로 보고된다.
+        """
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
@@ -970,7 +975,8 @@ class TestEvaluateSingleCase:
 
         assert result.llm_time_ms == 0.0
         assert result.agent_time_ms >= 40.0
-        assert result.system_time_ms < result.agent_time_ms
+        # 전체 소요 시간은 Agent 대기 시간을 포함하므로 그보다 크거나 같다
+        assert result.system_time_ms >= result.agent_time_ms
 
     @pytest.mark.asyncio
     async def test_single_case_uses_provided_actual_response_without_agent_call(

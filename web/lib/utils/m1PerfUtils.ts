@@ -20,7 +20,7 @@ export function measurementsToCsv(
   accuracy: Measurement[],
 ): string {
   const BOM = "\uFEFF";
-  const header = "회차,생성 소요 시간(시스템,ms),F1 Score\n";
+  const header = "회차,생성 소요 시간(ms),F1 Score\n";
   const rows = speed
     .map(
       (s, i) =>
@@ -97,7 +97,7 @@ export function exportPerfExcel(params: {
   // --- 시트 3: 소요시간 및 검증 정확도 ---
   const metricsHeader = [
     "회차", "시드 데이터", "Agent 유형", "도메인",
-    "생성 소요 시간(시스템,ms)", "F1 Score",
+    "생성 소요 시간(ms)", "F1 Score",
     "Precision", "Recall",
     "TP", "FP", "TN", "FN",
   ];
@@ -140,7 +140,7 @@ export function exportPerfExcel(params: {
 
   const summaryRows = [
     [],
-    ["통계 요약", "", "", "", "생성 소요 시간(시스템,ms)", "F1 Score", "Precision", "Recall"],
+    ["통계 요약", "", "", "", "생성 소요 시간(ms)", "F1 Score", "Precision", "Recall"],
     ["평균", "", "", "", Number(speedSummary.mean.toFixed(2)), Number(f1Summary.mean.toFixed(4)), Number(precisionSummary.mean.toFixed(4)), Number(recallSummary.mean.toFixed(4))],
     ["최솟값", "", "", "", Number(speedSummary.min.toFixed(2)), Number(f1Summary.min.toFixed(4)), Number(precisionSummary.min.toFixed(4)), Number(recallSummary.min.toFixed(4))],
     ["최댓값", "", "", "", Number(speedSummary.max.toFixed(2)), Number(f1Summary.max.toFixed(4)), Number(precisionSummary.max.toFixed(4)), Number(recallSummary.max.toFixed(4))],
