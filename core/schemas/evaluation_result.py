@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 
 class MetricScores(BaseModel):
-    """6개 평가 메트릭 점수.
+    """평가 메트릭 점수.
 
     모든 메트릭은 0.0~1.0 범위이며, 아직 평가되지 않은 경우 None이다.
     """
@@ -22,6 +22,7 @@ class MetricScores(BaseModel):
     ndcg: float | None = Field(default=None, ge=0.0, le=1.0, description="NDCG")
     answer_relevancy: float | None = Field(default=None, ge=0.0, le=1.0, description="답변 관련성")
     faithfulness: float | None = Field(default=None, ge=0.0, le=1.0, description="충실도")
+    semantic_similarity: float | None = Field(default=None, ge=0.0, le=1.0, description="정답과 답변의 의미 유사도")
 
 
 class SecurityFinding(BaseModel):

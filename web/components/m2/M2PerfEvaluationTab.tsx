@@ -43,13 +43,30 @@ import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
+
 /**
- * 평가 메트릭 3개 고정 (perf_20260813_eval_latency).
- * context_precision은 retrieved_contexts 개수만큼 LLM을 순차 호출해(케이스당 5회)
- * 평가 시간을 지배하는데, 기존 20건 데이터로 재계산했을 때 제거해도 pass/fail
- * 판정이 100% 동일했다. 되살리려면 이 배열에 다시 추가하면 된다.
+ * ⚠️ 실험 스위치 (experiment_20260814_semsim) — 이 한 줄만 바꾸면 구성이 전환된다.
+ *
+ * false = 현행 : context_recall + answer_relevancy + faithfulness
+ *                10케이스 약 8.3초. 환각·사실오류 탐지 O.
+ * true  = 실험 : faithfulness 대신 semantic_similarity (정답↔답변 임베딩 유사도)
+ *                10케이스 약 3.0초 (LLM 왕복이 2회 → 1회로 줄어든다).
+ *
+ * 실험 구성의 확인된 한계 — 켜기 전에 반드시 읽을 것:
+ *   · 무응답/동문서답 탐지는 오히려 좋아진다 (오답 3건 중 2건 → 3건 탐지)
+ *   · 그러나 환각·세부 사실 오류를 못 잡는다. 실제 답변을 변조해 넣은 실험에서
+ *     4가지 유형(숫자 변조, 고유명사 교체, 의미 반전, 문서에 없는 도구 창작)을
+ *     모두 PASS로 통과시켰다. 같은 케이스에서 faithfulness는 4/4를 잡아냈다.
+ *     semantic_similarity는 "70%"와 "30%"를 거의 같은 벡터로 보기 때문이다.
+ *
+ * 판정식도 함께 바뀐다: 평균 >= 0.7 AND semantic_similarity >= 0.80
+ * (게이트 임계값은 백엔드 환경변수 M2_SEMSIM_GATE, 0 이하로 두면 게이트 해제)
  */
-const FIXED_METRIC_KEYS = ["context_recall", "answer_relevancy", "faithfulness"];
+const USE_SEMANTIC_SIMILARITY = true;
+
+const FIXED_METRIC_KEYS = USE_SEMANTIC_SIMILARITY
+  ? ["context_recall", "answer_relevancy", "semantic_similarity"]
+  : ["context_recall", "answer_relevancy", "faithfulness"];
 const TEST_AGENT_CHAT_URL = "http://test-agent:8100/chat";
 
 /**

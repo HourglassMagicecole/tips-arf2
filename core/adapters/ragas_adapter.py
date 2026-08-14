@@ -152,6 +152,9 @@ class RAGASAdapter:
         "answer_relevancy": ("ragas.metrics", "AnswerRelevancy"),
         "context_precision": ("ragas.metrics", "ContextPrecision"),
         "context_recall": ("ragas.metrics", "ContextRecall"),
+        # LLM 호출 없이 임베딩만 쓴다 (정답 임베딩 vs 답변 임베딩의 코사인 유사도).
+        # embeddings는 _set_embeddings()가 주입한다.
+        "semantic_similarity": ("ragas.metrics", "SemanticSimilarity"),
     }
 
     # 기본 메트릭 세트 (M1 품질 검증용)
@@ -303,6 +306,7 @@ class RAGASAdapter:
                     answer_relevancy=self._sanitize_score(score_dict.get("answer_relevancy")),
                     context_precision=self._sanitize_score(score_dict.get("context_precision")),
                     context_recall=self._sanitize_score(score_dict.get("context_recall")),
+                    semantic_similarity=self._sanitize_score(score_dict.get("semantic_similarity")),
                     context_f1=None,  # RAGAS에서 미지원
                     ndcg=None,  # RAGAS에서 미지원
                 )

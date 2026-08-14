@@ -147,6 +147,13 @@ AVAILABLE_METRICS: list[AvailableMetric] = [
         source="ragas",
         description="응답의 사실 충실도",
     ),
+    AvailableMetric(
+        name="semantic_similarity",
+        display_name="Semantic Similarity",
+        category=MetricCategory.GENERATION,
+        source="ragas",
+        description="정답과 응답의 의미 유사도 (LLM 호출 없이 임베딩만 사용)",
+    ),
     # Security (Promptfoo — Story 3.4 범위, 미리 정의만)
     AvailableMetric(
         name="security_redteam",

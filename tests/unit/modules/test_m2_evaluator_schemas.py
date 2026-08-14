@@ -166,15 +166,15 @@ class TestAvailableMetrics:
 
     def test_available_metrics_count(self) -> None:
         """7개 메트릭 정의."""
-        assert len(AVAILABLE_METRICS) == 7
+        assert len(AVAILABLE_METRICS) == 8
 
     def test_available_metrics_categories(self) -> None:
-        """retrieval 4개, generation 2개, security 1개."""
+        """retrieval 4개, generation 3개, security 1개."""
         retrieval = [m for m in AVAILABLE_METRICS if m.category == MetricCategory.RETRIEVAL]
         generation = [m for m in AVAILABLE_METRICS if m.category == MetricCategory.GENERATION]
         security = [m for m in AVAILABLE_METRICS if m.category == MetricCategory.SECURITY]
         assert len(retrieval) == 4
-        assert len(generation) == 2
+        assert len(generation) == 3
         assert len(security) == 1
 
     def test_available_metrics_ragas_source(self) -> None:
@@ -184,7 +184,8 @@ class TestAvailableMetrics:
         assert "context_recall" in ragas
         assert "answer_relevancy" in ragas
         assert "faithfulness" in ragas
-        assert len(ragas) == 4
+        assert "semantic_similarity" in ragas
+        assert len(ragas) == 5
 
     def test_available_metrics_custom_source(self) -> None:
         """custom source 메트릭 2개."""

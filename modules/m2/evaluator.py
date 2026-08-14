@@ -143,6 +143,37 @@ class M2Evaluator:
         return unique
 
     @staticmethod
+    def _semsim_gate_threshold() -> float | None:
+        """semantic_similarity 게이트 임계값. 0 이하이거나 파싱 실패면 게이트 비활성.
+
+        experiment_20260814_semsim: semantic_similarity를 평균에 넣기만 하면
+        오답을 놓친다. 실측(케이스 12): context_recall 1.0 + answer_relevancy 0.727
+        + semantic_similarity 0.754 → 평균 0.870 PASS. 높은 점수들이 낮은 점수를
+        희석시키기 때문이다. 반면 오답 3건(0.754~0.761)과 정상 17건(0.868~0.978)은
+        겹치지 않으므로, 평균과 별개로 하한선을 거는 편이 확실하다.
+        """
+        import os
+
+        try:
+            th = float(os.getenv("M2_SEMSIM_GATE", "0.80"))
+        except ValueError:
+            return None
+        return th if th > 0 else None
+
+    @classmethod
+    def _apply_semsim_gate(cls, pass_status: bool, metrics_dict: dict, selected: list[str] | None) -> bool:
+        """semantic_similarity가 선택된 경우 평균 판정 위에 하한선을 추가한다."""
+        if not pass_status or not selected or "semantic_similarity" not in selected:
+            return pass_status
+        threshold = cls._semsim_gate_threshold()
+        if threshold is None:
+            return pass_status
+        score = metrics_dict.get("semantic_similarity")
+        if isinstance(score, (int, float)) and score < threshold:
+            return False
+        return pass_status
+
+    @staticmethod
     def _get_metric_source(metric_name: str) -> str:
         """메트릭 이름으로 source를 조회한다.
 
@@ -704,6 +735,7 @@ class M2Evaluator:
             metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
         # 4개 메트릭 평균 >= 0.7이면 Pass (hotfix_20260327)
         pass_status = (sum(metric_values) / len(metric_values)) >= 0.7 - 1e-9 if metric_values else True
+        pass_status = self._apply_semsim_gate(pass_status, metrics_dict, metric_names)
 
         return SingleCaseEvaluationResponse(
             case_index=case_index,
@@ -796,6 +828,7 @@ class M2Evaluator:
             else:
                 metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
             pass_status = (sum(metric_values) / len(metric_values)) >= 0.7 - 1e-9 if metric_values else True
+            pass_status = M2Evaluator._apply_semsim_gate(pass_status, metrics_dict, selected_metric_names)
 
             results.append(
                 {

@@ -92,9 +92,9 @@ class TestGetAvailableMetrics:
     """get_available_metrics() 테스트."""
 
     def test_get_available_metrics_all(self) -> None:
-        """전체 -> 7개."""
+        """전체 -> 8개."""
         result = M2Evaluator.get_available_metrics()
-        assert len(result) == 7
+        assert len(result) == 8
 
     def test_get_available_metrics_retrieval(self) -> None:
         """category=RETRIEVAL -> 4개."""
@@ -103,9 +103,9 @@ class TestGetAvailableMetrics:
         assert all(m.category == MetricCategory.RETRIEVAL for m in result)
 
     def test_get_available_metrics_generation(self) -> None:
-        """category=GENERATION -> 2개."""
+        """category=GENERATION -> 3개."""
         result = M2Evaluator.get_available_metrics(category=MetricCategory.GENERATION)
-        assert len(result) == 2
+        assert len(result) == 3
         assert all(m.category == MetricCategory.GENERATION for m in result)
 
     def test_get_available_metrics_security(self) -> None:

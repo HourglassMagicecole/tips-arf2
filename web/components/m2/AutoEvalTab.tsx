@@ -17,8 +17,13 @@ import { ErrorAlert } from "@/components/common/ErrorAlert";
 import type { MetricInfo, EvaluationSnapshot } from "@/lib/types/m2";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
-/** 평가 메트릭 3개 고정 — 근거는 M2PerfEvaluationTab의 동명 상수 주석 참조 (perf_20260813_eval_latency). */
-const FIXED_METRIC_KEYS = ["context_recall", "answer_relevancy", "faithfulness"];
+/** ⚠️ 실험 스위치 — M2PerfEvaluationTab의 동명 상수와 같은 값으로 유지할 것 (experiment_20260814_semsim). */
+const USE_SEMANTIC_SIMILARITY = true;
+
+/** 평가 메트릭 3개 고정 — 근거는 M2PerfEvaluationTab의 동명 상수 주석 참조. */
+const FIXED_METRIC_KEYS = USE_SEMANTIC_SIMILARITY
+  ? ["context_recall", "answer_relevancy", "semantic_similarity"]
+  : ["context_recall", "answer_relevancy", "faithfulness"];
 
 type RunCompletionState = {
   status: "idle" | "pending" | "completed" | "failed";
