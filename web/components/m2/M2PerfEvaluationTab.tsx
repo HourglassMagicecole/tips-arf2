@@ -44,29 +44,37 @@ import { ProgressBar } from "@/components/common/ProgressBar";
 
 const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
 
-/**
- * ⚠️ 실험 스위치 (experiment_20260814_semsim) — 이 한 줄만 바꾸면 구성이 전환된다.
- *
- * false = 현행 : context_recall + answer_relevancy + faithfulness
- *                10케이스 약 8.3초. 환각·사실오류 탐지 O.
- * true  = 실험 : faithfulness 대신 semantic_similarity (정답↔답변 임베딩 유사도)
- *                10케이스 약 3.0초 (LLM 왕복이 2회 → 1회로 줄어든다).
- *
- * 실험 구성의 확인된 한계 — 켜기 전에 반드시 읽을 것:
- *   · 무응답/동문서답 탐지는 오히려 좋아진다 (오답 3건 중 2건 → 3건 탐지)
- *   · 그러나 환각·세부 사실 오류를 못 잡는다. 실제 답변을 변조해 넣은 실험에서
- *     4가지 유형(숫자 변조, 고유명사 교체, 의미 반전, 문서에 없는 도구 창작)을
- *     모두 PASS로 통과시켰다. 같은 케이스에서 faithfulness는 4/4를 잡아냈다.
- *     semantic_similarity는 "70%"와 "30%"를 거의 같은 벡터로 보기 때문이다.
- *
- * 판정식도 함께 바뀐다: 평균 >= 0.7 AND semantic_similarity >= 0.80
- * (게이트 임계값은 백엔드 환경변수 M2_SEMSIM_GATE, 0 이하로 두면 게이트 해제)
- */
-const USE_SEMANTIC_SIMILARITY = true;
+const METRIC_PRESETS = {
+  /** 현행 — 환각·사실오류 탐지 O. 10케이스 약 8.3초. */
+  current: ["context_recall", "answer_relevancy", "faithfulness"],
+  /** 실험1 — faithfulness를 semantic_similarity로 대체. LLM 호출 20개, 벽시계 중앙값 3.5초. */
+  semsim3: ["context_recall", "answer_relevancy", "semantic_similarity"],
+  /** 실험2 — context_recall까지 제거. LLM 호출 10개로 반감. */
+  semsim2: ["answer_relevancy", "semantic_similarity"],
+} as const;
 
-const FIXED_METRIC_KEYS = USE_SEMANTIC_SIMILARITY
-  ? ["context_recall", "answer_relevancy", "semantic_similarity"]
-  : ["context_recall", "answer_relevancy", "faithfulness"];
+/**
+ * ⚠️ 실험 스위치 — 이 한 줄만 바꾸면 구성이 전환된다 (experiment_20260814_semsim).
+ *
+ * 벽시계는 "동시에 나간 LLM 호출 중 가장 느린 하나"가 결정한다. 단건 지연은
+ * 중앙값 2.3초지만 간헐적으로 6~9초까지 튀므로, 호출 수가 많을수록 최댓값
+ * 기댓값이 올라간다. semsim3(호출 20개)의 실측 벽시계 중앙값이 3.5초였고,
+ * semsim2는 호출을 10개로 줄여 그 꼬리를 낮추려는 구성이다.
+ *
+ * semsim2/semsim3 공통 한계 — 켜기 전에 반드시 확인할 것:
+ *   · 무응답/동문서답 탐지는 개선된다 (오답 3건 중 2건 → 3건)
+ *   · 그러나 환각·세부 사실 오류를 못 잡는다. 실제 답변을 변조한 실험에서
+ *     4가지 유형(숫자 변조, 고유명사 교체, 의미 반전, 문서에 없는 도구 창작)을
+ *     모두 PASS로 통과시켰다. faithfulness는 같은 4건을 전부 잡았다.
+ * semsim2 추가 한계:
+ *   · context_recall이 빠지므로 "검색 실패"와 "Agent 답변 실패"를 구분할 수 없다.
+ *
+ * 판정식: 평균 >= 0.7 AND semantic_similarity >= 0.80
+ * (게이트 임계값은 백엔드 환경변수 M2_SEMSIM_GATE, 0 이하로 두면 해제)
+ */
+const ACTIVE_PRESET: keyof typeof METRIC_PRESETS = "semsim2";
+
+const FIXED_METRIC_KEYS: string[] = [...METRIC_PRESETS[ACTIVE_PRESET]];
 const TEST_AGENT_CHAT_URL = "http://test-agent:8100/chat";
 
 /**
@@ -259,7 +267,7 @@ export function M2PerfEvaluationTab() {
     return { retrieval, generation };
   }, [metrics]);
 
-  // 메트릭 3개 고정 설정
+  // 메트릭 고정 설정 (프리셋)
   useEffect(() => {
     if (!metrics || metrics.length === 0) return;
     if (selectedMetricKeys.length === FIXED_METRIC_KEYS.length &&
@@ -735,7 +743,9 @@ export function M2PerfEvaluationTab() {
           <CardTitle className="text-lg">메트릭 선택</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-gray-500">3개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
+          <p className="text-sm text-gray-500">
+            {FIXED_METRIC_KEYS.length}개 메트릭 고정 (평균 ≥ 0.7이면 Pass{FIXED_METRIC_KEYS.includes("semantic_similarity") ? ", 단 Semantic Similarity ≥ 0.80" : ""})
+          </p>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <h3 className="font-medium">Retrieval</h3>
