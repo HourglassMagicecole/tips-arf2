@@ -266,7 +266,7 @@ describe("9.1-UNIT: m1PerfUtils 순수 함수", () => {
       const csv = measurementsToCsv([], []);
       const lines = csv.replace("\uFEFF", "").split("\n");
       expect(lines[0]).toContain("회차");
-      expect(lines[0]).toContain("생성 소요 시간(시스템,ms)");
+      expect(lines[0]).toContain("생성 소요 시간(ms)");
       expect(lines[0]).toContain("F1 Score");
     });
 
