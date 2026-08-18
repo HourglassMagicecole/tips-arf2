@@ -142,7 +142,12 @@ def _m3_combo_summary(r: dict) -> str:
 
 
 _TASK_SYSTEM_TIME_KEYS = {
-    "m1.generate": lambda r: f"총 소요: {r.get('generation_time_seconds', 0) * 1000:.0f}ms",
+    # m1.generate만 LLM 제외값이 주 지표(기술목표 1-1)이므로 두 값을 함께 찍는다.
+    "m1.generate": lambda r: (
+        f"LLM 제외: {r.get('generation_time_seconds', 0) * 1000:.0f}ms"
+        f" / 총 소요: {(r.get('total_time_seconds') or r.get('generation_time_seconds', 0)) * 1000:.0f}ms"
+        f" (LLM {r.get('llm_time_seconds', 0) * 1000:.0f}ms)"
+    ),
     "m1.benchmark": lambda r: f"총 소요: {r.get('system_time_seconds', 0) * 1000:.0f}ms",
     "m2.evaluate": lambda r: f"총 소요: {r.get('evaluation_result', {}).get('system_time_ms', 0):.0f}ms",
     "m3.run_combination": _m3_combo_summary,
@@ -167,7 +172,17 @@ _TASK_SYSTEM_TIME_KEYS = {
 
 
 def _apply_m1_generate(r: dict, elapsed_sec: float) -> None:
-    r["generation_time_seconds"] = round(elapsed_sec, 3)
+    """확정 runtime을 M1 생성 결과에 반영한다.
+
+    change_20260818_llm_excluded: generation_time_seconds는 "LLM 호출시간 제외"
+    기준(기술목표 1-1)이므로 확정 runtime에서 순수 LLM 구간을 뺀다.
+    체감 전체 시간은 total_time_seconds로 남긴다.
+    m1_tasks._async_run_generate의 계산과 같은 식이어야 한다 — 이쪽이 나중에
+    실행되어 task 본문의 값을 덮어쓰고, backend 결과까지 교체하기 때문이다.
+    """
+    r["total_time_seconds"] = round(elapsed_sec, 3)
+    llm_sec = r.get("llm_time_seconds") or 0.0
+    r["generation_time_seconds"] = round(max(elapsed_sec - llm_sec, 0.0), 3)
 
 
 def _apply_m2_evaluate(r: dict, elapsed_sec: float) -> None:
@@ -196,8 +211,9 @@ _TASK_TIMING_FINALIZERS = {
 def _finalize_system_time(sender, task_id: str | None, retval: dict) -> None:
     """확정 runtime을 retval에 반영하고 backend 결과를 갱신한다.
 
-    change_20260814_elapsed: 이전에는 abs(runtime - llm_time)으로 프레임워크
-    오버헤드만 남겼으나, 이제 태스크 런타임 전체를 그대로 기록한다.
+    반영 방식은 task별 finalizer(_TASK_TIMING_FINALIZERS)가 정한다.
+    m1.generate는 LLM 구간을 뺀 값을, 나머지는 런타임 전체를 기록한다
+    (각 _apply_* 함수 참조).
 
     signal이 발화하지 않은 환경에서는 runtime이 None이므로 task 본문에서
     계산한 값을 그대로 둔다 (fallback).

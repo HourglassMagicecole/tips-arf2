@@ -14,13 +14,24 @@ export function getSeedForRound<T>(
   return items[roundIndex % items.length];
 }
 
+/**
+ * 속도 측정값의 표기 라벨 — CSV / Excel / 화면이 공유하는 단일 출처.
+ *
+ * change_20260818_llm_excluded: generation_time_seconds가 Celery 런타임 전체에서
+ * 순수 LLM 구간을 뺀 값이 되었다(기술목표 1-1: 300ms 미만, LLM 호출시간 제외).
+ * 측정값의 정의가 라벨만 보고 드러나야 시험 증적으로 쓸 수 있어 명시한다.
+ *
+ * 쉼표가 들어 있으므로 CSV에 넣을 때는 반드시 따옴표로 감쌀 것.
+ */
+export const M1_SPEED_LABEL = "생성 소요 시간(ms, LLM 제외)";
+
 /** 측정 데이터 CSV 변환 (하위 호환) */
 export function measurementsToCsv(
   speed: Measurement[],
   accuracy: Measurement[],
 ): string {
   const BOM = "\uFEFF";
-  const header = "회차,생성 소요 시간(ms),F1 Score\n";
+  const header = `회차,"${M1_SPEED_LABEL}",F1 Score\n`;
   const rows = speed
     .map(
       (s, i) =>
@@ -97,7 +108,7 @@ export function exportPerfExcel(params: {
   // --- 시트 3: 소요시간 및 검증 정확도 ---
   const metricsHeader = [
     "회차", "시드 데이터", "Agent 유형", "도메인",
-    "생성 소요 시간(ms)", "F1 Score",
+    M1_SPEED_LABEL, "F1 Score",
     "Precision", "Recall",
     "TP", "FP", "TN", "FN",
   ];
@@ -140,7 +151,7 @@ export function exportPerfExcel(params: {
 
   const summaryRows = [
     [],
-    ["통계 요약", "", "", "", "생성 소요 시간(ms)", "F1 Score", "Precision", "Recall"],
+    ["통계 요약", "", "", "", M1_SPEED_LABEL, "F1 Score", "Precision", "Recall"],
     ["평균", "", "", "", Number(speedSummary.mean.toFixed(2)), Number(f1Summary.mean.toFixed(4)), Number(precisionSummary.mean.toFixed(4)), Number(recallSummary.mean.toFixed(4))],
     ["최솟값", "", "", "", Number(speedSummary.min.toFixed(2)), Number(f1Summary.min.toFixed(4)), Number(precisionSummary.min.toFixed(4)), Number(recallSummary.min.toFixed(4))],
     ["최댓값", "", "", "", Number(speedSummary.max.toFixed(2)), Number(f1Summary.max.toFixed(4)), Number(precisionSummary.max.toFixed(4)), Number(recallSummary.max.toFixed(4))],

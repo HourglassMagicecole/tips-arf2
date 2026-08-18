@@ -133,7 +133,8 @@ export async function runM1Phase(
           },
         );
 
-        // 속도 측정: generation_time_seconds = Task received ~ succeeded 전체 소요 시간
+        // 속도 측정: generation_time_seconds = Task received~succeeded 에서 LLM 구간을 뺀 값
+        // (기술목표 1-1: 300ms 미만, LLM 호출시간 제외). 전체 시간은 total_time_seconds.
         const speedMs = genResult.generation_time_seconds * 1000;
         speedMeasurements.push({ round, value: speedMs });
         callbacks.onMeasurement("m1_generation_speed", { round, value: speedMs });

@@ -162,7 +162,13 @@ class GenerationResponse(BaseModel):
         test_cases: 생성된 테스트케이스 목록.
         total_generated: 생성된 총 건수.
         generation_time_seconds: 시스템 처리 시간 (LLM 호출 시간 제외).
-        llm_time_seconds: LLM API 호출 시간.
+            성능지표(기술목표 1-1, 300ms 미만)의 측정 대상 값이다.
+        llm_time_seconds: LLM API 호출 시간. adapter가 잰 순수 LLM 구간
+            (qa_parallel_dispatch ~ 마지막 chunk_worker_done).
+        total_time_seconds: 체감 전체 소요 시간 (Celery Task received ~ succeeded).
+            generation_time_seconds + llm_time_seconds와 같다. Celery 로그의
+            "succeeded in Xs"와 대조할 때 쓴다. 동기 실행/테스트 등 Celery signal이
+            발화하지 않는 경로에서는 None.
         estimated_cost_usd: 추정 비용 (USD).
         timing_detail: 단계별 소요 시간 상세.
         token_usage: LLM 실제 토큰 사용량.
@@ -173,6 +179,7 @@ class GenerationResponse(BaseModel):
     total_generated: int
     generation_time_seconds: float
     llm_time_seconds: float | None = None
+    total_time_seconds: float | None = None
     estimated_cost_usd: float | None = None
     timing_detail: GenerationTimingDetail | None = None
     token_usage: GenerationTokenUsage | None = None

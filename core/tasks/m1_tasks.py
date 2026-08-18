@@ -394,17 +394,32 @@ async def _async_run_generate(
         )
         result = await service.generate_test_cases(request)
 
-    # 4. 소요 시간 재계산: Celery [Task received ~ 현재] runtime 전체.
-    #    change_20260814_elapsed: 이전에는 여기서 LLM 시간을 뺐으나, 화면에
-    #    표시할 값은 체감 소요 시간이므로 runtime을 그대로 쓴다.
+    # 4. 소요 시간 재계산.
+    #    total_time_seconds  = Celery [Task received ~ 현재] runtime 전체 (체감 시간).
+    #    generation_time_seconds = total - llm_time_seconds (LLM 호출 시간 제외).
+    #
+    #    change_20260818_llm_excluded: 성능지표(기술목표 1-1)가 "300ms 미만,
+    #    LLM 호출시간 제외"로 정의되어 있어, 화면·DB에 기록하는 생성 시간에서
+    #    LLM 구간을 다시 뺀다. change_20260814_elapsed가 체감 시간을 쓰려고
+    #    뺄셈을 없앴는데, 그 체감 시간은 total_time_seconds로 따로 보존한다.
+    #
+    #    llm_time_seconds는 adapter가 잰 순수 LLM 구간
+    #    (qa_parallel_dispatch ~ 마지막 chunk_worker_done)이다. RAGAS/AutoRAG
+    #    준비나 parquet 변환 같은 로컬 처리는 여기 포함되지 않으므로
+    #    generation_time_seconds에 그대로 남는다.
+    #
+    #    runtime은 task 전체 구간이므로 llm 구간을 포함한다. 음수는 나올 수
+    #    없지만, signal 타이밍 오차로 미세하게 역전될 경우를 대비해 0으로 막는다.
     #    signal 기반이라 Celery 로그 "succeeded in Xs" 값과 ±1ms 내 일치.
     #    signal이 발화하지 않은 환경(동기 실행/테스트)에서는 fallback으로
     #    service 레이어가 계산한 generation_time_seconds를 그대로 사용한다.
     _task_id = getattr(getattr(task_self, "request", None), "id", None)
     _task_runtime_s = get_task_runtime_seconds(_task_id)
     if _task_runtime_s is not None:
-        result.generation_time_seconds = round(_task_runtime_s, 3)
-    # else: fallback — service에서 계산한 값 유지
+        result.total_time_seconds = round(_task_runtime_s, 3)
+        _llm_s = result.llm_time_seconds or 0.0
+        result.generation_time_seconds = round(max(_task_runtime_s - _llm_s, 0.0), 3)
+    # else: fallback — service에서 계산한 값(이미 LLM 제외) 유지
 
     return result.model_dump(mode="json")
 

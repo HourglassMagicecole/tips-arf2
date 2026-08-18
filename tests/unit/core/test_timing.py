@@ -184,8 +184,13 @@ class TestM1TaskUsesTimingHelper:
         # 기존 구현의 _task_start/_task_end monotonic 쌍 제거 확인
         assert "_task_end = _time.monotonic()" not in src
 
-    def test_m1_generation_time_equals_full_runtime(self) -> None:
-        """runtime=2.82 → generation_time_seconds=2.82 (LLM 시간을 빼지 않는다)."""
+    def test_m1_task_runtime_is_full_elapsed(self) -> None:
+        """timing 헬퍼는 task 전체 구간(2.82s)을 그대로 돌려준다.
+
+        change_20260818_llm_excluded: m1_tasks는 이 값을 total_time_seconds로 쓰고,
+        generation_time_seconds에는 여기서 llm_time_seconds를 뺀 값을 넣는다.
+        이 테스트가 검증하는 것은 뺄셈 이전의 헬퍼 반환값이다.
+        """
         timing._on_task_prerun(task_id="m1-task-abc")
         timing._task_starts["m1-task-abc"] = 100.0
 
@@ -197,7 +202,8 @@ class TestM1TaskUsesTimingHelper:
     def test_m1_fallback_when_signal_did_not_fire(self) -> None:
         """prerun이 호출되지 않으면 runtime=None.
 
-        호출자(m1_tasks)는 이 경우 service 계산값(generation_time_seconds)을 그대로 둔다.
+        호출자(m1_tasks)는 이 경우 service 계산값(이미 LLM 제외)을 그대로 두고,
+        total_time_seconds는 None으로 남긴다.
         """
         assert timing.get_task_runtime_seconds("m1-no-prerun") is None
 
