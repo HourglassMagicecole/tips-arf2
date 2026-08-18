@@ -20,6 +20,7 @@ import type {
   M3ScenarioConfig,
   CleanupOptions,
 } from "@/lib/types/scoring";
+import { ACTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 // ---------- Types ----------
 
@@ -554,7 +555,8 @@ export async function runPipelineMeasurement(
 
   // --- M2 Phase ---
   callbacks.onPhaseChange("m2_running");
-  const metricNames = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"];
+  // M2 탭과 동일한 프리셋을 써야 이후 M3 개선율이 baseline과 맞물린다.
+  const metricNames = ACTIVE_METRIC_KEYS;
   const seedDataPaths = m1Config.seedRows.map((r) => r.seedDataPath).filter(Boolean);
   const m2Result = await runM2Phase(
     m1Result.suiteIds,

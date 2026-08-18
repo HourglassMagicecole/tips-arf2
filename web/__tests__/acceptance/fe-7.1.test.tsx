@@ -21,6 +21,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
+import { ACTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 // ---------- recharts mock ----------
 
@@ -1134,13 +1135,14 @@ describe("FE-7.1 AC-4: M3 시나리오 설정 + 최적화 + Trial 수집", () =>
     });
   });
 
-  it("평가 메트릭: 4개 기본 선택 (faithfulness, answer_relevancy, context_precision, context_recall)", async () => {
+  it(`평가 메트릭: 활성 프리셋 ${ACTIVE_METRIC_KEYS.length}개 기본 선택 (${ACTIVE_METRIC_KEYS.join(", ")})`, async () => {
     const { fetchMock } = createScoringFetchMock();
     await renderScoringPage(fetchMock);
 
     await waitFor(() => {
-      const faithCbs = screen.getAllByText(/faithfulness/i);
-      expect(faithCbs.length).toBeGreaterThanOrEqual(1);
+      for (const metric of ACTIVE_METRIC_KEYS) {
+        expect(screen.getAllByText(new RegExp(metric, "i")).length).toBeGreaterThanOrEqual(1);
+      }
     });
   });
 

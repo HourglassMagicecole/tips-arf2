@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
+import { ACTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 // recharts mock (기존 패턴 준수 — LineChart 추가)
 vi.mock("recharts", () => ({
@@ -724,34 +725,28 @@ describe("FE-5.1 AC-2: 파이프라인 노드별 동적 설정 폼", () => {
 // ==========================================================
 
 describe("FE-5.1 AC-3: 평가 메트릭 + 기준 메트릭 선택", () => {
-  it("4개 메트릭 옵션이 표시된다", async () => {
+  it("활성 프리셋의 메트릭 옵션이 표시된다", async () => {
     const { fetchMock } = createOptimizationFetchMock();
     await renderPage(fetchMock);
 
     await waitFor(() => {
       // 평가 메트릭 + 기준 메트릭 양쪽에 표시되므로 getAllByText 사용
-      expect(screen.getAllByText(/faithfulness/i).length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText(/answer_relevancy/i).length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText(/context_precision/i).length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText(/context_recall/i).length).toBeGreaterThanOrEqual(1);
+      for (const metric of ACTIVE_METRIC_KEYS) {
+        expect(screen.getAllByText(new RegExp(metric, "i")).length).toBeGreaterThanOrEqual(1);
+      }
     });
   });
 
-  it("기본 선택은 faithfulness, answer_relevancy, context_precision, context_recall 4개이다", async () => {
+  it(`기본 선택은 활성 프리셋 메트릭 ${ACTIVE_METRIC_KEYS.length}개이다`, async () => {
     const { fetchMock } = createOptimizationFetchMock();
     await renderPage(fetchMock);
 
     await waitFor(() => {
       // 평가 메트릭 체크박스 (첫 번째 = 평가 메트릭 섹션)
-      const faithCbs = screen.getAllByRole("checkbox", { name: /faithfulness/i });
-      const relevancyCbs = screen.getAllByRole("checkbox", { name: /answer_relevancy/i });
-      const precisionCbs = screen.getAllByRole("checkbox", { name: /context_precision/i });
-      const recallCbs = screen.getAllByRole("checkbox", { name: /context_recall/i });
-
-      expect(faithCbs[0]).toBeChecked();
-      expect(relevancyCbs[0]).toBeChecked();
-      expect(precisionCbs[0]).toBeChecked();
-      expect(recallCbs[0]).toBeChecked();
+      for (const metric of ACTIVE_METRIC_KEYS) {
+        const checkboxes = screen.getAllByRole("checkbox", { name: new RegExp(metric, "i") });
+        expect(checkboxes[0]).toBeChecked();
+      }
     });
   });
 

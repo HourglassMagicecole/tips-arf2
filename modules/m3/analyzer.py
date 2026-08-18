@@ -24,10 +24,12 @@ class M3Analyzer:
     WeakPoint/SuggestedTestCase를 생성한다.
     """
 
-    # NOTE: core/adapters/autorag_adapter.py에도 유사 상수(_RETRIEVAL_METRICS,
-    # _GENERATION_METRICS)가 존재한다. 메트릭을 추가·삭제할 때 양쪽을 동기화해야 한다.
+    # NOTE: web/lib/utils/m3ConfigUtils.ts의 RETRIEVAL/GENERATION_RECOMMENDATION_METRICS와
+    # 같은 분류표다. 메트릭을 추가·삭제할 때 양쪽을 동기화해야 한다.
+    # 여기 없는 메트릭은 _identify_weak_metrics에서 영역 분류가 안 되어 WeakPoint가
+    # 생성되지 않으므로, 프리셋에 쓰일 수 있는 메트릭은 모두 등재해 둔다.
     RETRIEVAL_METRICS = {"context_precision", "context_recall", "context_f1", "ndcg"}
-    GENERATION_METRICS = {"answer_relevancy", "faithfulness"}
+    GENERATION_METRICS = {"answer_relevancy", "faithfulness", "semantic_similarity"}
 
     def __init__(self, threshold: float = 0.7) -> None:
         self._threshold = threshold

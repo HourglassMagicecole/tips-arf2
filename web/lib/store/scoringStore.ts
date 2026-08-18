@@ -8,6 +8,10 @@ import type {
   MeasurementProgress,
   CleanupOptions,
 } from "@/lib/types/scoring";
+import {
+  ACTIVE_METRIC_KEYS,
+  DEFAULT_OBJECTIVE_METRIC_KEYS,
+} from "@/lib/constants/metricPresets";
 
 interface ScoringState {
   measurements: Record<MetricKey, Measurement[]>;
@@ -271,6 +275,23 @@ export const useScoringStore = create<ScoringState>()(
         m3Config: state.m3Config,
         cleanupOptions: state.cleanupOptions,
       }),
+      // localStorage에 남은 m3Config는 예전 메트릭(faithfulness 등)을 그대로 들고
+      // 있을 수 있다. 평가 메트릭은 프리셋 고정이므로 rehydrate 때마다 정규화한다.
+      merge: (persisted, current) => {
+        const merged = { ...current, ...(persisted as Partial<ScoringState>) };
+        if (merged.m3Config) {
+          const objective = merged.m3Config.objectiveMetrics.filter((m) =>
+            ACTIVE_METRIC_KEYS.includes(m),
+          );
+          merged.m3Config = {
+            ...merged.m3Config,
+            metrics: [...ACTIVE_METRIC_KEYS],
+            objectiveMetrics:
+              objective.length > 0 ? objective : [...DEFAULT_OBJECTIVE_METRIC_KEYS],
+          };
+        }
+        return merged;
+      },
     },
   ),
 );

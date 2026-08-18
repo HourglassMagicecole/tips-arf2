@@ -7,6 +7,11 @@
 import type { ModuleSelection } from "@/lib/types/m3";
 
 // ---------- 추천 기준 메트릭 그룹 ----------
+//
+// 이 목록은 "선택 대상"이 아니라 "영역 분류표"다. M2 aggregate_metrics에 실제로
+// 들어있는 메트릭만 매칭되므로, 활성 프리셋에 없는 메트릭이 남아 있어도 무해하며
+// 프리셋을 baseline/semsim3으로 되돌릴 때 그대로 동작한다.
+// modules/m3/analyzer.py의 RETRIEVAL_METRICS/GENERATION_METRICS와 동기화할 것.
 
 const RETRIEVAL_RECOMMENDATION_METRICS = [
   "context_precision",
@@ -18,6 +23,7 @@ const RETRIEVAL_RECOMMENDATION_METRICS = [
 const GENERATION_RECOMMENDATION_METRICS = [
   "answer_relevancy",
   "faithfulness",
+  "semantic_similarity",
 ];
 
 // ---------- Public API ----------

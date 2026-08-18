@@ -15,18 +15,9 @@ import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
 import type { MetricInfo, EvaluationSnapshot } from "@/lib/types/m2";
+import { ACTIVE_METRIC_KEYS, HIDDEN_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
-const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
-const METRIC_PRESETS = {
-  baseline: ["context_recall", "answer_relevancy", "faithfulness"],
-  semsim3: ["context_recall", "answer_relevancy", "semantic_similarity"],
-  semsim2: ["answer_relevancy", "semantic_similarity"],
-} as const;
-
-/** ⚠️ 실험 스위치 — M2PerfEvaluationTab의 동명 상수와 같은 값으로 유지할 것. 근거는 그쪽 주석 참조. */
-const ACTIVE_PRESET: keyof typeof METRIC_PRESETS = "semsim2";
-
-const FIXED_METRIC_KEYS: string[] = [...METRIC_PRESETS[ACTIVE_PRESET]];
+const FIXED_METRIC_KEYS: string[] = [...ACTIVE_METRIC_KEYS];
 
 type RunCompletionState = {
   status: "idle" | "pending" | "completed" | "failed";

@@ -50,6 +50,6 @@
       ]
     }
   },
-  "metrics": ["faithfulness", "answer_relevancy", "context_precision", "context_recall"],
-  "objectiveMetrics": ["faithfulness"]
+  "metrics": ["answer_relevancy", "semantic_similarity"],
+  "objectiveMetrics": ["answer_relevancy"]
 }

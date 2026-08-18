@@ -517,8 +517,13 @@ class MetricRegistry:
     """RAGAS + 커스텀 평가 지표 레지스트리.
 
     2개 카테고리(ragas, custom)의 지표를 관리한다.
-    RAGAS 4대 메트릭과 M2 커스텀 메트릭(context_f1, ndcg)을 포함하며,
+    RAGAS 5개 메트릭과 M2 커스텀 메트릭(context_f1, ndcg)을 포함하며,
     모든 메트릭이 M2와 직접 비교 가능하다.
+
+    NOTE: 여기 목록은 "허용 목록"이지 "기본 선택"이 아니다. 실제로 어떤 조합을
+    쓰는지는 프론트의 메트릭 프리셋(web/lib/constants/metricPresets.ts)이 정하며,
+    프리셋을 baseline/semsim3/semsim2 중 무엇으로 바꿔도 백엔드가 받아들이도록
+    구 메트릭도 남겨둔다.
     """
 
     _METRICS: dict[str, list[str]] = {
@@ -527,6 +532,7 @@ class MetricRegistry:
             "answer_relevancy",
             "context_precision",
             "context_recall",
+            "semantic_similarity",
         ],
         "custom": [
             "context_f1",

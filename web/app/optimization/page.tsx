@@ -22,15 +22,12 @@ import {
   buildAutoRecommendationRows,
   buildCandidateSummaryRows,
 } from "@/lib/utils/m3ConfigUtils";
+import { ACTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 // ---------- Constants ----------
 
-const ALL_METRICS = [
-  "faithfulness",
-  "answer_relevancy",
-  "context_precision",
-  "context_recall",
-];
+/** M2 성능 평가와 동일한 프리셋을 쓴다 (lib/constants/metricPresets.ts). */
+const ALL_METRICS = ACTIVE_METRIC_KEYS;
 
 const DEFAULT_CHECKED_NODES = new Set(["retrieval", "prompt_maker", "generator"]);
 
@@ -198,6 +195,28 @@ export default function OptimizationPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registry, nodeCount]);
 
+  // 평가 메트릭은 활성 프리셋 고정 — 화면의 체크박스가 disabled이므로
+  // 스토어 값이 프리셋과 어긋나면(예: 예전 JSON 설정 업로드) 조용히 잘못된 값이
+  // API로 나간다. 프리셋 밖 메트릭은 되돌리고, 기준 메트릭도 프리셋으로 좁힌다.
+  const selectedMetrics = store.selectedMetrics;
+  const objectiveMetrics = store.objectiveMetrics;
+  const setSelectedMetrics = store.setSelectedMetrics;
+  const setObjectiveMetrics = store.setObjectiveMetrics;
+  useEffect(() => {
+    const matchesPreset =
+      selectedMetrics.length === ALL_METRICS.length &&
+      ALL_METRICS.every((m) => selectedMetrics.includes(m));
+    if (!matchesPreset) {
+      setSelectedMetrics([...ALL_METRICS]);
+    }
+    if (objectiveMetrics) {
+      const kept = objectiveMetrics.filter((m) => ALL_METRICS.includes(m));
+      if (kept.length !== objectiveMetrics.length) {
+        setObjectiveMetrics(kept.length > 0 ? kept : null);
+      }
+    }
+  }, [selectedMetrics, objectiveMetrics, setSelectedMetrics, setObjectiveMetrics]);
+
   // ---------- Handlers ----------
 
   const handleExperimentChange = useCallback(
@@ -301,16 +320,29 @@ export default function OptimizationPage() {
             store.setNodeSelections(selections);
           }
 
-          // metrics 반영 (optional)
+          // metrics는 프리셋 고정이므로 JSON 값을 반영하지 않는다.
+          // (화면의 평가 메트릭 체크박스가 disabled인데 JSON만 스토어를 덮어써서
+          //  옛 메트릭으로 최적화가 돌아가던 문제)
           if (Array.isArray(json.metrics)) {
-            store.setSelectedMetrics(json.metrics);
+            const ignored = json.metrics.filter((m: string) => !ALL_METRICS.includes(m));
+            if (ignored.length > 0) {
+              console.warn(
+                `[M3 JSON] 평가 메트릭은 프리셋(${ALL_METRICS.join(", ")}) 고정입니다. ` +
+                  `무시된 메트릭: ${ignored.join(", ")}`
+              );
+            }
           }
 
-          // objectiveMetrics 반영 (optional)
+          // objectiveMetrics 반영 (optional) — 프리셋에 있는 것만 남긴다
           if (json.objectiveMetrics !== undefined) {
-            store.setObjectiveMetrics(
-              Array.isArray(json.objectiveMetrics) ? json.objectiveMetrics : null
-            );
+            if (Array.isArray(json.objectiveMetrics)) {
+              const kept = json.objectiveMetrics.filter((m: string) =>
+                ALL_METRICS.includes(m)
+              );
+              store.setObjectiveMetrics(kept.length > 0 ? kept : null);
+            } else {
+              store.setObjectiveMetrics(null);
+            }
           }
         } catch {
           alert("JSON 파일 파싱에 실패했습니다.");
@@ -514,7 +546,13 @@ export default function OptimizationPage() {
             {/* ===== 평가 메트릭 + 기준 메트릭 (AC-3) ===== */}
             <section className="space-y-3">
               <h3 className="text-lg font-semibold">평가 메트릭</h3>
-              <p className="text-sm text-gray-500">4개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
+              <p className="text-sm text-gray-500">
+                {ALL_METRICS.length}개 메트릭 고정 (평균 ≥ 0.7이면 Pass
+                {ALL_METRICS.includes("semantic_similarity")
+                  ? ", 단 Semantic Similarity ≥ 0.80"
+                  : ""}
+                )
+              </p>
               <div className="flex flex-wrap gap-3">
                 {ALL_METRICS.map((metric) => (
                   <label key={metric} className="flex items-center gap-1.5 text-sm opacity-80">

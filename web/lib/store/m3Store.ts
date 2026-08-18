@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { ModuleSelection, OptimizationReportResponse } from "@/lib/types/m3";
+import { ACTIVE_METRIC_KEYS, DEFAULT_OBJECTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 interface M3Store {
   selectedExperimentId: string | null;
@@ -36,20 +37,16 @@ interface M3Store {
   resetAll: () => void;
 }
 
-const DEFAULT_METRICS = [
-  "faithfulness",
-  "answer_relevancy",
-  "context_precision",
-  "context_recall",
-];
+/** M2 성능 평가와 동일한 메트릭을 써야 baseline 대비 개선율이 계산된다. */
+const DEFAULT_METRICS = ACTIVE_METRIC_KEYS;
 
 const initialState = {
   selectedExperimentId: null,
   selectedSuiteId: null,
   selectedEvaluationRunId: null,
   nodeSelections: {} as Record<string, { modules: ModuleSelection[] }>,
-  selectedMetrics: DEFAULT_METRICS,
-  objectiveMetrics: ["faithfulness"],
+  selectedMetrics: [...DEFAULT_METRICS],
+  objectiveMetrics: [...DEFAULT_OBJECTIVE_METRIC_KEYS],
   projectDir: "",
   qaDataPath: "",
   corpusDataPath: "",
@@ -124,8 +121,8 @@ export const useM3Store = create<M3Store>((set) => ({
       selectedSuiteId: null,
       selectedEvaluationRunId: null,
       nodeSelections: {},
-      selectedMetrics: DEFAULT_METRICS,
-      objectiveMetrics: ["faithfulness"],
+      selectedMetrics: [...DEFAULT_METRICS],
+      objectiveMetrics: [...DEFAULT_OBJECTIVE_METRIC_KEYS],
       taskId: null,
       optimizationRunId: null,
       isOptimizing: false,

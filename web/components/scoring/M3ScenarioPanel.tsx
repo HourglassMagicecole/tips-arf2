@@ -6,12 +6,14 @@ import { getPipelineRegistry } from "@/lib/api/m3";
 import { useScoringStore } from "@/lib/store/scoringStore";
 import { Input } from "@/components/ui/input";
 import type { NodeSelection, ModuleSelection } from "@/lib/types/m3";
+import { ACTIVE_METRIC_KEYS, DEFAULT_OBJECTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 interface M3ScenarioPanelProps {
   disabled?: boolean;
 }
 
-const DEFAULT_METRICS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"];
+/** M2 성능 평가와 동일한 프리셋을 쓴다 (lib/constants/metricPresets.ts). */
+const DEFAULT_METRICS = ACTIVE_METRIC_KEYS;
 
 export function M3ScenarioPanel({ disabled }: M3ScenarioPanelProps) {
   const m3Config = useScoringStore((s) => s.m3Config);
@@ -26,7 +28,7 @@ export function M3ScenarioPanel({ disabled }: M3ScenarioPanelProps) {
   const config = m3Config ?? {
     nodes: [] as NodeSelection[],
     metrics: [...DEFAULT_METRICS],
-    objectiveMetrics: [...DEFAULT_METRICS],
+    objectiveMetrics: [...DEFAULT_OBJECTIVE_METRIC_KEYS],
     targetTrials: 100,
   };
 

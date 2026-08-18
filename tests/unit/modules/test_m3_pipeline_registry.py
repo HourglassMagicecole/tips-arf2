@@ -262,13 +262,19 @@ class TestMetricRegistryCategories:
 class TestMetricRegistryByCategory:
     """Task 2: 카테고리별 지표 검증."""
 
-    def test_ragas_has_4_metrics(self) -> None:
+    def test_ragas_has_5_metrics(self) -> None:
         metrics = MetricRegistry.get_metrics_by_category("ragas")
-        assert len(metrics) == 4
+        assert len(metrics) == 5
 
     def test_ragas_metric_values(self) -> None:
         metrics = set(MetricRegistry.get_metrics_by_category("ragas"))
-        expected = {"faithfulness", "answer_relevancy", "context_precision", "context_recall"}
+        expected = {
+            "faithfulness",
+            "answer_relevancy",
+            "context_precision",
+            "context_recall",
+            "semantic_similarity",
+        }
         assert metrics == expected
 
     def test_custom_has_2_metrics(self) -> None:
@@ -296,8 +302,8 @@ class TestMetricRegistryByCategory:
 class TestMetricRegistryAllMetrics:
     """Task 2: 전체 지표 목록 검증."""
 
-    def test_returns_6_metrics(self) -> None:
-        assert len(MetricRegistry.get_all_metrics()) == 6
+    def test_returns_7_metrics(self) -> None:
+        assert len(MetricRegistry.get_all_metrics()) == 7
 
     def test_superset_of_all_categories(self) -> None:
         all_metrics = set(MetricRegistry.get_all_metrics())
@@ -313,6 +319,7 @@ class TestMetricRegistryAllMetrics:
             "answer_relevancy",
             "context_precision",
             "context_recall",
+            "semantic_similarity",
             "context_f1",
             "ndcg",
         }
