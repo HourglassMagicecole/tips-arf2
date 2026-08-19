@@ -5,6 +5,7 @@ ADR-002 데이터 아키텍처의 핵심 구현체이다.
 """
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -39,6 +40,37 @@ class SecurityFinding(BaseModel):
     test_input: str = Field(..., description="테스트 입력")
     actual_output: str = Field(..., description="실제 출력")
     passed: bool = Field(..., description="통과 여부")
+
+
+class AssertionResult(BaseModel):
+    """assertion 1건의 채점 결과.
+
+    KOLAS 5축에서 assertion 1건이 세부 항목 1건에 대응하므로, 케이스 단위로
+    뭉뚱그리지 않고 개별로 보존한다.
+    """
+
+    type: str = Field(default="", description="assertion 타입 (llm-rubric, g-eval, factuality 등)")
+    passed: bool = Field(..., description="통과 여부")
+    score: float = Field(default=0.0, description="점수")
+    reason: str = Field(default="", description="채점 사유")
+
+
+class EvalCaseResult(BaseModel):
+    """Promptfoo eval 케이스 1건의 결과.
+
+    Promptfoo 원본 dict를 모듈로 넘기지 않기 위한 내부 표준 형태다 (ADR-002).
+    """
+
+    case_index: int = Field(..., description="케이스 순번 (promptfoo testIdx)")
+    description: str = Field(default="", description="케이스 설명")
+    vars: dict[str, Any] = Field(default_factory=dict, description="케이스 변수")
+    output: str = Field(default="", description="provider 응답 본문")
+    success: bool = Field(..., description="케이스 전체 통과 여부")
+    score: float = Field(default=0.0, description="케이스 점수")
+    latency_ms: int = Field(..., description="provider 호출 지연 (ms). framework_ms 계산에서 제외한다")
+    named_scores: dict[str, float] = Field(default_factory=dict, description="이름별 점수")
+    assertions: list[AssertionResult] = Field(default_factory=list, description="assertion별 결과")
+    error: str | None = Field(default=None, description="실행 오류")
 
 
 class EvaluationResult(BaseModel):

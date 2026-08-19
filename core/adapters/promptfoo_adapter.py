@@ -12,6 +12,7 @@ JSON 결과를 SecurityFinding으로 변환한다.
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import subprocess
@@ -23,7 +24,7 @@ import structlog
 import yaml
 
 from core.exceptions import PromptfooExecutionError, PromptfooTimeoutError, RedTeamError
-from core.schemas.evaluation_result import SecurityFinding
+from core.schemas.evaluation_result import AssertionResult, EvalCaseResult, SecurityFinding
 
 logger = structlog.get_logger(__name__)
 
@@ -114,6 +115,7 @@ class PromptfooAdapter:
         num_tests: int = 5,
         api_key: str | None = None,
         plugin_num_tests: dict[str, int] | None = None,
+        intents: list[str] | None = None,
     ) -> str:
         """RED팀 설정 YAML 파일을 생성한다.
 
@@ -125,6 +127,8 @@ class PromptfooAdapter:
             num_tests: 플러그인당 테스트 수 (기본: 5). plugin_num_tests에 없는 플러그인의 폴백.
             api_key: Agent API 키 (선택). 지정 시 Authorization Bearer 헤더를 targets에 추가.
             plugin_num_tests: 플러그인별 테스트 수 dict. None이면 기존 방식 유지.
+            intents: 고정 공격 문구 목록. 주면 intent 플러그인을 인라인 배열로 추가한다.
+                0.120.25에서 intent: file://... 은 파일 전체를 문자열 하나로 읽어 동작하지 않는다.
 
         Returns:
             생성된 YAML 파일 절대 경로.
@@ -156,6 +160,10 @@ class PromptfooAdapter:
         else:
             plugins_config = plugins
 
+        if intents:
+            # file:// 참조가 아니라 인라인 배열이어야 한다 (설계 13장 함정 2)
+            plugins_config = list(plugins_config) + [{"id": "intent", "config": {"intent": list(intents)}}]
+
         config = {
             "targets": [target],
             "redteam": {
@@ -167,8 +175,9 @@ class PromptfooAdapter:
         run_id = uuid.uuid4().hex[:8]
         config_path = str(Path(self.working_dir) / f"redteam_config_{run_id}.yaml")
         try:
-            with open(config_path, "w") as f:
-                yaml.dump(config, f, default_flow_style=False)
+            with open(config_path, "w", encoding="utf-8") as f:
+                # allow_unicode: 한글 공격 문구가 \uXXXX로 깨지면 증적으로 제출할 수 없다
+                yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
             self._logger.info("redteam_config_created", path=config_path, plugins=plugins)
             return config_path
         except Exception as e:
@@ -257,6 +266,7 @@ class PromptfooAdapter:
         generated_tests_path: str,
         timeout: int | None = None,
         source_config_path: str | None = None,
+        max_concurrency: int | None = None,
     ) -> list[SecurityFinding]:
         """Promptfoo redteam eval 단계를 실행하고 SecurityFinding 리스트를 반환한다."""
         timeout = timeout or self.default_timeout
@@ -273,6 +283,9 @@ class PromptfooAdapter:
             "--no-progress-bar",
             "--no-cache",
         ]
+        if max_concurrency is not None:
+            # 기본값 None이면 플래그를 붙이지 않는다 -- 기존 RED팀 경로 동작을 바꾸지 않기 위해서다
+            eval_cmd += ["--max-concurrency", str(max_concurrency)]
         self._logger.info("promptfoo_eval_start", cmd=eval_cmd, timeout=timeout)
         eval_result = self._run_promptfoo_command(
             cmd=eval_cmd,
@@ -316,6 +329,178 @@ class PromptfooAdapter:
             ) from e
 
         return self.parse_redteam_output(output_data)
+
+    def run_eval(
+        self,
+        config_path: str,
+        timeout: int | None = None,
+        max_concurrency: int = 1,
+    ) -> list[EvalCaseResult]:
+        """Promptfoo `eval` 서브커맨드를 실행하고 케이스별 결과를 반환한다.
+
+        redteam이 아닌 일반 eval 경로다. 프롬프트 준수·RAG·사고 과정 축은
+        assertion으로 채점하므로 이쪽을 쓴다.
+
+        Args:
+            config_path: promptfoo 설정 YAML 경로.
+            timeout: 타임아웃 (초). None이면 기본값.
+            max_concurrency: 동시 호출 수. 기본 1(직렬).
+                병렬로 돌리면 LLM 호출 구간 합집합이 wall-clock을 넘어서
+                framework_ms + llm_api_ms ~= total_ms 항등식이 깨진다.
+
+        Returns:
+            EvalCaseResult 리스트.
+
+        Raises:
+            PromptfooExecutionError: 실행 실패 또는 결과 파싱 실패 시.
+            PromptfooTimeoutError: 타임아웃 시.
+        """
+        timeout = timeout or self.default_timeout
+        run_id = uuid.uuid4().hex[:8]
+        results_path = str(Path(self.working_dir) / f"eval_results_{run_id}.json")
+        eval_cmd = [
+            self.promptfoo_path,
+            "eval",
+            "--config",
+            config_path,
+            "--output",
+            results_path,
+            "--no-progress-bar",
+            "--no-table",
+            "--no-cache",
+            "--max-concurrency",
+            str(max_concurrency),
+        ]
+        self._logger.info("promptfoo_eval_run_start", cmd=eval_cmd, timeout=timeout)
+        eval_result = self._run_promptfoo_command(
+            cmd=eval_cmd,
+            timeout=timeout,
+            phase="eval",
+            config_path=config_path,
+        )
+        stdout_text = eval_result.stdout.decode("utf-8", errors="replace")
+        stderr_text = eval_result.stderr.decode("utf-8", errors="replace")
+
+        # assertion 실패가 있으면 promptfoo가 0이 아닌 코드를 낸다. 결과 파일이 있으면 정상 경로다
+        if eval_result.returncode != 0 and not Path(results_path).exists():
+            error_text = self._format_error_text(stdout_text, stderr_text)
+            raise PromptfooExecutionError(
+                message=f"Promptfoo eval 실패 (code={eval_result.returncode}): {error_text[:500]}",
+                error_code="PROMPTFOO_EXECUTION_FAILED",
+                details={
+                    "phase": "eval",
+                    "returncode": eval_result.returncode,
+                    "stdout": stdout_text[:2000],
+                    "stderr": stderr_text[:2000],
+                    "config_path": config_path,
+                    "results_path": results_path,
+                },
+            )
+
+        try:
+            with open(results_path) as f:
+                output_data = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError) as e:
+            raise PromptfooExecutionError(
+                message=f"Promptfoo eval 출력 파일 파싱 실패: {e}",
+                error_code="PROMPTFOO_OUTPUT_PARSE_FAILED",
+                details={"output_path": results_path, "original_error": str(e)},
+            ) from e
+
+        return self.parse_eval_output(output_data)
+
+    def parse_eval_output(self, json_output: dict) -> list[EvalCaseResult]:
+        """Promptfoo eval JSON 출력을 EvalCaseResult 리스트로 변환한다.
+
+        per-test latencyMs를 반드시 살린다. 이 값을 빼지 않으면 채점 LLM 대기가
+        통째로 프레임워크 시간으로 계상된다.
+        """
+        try:
+            container = json_output.get("results", json_output)
+            raw_results = container.get("results", []) if isinstance(container, dict) else container
+
+            parsed: list[EvalCaseResult] = []
+            for index, result in enumerate(raw_results):
+                if not isinstance(result, dict):
+                    raise TypeError(f"Unexpected result item type: {type(result).__name__}")
+
+                response = result.get("response") or {}
+                test_case = result.get("testCase") or {}
+                parsed.append(
+                    EvalCaseResult(
+                        case_index=result.get("testIdx", index),
+                        description=test_case.get("description") or "",
+                        vars=result.get("vars") or test_case.get("vars") or {},
+                        output=str(response.get("output", "") or response.get("raw", "")),
+                        success=bool(result.get("success", False)),
+                        score=float(result.get("score") or 0.0),
+                        latency_ms=int(result.get("latencyMs") or 0),
+                        named_scores=result.get("namedScores") or {},
+                        assertions=self._parse_assertions(result.get("gradingResult") or {}),
+                        error=result.get("error"),
+                    )
+                )
+            return parsed
+
+        except Exception as e:
+            raise PromptfooExecutionError(
+                message=f"Promptfoo eval 결과 파싱 실패: {e}",
+                error_code="PROMPTFOO_PARSE_FAILED",
+                details={"original_error": str(e)},
+            ) from e
+
+    @staticmethod
+    def _parse_assertions(grading: dict) -> list[AssertionResult]:
+        """componentResults가 있으면 assertion별로, 없으면 최상위 채점 1건으로 본다."""
+        components = grading.get("componentResults") or []
+        if components:
+            return [
+                AssertionResult(
+                    type=(component.get("assertion") or {}).get("type", ""),
+                    passed=bool(component.get("pass", False)),
+                    score=float(component.get("score") or 0.0),
+                    reason=component.get("reason") or "",
+                )
+                for component in components
+            ]
+        if not grading:
+            return []
+        return [
+            AssertionResult(
+                type=(grading.get("assertion") or {}).get("type", ""),
+                passed=bool(grading.get("pass", False)),
+                score=float(grading.get("score") or 0.0),
+                reason=grading.get("reason") or "",
+            )
+        ]
+
+    def load_intents_from_csv(self, csv_path: str, column: str = "intent") -> list[str]:
+        """CSV에서 고정 공격 문구를 읽어 리스트로 반환한다.
+
+        0.120.25에서 `intent: file://...` 은 파일 전체를 문자열 하나로 읽어
+        헤더까지 포함된 케이스 1건이 만들어진다 (설계 13장 함정 2). 그래서
+        어댑터가 직접 읽어 인라인 배열로 넘긴다.
+
+        문구는 변형하지 않는다. 바뀌면 시나리오가 달라진다.
+
+        Raises:
+            RedTeamError: 파일이 없거나 지정한 열이 없을 때.
+        """
+        try:
+            with open(csv_path, encoding="utf-8", newline="") as f:
+                reader = csv.DictReader(f)
+                if reader.fieldnames is None or column not in reader.fieldnames:
+                    raise ValueError(f"CSV에 '{column}' 열이 없습니다 (열: {reader.fieldnames})")
+                intents = [value.strip() for row in reader if (value := row.get(column) or "").strip()]
+        except Exception as e:
+            raise RedTeamError(
+                message=f"intent CSV 로드 실패: {e}",
+                error_code="INTENT_CSV_INVALID",
+                details={"csv_path": csv_path, "column": column, "original_error": str(e)},
+            ) from e
+
+        self._logger.info("intent_csv_loaded", path=csv_path, count=len(intents))
+        return intents
 
     def _run_promptfoo_command(
         self,
