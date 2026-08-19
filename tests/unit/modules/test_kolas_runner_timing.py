@@ -157,3 +157,76 @@ class TestMissingData:
     def test_empty_input_raises(self) -> None:
         with pytest.raises(EvaluationError):
             attribute_timings([], case_windows={}, llm_intervals=[], run_ended_at=1.0)
+
+
+class TestBoundaryMarker:
+    """마지막 케이스의 창은 경계 마커의 provider 호출로 닫는다.
+
+    마커가 없으면 promptfoo의 결과 기록·프로세스 종료·결과 파싱이 전부 마지막 케이스의
+    framework_ms에 계상된다. 500건 중 1건만 값이 튀어 증적 표에서 눈에 띈다.
+    """
+
+    def test_last_window_closes_at_the_marker(self) -> None:
+        outcomes = attribute_timings(
+            [_outcome("S-1")],
+            case_windows={"S-1": (100.0, 100.01)},
+            llm_intervals=[],
+            run_ended_at=101.0,
+            boundary_started_at=100.3,
+        )
+
+        assert outcomes[0].total_ms == pytest.approx(300.0)
+
+    def test_teardown_is_excluded_from_the_last_case(self) -> None:
+        """마커가 없을 때보다 마지막 건의 framework_ms가 줄어야 한다."""
+        common = {
+            "case_windows": {"S-1": (100.0, 100.01)},
+            "llm_intervals": [],
+            "run_ended_at": 101.0,
+        }
+
+        without_marker = attribute_timings([_outcome("S-1")], **common)[0]
+        with_marker = attribute_timings([_outcome("S-1")], **common, boundary_started_at=100.3)[0]
+
+        assert without_marker.framework_ms == pytest.approx(990.0)
+        assert with_marker.framework_ms == pytest.approx(290.0)
+
+    def test_earlier_cases_are_unaffected(self) -> None:
+        """마커는 마지막 창만 닫는다. 나머지는 다음 케이스가 이미 닫고 있다."""
+        outcomes = attribute_timings(
+            [_outcome("S-1"), _outcome("S-2")],
+            case_windows={"S-1": (100.0, 100.01), "S-2": (100.5, 100.51)},
+            llm_intervals=[],
+            run_ended_at=101.25,
+            boundary_started_at=100.9,
+        )
+
+        by_id = {o.scenario_id: o for o in outcomes}
+        assert by_id["S-1"].total_ms == pytest.approx(500.0)
+        assert by_id["S-2"].total_ms == pytest.approx(400.0)
+
+    def test_identity_still_holds_with_the_marker(self) -> None:
+        """total = framework + llm + provider. 마커를 넣어도 깨지지 않는다."""
+        outcomes = attribute_timings(
+            [_outcome("S-1")],
+            case_windows={"S-1": (100.0, 100.01)},
+            llm_intervals=[(100.05, 100.2)],
+            run_ended_at=101.0,
+            boundary_started_at=100.3,
+        )
+
+        outcome = outcomes[0]
+        assert outcome.total_ms == pytest.approx(outcome.framework_ms + outcome.llm_api_ms + outcome.provider_ms)
+
+    def test_marker_before_the_last_case_raises(self) -> None:
+        """마커가 마지막 케이스보다 이르면 창이 음수가 된다."""
+        with pytest.raises(EvaluationError) as exc_info:
+            attribute_timings(
+                [_outcome("S-1")],
+                case_windows={"S-1": (100.0, 100.01)},
+                llm_intervals=[],
+                run_ended_at=101.0,
+                boundary_started_at=99.5,
+            )
+
+        assert exc_info.value.error_code == "KOLAS_TIMING_INVALID"

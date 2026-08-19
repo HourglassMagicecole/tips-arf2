@@ -10,6 +10,13 @@ from pydantic import BaseModel, Field
 KOLAS_SPEED_TARGET_MS: float = 300.0
 KOLAS_LOSS_TARGET: float = 0.1
 
+# 채점 실행의 시간 경계를 표시하는 예약 케이스. 채점 대상이 아니다.
+#
+# 케이스 i의 창은 케이스 i+1의 provider 호출로 닫힌다. 마지막 케이스만 닫아줄 다음
+# 케이스가 없어서, 그 자리에 이 마커를 넣는다. 마커가 없으면 promptfoo의 결과 기록과
+# 프로세스 종료, 결과 파싱까지 전부 마지막 케이스의 framework_ms로 계상된다.
+KOLAS_BOUNDARY_SCENARIO_ID: str = "__kolas_boundary__"
+
 
 class ScenarioOutcome(BaseModel):
     """시나리오 1건의 판정과 시간.
@@ -47,13 +54,45 @@ class LossReport(BaseModel):
     meets_target: bool = Field(..., description=f"Loss <= {KOLAS_LOSS_TARGET}")
 
 
+class RunOverhead(BaseModel):
+    """채점 실행 1회에 붙는 비용. 시나리오 건수와 무관하게 한 번만 발생한다.
+
+    건별 행에 나눠 얹지 않는다. 그 케이스에서 실제로 일어나지 않은 시간을 적으면
+    로그의 (ended_at - started_at)과 total_ms가 어긋나 심사관의 검산이 깨진다.
+    대신 평균을 낼 때 합산한다 -- 지표가 불리해지는 방향이고, 빠뜨린 시간이 없다.
+    """
+
+    startup_ms: float = Field(default=0.0, description="run_eval 직전 ~ 첫 케이스 provider 호출")
+    teardown_ms: float = Field(default=0.0, description="경계 마커 provider 호출 ~ run_eval 반환")
+
+    @property
+    def total_ms(self) -> float:
+        return self.startup_ms + self.teardown_ms
+
+
 class SpeedReport(BaseModel):
-    """처리 속도 지표. 채점 단계 framework_ms의 1건당 평균."""
+    """처리 속도 지표. 채점 단계 framework_ms의 1건당 평균.
+
+    평균에 실행 오버헤드를 포함한다. 건수가 적으면 1건당 몫이 커져 지표가 나빠지는데,
+    이는 계산이 틀린 것이 아니라 1회성 비용을 적은 건수로 나눈 결과다.
+    """
 
     measured_scenarios: int
-    total_framework_ms: float
-    average_framework_ms: float
+    total_framework_ms: float = Field(..., description="건별 framework_ms 합. 실측 그대로")
+    run_overhead_ms: float = Field(default=0.0, description="실행 오버헤드 (머리 + 꼬리)")
+    average_framework_ms: float = Field(..., description="(total_framework_ms + run_overhead_ms) / 건수")
     meets_target: bool = Field(..., description=f"평균 < {KOLAS_SPEED_TARGET_MS}ms")
+
+
+class ScoringResult(BaseModel):
+    """채점 1회의 결과. 시나리오별 결과와 실행 단위 오버헤드를 함께 돌려준다.
+
+    오버헤드는 어느 시나리오에도 속하지 않으므로 ScenarioOutcome에 담을 수 없다.
+    저장은 Celery 태스크가 맡는다 (kolas_measurements의 startup_ms / teardown_ms).
+    """
+
+    outcomes: list[ScenarioOutcome] = Field(default_factory=list)
+    overhead: RunOverhead = Field(default_factory=RunOverhead)
 
 
 class ScenarioSpec(BaseModel):

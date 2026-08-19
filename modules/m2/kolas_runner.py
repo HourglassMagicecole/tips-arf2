@@ -20,20 +20,26 @@ from core.adapters.test_agent_client import TestAgentClient
 from core.exceptions import ARFBaseError, EvaluationError
 from core.schemas.evaluation_result import EvalCaseSpec
 from modules.m2.kolas_schemas import (
+    KOLAS_BOUNDARY_SCENARIO_ID,
     KOLAS_LOSS_TARGET,
     KOLAS_SPEED_TARGET_MS,
     CategoryLoss,
     CollectedResponse,
     CollectionConfig,
     LossReport,
+    RunOverhead,
     ScenarioOutcome,
     ScenarioSpec,
+    ScoringResult,
     SpeedReport,
 )
 
 if TYPE_CHECKING:  # 순환 임포트를 피하면서 타입만 참조한다
     from core.adapters.kolas_replay_server import KolasReplayServer
     from core.adapters.llm_timing_proxy import LLMTimingProxy
+
+# 경계 마커가 돌려주는 본문. 빈 문자열은 promptfoo가 응답 없음으로 볼 수 있어 피한다
+_BOUNDARY_OUTPUT = "boundary"
 
 
 def compute_framework_ms(
@@ -122,10 +128,14 @@ def compute_loss(outcomes: Sequence[ScenarioOutcome]) -> LossReport:
     )
 
 
-def summarize_speed(outcomes: Sequence[ScenarioOutcome]) -> SpeedReport:
+def summarize_speed(outcomes: Sequence[ScenarioOutcome], overhead: RunOverhead | None = None) -> SpeedReport:
     """채점 단계 framework_ms의 1건당 평균을 낸다.
 
     값이 빠진 건을 평균에서 제외하지 않는다. 제외하면 지표가 실제보다 좋아 보인다.
+
+    실행 오버헤드는 어느 케이스에도 속하지 않지만 평균에는 넣는다. 빼놓으면 심사관이
+    실행 전체 시간과 건별 합을 대조했을 때 설명할 수 없는 차이가 남는다. 건별 행에
+    나눠 얹는 대신 여기서만 더하므로 로그의 시각 검산은 그대로 성립한다.
     """
     if not outcomes:
         raise EvaluationError(
@@ -143,10 +153,12 @@ def summarize_speed(outcomes: Sequence[ScenarioOutcome]) -> SpeedReport:
         )
 
     total_framework_ms = sum(o.framework_ms for o in outcomes)
-    average = total_framework_ms / len(outcomes)
+    overhead_ms = overhead.total_ms if overhead is not None else 0.0
+    average = (total_framework_ms + overhead_ms) / len(outcomes)
     return SpeedReport(
         measured_scenarios=len(outcomes),
         total_framework_ms=total_framework_ms,
+        run_overhead_ms=overhead_ms,
         average_framework_ms=average,
         meets_target=average < KOLAS_SPEED_TARGET_MS,
     )
@@ -238,7 +250,7 @@ def score_responses(
     replay: "KolasReplayServer",
     max_concurrency: int = 1,
     timing: "LLMTimingProxy | None" = None,
-) -> list[ScenarioOutcome]:
+) -> ScoringResult:
     """설계 2.2의 6단계 -- 저장된 응답을 채점한다.
 
     Agent를 다시 부르지 않는다. 응답이 5단계에서 고정되므로 채점만 재실행할 수 있고,
@@ -246,12 +258,25 @@ def score_responses(
 
     직렬 실행이 기본이다. 병렬이면 LLM 구간 합집합이 wall-clock을 넘어 시간 항등식이
     깨지고, provider 호출 시각으로 케이스 경계를 잡는 것도 불가능해진다.
+
+    맨 뒤에 경계 마커 케이스를 1건 붙인다. 마커의 provider 호출 시각이 마지막 실제
+    케이스의 창을 닫으므로, 마지막 건도 나머지와 같은 방식으로 계산된다. 마커가 없으면
+    promptfoo의 결과 기록·프로세스 종료·결과 파싱이 전부 마지막 건에 계상된다.
     """
     if not scenarios:
         raise EvaluationError(
             message="채점할 시나리오가 없습니다",
             error_code="KOLAS_SCORING_INCOMPLETE",
             details={"total": 0},
+        )
+
+    reserved = [s.scenario_id for s in scenarios if s.scenario_id == KOLAS_BOUNDARY_SCENARIO_ID]
+    if reserved:
+        # 실제 시나리오가 이 식별자를 쓰면 경계와 데이터가 섞인다
+        raise EvaluationError(
+            message=f"'{KOLAS_BOUNDARY_SCENARIO_ID}'는 경계 마커 예약 식별자입니다",
+            error_code="KOLAS_SCORING_INCOMPLETE",
+            details={"reserved_scenario_id": KOLAS_BOUNDARY_SCENARIO_ID},
         )
 
     responses = {c.scenario_id: c for c in collected}
@@ -263,12 +288,17 @@ def score_responses(
             details={"missing_scenario_ids": missing[:20], "missing_count": len(missing)},
         )
 
-    replay.load({scenario_id: response.answer for scenario_id, response in responses.items()})
+    injected = {scenario_id: response.answer for scenario_id, response in responses.items()}
+    injected[KOLAS_BOUNDARY_SCENARIO_ID] = _BOUNDARY_OUTPUT
+    replay.load(injected)
+
     cases = [_to_case(scenario, responses[scenario.scenario_id]) for scenario in scenarios]
+    cases.append(_boundary_case())
     config_path = adapter.create_eval_config(cases, replay_url=replay.replay_url)
 
     # 프록시를 비우지 않는다. 케이스 창 밖의 기록은 귀속에서 자연히 제외되고,
     # 공유 객체를 여기서 비우면 호출자의 다른 측정 구간까지 지워진다.
+    run_started_at = time.time()
     results = adapter.run_eval(config_path=config_path, max_concurrency=max_concurrency)
     run_ended_at = time.time()
 
@@ -298,14 +328,65 @@ def score_responses(
             )
         )
 
-    if timing is None:
-        return outcomes
+    windows = replay.case_windows
+    boundary_window = windows.get(KOLAS_BOUNDARY_SCENARIO_ID)
+    # 창은 (시작, 종료) 튜플이다. 경계로 쓰는 것은 시작 시각이다
+    boundary_started_at = boundary_window[0] if boundary_window is not None else None
+    if timing is not None and boundary_started_at is None:
+        # 마커가 안 불렸는데 그냥 넘어가면 종료 처리 시간이 마지막 건에 계상된다.
+        # 조용히 틀린 숫자를 내느니 실행을 세운다.
+        raise EvaluationError(
+            message="경계 마커 케이스가 호출되지 않아 마지막 케이스의 창을 닫을 수 없습니다",
+            error_code="KOLAS_TIMING_INCOMPLETE",
+            details={"boundary_scenario_id": KOLAS_BOUNDARY_SCENARIO_ID, "recorded_cases": len(windows)},
+        )
 
-    return attribute_timings(
+    overhead = _measure_overhead(
+        windows={s.scenario_id: windows[s.scenario_id] for s in scenarios if s.scenario_id in windows},
+        run_started_at=run_started_at,
+        run_ended_at=run_ended_at,
+        boundary_started_at=boundary_started_at,
+    )
+
+    if timing is None:
+        return ScoringResult(outcomes=outcomes, overhead=overhead)
+
+    attributed = attribute_timings(
         outcomes,
-        case_windows=replay.case_windows,
+        case_windows=windows,
         llm_intervals=timing.wall_intervals,
         run_ended_at=run_ended_at,
+        boundary_started_at=boundary_started_at,
+    )
+    return ScoringResult(outcomes=attributed, overhead=overhead)
+
+
+def _measure_overhead(
+    windows: dict[str, tuple[float, float]],
+    run_started_at: float,
+    run_ended_at: float,
+    boundary_started_at: float | None,
+) -> RunOverhead:
+    """실행 1회에 붙는 앞뒤 비용을 잰다.
+
+    머리는 promptfoo CLI 기동과 설정 파싱, 꼬리는 결과 기록과 파싱이다. 둘 다 건수와
+    무관하게 한 번만 발생하므로 어느 케이스 창에도 넣지 않는다.
+    """
+    if not windows:
+        return RunOverhead()
+
+    first_started_at = min(start for start, _ in windows.values())
+    startup_ms = max((first_started_at - run_started_at) * 1000, 0.0)
+    teardown_ms = max((run_ended_at - boundary_started_at) * 1000, 0.0) if boundary_started_at is not None else 0.0
+    return RunOverhead(startup_ms=startup_ms, teardown_ms=teardown_ms)
+
+
+def _boundary_case() -> EvalCaseSpec:
+    """시간 경계만 표시하는 케이스. 채점 기준이 없어 LLM을 부르지 않는다."""
+    return EvalCaseSpec(
+        description=KOLAS_BOUNDARY_SCENARIO_ID,
+        vars={"scenario_id": KOLAS_BOUNDARY_SCENARIO_ID, "query": _BOUNDARY_OUTPUT},
+        assertions=[],
     )
 
 
@@ -334,12 +415,13 @@ def attribute_timings(
     case_windows: dict[str, tuple[float, float]],
     llm_intervals: Sequence[tuple[float, float]],
     run_ended_at: float,
+    boundary_started_at: float | None = None,
 ) -> list[ScenarioOutcome]:
     """시나리오별로 시간을 귀속한다.
 
     응답 주입 서버가 케이스마다 (시작, 종료)를 직접 기록하므로 추정이 없다.
 
-        창_i        = [start_i, start_{i+1})   (마지막은 run_ended_at까지)
+        창_i        = [start_i, start_{i+1})   (마지막은 경계 마커 호출까지)
         provider_i  = end_i - start_i          (서버가 잰 값)
         llm_i       = 창과 겹치는 LLM 호출 구간의 합집합
         framework_i = 창_i - provider_i - llm_i
@@ -355,6 +437,9 @@ def attribute_timings(
         case_windows: scenario_id -> (provider 시작, provider 종료) 벽시계 epoch 초.
         llm_intervals: LLM 호출 구간 (벽시계 epoch 초).
         run_ended_at: 채점 실행이 끝난 시각 (벽시계 epoch 초).
+        boundary_started_at: 경계 마커의 provider 호출 시각. 마지막 케이스의 창을 여기서
+            닫는다. None이면 run_ended_at으로 닫으므로 promptfoo 종료 처리가 마지막
+            케이스에 계상된다.
     """
     if not outcomes:
         raise EvaluationError(
@@ -374,17 +459,22 @@ def attribute_timings(
 
     ordered = sorted(outcomes, key=lambda o: case_windows[o.scenario_id][0])
     last_started_at = case_windows[ordered[-1].scenario_id][0]
-    if run_ended_at < last_started_at:
+    last_window_end = boundary_started_at if boundary_started_at is not None else run_ended_at
+    if last_window_end < last_started_at:
         raise EvaluationError(
-            message="채점 종료 시각이 마지막 케이스 시작 시각보다 이릅니다",
+            message="마지막 케이스의 창 끝이 시작보다 이릅니다",
             error_code="KOLAS_TIMING_INVALID",
-            details={"run_ended_at": run_ended_at, "last_case_started_at": last_started_at},
+            details={
+                "last_window_end": last_window_end,
+                "last_case_started_at": last_started_at,
+                "from_boundary": boundary_started_at is not None,
+            },
         )
 
     attributed: list[ScenarioOutcome] = []
     for index, outcome in enumerate(ordered):
         window_start, provider_end = case_windows[outcome.scenario_id]
-        window_end = case_windows[ordered[index + 1].scenario_id][0] if index + 1 < len(ordered) else run_ended_at
+        window_end = case_windows[ordered[index + 1].scenario_id][0] if index + 1 < len(ordered) else last_window_end
 
         total_ms = (window_end - window_start) * 1000
         provider_ms = (provider_end - window_start) * 1000

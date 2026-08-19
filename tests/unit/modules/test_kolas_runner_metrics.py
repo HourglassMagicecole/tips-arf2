@@ -8,7 +8,7 @@ import pytest
 
 from core.exceptions import EvaluationError
 from modules.m2.kolas_runner import compute_framework_ms, compute_loss, summarize_speed
-from modules.m2.kolas_schemas import KOLAS_LOSS_TARGET, KOLAS_SPEED_TARGET_MS, ScenarioOutcome
+from modules.m2.kolas_schemas import KOLAS_LOSS_TARGET, KOLAS_SPEED_TARGET_MS, RunOverhead, ScenarioOutcome
 
 
 def _outcome(
@@ -156,3 +156,42 @@ class TestTargets:
     def test_target_constants_match_the_specification(self) -> None:
         assert KOLAS_LOSS_TARGET == 0.1
         assert KOLAS_SPEED_TARGET_MS == 300.0
+
+
+class TestRunOverhead:
+    """실행 1회당 비용은 건별 행에 나눠 얹지 않고 평균에서만 합산한다.
+
+    건별 행에 얹으면 로그의 (ended_at - started_at) = total_ms 검산이 깨진다.
+    아예 빼놓으면 실행 전체 시간과 건별 합의 차이를 설명할 수 없다.
+    """
+
+    def test_overhead_is_added_to_the_average(self) -> None:
+        outcomes = [_outcome("S-1", framework_ms=100.0), _outcome("S-2", framework_ms=200.0)]
+
+        report = summarize_speed(outcomes, RunOverhead(startup_ms=800.0, teardown_ms=200.0))
+
+        assert report.average_framework_ms == pytest.approx(650.0)  # (300 + 1000) / 2
+
+    def test_per_case_total_keeps_the_measured_values(self) -> None:
+        """건별 합은 실측 그대로다. 오버헤드를 섞으면 증적과 어긋난다."""
+        outcomes = [_outcome("S-1", framework_ms=100.0), _outcome("S-2", framework_ms=200.0)]
+
+        report = summarize_speed(outcomes, RunOverhead(startup_ms=800.0, teardown_ms=200.0))
+
+        assert report.total_framework_ms == pytest.approx(300.0)
+        assert report.run_overhead_ms == pytest.approx(1000.0)
+
+    def test_absent_overhead_keeps_the_plain_average(self) -> None:
+        report = summarize_speed([_outcome("S-1", framework_ms=100.0)])
+
+        assert report.run_overhead_ms == 0.0
+        assert report.average_framework_ms == pytest.approx(100.0)
+
+    def test_small_runs_carry_a_larger_share(self) -> None:
+        """오버헤드는 건수와 무관하게 한 번만 발생한다. 소규모 실행은 지표가 나빠진다."""
+        overhead = RunOverhead(startup_ms=866.0, teardown_ms=0.0)
+        few = summarize_speed([_outcome("S-1", framework_ms=29.0)], overhead)
+        many = summarize_speed([_outcome(f"S-{i}", framework_ms=29.0) for i in range(500)], overhead)
+
+        assert few.meets_target is False  # 29.0 + 866.0
+        assert many.meets_target is True  # 29.0 + 1.7

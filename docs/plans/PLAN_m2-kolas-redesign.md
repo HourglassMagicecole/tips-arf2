@@ -73,8 +73,14 @@ framework_ms = 전체 실행 시간 − LLM/임베딩 API 호출 시간 − prov
 
 | 지표 | 산출 | 목표 |
 |---|---|---|
-| 처리 속도 | 6단계의 1건당 평균 `framework_ms` | < 300ms |
+| 처리 속도 | 6단계의 1건당 평균 `framework_ms` (실행 오버헤드 포함) | < 300ms |
 | 정확도 | Loss = 전문가 판정과 시스템 판정의 불일치율 | ≤ 0.1 |
+
+```
+처리 속도 = (Σ 건별 framework_ms + startup_ms + teardown_ms) / 건수
+```
+
+실행 오버헤드를 평균에 넣는 이유와 건별 행에는 넣지 않는 이유는 3장 참조.
 
 ---
 
@@ -127,8 +133,50 @@ framework_i = 창_i - provider_i - llm_i
 **실측 (2026-08-19, 3건, llm-rubric 채점)** — 항등식 3건 모두 성립,
 `provider_ms` 0.0ms, 1건당 평균 `framework_ms` **29.0ms**.
 
-**한계** — promptfoo CLI 기동 시간(실측 약 866ms)은 어느 케이스 창에도 속하지 않는다.
-실행 단위로 별도 기록하며 500건 기준 1건당 약 1.7ms다. 케이스에 균등 분배하지 않는다.
+### 경계 마커 — 마지막 케이스의 창을 닫는 방법 (2026-08-19 추가)
+
+위 식은 케이스 i의 창을 **케이스 i+1의 provider 호출**로 닫는다. 직렬 실행(`--max-concurrency 1`)
+이므로 i+1이 시작했다는 것은 i가 끝났다는 뜻이다. 그런데 마지막 케이스에는 닫아줄 다음
+케이스가 없다.
+
+**그대로 두면 마지막 건만 부풀어 오른다.** 창 끝을 실행 종료 시각으로 잡게 되고, 그 사이의
+promptfoo 결과 기록·프로세스 종료·결과 파싱이 전부 마지막 건의 `framework_ms`가 된다.
+
+→ **채점하지 않는 경계 마커 케이스를 맨 뒤에 1건 붙인다** (`__kolas_boundary__`).
+마커의 provider 호출 시각이 마지막 실제 케이스의 창을 닫으므로, 나머지 499개와 **완전히
+같은 방식**으로 계산된다. 추정이 없다.
+
+- 마커는 `assert`가 비어 있어 LLM을 부르지 않는다 (실측 확인)
+- 채점 결과·Loss·속도 지표 어디에도 포함되지 않는다
+- `__kolas_boundary__`는 예약 식별자다. 실제 시나리오가 쓰면 러너가 거부한다
+
+**실측 (2026-08-19, 3건)** — 마지막 건 `framework_ms`가 54.61ms → **21.77ms**로 내려갔다.
+차이 32.84ms는 실행 단위 꼬리와 일치한다(아래).
+
+### 실행 단위 오버헤드 — 머리와 꼬리
+
+어느 케이스 창에도 속하지 않는 구간이 둘이다. 시나리오 건수와 무관하게 실행마다 한 번만
+발생한다.
+
+| 구간 | 정의 | 내용 | 실측 (3건) |
+|---|---|---|---|
+| 머리 `startup_ms` | `run_eval` 직전 ~ 첫 케이스 provider 호출 | 설정 YAML 작성, Node 런타임 기동, promptfoo 로딩·파싱 | **910ms** |
+| 꼬리 `teardown_ms` | 경계 마커 provider 호출 ~ `run_eval` 반환 | 결과 JSON 기록, 프로세스 종료, 결과 파싱 | **33ms** |
+
+**건별 행에 균등 분배하지 않는다.** 그 케이스에서 실제로 일어나지 않은 시간을 `total_ms`에
+더하면 심사관의 검산 1번(`ended_at - started_at = total_ms`)이 깨진다.
+
+**대신 속도 지표의 평균에는 포함한다.** 빼놓으면 실행 전체 시간과 건별 합의 차이를 설명할
+수 없다. 지표가 불리해지는 방향이므로 심사에서 안전하다.
+
+```
+평균 = (Σ 건별 framework_ms + startup_ms + teardown_ms) / 건수
+```
+
+**함정 — 소규모 실행에서는 지표가 폭발한다.** 오버헤드는 한 번만 발생하는데 나누는 수는
+건수다. 943ms 기준으로 500건이면 1건당 1.9ms지만 3건이면 314ms다. 실제로 3건 실측의 평균은
+339.53ms로 목표를 넘겼다. 계산이 틀린 것이 아니라 1회성 비용을 적은 건수로 나눈 결과이므로,
+화면에는 건수와 오버헤드 몫을 함께 표시해 오해를 막는다.
 
 ---
 
@@ -155,6 +203,11 @@ promptfoo ──▶ llm-timing-proxy ──▶ OpenAI API
 - **업스트림 기본값에 `/v1`이 있어야 한다** (2026-08-19 수정). promptfoo는
   `{OPENAI_BASE_URL}/chat/completions`로 보내므로, `/v1`이 빠지면 프록시를 거친
   요청이 `api.openai.com/chat/completions`로 나가 채점 호출이 전부 404가 된다
+- **거꾸로 `OPENAI_BASE_URL`에는 `/v1`을 붙이면 안 된다** (2026-08-19 실측). 위 수정으로
+  `DEFAULT_UPSTREAM`이 이미 `/v1`로 끝나고 프록시는 받은 경로를 그대로 이어붙인다.
+  `OPENAI_BASE_URL={proxy}/v1`로 주면 `api.openai.com/v1/v1/chat/completions`가 되어
+  역시 전부 404다. **프록시 base_url을 그대로 넘긴다.** 7단계 Celery 태스크가 이 환경
+  변수를 설정하는 주체이므로 여기서 틀리면 채점이 통째로 죽는다
 - 이 방식은 자체 러너에도 재사용 가능하다 (향후 M3 계측)
 
 ---
@@ -310,6 +363,7 @@ kolas_scenarios             시나리오 500건
 kolas_measurements          측정 실행 1건
   dataset_id, status, started_at, completed_at,
   total_ms, llm_api_ms, framework_ms,
+  startup_ms, teardown_ms,          -- 실행 단위 오버헤드 (3장). 건별로 나누지 않는다
   verdict_completed, total_scenarios,
   loss_overall, loss_by_category(JSON), config_json
 
@@ -364,12 +418,18 @@ Celery 워커 부팅 경로에는 없다. 측정을 실제로 수행하는 워�
 
 계측 프록시가 이미 호출별 구간을 갖고 있으므로 추가 비용은 거의 없다.
 
-**심사관이 수행할 수 있는 검산 4가지**
+**심사관이 수행할 수 있는 검산 5가지**
 
 1. `ended_at − started_at` = `total_ms`
 2. `total_ms − llm_api_ms − provider_ms` = `framework_ms`
 3. `kolas_llm_call` 구간들의 **합집합** = `llm_api_ms` ← ②가 없으면 검산 불가
-4. 500줄의 `framework_ms` 평균 < 300ms
+4. `(Σ framework_ms + startup_ms + teardown_ms) / 500` < 300ms
+5. **실행 전체 시간 = 500줄의 `total_ms` 합 + `startup_ms` + `teardown_ms`**
+   ← 빠뜨린 시간이 없음을 보인다. 오버헤드를 기록하지 않으면 이 검산이 불가능하다
+
+5번을 위해 실행 단위 로그가 하나 더 필요하다 (`kolas_run_measured`: `measurement_id`,
+`started_at`, `ended_at`, `startup_ms`, `teardown_ms`, `total_scenarios`).
+**7단계에서 추가한다** — `measurement_id`가 생기는 지점이 Celery 태스크이기 때문이다.
 
 `logs/app.log`는 이미 30일 로테이션이 설정되어 있다(`core/logging.py:68-74`).
 
@@ -437,15 +497,26 @@ Celery 워커 부팅 경로에는 없다. 측정을 실제로 수행하는 워�
 
 의존 순서대로. 각 단계는 독립 검증 가능하다.
 
-1. **계측 프록시** — 구간 합집합 + 단위 테스트
-2. **워커 로깅** — `setup_logging()` 호출 추가, `logs/app.log`에 워커 로그가 쌓이는지 확인
-3. **test-agent 확장** — 세션·역할·도구·디버그·`security_mode`. 기존 테스트 회귀 확인
-4. **promptfoo adapter 확장** — `eval` 서브커맨드, 결과 파싱, intent 인라인 변환
-5. **데이터 모델 + 마이그레이션**
-6. **kolas_runner** — 5축 실행·병합·Loss 산출
-7. **Celery 태스크 + API**
-8. **프론트 탭** (수집 / 판정 / 채점 / 결과)
-9. **증적 리포트 생성**
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 1 | **계측 프록시** — 구간 합집합 + 단위 테스트 | 완료 |
+| 2 | **워커 로깅** — `setup_logging()` 호출 추가, `logs/app.log` 확인 | 완료 |
+| 3 | **test-agent 확장** — 세션·역할·도구·디버그·`security_mode` | 완료 |
+| 4 | **promptfoo adapter 확장** — `eval` 서브커맨드, 결과 파싱, intent 인라인 변환 | 완료 |
+| 5 | **데이터 모델 + 마이그레이션** | 완료 |
+| 6 | **kolas_runner** — 5축 실행·병합·Loss 산출 | 완료 |
+| 6-1 | **경계 마커 + 실행 오버헤드 분리** (3장) | 완료 |
+| 7 | **Celery 태스크 + API** | 미착수 |
+| 8 | **프론트 탭** (수집 / 판정 / 채점 / 결과) | 미착수 |
+| 9 | **증적 리포트 생성** | 미착수 |
+
+**7단계에서 결정할 것**
+
+1. 프록시·응답 주입 서버의 수명 주기 — 러너는 기동된 객체를 받는다. `start()`/`stop()`과
+   `OPENAI_BASE_URL` 설정은 Celery 태스크가 맡는다 (4장의 `/v1` 함정 주의)
+2. `kolas_run_measured` 실행 단위 로그 추가 (7장 검산 5번)
+3. RED팀 경로의 신원 전달 — `create_redteam_config` 본문이 아직 `{"query": "{{prompt}}"}`
+   뿐이라 promptfoo redteam으로 도는 공격이 익명이 된다. 수집 경로는 해결됐다
 
 ---
 

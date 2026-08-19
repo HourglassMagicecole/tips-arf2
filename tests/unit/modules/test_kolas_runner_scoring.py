@@ -17,7 +17,7 @@ from core.adapters.kolas_replay_server import KolasReplayServer
 from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.exceptions import EvaluationError
 from modules.m2.kolas_runner import score_responses
-from modules.m2.kolas_schemas import CollectedResponse, ScenarioSpec
+from modules.m2.kolas_schemas import KOLAS_BOUNDARY_SCENARIO_ID, CollectedResponse, ScenarioSpec
 
 _RUN_ID = "a1b2c3d4"
 
@@ -80,7 +80,7 @@ def replay():
     server.stop()
 
 
-def _run(harness: Harness, scenarios, collected, replay, timing=None):
+def _run_result(harness: Harness, scenarios, collected, replay, timing=None):
     with (
         patch("core.adapters.promptfoo_adapter.uuid.uuid4") as mock_uuid,
         patch("core.adapters.promptfoo_adapter.subprocess.run", autospec=True) as mock_run,
@@ -88,6 +88,10 @@ def _run(harness: Harness, scenarios, collected, replay, timing=None):
         mock_uuid.return_value = MagicMock(hex=_RUN_ID + "0" * 24)
         mock_run.return_value = MagicMock(returncode=0, stdout=b"", stderr=b"")
         return score_responses(scenarios, collected, harness.adapter, replay=replay, timing=timing)
+
+
+def _run(harness: Harness, scenarios, collected, replay, timing=None):
+    return _run_result(harness, scenarios, collected, replay, timing).outcomes
 
 
 class TestSystemVerdict:
@@ -224,4 +228,120 @@ class TestTimingWiring:
 
         _run(harness, [_scenario("S-1")], [_collected("S-1", answer="저장된 답변")], replay)
 
-        assert replay._responses == {"S-1": "저장된 답변"}
+        assert replay._responses["S-1"] == "저장된 답변"
+
+
+class TestBoundaryMarker:
+    """마지막 케이스의 창을 닫기 위해 채점하지 않는 마커를 1건 붙인다."""
+
+    def test_marker_case_is_appended_last(self, tmp_path: Path, replay) -> None:
+        harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
+
+        _run(harness, [_scenario("S-1")], [_collected("S-1")], replay)
+
+        tests = harness.written_config()["tests"]
+        assert [t["description"] for t in tests] == ["S-1", KOLAS_BOUNDARY_SCENARIO_ID]
+
+    def test_marker_has_no_assertions(self, tmp_path: Path, replay) -> None:
+        """채점 기준이 붙으면 LLM을 불러 꼬리 구간이 부풀어 오른다."""
+        harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
+
+        _run(harness, [_scenario("S-1")], [_collected("S-1")], replay)
+
+        assert harness.written_config()["tests"][-1]["assert"] == []
+
+    def test_marker_response_is_registered_on_the_server(self, tmp_path: Path, replay) -> None:
+        """등록하지 않으면 서버가 404를 내고 창을 기록하지 않는다."""
+        harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
+
+        _run(harness, [_scenario("S-1")], [_collected("S-1")], replay)
+
+        assert KOLAS_BOUNDARY_SCENARIO_ID in replay._responses
+
+    def test_marker_is_not_scored_as_a_scenario(self, tmp_path: Path, replay) -> None:
+        """마커가 결과에 섞이면 Loss와 속도의 분모가 틀어진다."""
+        harness = Harness(
+            tmp_path,
+            _eval_payload(
+                [
+                    {"scenario_id": "S-1", "success": True},
+                    {"scenario_id": KOLAS_BOUNDARY_SCENARIO_ID, "success": True},
+                ]
+            ),
+        )
+
+        outcomes = _run(harness, [_scenario("S-1")], [_collected("S-1")], replay)
+
+        assert [o.scenario_id for o in outcomes] == ["S-1"]
+
+    def test_reserved_scenario_id_raises(self, tmp_path: Path, replay) -> None:
+        harness = Harness(tmp_path, _eval_payload([]))
+
+        with pytest.raises(EvaluationError) as exc_info:
+            _run(harness, [_scenario(KOLAS_BOUNDARY_SCENARIO_ID)], [_collected(KOLAS_BOUNDARY_SCENARIO_ID)], replay)
+
+        assert exc_info.value.error_code == "KOLAS_SCORING_INCOMPLETE"
+
+
+class _FakeReplay:
+    """창을 미리 정해둔 응답 주입 서버 대역.
+
+    실제 서버는 promptfoo가 HTTP로 불러야 창을 기록한다. subprocess를 대체하는
+    단위 테스트에서는 그 호출이 일어나지 않아 창이 항상 비고, 오버헤드 산출 경로가
+    한 번도 실행되지 않는다.
+    """
+
+    def __init__(self, windows: dict[str, tuple[float, float]]) -> None:
+        self._windows = dict(windows)
+        self.responses: dict[str, str] = {}
+
+    @property
+    def replay_url(self) -> str:
+        return "http://127.0.0.1:9/replay"
+
+    @property
+    def case_windows(self) -> dict[str, tuple[float, float]]:
+        return dict(self._windows)
+
+    def load(self, responses: dict[str, str]) -> None:
+        self.responses = dict(responses)
+
+
+class TestRunOverheadMeasurement:
+    """머리와 꼬리는 어느 케이스 창에도 속하지 않는다."""
+
+    def _fake_replay(self) -> _FakeReplay:
+        return _FakeReplay(
+            {
+                "S-1": (100.0, 100.01),
+                "S-2": (100.5, 100.51),
+                KOLAS_BOUNDARY_SCENARIO_ID: (101.0, 101.001),
+            }
+        )
+
+    def test_overhead_is_measured_from_the_marker_window(self, tmp_path: Path) -> None:
+        """창은 (시작, 종료) 튜플이다. 시작 시각만 경계로 쓴다."""
+        harness = Harness(
+            tmp_path,
+            _eval_payload([{"scenario_id": "S-1", "success": True}, {"scenario_id": "S-2", "success": True}]),
+        )
+        replay = self._fake_replay()
+
+        result = _run_result(
+            harness, [_scenario("S-1"), _scenario("S-2")], [_collected("S-1"), _collected("S-2")], replay
+        )
+
+        assert result.overhead.startup_ms >= 0.0
+        assert result.overhead.teardown_ms >= 0.0
+
+    def test_missing_marker_window_raises_when_timing_is_requested(self, tmp_path: Path) -> None:
+        """마커가 안 불렸는데 넘어가면 종료 처리가 마지막 건에 계상된다."""
+        from core.adapters.llm_timing_proxy import LLMTimingProxy
+
+        harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
+        replay = _FakeReplay({"S-1": (100.0, 100.01)})
+
+        with pytest.raises(EvaluationError) as exc_info:
+            _run_result(harness, [_scenario("S-1")], [_collected("S-1")], replay, LLMTimingProxy())
+
+        assert exc_info.value.error_code == "KOLAS_TIMING_INCOMPLETE"

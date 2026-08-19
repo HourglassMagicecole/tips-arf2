@@ -71,7 +71,9 @@ class LLMTimingProxy:
     사용:
         proxy = LLMTimingProxy()
         base_url = proxy.start()          # http://127.0.0.1:PORT
-        # subprocess에 OPENAI_BASE_URL=f"{base_url}/v1" 로 전달
+        # subprocess에 OPENAI_BASE_URL=base_url 로 전달한다. /v1을 붙이지 말 것 --
+        # DEFAULT_UPSTREAM이 이미 /v1로 끝나고 이 서버는 받은 경로를 그대로 이어붙이므로
+        # 붙이면 api.openai.com/v1/v1/chat/completions가 되어 전부 404가 된다.
         ...
         proxy.stop()
         llm_api_ms = proxy.tracker.union_seconds() * 1000

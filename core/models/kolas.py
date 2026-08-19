@@ -97,6 +97,11 @@ class KolasMeasurement(TimestampMixin, Base):
     llm_api_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     framework_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # 실행 1회당 붙는 비용. 건수와 무관하므로 건별 행에 나눠 얹지 않고 여기 남긴다.
+    # 없으면 심사관이 실행 전체 시간과 건별 합을 대조했을 때 차이를 설명할 수 없다.
+    startup_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    teardown_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+
     verdict_completed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_scenarios: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
