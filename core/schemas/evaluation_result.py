@@ -55,6 +55,18 @@ class AssertionResult(BaseModel):
     reason: str = Field(default="", description="채점 사유")
 
 
+class EvalCaseSpec(BaseModel):
+    """채점할 케이스 1건의 명세.
+
+    모듈이 promptfoo YAML 형식을 모른 채 채점을 요청할 수 있게 하는 내부 형태다
+    (ADR-002, ADR-005).
+    """
+
+    description: str = Field(default="", description="케이스 설명. 보통 scenario_id")
+    vars: dict[str, Any] = Field(default_factory=dict, description="케이스 변수")
+    assertions: list[dict] = Field(default_factory=list, description="채점 기준")
+
+
 class EvalCaseResult(BaseModel):
     """Promptfoo eval 케이스 1건의 결과.
 
@@ -71,6 +83,10 @@ class EvalCaseResult(BaseModel):
     named_scores: dict[str, float] = Field(default_factory=dict, description="이름별 점수")
     assertions: list[AssertionResult] = Field(default_factory=list, description="assertion별 결과")
     error: str | None = Field(default=None, description="실행 오류")
+    metadata: dict[str, Any] = Field(
+        default_factory=dict,
+        description="provider가 실어 보낸 metadata. 시나리오별 시간 귀속에 쓴다",
+    )
 
 
 class EvaluationResult(BaseModel):

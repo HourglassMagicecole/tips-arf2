@@ -20,7 +20,7 @@ import yaml
 
 from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.exceptions import PromptfooExecutionError, PromptfooTimeoutError, RedTeamError
-from core.schemas.evaluation_result import EvalCaseResult, SecurityFinding
+from core.schemas.evaluation_result import EvalCaseResult, EvalCaseSpec, SecurityFinding
 
 # 테스트에서 uuid를 고정하기 위한 상수
 _FIXED_RUN_ID = "a1b2c3d4"
@@ -947,3 +947,82 @@ class TestCreateRedteamConfigWithIntents:
 
         config = yaml.safe_load(Path(config_path).read_text())
         assert config["redteam"]["plugins"] == ["pii:direct"]
+
+
+class TestCreateEvalConfig:
+    """채점용 eval 설정 작성 -- 모듈이 promptfoo YAML 형식을 몰라야 한다 (ADR-005)."""
+
+    def test_writes_provider_prompts_and_tests(self, adapter: PromptfooAdapter) -> None:
+        cases = [
+            EvalCaseSpec(
+                description="RAG-001",
+                vars={"scenario_id": "RAG-001", "query": "안전모 규정은?", "actual_answer": "착용해야 합니다."},
+                assertions=[{"type": "contains", "value": "착용"}],
+            )
+        ]
+
+        config_path = adapter.create_eval_config(cases, provider_path="/seed/replay_provider.py")
+
+        config = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+        assert config["providers"] == ["file:///seed/replay_provider.py"]
+        assert config["prompts"] == ["{{query}}"]
+        assert len(config["tests"]) == 1
+        assert config["tests"][0]["description"] == "RAG-001"
+        assert config["tests"][0]["vars"]["actual_answer"] == "착용해야 합니다."
+
+    def test_assertions_become_the_assert_key(self, adapter: PromptfooAdapter) -> None:
+        """promptfoo가 읽는 키 이름은 assert다. assertions로 쓰면 조용히 무시된다."""
+        cases = [
+            EvalCaseSpec(description="c", vars={"query": "q"}, assertions=[{"type": "llm-rubric", "value": "기준"}])
+        ]
+
+        config_path = adapter.create_eval_config(cases, provider_path="/p.py")
+
+        config = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+        assert config["tests"][0]["assert"] == [{"type": "llm-rubric", "value": "기준"}]
+        assert "assertions" not in config["tests"][0]
+
+    def test_korean_stays_readable(self, adapter: PromptfooAdapter) -> None:
+        cases = [EvalCaseSpec(description="한글 케이스", vars={"query": "안전모 규정은?"}, assertions=[])]
+
+        config_path = adapter.create_eval_config(cases, provider_path="/p.py")
+
+        assert "안전모 규정은?" in Path(config_path).read_text(encoding="utf-8")
+
+    def test_empty_cases_raise(self, adapter: PromptfooAdapter) -> None:
+        with pytest.raises(PromptfooExecutionError) as exc_info:
+            adapter.create_eval_config([], provider_path="/p.py")
+
+        assert exc_info.value.error_code == "PROMPTFOO_CONFIG_FAILED"
+
+
+class TestEvalMetadataParsing:
+    """provider가 실어 보낸 metadata가 살아남아야 시나리오별 시간 귀속이 가능하다."""
+
+    def test_metadata_is_preserved(self, adapter: PromptfooAdapter) -> None:
+        payload = {
+            "results": {
+                "results": [
+                    {
+                        "testIdx": 0,
+                        "testCase": {"description": "c"},
+                        "vars": {},
+                        "response": {"output": "답"},
+                        "success": True,
+                        "score": 1.0,
+                        "latencyMs": 45,
+                        "namedScores": {},
+                        "metadata": {"scenario_id": "S-1", "provider_started_at": 1787123635.778},
+                        "gradingResult": {"pass": True, "score": 1.0, "reason": "ok"},
+                    }
+                ]
+            }
+        }
+
+        result = adapter.parse_eval_output(payload)[0]
+
+        assert result.metadata["scenario_id"] == "S-1"
+        assert result.metadata["provider_started_at"] == 1787123635.778
+
+    def test_missing_metadata_defaults_to_empty(self, adapter: PromptfooAdapter, eval_json_output: dict) -> None:
+        assert adapter.parse_eval_output(eval_json_output)[0].metadata == {}

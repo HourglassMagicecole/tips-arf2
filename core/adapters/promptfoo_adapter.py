@@ -24,7 +24,7 @@ import structlog
 import yaml
 
 from core.exceptions import PromptfooExecutionError, PromptfooTimeoutError, RedTeamError
-from core.schemas.evaluation_result import AssertionResult, EvalCaseResult, SecurityFinding
+from core.schemas.evaluation_result import AssertionResult, EvalCaseResult, EvalCaseSpec, SecurityFinding
 
 logger = structlog.get_logger(__name__)
 
@@ -330,6 +330,58 @@ class PromptfooAdapter:
 
         return self.parse_redteam_output(output_data)
 
+    def create_eval_config(
+        self,
+        cases: list[EvalCaseSpec],
+        provider_path: str,
+        prompt_template: str = "{{query}}",
+    ) -> str:
+        """채점용 promptfoo 설정 YAML을 만든다.
+
+        모듈은 EvalCaseSpec만 넘기고 promptfoo YAML 형식은 여기서만 안다 (ADR-005).
+
+        Args:
+            cases: 채점할 케이스 명세.
+            provider_path: 응답 주입 provider 파일 경로.
+            prompt_template: provider에 넘길 프롬프트 템플릿.
+
+        Returns:
+            생성된 YAML 파일 절대 경로.
+
+        Raises:
+            PromptfooExecutionError: 케이스가 없거나 파일 작성에 실패할 때.
+        """
+        if not cases:
+            raise PromptfooExecutionError(
+                message="채점할 케이스가 없습니다",
+                error_code="PROMPTFOO_CONFIG_FAILED",
+                details={"provider_path": provider_path},
+            )
+
+        config = {
+            "providers": [f"file://{provider_path}"],
+            "prompts": [prompt_template],
+            # promptfoo가 읽는 키는 assert다. assertions로 쓰면 조용히 무시된다
+            "tests": [
+                {"description": case.description, "vars": case.vars, "assert": case.assertions} for case in cases
+            ],
+        }
+
+        run_id = uuid.uuid4().hex[:8]
+        config_path = str(Path(self.working_dir) / f"kolas_eval_config_{run_id}.yaml")
+        try:
+            with open(config_path, "w", encoding="utf-8") as f:
+                yaml.dump(config, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        except Exception as e:
+            raise PromptfooExecutionError(
+                message=f"채점 설정 YAML 생성 실패: {e}",
+                error_code="PROMPTFOO_CONFIG_FAILED",
+                details={"config_path": config_path, "original_error": str(e)},
+            ) from e
+
+        self._logger.info("kolas_eval_config_created", path=config_path, cases=len(cases))
+        return config_path
+
     def run_eval(
         self,
         config_path: str,
@@ -438,6 +490,7 @@ class PromptfooAdapter:
                         named_scores=result.get("namedScores") or {},
                         assertions=self._parse_assertions(result.get("gradingResult") or {}),
                         error=result.get("error"),
+                        metadata=result.get("metadata") or {},
                     )
                 )
             return parsed

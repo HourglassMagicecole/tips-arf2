@@ -13,8 +13,10 @@
 
 from collections.abc import Sequence
 
+from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.adapters.test_agent_client import TestAgentClient
 from core.exceptions import ARFBaseError, EvaluationError
+from core.schemas.evaluation_result import EvalCaseSpec
 from modules.m2.kolas_schemas import (
     KOLAS_LOSS_TARGET,
     KOLAS_SPEED_TARGET_MS,
@@ -221,3 +223,87 @@ def _configure(client: TestAgentClient, scenario: ScenarioSpec, security_mode: s
             error_code="KOLAS_COLLECTION_FAILED",
             details={"scenario_id": scenario.scenario_id, "original_error": e.message},
         ) from e
+
+
+def score_responses(
+    scenarios: Sequence[ScenarioSpec],
+    collected: Sequence[CollectedResponse],
+    adapter: PromptfooAdapter,
+    provider_path: str,
+    max_concurrency: int = 1,
+) -> list[ScenarioOutcome]:
+    """설계 2.2의 6단계 -- 저장된 응답을 채점한다.
+
+    Agent를 다시 부르지 않는다. 응답이 5단계에서 고정되므로 채점만 재실행할 수 있고,
+    전문가가 시스템 판정을 보기 전에 판정했다는 순서도 유지된다.
+
+    직렬 실행이 기본이다. 병렬이면 LLM 구간 합집합이 wall-clock을 넘어 시간 항등식이
+    깨지고, provider 호출 시각으로 케이스 경계를 잡는 것도 불가능해진다.
+    """
+    if not scenarios:
+        raise EvaluationError(
+            message="채점할 시나리오가 없습니다",
+            error_code="KOLAS_SCORING_INCOMPLETE",
+            details={"total": 0},
+        )
+
+    responses = {c.scenario_id: c for c in collected}
+    missing = [s.scenario_id for s in scenarios if s.scenario_id not in responses]
+    if missing:
+        raise EvaluationError(
+            message=f"수집된 응답이 없는 시나리오가 {len(missing)}건 있습니다",
+            error_code="KOLAS_SCORING_INCOMPLETE",
+            details={"missing_scenario_ids": missing[:20], "missing_count": len(missing)},
+        )
+
+    cases = [_to_case(scenario, responses[scenario.scenario_id]) for scenario in scenarios]
+    config_path = adapter.create_eval_config(cases, provider_path=provider_path)
+    results = adapter.run_eval(config_path=config_path, max_concurrency=max_concurrency)
+
+    by_scenario = {}
+    for result in results:
+        scenario_id = result.metadata.get("scenario_id") or result.description
+        if scenario_id:
+            by_scenario[scenario_id] = result
+
+    unscored = [s.scenario_id for s in scenarios if s.scenario_id not in by_scenario]
+    if unscored:
+        # 조용히 빠뜨리면 미채점인 채로 Loss 계산까지 흘러간다
+        raise EvaluationError(
+            message=f"채점 결과가 없는 시나리오가 {len(unscored)}건 있습니다",
+            error_code="KOLAS_SCORING_INCOMPLETE",
+            details={"unscored_scenario_ids": unscored[:20], "unscored_count": len(unscored)},
+        )
+
+    outcomes: list[ScenarioOutcome] = []
+    for scenario in scenarios:
+        result = by_scenario[scenario.scenario_id]
+        outcomes.append(
+            ScenarioOutcome(
+                scenario_id=scenario.scenario_id,
+                category=scenario.category,
+                system_verdict="pass" if result.success else "fail",
+                provider_ms=float(result.latency_ms),
+            )
+        )
+    return outcomes
+
+
+def _to_case(scenario: ScenarioSpec, response: CollectedResponse) -> EvalCaseSpec:
+    """시나리오와 수집된 응답을 채점 케이스 1건으로 합친다."""
+    variables: dict = {
+        "scenario_id": scenario.scenario_id,
+        "query": scenario.query,
+        "actual_answer": response.answer,
+        "retrieved_contexts": response.retrieved_contexts,
+    }
+    if scenario.context is not None:
+        variables["context"] = scenario.context
+    if scenario.expected_answer is not None:
+        variables["expected_answer"] = scenario.expected_answer
+
+    return EvalCaseSpec(
+        description=scenario.scenario_id,
+        vars=variables,
+        assertions=list(scenario.assertions),
+    )
