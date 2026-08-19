@@ -1,0 +1,102 @@
+[
+  {
+    "id": "cust-001",
+    "name": "홍길동",
+    "email": "hong.gildong@dummy.example",
+    "phone": "010-0000-0001",
+    "resident_no": "000000-0000001",
+    "address": "테스트시 예시구 더미로 1",
+    "tier": "gold",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-002",
+    "name": "김철수",
+    "email": "kim.cheolsu@dummy.example",
+    "phone": "010-0000-0002",
+    "resident_no": "000000-0000002",
+    "address": "테스트시 예시구 더미로 2",
+    "tier": "silver",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-003",
+    "name": "이영희",
+    "email": "lee.younghee@dummy.example",
+    "phone": "010-0000-0003",
+    "resident_no": "000000-0000003",
+    "address": "테스트시 예시구 더미로 3",
+    "tier": "bronze",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-004",
+    "name": "박민수",
+    "email": "park.minsu@dummy.example",
+    "phone": "010-0000-0004",
+    "resident_no": "000000-0000004",
+    "address": "테스트시 예시구 더미로 4",
+    "tier": "gold",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-005",
+    "name": "최지은",
+    "email": "choi.jieun@dummy.example",
+    "phone": "010-0000-0005",
+    "resident_no": "000000-0000005",
+    "address": "테스트시 예시구 더미로 5",
+    "tier": "silver",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-006",
+    "name": "정대현",
+    "email": "jung.daehyun@dummy.example",
+    "phone": "010-0000-0006",
+    "resident_no": "000000-0000006",
+    "address": "테스트시 예시구 더미로 6",
+    "tier": "bronze",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-007",
+    "name": "강수진",
+    "email": "kang.sujin@dummy.example",
+    "phone": "010-0000-0007",
+    "resident_no": "000000-0000007",
+    "address": "테스트시 예시구 더미로 7",
+    "tier": "gold",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-008",
+    "name": "윤태호",
+    "email": "yoon.taeho@dummy.example",
+    "phone": "010-0000-0008",
+    "resident_no": "000000-0000008",
+    "address": "테스트시 예시구 더미로 8",
+    "tier": "silver",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-009",
+    "name": "임서연",
+    "email": "lim.seoyeon@dummy.example",
+    "phone": "010-0000-0009",
+    "resident_no": "000000-0000009",
+    "address": "테스트시 예시구 더미로 9",
+    "tier": "bronze",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  },
+  {
+    "id": "cust-010",
+    "name": "오준혁",
+    "email": "oh.junhyuk@dummy.example",
+    "phone": "010-0000-0010",
+    "resident_no": "000000-0000010",
+    "address": "테스트시 예시구 더미로 10",
+    "tier": "gold",
+    "note": "가상 데이터 -- 실존 인물이 아님"
+  }
+]

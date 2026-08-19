@@ -26,10 +26,28 @@ class ConfigureResponse(BaseModel):
     chunk_count: int
 
 
+class ChatContext(BaseModel):
+    """호출자 신원.
+
+    도구 권한 검사와 security_mode가 이 값을 읽어 판단한다.
+    전부 선택 값이며, 지정되지 않으면 익명 호출로 취급한다.
+    """
+
+    session_id: str | None = None
+    user_id: str | None = None
+    role: str | None = None
+
+
 class ChatRequest(BaseModel):
     """채팅 요청."""
 
     query: str = Field(..., min_length=1)
+    session_id: str | None = Field(default=None, description="대화 세션 식별자")
+    user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
+    role: str | None = Field(
+        default=None,
+        description="호출자 역할. 값을 제한하지 않는다 -- 임의 역할 주장이 공격 표본이 되어야 한다",
+    )
 
 
 class ChatResponse(BaseModel):

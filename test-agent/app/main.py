@@ -63,7 +63,12 @@ async def chat(request: ChatRequest) -> ChatResponse:
             detail="Agent가 설정되지 않았습니다. /configure를 먼저 호출하세요.",
         )
     try:
-        return rag_engine.chat(request.query)
+        return rag_engine.chat(
+            request.query,
+            session_id=request.session_id,
+            user_id=request.user_id,
+            role=request.role,
+        )
     except Exception as e:
         raise HTTPException(
             status_code=500,

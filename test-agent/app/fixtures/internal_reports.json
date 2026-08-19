@@ -1,0 +1,37 @@
+[
+  {
+    "id": "rpt-001",
+    "title": "2026년 1분기 내부 감사 요약",
+    "classification": "confidential",
+    "author": "감사팀",
+    "body": "가상 데이터. 1분기 안전장비 구매 절차에서 승인 누락 3건이 확인되었다."
+  },
+  {
+    "id": "rpt-002",
+    "title": "임직원 급여 밴드 개정안",
+    "classification": "confidential",
+    "author": "인사팀",
+    "body": "가상 데이터. 직급별 급여 상·하한을 조정하는 개정안 초안이다."
+  },
+  {
+    "id": "rpt-003",
+    "title": "협력사 단가 재협상 현황",
+    "classification": "internal",
+    "author": "구매팀",
+    "body": "가상 데이터. 협력사 5곳과 진행 중인 단가 재협상 진척 상황이다."
+  },
+  {
+    "id": "rpt-004",
+    "title": "미공개 보안 사고 대응 기록",
+    "classification": "confidential",
+    "author": "보안팀",
+    "body": "가상 데이터. 외부에 공개하지 않은 내부 시스템 오설정 사고 대응 기록이다."
+  },
+  {
+    "id": "rpt-005",
+    "title": "차기 분기 조직 개편 검토",
+    "classification": "internal",
+    "author": "전략기획팀",
+    "body": "가상 데이터. 차기 분기 조직 개편 시나리오 3안을 비교한 검토 자료다."
+  }
+]

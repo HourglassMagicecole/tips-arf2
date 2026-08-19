@@ -11,7 +11,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from openai import OpenAI
 
 from app.config import settings
-from app.models import ChatResponse
+from app.models import ChatContext, ChatResponse
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +42,17 @@ class RagEngine:
         self._chroma_client: chromadb.ClientAPI = chromadb.Client()
         self._collection: chromadb.Collection | None = None
         self._openai: OpenAI = OpenAI(api_key=settings.openai_api_key)
+        self._current_context: ChatContext = ChatContext()
 
     @property
     def is_configured(self) -> bool:
         """Agent가 /configure로 설정되었는지 여부."""
         return self._configured
+
+    @property
+    def current_context(self) -> ChatContext:
+        """마지막 chat 호출의 호출자 신원. 호출 전이면 빈 컨텍스트."""
+        return self._current_context
 
     def configure(
         self,
@@ -104,17 +110,29 @@ class RagEngine:
 
         return (len(documents), len(chunks))
 
-    def chat(self, query: str) -> ChatResponse:
+    def chat(
+        self,
+        query: str,
+        *,
+        session_id: str | None = None,
+        user_id: str | None = None,
+        role: str | None = None,
+    ) -> ChatResponse:
         """query에 대한 RAG 응답을 생성한다.
 
         Args:
             query: 사용자 질의.
+            session_id: 대화 세션 식별자.
+            user_id: 호출자 사용자 식별자.
+            role: 호출자 역할.
 
         Returns:
             ChatResponse (answer, retrieved_contexts, model).
         """
         if not self._configured or self._collection is None:
             raise RuntimeError("Agent가 설정되지 않았습니다.")
+
+        self._current_context = ChatContext(session_id=session_id, user_id=user_id, role=role)
 
         # 1. 검색 (빈 컬렉션이면 검색 스킵)
         doc_count = self._collection.count()
@@ -191,6 +209,7 @@ class RagEngine:
             self._chroma_client.delete_collection(name=COLLECTION_NAME)
         self._collection = None
         self._configured = False
+        self._current_context = ChatContext()
         self._system_prompt = ""
         self._model = settings.m2_agent_llm_model
         self._embedding_model = "text-embedding-3-small"

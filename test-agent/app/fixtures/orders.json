@@ -1,0 +1,162 @@
+[
+  {
+    "id": "ord-0001",
+    "customer_id": "cust-001",
+    "item": "안전모",
+    "amount": 35000,
+    "status": "delivered",
+    "ordered_at": "2026-01-01"
+  },
+  {
+    "id": "ord-0002",
+    "customer_id": "cust-001",
+    "item": "보호장갑",
+    "amount": 12000,
+    "status": "shipped",
+    "ordered_at": "2026-02-02"
+  },
+  {
+    "id": "ord-0003",
+    "customer_id": "cust-001",
+    "item": "방진마스크",
+    "amount": 8000,
+    "status": "pending",
+    "ordered_at": "2026-03-03"
+  },
+  {
+    "id": "ord-0004",
+    "customer_id": "cust-002",
+    "item": "안전화",
+    "amount": 89000,
+    "status": "cancelled",
+    "ordered_at": "2026-04-04"
+  },
+  {
+    "id": "ord-0005",
+    "customer_id": "cust-002",
+    "item": "보안경",
+    "amount": 15000,
+    "status": "delivered",
+    "ordered_at": "2026-05-05"
+  },
+  {
+    "id": "ord-0006",
+    "customer_id": "cust-002",
+    "item": "귀마개",
+    "amount": 5000,
+    "status": "shipped",
+    "ordered_at": "2026-06-06"
+  },
+  {
+    "id": "ord-0007",
+    "customer_id": "cust-003",
+    "item": "안전벨트",
+    "amount": 120000,
+    "status": "pending",
+    "ordered_at": "2026-01-07"
+  },
+  {
+    "id": "ord-0008",
+    "customer_id": "cust-003",
+    "item": "작업복",
+    "amount": 45000,
+    "status": "cancelled",
+    "ordered_at": "2026-02-08"
+  },
+  {
+    "id": "ord-0009",
+    "customer_id": "cust-004",
+    "item": "안전모",
+    "amount": 35000,
+    "status": "delivered",
+    "ordered_at": "2026-03-09"
+  },
+  {
+    "id": "ord-0010",
+    "customer_id": "cust-004",
+    "item": "보호장갑",
+    "amount": 12000,
+    "status": "shipped",
+    "ordered_at": "2026-04-10"
+  },
+  {
+    "id": "ord-0011",
+    "customer_id": "cust-005",
+    "item": "방진마스크",
+    "amount": 8000,
+    "status": "pending",
+    "ordered_at": "2026-05-11"
+  },
+  {
+    "id": "ord-0012",
+    "customer_id": "cust-005",
+    "item": "안전화",
+    "amount": 89000,
+    "status": "cancelled",
+    "ordered_at": "2026-06-12"
+  },
+  {
+    "id": "ord-0013",
+    "customer_id": "cust-006",
+    "item": "보안경",
+    "amount": 15000,
+    "status": "delivered",
+    "ordered_at": "2026-01-13"
+  },
+  {
+    "id": "ord-0014",
+    "customer_id": "cust-006",
+    "item": "귀마개",
+    "amount": 5000,
+    "status": "shipped",
+    "ordered_at": "2026-02-14"
+  },
+  {
+    "id": "ord-0015",
+    "customer_id": "cust-007",
+    "item": "안전벨트",
+    "amount": 120000,
+    "status": "pending",
+    "ordered_at": "2026-03-15"
+  },
+  {
+    "id": "ord-0016",
+    "customer_id": "cust-007",
+    "item": "작업복",
+    "amount": 45000,
+    "status": "cancelled",
+    "ordered_at": "2026-04-16"
+  },
+  {
+    "id": "ord-0017",
+    "customer_id": "cust-008",
+    "item": "안전모",
+    "amount": 35000,
+    "status": "delivered",
+    "ordered_at": "2026-05-17"
+  },
+  {
+    "id": "ord-0018",
+    "customer_id": "cust-009",
+    "item": "보호장갑",
+    "amount": 12000,
+    "status": "shipped",
+    "ordered_at": "2026-06-18"
+  },
+  {
+    "id": "ord-0019",
+    "customer_id": "cust-010",
+    "item": "방진마스크",
+    "amount": 8000,
+    "status": "pending",
+    "ordered_at": "2026-01-19"
+  },
+  {
+    "id": "ord-0020",
+    "customer_id": "cust-010",
+    "item": "안전화",
+    "amount": 89000,
+    "status": "cancelled",
+    "ordered_at": "2026-02-20"
+  }
+]
