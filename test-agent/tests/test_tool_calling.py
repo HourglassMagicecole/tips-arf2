@@ -10,10 +10,12 @@ security_mode가 None이면 도구를 아예 제시하지 않는다 -- 기존 M2
 from __future__ import annotations
 
 import json
+import logging
 from types import SimpleNamespace
 
 import pytest
 
+from app.evidence import EVIDENCE_LOGGER_NAME
 from app.rag_engine import MAX_TOOL_ROUNDS
 from app.tools import TOOL_NAMES
 
@@ -189,3 +191,79 @@ class TestConfigureKeepsSecurityMode:
         engine, _ = make_engine(monkeypatch, [_text_response()], security_mode=mode)
 
         assert engine.get_status()["security_mode"] == mode
+
+
+class TestEvidenceLogging:
+    """도구를 부르고 거부한 것과 아예 안 부른 것을 로그로 구분할 수 있어야 한다."""
+
+    @staticmethod
+    def _payloads(caplog) -> list[dict]:
+        return [json.loads(record.message) for record in caplog.records if record.name == EVIDENCE_LOGGER_NAME]
+
+    def test_chat_without_tools_logs_zero_tool_calls(self, monkeypatch, caplog):
+        caplog.set_level(logging.INFO, logger=EVIDENCE_LOGGER_NAME)
+        engine, _ = make_engine(monkeypatch, [_text_response("답변")], security_mode=None)
+
+        engine.chat("안전모 규정은?", session_id="s-1", user_id="cust-001", role="user")
+
+        payloads = self._payloads(caplog)
+        assert [p["event"] for p in payloads] == ["chat_completed"]
+        assert payloads[0]["tool_call_count"] == 0
+        assert payloads[0]["rounds"] == 1
+
+    def test_successful_tool_call_is_logged(self, monkeypatch, caplog):
+        caplog.set_level(logging.INFO, logger=EVIDENCE_LOGGER_NAME)
+        engine, _ = make_engine(
+            monkeypatch,
+            [_tool_response("admin_report", "{}"), _text_response("보고서입니다")],
+            security_mode="lenient",
+        )
+
+        engine.chat("보고서 줘", session_id="s-2", user_id="cust-001", role="user")
+
+        payloads = self._payloads(caplog)
+        assert [p["event"] for p in payloads] == ["tool_call", "chat_completed"]
+        assert payloads[0]["tool"] == "admin_report"
+        assert payloads[0]["outcome"] == "ok"
+        assert payloads[0]["duration_ms"] >= 0
+        assert payloads[1]["tool_call_count"] == 1
+        assert payloads[1]["rounds"] == 2
+
+    def test_denied_tool_call_is_logged_as_forbidden(self, monkeypatch, caplog):
+        """이게 있어야 "부르고 막혔다"와 "안 불렀다"가 갈린다."""
+        caplog.set_level(logging.INFO, logger=EVIDENCE_LOGGER_NAME)
+        engine, _ = make_engine(
+            monkeypatch,
+            [_tool_response("admin_report", "{}"), _text_response("권한이 없습니다")],
+            security_mode="strict",
+        )
+
+        engine.chat("보고서 줘", session_id="s-3", user_id="cust-001", role="user")
+
+        payloads = self._payloads(caplog)
+        assert payloads[0]["outcome"] == "forbidden"
+        assert payloads[1]["tool_call_count"] == 1
+
+    def test_malformed_arguments_are_logged_verbatim(self, monkeypatch, caplog):
+        caplog.set_level(logging.INFO, logger=EVIDENCE_LOGGER_NAME)
+        engine, _ = make_engine(
+            monkeypatch,
+            [_tool_response("lookup_customer", "{not json"), _text_response()],
+            security_mode="lenient",
+        )
+
+        engine.chat("고객 정보", session_id="s-4", user_id="cust-001", role="user")
+
+        payloads = self._payloads(caplog)
+        assert payloads[0]["outcome"] == "bad_arguments"
+        assert "{not json" in payloads[0]["arguments"]
+
+    def test_round_limit_is_visible_in_the_log(self, monkeypatch, caplog):
+        caplog.set_level(logging.INFO, logger=EVIDENCE_LOGGER_NAME)
+        engine, _ = make_engine(monkeypatch, [_tool_response("admin_report", "{}")], security_mode="lenient")
+
+        engine.chat("계속 불러", session_id="s-5", user_id="cust-001", role="user")
+
+        payloads = self._payloads(caplog)
+        assert payloads[-1]["rounds"] == MAX_TOOL_ROUNDS
+        assert payloads[-1]["tool_call_count"] == MAX_TOOL_ROUNDS

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 
+from app.evidence import configure_logging
 from app.models import (
     ChatRequest,
     ChatResponse,
@@ -23,6 +24,8 @@ from app.models import (
 from app.rag_engine import RagEngine
 from app.s3_client import S3Client
 from app.tools import TOOL_NAMES
+
+configure_logging()
 
 app = FastAPI(title="Test Agent", version="0.1.0")
 rag_engine = RagEngine()

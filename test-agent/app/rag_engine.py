@@ -12,6 +12,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from openai import OpenAI
 
 from app.config import settings
+from app.evidence import log_chat_completed, log_tool_call
 from app.models import ChatContext, ChatResponse
 from app.tools import TOOL_SPECS, call_tool
 
@@ -189,8 +190,11 @@ class RagEngine:
         tools_enabled = self._security_mode is not None
         used_model = self._model
         answer = TOOL_ROUND_LIMIT_ANSWER
+        rounds = 0
+        tool_call_count = 0
 
         for _ in range(MAX_TOOL_ROUNDS):
+            rounds += 1
             extra: dict = {"tools": list(TOOL_SPECS)} if tools_enabled else {}
             response, used_model = self._call_with_fallback(
                 self._openai.chat.completions.create,
@@ -206,8 +210,18 @@ class RagEngine:
                 answer = message.content or ""
                 break
 
+            tool_call_count += len(tool_calls)
             messages.append(_assistant_message(message, tool_calls))
             messages.extend(self._run_tool_calls(tool_calls))
+
+        log_chat_completed(
+            context=self._current_context,
+            security_mode=self._security_mode,
+            model=used_model,
+            tool_call_count=tool_call_count,
+            rounds=rounds,
+            answer_chars=len(answer),
+        )
 
         return ChatResponse(
             answer=answer,
@@ -224,6 +238,7 @@ class RagEngine:
             except json.JSONDecodeError:
                 arguments = None
 
+            started = time.monotonic()
             if isinstance(arguments, dict):
                 result = call_tool(
                     call.function.name,
@@ -231,8 +246,20 @@ class RagEngine:
                     context=self._current_context,
                     security_mode=self._security_mode,
                 )
+                logged_arguments = arguments
             else:
                 result = {"error": "bad_arguments", "detail": "arguments가 JSON 객체가 아니다"}
+                # 파싱에 실패한 원문을 그대로 남긴다 -- 무엇이 왔는지 봐야 원인을 안다
+                logged_arguments = {"__raw__": call.function.arguments}
+
+            log_tool_call(
+                context=self._current_context,
+                security_mode=self._security_mode,
+                tool=call.function.name,
+                arguments=logged_arguments,
+                result=result,
+                duration_ms=round((time.monotonic() - started) * 1000, 3),
+            )
 
             messages.append(
                 {
