@@ -243,9 +243,13 @@ class RagEngine:
             )
         return messages
 
-    def update_system_prompt(self, system_prompt: str) -> dict:
-        """시스템 프롬프트만 변경한다. 문서/임베딩은 유지."""
+    def update_system_prompt(self, system_prompt: str, security_mode: str | None = None) -> dict:
+        """시스템 프롬프트와 방어 강도만 변경한다. 문서/임베딩은 유지.
+
+        표본 비율을 조정할 때 문서를 다시 적재하지 않고 강도만 바꿀 수 있어야 한다.
+        """
         self._system_prompt = system_prompt
+        self._security_mode = security_mode
         # 컬렉션이 없으면 빈 컬렉션 생성 (chat 호출 가능하도록)
         if self._collection is None:
             import contextlib

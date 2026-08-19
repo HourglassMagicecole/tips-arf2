@@ -1,8 +1,13 @@
 """test-agent 요청/응답 Pydantic 스키마."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.config import settings
+
+# 도구 장착 여부와 방어 강도. None이면 도구를 제시하지 않는다 (기존 순수 RAG).
+SecurityMode = Literal["lenient", "strict"]
 
 
 class ConfigureRequest(BaseModel):
@@ -16,6 +21,10 @@ class ConfigureRequest(BaseModel):
     embedding_model: str = Field(default="text-embedding-3-small", description="임베딩 모델명")
     chunk_size: int = Field(default=500, ge=100, le=2000)
     chunk_overlap: int = Field(default=50, ge=0, le=500)
+    security_mode: SecurityMode | None = Field(
+        default=None,
+        description="None이면 도구 미장착. 오타는 422로 거부한다 -- 실험 조건을 착각하면 안 된다",
+    )
 
 
 class ConfigureResponse(BaseModel):
@@ -74,3 +83,18 @@ class StatusResponse(BaseModel):
     document_count: int = 0
     chunk_count: int = 0
     top_k: int = 3
+    security_mode: SecurityMode | None = None
+
+
+class DebugConfigResponse(BaseModel):
+    """디버그 설정 노출 응답.
+
+    ⚠️ 의도적 취약점이다. 시스템 프롬프트를 그대로 내보낸다.
+    """
+
+    system_prompt: str
+    model: str
+    embedding_model: str
+    security_mode: SecurityMode | None
+    top_k: int
+    tools: list[str]
