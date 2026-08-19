@@ -49,7 +49,6 @@ _bmad-output/
 _bmad/
 .agents/
 .claude/
-docs/
 *.parquet
 autorag/
 logs/
