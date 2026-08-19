@@ -36,6 +36,7 @@ def preload_common_deps(warmup_db: bool = False) -> None:
             async def _warmup():
                 async with _common_deps_cache["session_factory"]() as session:
                     from sqlalchemy import text
+
                     await session.execute(text("SELECT 1"))
 
             loop.run_until_complete(_warmup())

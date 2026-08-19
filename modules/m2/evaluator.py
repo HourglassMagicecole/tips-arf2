@@ -730,10 +730,7 @@ class M2Evaluator:
         scores = per_case_scores[0]
         metrics_dict = scores.model_dump(exclude_none=True)
         if metric_names:
-            metric_values = [
-                v for k, v in metrics_dict.items()
-                if k in metric_names and isinstance(v, (int, float))
-            ]
+            metric_values = [v for k, v in metrics_dict.items() if k in metric_names and isinstance(v, (int, float))]
         else:
             metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
         # 4개 메트릭 평균 >= 0.7이면 Pass (hotfix_20260327)
@@ -825,8 +822,7 @@ class M2Evaluator:
             # pass_status: 선택된 메트릭 평균 >= 0.7이면 PASS (hotfix_20260327)
             if selected_metric_names:
                 metric_values = [
-                    v for k, v in metrics_dict.items()
-                    if k in selected_metric_names and isinstance(v, (int, float))
+                    v for k, v in metrics_dict.items() if k in selected_metric_names and isinstance(v, (int, float))
                 ]
             else:
                 metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]

@@ -919,9 +919,7 @@ with tab_eval:
                 expert_results = st.session_state.get("m2_expert_results")
                 expert_suite_id = st.session_state.get("m2_expert_suite_id")
                 if suite_id == expert_suite_id and isinstance(expert_results, list) and len(expert_results) > 0:
-                    async_request["actual_responses"] = [
-                        r.get("actual_response", "") for r in expert_results
-                    ]
+                    async_request["actual_responses"] = [r.get("actual_response", "") for r in expert_results]
                 resp = m2_client.run_evaluation_async(async_request)
                 if resp.get("data"):
                     st.session_state["m2_evaluation_task_id"] = resp["data"]["task_id"]

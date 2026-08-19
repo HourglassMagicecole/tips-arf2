@@ -355,7 +355,9 @@ class TestRunEvaluation:
             ),
         ):
             # unsupported_metric은 무시되어야 한다
-            result, eval_time_ms = adapter.run_evaluation(sample_test_cases, metrics=["faithfulness", "unsupported_metric"])
+            result, eval_time_ms = adapter.run_evaluation(
+                sample_test_cases, metrics=["faithfulness", "unsupported_metric"]
+            )
         assert isinstance(result, list)
 
     def test_evaluate_failure_raises_error(self, sample_test_cases, monkeypatch) -> None:

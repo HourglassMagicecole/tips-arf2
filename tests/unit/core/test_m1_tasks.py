@@ -282,6 +282,7 @@ class TestGenerateTimeExcludesLLM:
         assert result["generation_time_seconds"] == 0.0  # service가 준 값 그대로
         assert result["total_time_seconds"] is None
 
+
 class TestFinalizerExcludesLLM:
     """task_postrun finalizer(_apply_m1_generate)도 LLM 구간을 뺀다.
 
@@ -312,9 +313,7 @@ class TestFinalizerExcludesLLM:
     def test_missing_llm_time_keeps_runtime(self) -> None:
         """llm_time_seconds 키가 없거나 None이면 뺄 값이 없다."""
         assert self._apply({}, 3.5)["generation_time_seconds"] == pytest.approx(3.5, abs=1e-9)
-        assert self._apply({"llm_time_seconds": None}, 3.5)["generation_time_seconds"] == pytest.approx(
-            3.5, abs=1e-9
-        )
+        assert self._apply({"llm_time_seconds": None}, 3.5)["generation_time_seconds"] == pytest.approx(3.5, abs=1e-9)
 
     def test_never_negative(self) -> None:
         """LLM > runtime이어도 0 미만으로 내려가지 않는다."""

@@ -272,8 +272,7 @@ def run_combination(
         # signal 미발화 시(동기/테스트): AutoRAG adapter가 파싱한 원래 duration_seconds 유지.
         if _task_runtime_s is not None:
             updated_trials = [
-                t.model_copy(update={"duration_seconds": round(_task_runtime_s, 1)})
-                for t in combo_result.trials
+                t.model_copy(update={"duration_seconds": round(_task_runtime_s, 1)}) for t in combo_result.trials
             ]
             combo_result = combo_result.model_copy(update={"trials": updated_trials})
 
@@ -290,8 +289,7 @@ def run_combination(
             "combo_result": combo_result.model_dump(mode="json"),
             "error": None,
             "task_elapsed_seconds": round(
-                _task_runtime_s if _task_runtime_s is not None
-                else (_time.perf_counter() - autorag_start),
+                _task_runtime_s if _task_runtime_s is not None else (_time.perf_counter() - autorag_start),
                 1,
             ),
         }

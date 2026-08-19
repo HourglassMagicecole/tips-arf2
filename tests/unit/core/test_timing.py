@@ -93,9 +93,7 @@ class TestRuntimeSignalLifecycle:
             timing._on_task_received(sender=None, request=request)
             timing._on_task_prerun(task_id="recv-task-1")  # setdefault라 무시됨
             timing._on_task_postrun(task_id="recv-task-1")
-        assert timing.get_finalized_runtime_seconds("recv-task-1") == pytest.approx(
-            60.0, abs=1e-9
-        )
+        assert timing.get_finalized_runtime_seconds("recv-task-1") == pytest.approx(60.0, abs=1e-9)
 
     def test_prerun_fallback_when_received_not_fired(self) -> None:
         """task_received가 발화하지 않으면 prerun이 fallback 시작점으로 사용된다."""
@@ -104,9 +102,7 @@ class TestRuntimeSignalLifecycle:
             # received 생략
             timing._on_task_prerun(task_id="fb-task-1")
             timing._on_task_postrun(task_id="fb-task-1")
-        assert timing.get_finalized_runtime_seconds("fb-task-1") == pytest.approx(
-            1.5, abs=1e-9
-        )
+        assert timing.get_finalized_runtime_seconds("fb-task-1") == pytest.approx(1.5, abs=1e-9)
 
     def test_signal_handlers_accept_celery_kwargs(self) -> None:
         """Celery signal 핸들러가 sender/task 등 추가 kwargs를 허용한다.
@@ -116,9 +112,7 @@ class TestRuntimeSignalLifecycle:
         with patch("core.tasks.timing.time.monotonic") as mock_mono:
             mock_mono.side_effect = [50.0, 50.5]
             timing._on_task_prerun(sender=None, task_id="task-4", task=None, args=(), kwargs={})
-            timing._on_task_postrun(
-                sender=None, task_id="task-4", task=None, retval=None, state="SUCCESS"
-            )
+            timing._on_task_postrun(sender=None, task_id="task-4", task=None, retval=None, state="SUCCESS")
         assert timing.pop_finalized_runtime_seconds("task-4") == pytest.approx(0.5, abs=1e-9)
 
 
@@ -142,9 +136,7 @@ class TestRegisterRuntimeSignals:
                 state="SUCCESS",
             )
 
-        assert timing.pop_finalized_runtime_seconds("signal-test-1") == pytest.approx(
-            1.5, abs=1e-9
-        )
+        assert timing.pop_finalized_runtime_seconds("signal-test-1") == pytest.approx(1.5, abs=1e-9)
 
     def test_register_idempotent(self) -> None:
         """register_runtime_signals를 2회 호출해도 핸들러가 중복 연결되지 않는다."""

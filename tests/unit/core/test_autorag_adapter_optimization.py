@@ -809,9 +809,7 @@ class TestSubprocessNoCapture:
             adapter.run_optimization(valid_config)
 
         call_kwargs = mock_run.call_args[1]
-        assert "capture_output" not in call_kwargs, (
-            "capture_output=True는 OOM을 유발하므로 사용 금지"
-        )
+        assert "capture_output" not in call_kwargs, "capture_output=True는 OOM을 유발하므로 사용 금지"
 
     @patch("core.adapters.autorag_adapter.subprocess.run")
     def test_stdout_is_devnull(
@@ -871,6 +869,7 @@ class TestSubprocessNoCapture:
         valid_config: OptimizationYAMLConfig,
     ) -> None:
         """returncode != 0일 때 stderr 내용이 에러 메시지에 포함되어야 한다."""
+
         def write_stderr_and_fail(*args, **kwargs):
             """Mock이 stderr 파일에 에러를 쓰고 실패 코드를 반환."""
             stderr_f = kwargs.get("stderr")

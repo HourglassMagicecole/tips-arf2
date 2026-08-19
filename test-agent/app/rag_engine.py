@@ -227,8 +227,7 @@ class RagEngine:
                         raise
                     last_exception = e
                     logger.warning(
-                        f"OpenAI API 호출 실패 (model={model}, "
-                        f"attempt={attempt}/{FALLBACK_MAX_ATTEMPTS}): {e}"
+                        f"OpenAI API 호출 실패 (model={model}, " f"attempt={attempt}/{FALLBACK_MAX_ATTEMPTS}): {e}"
                     )
                     if attempt < FALLBACK_MAX_ATTEMPTS:
                         time.sleep(RETRY_BACKOFF_SECONDS[0])
