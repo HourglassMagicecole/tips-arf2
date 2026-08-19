@@ -31,7 +31,23 @@ def _rename_level_key(logger: object, method_name: str, event_dict: dict) -> dic
     return event_dict
 
 
-def setup_logging(log_level: str = "INFO", log_dir: str = "logs") -> None:
+def _has_file_handler(logger: logging.Logger, log_file: Path) -> bool:
+    """logger에 log_file을 보는 파일 핸들러가 이미 붙어 있는지 확인한다."""
+    target = str(log_file.resolve())
+    for handler in logger.handlers:
+        base = getattr(handler, "baseFilename", None)
+        if base and str(Path(base).resolve()) == target:
+            return True
+    return False
+
+
+def setup_logging(
+    log_level: str = "INFO",
+    log_dir: str = "logs",
+    *,
+    clear_existing: bool = True,
+    console: bool = True,
+) -> None:
     """structlog 구조화 로깅을 설정한다.
 
     structlog 이벤트가 표준 logging 체인을 거쳐 파일 핸들러와 콘솔 핸들러
@@ -43,6 +59,15 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs") -> None:
     Args:
         log_level: 로그 필터링 레벨 (DEBUG/INFO/WARNING/ERROR/CRITICAL)
         log_dir: 로그 파일 저장 디렉토리 (기본값: "logs")
+        clear_existing: 루트 로거의 기존 핸들러를 제거할지 여부.
+            False면 기존 핸들러를 보존하고 이 함수의 핸들러만 덧붙인다.
+        console: 콘솔(stdout) 핸들러를 부착할지 여부.
+
+    change_20260818_worker_logging: Celery worker에서도 호출할 수 있도록
+        두 인자를 추가했다. worker는 Celery가 이미 콘솔 핸들러를 붙여둔 상태라
+        clear_existing=True로 부르면 "Task ... succeeded in Xs" 같은 Celery 로그가
+        사라진다. worker는 clear_existing=False, console=False로 호출해
+        파일 핸들러만 얹는다 (core/tasks/celery_app.py 참조).
     """
     # 로그 디렉토리 생성
     log_path = Path(log_dir)
@@ -64,29 +89,36 @@ def setup_logging(log_level: str = "INFO", log_dir: str = "logs") -> None:
         processors=formatter_processors,
     )
 
-    # 표준 logging 로그 로테이션 핸들러 설정 (AR-009: 30일 보존)
-    file_handler = logging.handlers.TimedRotatingFileHandler(
-        filename=log_path / "app.log",
-        when="midnight",
-        interval=1,
-        backupCount=30,
-        encoding="utf-8",
-    )
-    file_handler.setLevel(numeric_level)
-    file_handler.setFormatter(processor_formatter)
-
-    # 콘솔 핸들러 (stdout으로 출력)
-    console_handler = logging.StreamHandler(stream=sys.stdout)
-    console_handler.setLevel(numeric_level)
-    console_handler.setFormatter(processor_formatter)
+    log_file = log_path / "app.log"
 
     # 루트 로거 설정
     root_logger = logging.getLogger()
     root_logger.setLevel(numeric_level)
-    # 기존 핸들러 제거 (중복 방지)
-    root_logger.handlers.clear()
-    root_logger.addHandler(file_handler)
-    root_logger.addHandler(console_handler)
+    if clear_existing:
+        # 기존 핸들러 제거 (중복 방지)
+        root_logger.handlers.clear()
+
+    # 같은 파일을 보는 핸들러가 이미 있으면 다시 붙이지 않는다.
+    # clear_existing=False로 여러 번 호출될 때 핸들러가 누적되는 것을 막는다.
+    if not _has_file_handler(root_logger, log_file):
+        # 표준 logging 로그 로테이션 핸들러 설정 (AR-009: 30일 보존)
+        file_handler = logging.handlers.TimedRotatingFileHandler(
+            filename=log_file,
+            when="midnight",
+            interval=1,
+            backupCount=30,
+            encoding="utf-8",
+        )
+        file_handler.setLevel(numeric_level)
+        file_handler.setFormatter(processor_formatter)
+        root_logger.addHandler(file_handler)
+
+    if console:
+        # 콘솔 핸들러 (stdout으로 출력)
+        console_handler = logging.StreamHandler(stream=sys.stdout)
+        console_handler.setLevel(numeric_level)
+        console_handler.setFormatter(processor_formatter)
+        root_logger.addHandler(console_handler)
 
     # structlog 쪽 프로세서: 이벤트 dict 가공 후 stdlib로 전달
     structlog.configure(

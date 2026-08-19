@@ -19,7 +19,7 @@ import os
 from urllib.parse import urlparse, urlunparse
 
 from celery import Celery
-from celery.signals import task_postrun, worker_process_init
+from celery.signals import task_postrun, worker_init, worker_process_init
 
 # Redis URL: Worker 독립 프로세스 특성상 os.getenv 사용 (Settings 미사용)
 _redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -97,6 +97,49 @@ celery_app.conf.update(
 # ==============================================================================
 # Worker 프로세스 시작 시 무거운 모듈 사전 import
 # ==============================================================================
+
+
+def _init_worker_logging() -> None:
+    """Worker 프로세스에 파일 로깅을 부착한다.
+
+    change_20260818_worker_logging: setup_logging() 호출부가 app/main.py 하나뿐이라
+    Celery worker의 structlog 이벤트가 logs/app.log에 전혀 남지 않았다.
+    KOLAS 규격이 "서버로그 기준 소요시간 측정"을 요구하므로 worker에서도 파일 로그가
+    필요하다.
+
+    clear_existing=False, console=False로 부르는 이유:
+        Celery가 이미 루트 로거에 콘솔 핸들러를 붙여둔 상태다. 기본값으로 부르면
+        handlers.clear()가 그걸 지워 "Task ... succeeded in Xs" 같은 Celery 로그가
+        사라진다. 파일 핸들러만 얹어 콘솔 출력은 Celery 형식 그대로 둔다.
+
+    실패해도 worker는 정상 기동한다 — 로깅 때문에 태스크 처리가 막히면 안 된다.
+    """
+    try:
+        from core.logging import setup_logging
+
+        setup_logging(
+            log_level=os.getenv("LOG_LEVEL", "INFO"),
+            clear_existing=False,
+            console=False,
+        )
+    except Exception:
+        pass
+
+
+@worker_init.connect
+def init_main_process_logging(**kwargs):
+    """MainProcess(태스크 수신·라우팅) 로깅 초기화."""
+    _init_worker_logging()
+
+
+@worker_process_init.connect
+def init_child_process_logging(**kwargs):
+    """자식 프로세스(태스크 본문 실행) 로깅 초기화.
+
+    prefork 풀에서 태스크 본문은 자식에서 돌아가므로, 측정 로그는 이쪽에서 남는다.
+    preload_worker_deps보다 먼저 연결해 사전 초기화 과정의 로그도 파일에 남긴다.
+    """
+    _init_worker_logging()
 
 
 @worker_process_init.connect
