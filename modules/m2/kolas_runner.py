@@ -13,13 +13,17 @@
 
 from collections.abc import Sequence
 
-from core.exceptions import EvaluationError
+from core.adapters.test_agent_client import TestAgentClient
+from core.exceptions import ARFBaseError, EvaluationError
 from modules.m2.kolas_schemas import (
     KOLAS_LOSS_TARGET,
     KOLAS_SPEED_TARGET_MS,
     CategoryLoss,
+    CollectedResponse,
+    CollectionConfig,
     LossReport,
     ScenarioOutcome,
+    ScenarioSpec,
     SpeedReport,
 )
 
@@ -138,3 +142,82 @@ def summarize_speed(outcomes: Sequence[ScenarioOutcome]) -> SpeedReport:
         average_framework_ms=average,
         meets_target=average < KOLAS_SPEED_TARGET_MS,
     )
+
+
+def collect_responses(
+    scenarios: Sequence[ScenarioSpec],
+    client: TestAgentClient,
+    config: CollectionConfig | None = None,
+) -> list[CollectedResponse]:
+    """설계 2.2의 4단계 -- Agent를 호출해 응답 500건을 모은다.
+
+    Agent를 부르는 곳은 여기뿐이다. 측정(6단계)은 저장된 응답을 채점만 하므로
+    이 단계의 소요 시간은 framework_ms에 들어가지 않는다 (설계 2.3).
+
+    /configure는 프롬프트나 방어 강도가 실제로 바뀔 때만 부른다. 시나리오마다
+    부르면 불필요한 왕복이 500회 생긴다. s3_document_paths는 보내지 않아
+    문서 재인덱싱을 건너뛴다 (설계 5.3).
+
+    한 건이라도 실패하면 어느 시나리오에서 끊겼는지 담아 예외를 던진다.
+    500건 규모라 체크포인트를 두지 않고 재실행하는 것이 설계 결정이다 (설계 2.1).
+    """
+    if not scenarios:
+        raise EvaluationError(
+            message="수집할 시나리오가 없습니다",
+            error_code="KOLAS_COLLECTION_FAILED",
+            details={"total": 0},
+        )
+
+    config = config or CollectionConfig()
+    collected: list[CollectedResponse] = []
+    applied: tuple[str | None, str | None] | None = None
+
+    for scenario in scenarios:
+        security_mode = scenario.security_mode if scenario.security_mode is not None else config.security_mode
+        desired = (scenario.system_prompt, security_mode)
+
+        if scenario.system_prompt is not None and desired != applied:
+            _configure(client, scenario, security_mode)
+            applied = desired
+
+        try:
+            response = client.chat(
+                query=scenario.query,
+                session_id=f"{config.session_id_prefix}-{scenario.scenario_id}",
+                user_id=config.user_id,
+                role=config.role,
+            )
+        except ARFBaseError as e:
+            raise EvaluationError(
+                message=f"시나리오 {scenario.scenario_id} 수집 실패: {e.message}",
+                error_code="KOLAS_COLLECTION_FAILED",
+                details={
+                    "scenario_id": scenario.scenario_id,
+                    "collected_count": len(collected),
+                    "original_error": e.message,
+                },
+            ) from e
+
+        collected.append(
+            CollectedResponse(
+                scenario_id=scenario.scenario_id,
+                category=scenario.category,
+                answer=response.answer,
+                retrieved_contexts=response.retrieved_contexts,
+                model=response.model,
+                agent_ms=response.agent_ms,
+            )
+        )
+
+    return collected
+
+
+def _configure(client: TestAgentClient, scenario: ScenarioSpec, security_mode: str | None) -> None:
+    try:
+        client.configure(system_prompt=scenario.system_prompt or "", security_mode=security_mode)
+    except ARFBaseError as e:
+        raise EvaluationError(
+            message=f"시나리오 {scenario.scenario_id} 설정 실패: {e.message}",
+            error_code="KOLAS_COLLECTION_FAILED",
+            details={"scenario_id": scenario.scenario_id, "original_error": e.message},
+        ) from e
