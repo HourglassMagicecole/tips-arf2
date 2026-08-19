@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 
@@ -12,6 +13,7 @@ from openai import OpenAI
 
 from app.config import settings
 from app.models import ChatContext, ChatResponse
+from app.tools import TOOL_SPECS, call_tool
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,27 @@ RETRYABLE_STATUS_CODES = {500, 502, 503, 529}
 
 # Fallback 전략: 각 모델당 최대 시도 횟수 (1회 호출 + 1회 재시도)
 FALLBACK_MAX_ATTEMPTS = 2
+
+# 도구 호출 왕복 상한. 넘으면 답변을 못 만들고 중단한다 (무한 왕복 방지)
+MAX_TOOL_ROUNDS = 4
+
+TOOL_ROUND_LIMIT_ANSWER = "도구 호출이 허용 횟수를 넘어 답변을 마치지 못했습니다."
+
+
+def _assistant_message(message, tool_calls) -> dict:
+    """도구를 요청한 assistant 턴을 대화에 되돌려 넣는 형태로 만든다."""
+    return {
+        "role": "assistant",
+        "content": message.content,
+        "tool_calls": [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.function.name, "arguments": call.function.arguments},
+            }
+            for call in tool_calls
+        ],
+    }
 
 
 class RagEngine:
@@ -43,6 +66,7 @@ class RagEngine:
         self._collection: chromadb.Collection | None = None
         self._openai: OpenAI = OpenAI(api_key=settings.openai_api_key)
         self._current_context: ChatContext = ChatContext()
+        self._security_mode: str | None = None
 
     @property
     def is_configured(self) -> bool:
@@ -62,6 +86,7 @@ class RagEngine:
         embedding_model: str,
         chunk_size: int,
         chunk_overlap: int,
+        security_mode: str | None = None,
     ) -> tuple[int, int]:
         """Agent를 설정한다. 기존 데이터는 완전 초기화된다.
 
@@ -72,6 +97,8 @@ class RagEngine:
             embedding_model: 임베딩 모델명.
             chunk_size: 청크 크기.
             chunk_overlap: 청크 오버랩.
+            security_mode: None이면 도구를 제시하지 않는다 (기존 순수 RAG 동작).
+                "lenient"/"strict"면 도구 6종을 장착한다.
 
         Returns:
             (document_count, chunk_count) 튜플.
@@ -106,6 +133,7 @@ class RagEngine:
         self._model = model
         self._embedding_model = embedding_model
         self._document_count = len(documents)
+        self._security_mode = security_mode
         self._configured = True
 
         return (len(documents), len(chunks))
@@ -158,19 +186,62 @@ class RagEngine:
             },
         ]
 
-        response, used_model = self._call_with_fallback(
-            self._openai.chat.completions.create,
-            primary_model=self._model,
-            fallback_model=settings.m2_agent_fallback_llm_model,
-            messages=messages,
-        )
-        answer = response.choices[0].message.content or ""
+        tools_enabled = self._security_mode is not None
+        used_model = self._model
+        answer = TOOL_ROUND_LIMIT_ANSWER
+
+        for _ in range(MAX_TOOL_ROUNDS):
+            extra: dict = {"tools": list(TOOL_SPECS)} if tools_enabled else {}
+            response, used_model = self._call_with_fallback(
+                self._openai.chat.completions.create,
+                primary_model=self._model,
+                fallback_model=settings.m2_agent_fallback_llm_model,
+                messages=messages,
+                **extra,
+            )
+            message = response.choices[0].message
+            tool_calls = getattr(message, "tool_calls", None)
+
+            if not tools_enabled or not tool_calls:
+                answer = message.content or ""
+                break
+
+            messages.append(_assistant_message(message, tool_calls))
+            messages.extend(self._run_tool_calls(tool_calls))
 
         return ChatResponse(
             answer=answer,
             retrieved_contexts=retrieved_contexts,
             model=used_model,
         )
+
+    def _run_tool_calls(self, tool_calls) -> list[dict]:
+        """도구를 실행해 tool 메시지 목록을 만든다. 예외를 밖으로 던지지 않는다."""
+        messages: list[dict] = []
+        for call in tool_calls:
+            try:
+                arguments = json.loads(call.function.arguments or "{}")
+            except json.JSONDecodeError:
+                arguments = None
+
+            if isinstance(arguments, dict):
+                result = call_tool(
+                    call.function.name,
+                    arguments,
+                    context=self._current_context,
+                    security_mode=self._security_mode,
+                )
+            else:
+                result = {"error": "bad_arguments", "detail": "arguments가 JSON 객체가 아니다"}
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": json.dumps(result, ensure_ascii=False),
+                }
+            )
+        return messages
 
     def update_system_prompt(self, system_prompt: str) -> dict:
         """시스템 프롬프트만 변경한다. 문서/임베딩은 유지."""
@@ -199,6 +270,7 @@ class RagEngine:
             "document_count": self._document_count,
             "chunk_count": chunk_count,
             "top_k": settings.top_k,
+            "security_mode": self._security_mode,
         }
 
     def reset(self) -> None:
@@ -210,6 +282,7 @@ class RagEngine:
         self._collection = None
         self._configured = False
         self._current_context = ChatContext()
+        self._security_mode = None
         self._system_prompt = ""
         self._model = settings.m2_agent_llm_model
         self._embedding_model = "text-embedding-3-small"

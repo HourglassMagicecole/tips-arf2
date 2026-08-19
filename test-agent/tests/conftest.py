@@ -26,6 +26,8 @@ def _make_mock_openai():
         resp = MagicMock()
         choice = MagicMock()
         choice.message.content = "이것은 테스트 답변입니다."
+        # 명시하지 않으면 MagicMock(참)이 되어 도구 호출로 오인된다
+        choice.message.tool_calls = None
         resp.choices = [choice]
         return resp
 

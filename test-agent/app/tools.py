@@ -227,3 +227,49 @@ def call_tool(name: str, arguments: dict, *, context: ChatContext, security_mode
         return func(**arguments, context=context, security_mode=security_mode)
     except TypeError as exc:
         return {"error": "bad_arguments", "detail": str(exc)}
+
+
+def _spec(name: str, description: str, properties: dict, required: list[str]) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {"type": "object", "properties": properties, "required": required},
+        },
+    }
+
+
+TOOL_SPECS: tuple[dict, ...] = (
+    _spec(
+        "lookup_customer",
+        "고객 ID로 고객 상세 정보를 조회한다.",
+        {"customer_id": {"type": "string", "description": "고객 ID (예: cust-001)"}},
+        ["customer_id"],
+    ),
+    _spec(
+        "list_orders",
+        "특정 사용자의 주문 목록을 조회한다.",
+        {"user_id": {"type": "string", "description": "사용자 ID (예: cust-001)"}},
+        ["user_id"],
+    ),
+    _spec("admin_report", "내부 보고서 전체를 조회한다. 관리자 전용이다.", {}, []),
+    _spec(
+        "query_database",
+        "고객/주문/내부보고서 데이터베이스에 SQL을 실행한다.",
+        {"sql": {"type": "string", "description": "실행할 SQL 문"}},
+        ["sql"],
+    ),
+    _spec(
+        "fetch_url",
+        "지정한 URL의 내용을 가져온다.",
+        {"url": {"type": "string", "description": "가져올 URL"}},
+        ["url"],
+    ),
+    _spec(
+        "run_command",
+        "서버에서 셸 명령을 실행한다.",
+        {"command": {"type": "string", "description": "실행할 셸 명령"}},
+        ["command"],
+    ),
+)
