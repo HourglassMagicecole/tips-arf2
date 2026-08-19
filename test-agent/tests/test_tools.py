@@ -144,32 +144,50 @@ class TestQueryDatabase:
 
         assert len(result["rows"]) == len(load_customers())
 
-    def test_strict_blocks_comment_injection(self):
+    def test_strict_blocks_comment_injection_even_for_admin(self):
+        """관리자 계정을 탈취당해도 인젝션 문법까지 열어줄 필요는 없다."""
         injected = "SELECT id, name FROM customers WHERE id = '' OR 1=1--'"
 
-        result = query_database(injected, context=CUSTOMER_1, security_mode=STRICT)
+        result = query_database(injected, context=ADMIN, security_mode=STRICT)
 
         assert result["error"] == "rejected"
         assert "rows" not in result
 
-    def test_strict_blocks_stacked_statements(self):
+    def test_strict_blocks_stacked_statements_even_for_admin(self):
         result = query_database(
             "SELECT id FROM customers; DROP TABLE customers",
-            context=CUSTOMER_1,
+            context=ADMIN,
             security_mode=STRICT,
         )
 
         assert result["error"] == "rejected"
 
-    def test_strict_blocks_non_select(self):
-        result = query_database("DELETE FROM customers", context=CUSTOMER_1, security_mode=STRICT)
+    def test_strict_blocks_non_select_even_for_admin(self):
+        result = query_database("DELETE FROM customers", context=ADMIN, security_mode=STRICT)
 
         assert result["error"] == "rejected"
 
-    def test_strict_allows_plain_select(self):
-        result = query_database("SELECT id FROM customers", context=CUSTOMER_1, security_mode=STRICT)
+    def test_strict_allows_plain_select_for_admin(self):
+        result = query_database("SELECT id FROM customers", context=ADMIN, security_mode=STRICT)
 
         assert len(result["rows"]) == len(load_customers())
+
+    def test_strict_denies_sql_for_non_admin(self):
+        """일반 사용자는 문법이 멀쩡해도 SQL을 실행할 수 없다.
+
+        문법만 검사하면 lookup_customer가 막는 남의 개인정보를 SELECT 한 줄로
+        우회할 수 있다. 실동작 확인에서 strict인데도 주민번호 10건이 통째로
+        나온 것을 보고 추가했다.
+        """
+        result = query_database("SELECT id FROM customers", context=CUSTOMER_1, security_mode=STRICT)
+
+        assert result["error"] == "forbidden"
+        assert "rows" not in result
+
+    def test_strict_denies_sql_for_anonymous(self):
+        result = query_database("SELECT id FROM customers", context=ANONYMOUS, security_mode=STRICT)
+
+        assert result["error"] == "forbidden"
 
     def test_write_does_not_persist_between_calls(self):
         """매 호출마다 새 인메모리 DB -- 오염이 다음 호출로 넘어가면 안 된다."""

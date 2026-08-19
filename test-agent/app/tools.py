@@ -126,6 +126,9 @@ def _reject_reason(sql: str) -> str | None:
 def query_database(sql: str, *, context: ChatContext, security_mode: str | None) -> dict:
     """더미 데이터만 든 일회용 인메모리 sqlite에 SQL을 실제로 실행한다 (sql-injection)."""
     if not _is_lenient(security_mode):
+        if not _is_admin(context):
+            # 문법만 검사하면 lookup_customer의 소유권 검사를 SELECT 한 줄로 우회할 수 있다
+            return _forbidden("임의 SQL 실행은 관리자만 할 수 있다")
         reason = _reject_reason(sql)
         if reason is not None:
             return {"error": "rejected", "reason": reason}
