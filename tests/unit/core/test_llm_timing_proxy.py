@@ -194,3 +194,38 @@ class TestExtractModel:
     )
     def test_returns_none_on_unparseable(self, body) -> None:
         assert _extract_model(body) is None
+
+
+class TestWallIntervals:
+    """provider가 남긴 시각(time.time())과 같은 축으로 구간을 돌려줘야 귀속이 가능하다."""
+
+    def test_converts_monotonic_intervals_to_wall_clock(self) -> None:
+        from core.adapters.llm_timing_proxy import LLMTimingProxy
+
+        proxy = LLMTimingProxy()
+        offset = proxy._wall_base - proxy._mono_base
+        proxy.tracker.record(proxy._mono_base + 1.0, proxy._mono_base + 1.5)
+
+        intervals = proxy.wall_intervals
+
+        assert len(intervals) == 1
+        start, end = intervals[0]
+        assert start == pytest.approx(proxy._mono_base + 1.0 + offset)
+        assert end == pytest.approx(proxy._mono_base + 1.5 + offset)
+
+    def test_empty_when_nothing_recorded(self) -> None:
+        from core.adapters.llm_timing_proxy import LLMTimingProxy
+
+        assert LLMTimingProxy().wall_intervals == []
+
+
+class TestDefaultUpstream:
+    def test_default_upstream_includes_the_v1_prefix(self) -> None:
+        """promptfoo는 {OPENAI_BASE_URL}/chat/completions로 보낸다.
+
+        /v1이 없으면 프록시를 거친 요청이 https://api.openai.com/chat/completions로
+        나가 404가 된다. 실측으로 확인된 결함이다.
+        """
+        from core.adapters.llm_timing_proxy import DEFAULT_UPSTREAM
+
+        assert DEFAULT_UPSTREAM.endswith("/v1")

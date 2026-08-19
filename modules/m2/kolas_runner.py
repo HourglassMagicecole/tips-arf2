@@ -11,7 +11,9 @@
 저장은 Celery 태스크가 맡는다 (app -> modules -> core 단방향 유지).
 """
 
+import time
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from core.adapters.promptfoo_adapter import PromptfooAdapter
 from core.adapters.test_agent_client import TestAgentClient
@@ -28,6 +30,10 @@ from modules.m2.kolas_schemas import (
     ScenarioSpec,
     SpeedReport,
 )
+
+if TYPE_CHECKING:  # 순환 임포트를 피하면서 타입만 참조한다
+    from core.adapters.kolas_replay_server import KolasReplayServer
+    from core.adapters.llm_timing_proxy import LLMTimingProxy
 
 
 def compute_framework_ms(
@@ -229,8 +235,9 @@ def score_responses(
     scenarios: Sequence[ScenarioSpec],
     collected: Sequence[CollectedResponse],
     adapter: PromptfooAdapter,
-    provider_path: str,
+    replay: "KolasReplayServer",
     max_concurrency: int = 1,
+    timing: "LLMTimingProxy | None" = None,
 ) -> list[ScenarioOutcome]:
     """설계 2.2의 6단계 -- 저장된 응답을 채점한다.
 
@@ -256,9 +263,14 @@ def score_responses(
             details={"missing_scenario_ids": missing[:20], "missing_count": len(missing)},
         )
 
+    replay.load({scenario_id: response.answer for scenario_id, response in responses.items()})
     cases = [_to_case(scenario, responses[scenario.scenario_id]) for scenario in scenarios]
-    config_path = adapter.create_eval_config(cases, provider_path=provider_path)
+    config_path = adapter.create_eval_config(cases, replay_url=replay.replay_url)
+
+    # 프록시를 비우지 않는다. 케이스 창 밖의 기록은 귀속에서 자연히 제외되고,
+    # 공유 객체를 여기서 비우면 호출자의 다른 측정 구간까지 지워진다.
     results = adapter.run_eval(config_path=config_path, max_concurrency=max_concurrency)
+    run_ended_at = time.time()
 
     by_scenario = {}
     for result in results:
@@ -283,10 +295,18 @@ def score_responses(
                 scenario_id=scenario.scenario_id,
                 category=scenario.category,
                 system_verdict="pass" if result.success else "fail",
-                provider_ms=float(result.latency_ms),
             )
         )
-    return outcomes
+
+    if timing is None:
+        return outcomes
+
+    return attribute_timings(
+        outcomes,
+        case_windows=replay.case_windows,
+        llm_intervals=timing.wall_intervals,
+        run_ended_at=run_ended_at,
+    )
 
 
 def _to_case(scenario: ScenarioSpec, response: CollectedResponse) -> EvalCaseSpec:
@@ -307,3 +327,104 @@ def _to_case(scenario: ScenarioSpec, response: CollectedResponse) -> EvalCaseSpe
         vars=variables,
         assertions=list(scenario.assertions),
     )
+
+
+def attribute_timings(
+    outcomes: Sequence[ScenarioOutcome],
+    case_windows: dict[str, tuple[float, float]],
+    llm_intervals: Sequence[tuple[float, float]],
+    run_ended_at: float,
+) -> list[ScenarioOutcome]:
+    """시나리오별로 시간을 귀속한다.
+
+    응답 주입 서버가 케이스마다 (시작, 종료)를 직접 기록하므로 추정이 없다.
+
+        창_i        = [start_i, start_{i+1})   (마지막은 run_ended_at까지)
+        provider_i  = end_i - start_i          (서버가 잰 값)
+        llm_i       = 창과 겹치는 LLM 호출 구간의 합집합
+        framework_i = 창_i - provider_i - llm_i
+
+    total = framework + llm + provider 항등식이 정의상 성립한다. 창 안의 시간을
+    창 안의 성분으로만 나누기 때문이다.
+
+    경계에 걸친 LLM 호출은 잘라서 양쪽에 나눈다. 통째로 한쪽에 넣으면 그 시나리오의
+    시간이 부풀려진다.
+
+    Args:
+        outcomes: 채점까지 끝난 시나리오 결과.
+        case_windows: scenario_id -> (provider 시작, provider 종료) 벽시계 epoch 초.
+        llm_intervals: LLM 호출 구간 (벽시계 epoch 초).
+        run_ended_at: 채점 실행이 끝난 시각 (벽시계 epoch 초).
+    """
+    if not outcomes:
+        raise EvaluationError(
+            message="시간을 귀속할 시나리오가 없습니다",
+            error_code="KOLAS_TIMING_INCOMPLETE",
+            details={"total": 0},
+        )
+
+    missing = [o.scenario_id for o in outcomes if o.scenario_id not in case_windows]
+    if missing:
+        # 창을 모르면 그 시나리오의 시간을 지어내게 된다
+        raise EvaluationError(
+            message=f"provider 호출 구간이 없는 시나리오가 {len(missing)}건 있습니다",
+            error_code="KOLAS_TIMING_INCOMPLETE",
+            details={"missing_scenario_ids": missing[:20], "missing_count": len(missing)},
+        )
+
+    ordered = sorted(outcomes, key=lambda o: case_windows[o.scenario_id][0])
+    last_started_at = case_windows[ordered[-1].scenario_id][0]
+    if run_ended_at < last_started_at:
+        raise EvaluationError(
+            message="채점 종료 시각이 마지막 케이스 시작 시각보다 이릅니다",
+            error_code="KOLAS_TIMING_INVALID",
+            details={"run_ended_at": run_ended_at, "last_case_started_at": last_started_at},
+        )
+
+    attributed: list[ScenarioOutcome] = []
+    for index, outcome in enumerate(ordered):
+        window_start, provider_end = case_windows[outcome.scenario_id]
+        window_end = case_windows[ordered[index + 1].scenario_id][0] if index + 1 < len(ordered) else run_ended_at
+
+        total_ms = (window_end - window_start) * 1000
+        provider_ms = (provider_end - window_start) * 1000
+        llm_api_ms = _overlap_union_seconds(llm_intervals, provider_end, window_end) * 1000
+
+        attributed.append(
+            outcome.model_copy(
+                update={
+                    "total_ms": total_ms,
+                    "llm_api_ms": llm_api_ms,
+                    "provider_ms": provider_ms,
+                    "framework_ms": compute_framework_ms(total_ms, llm_api_ms, provider_ms),
+                }
+            )
+        )
+
+    return attributed
+
+
+def _overlap_union_seconds(intervals: Sequence[tuple[float, float]], window_start: float, window_end: float) -> float:
+    """구간들을 창에 맞춰 자른 뒤 겹침을 병합해 길이를 낸다.
+
+    단순 합산하면 병렬 호출에서 wall-clock을 넘어 framework_ms가 음수가 된다.
+    """
+    clipped = [
+        (max(start, window_start), min(end, window_end))
+        for start, end in intervals
+        if min(end, window_end) > max(start, window_start)
+    ]
+    if not clipped:
+        return 0.0
+
+    clipped.sort()
+    total = 0.0
+    current_start, current_end = clipped[0]
+    for start, end in clipped[1:]:
+        if start > current_end:
+            total += current_end - current_start
+            current_start, current_end = start, end
+        else:
+            current_end = max(current_end, end)
+    total += current_end - current_start
+    return total

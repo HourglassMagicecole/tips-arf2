@@ -333,7 +333,7 @@ class PromptfooAdapter:
     def create_eval_config(
         self,
         cases: list[EvalCaseSpec],
-        provider_path: str,
+        replay_url: str,
         prompt_template: str = "{{query}}",
     ) -> str:
         """채점용 promptfoo 설정 YAML을 만든다.
@@ -342,7 +342,8 @@ class PromptfooAdapter:
 
         Args:
             cases: 채점할 케이스 명세.
-            provider_path: 응답 주입 provider 파일 경로.
+            replay_url: 응답 주입 서버 URL. 파이썬 파일 provider를 쓰지 않는 이유는
+                호출당 프로세스 기동 오버헤드와, 케이스별 시각을 잴 수 없다는 점이다.
             prompt_template: provider에 넘길 프롬프트 템플릿.
 
         Returns:
@@ -355,11 +356,22 @@ class PromptfooAdapter:
             raise PromptfooExecutionError(
                 message="채점할 케이스가 없습니다",
                 error_code="PROMPTFOO_CONFIG_FAILED",
-                details={"provider_path": provider_path},
+                details={"replay_url": replay_url},
             )
 
         config = {
-            "providers": [f"file://{provider_path}"],
+            "providers": [
+                {
+                    "id": "http",
+                    "config": {
+                        "url": replay_url,
+                        "method": "POST",
+                        "headers": {"Content-Type": "application/json"},
+                        "body": {"scenario_id": "{{scenario_id}}"},
+                        "transformResponse": "json.output",
+                    },
+                }
+            ],
             "prompts": [prompt_template],
             # promptfoo가 읽는 키는 assert다. assertions로 쓰면 조용히 무시된다
             "tests": [

@@ -38,7 +38,9 @@ from core.adapters.llm_timing import IntervalUnion
 
 logger = structlog.get_logger(__name__)
 
-DEFAULT_UPSTREAM = "https://api.openai.com"
+# promptfoo는 {OPENAI_BASE_URL}/chat/completions로 보낸다. /v1이 빠지면
+# 프록시를 거친 요청이 https://api.openai.com/chat/completions로 나가 404가 된다
+DEFAULT_UPSTREAM = "https://api.openai.com/v1"
 
 # 프록시가 다시 계산하거나 전달하면 안 되는 헤더.
 # content-length: 본문 길이가 달라질 수 있어 httpx/starlette가 다시 계산한다.
@@ -155,6 +157,16 @@ class LLMTimingProxy:
     def llm_api_ms(self) -> float:
         """호출 구간 합집합 (ms). framework_ms 계산에서 빼는 값."""
         return self.tracker.union_seconds() * 1000
+
+    @property
+    def wall_intervals(self) -> list[tuple[float, float]]:
+        """기록된 구간을 벽시계 epoch 초로 환산해 돌려준다.
+
+        구간 계산 자체는 monotonic으로 하지만, 시나리오별 귀속은 replay provider가
+        남긴 time.time() 값과 같은 축이어야 가능하다.
+        """
+        offset = self._wall_base - self._mono_base
+        return [(start + offset, end + offset) for start, end in self.tracker.intervals()]
 
     def reset(self) -> None:
         """기록을 비운다. 측정 1건을 시작할 때 호출한다."""

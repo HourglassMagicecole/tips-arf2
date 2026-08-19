@@ -961,10 +961,14 @@ class TestCreateEvalConfig:
             )
         ]
 
-        config_path = adapter.create_eval_config(cases, provider_path="/seed/replay_provider.py")
+        config_path = adapter.create_eval_config(cases, replay_url="http://127.0.0.1:9999/replay")
 
         config = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
-        assert config["providers"] == ["file:///seed/replay_provider.py"]
+        provider = config["providers"][0]
+        assert provider["id"] == "http"
+        assert provider["config"]["url"] == "http://127.0.0.1:9999/replay"
+        assert provider["config"]["body"] == {"scenario_id": "{{scenario_id}}"}
+        assert provider["config"]["transformResponse"] == "json.output"
         assert config["prompts"] == ["{{query}}"]
         assert len(config["tests"]) == 1
         assert config["tests"][0]["description"] == "RAG-001"
@@ -976,7 +980,7 @@ class TestCreateEvalConfig:
             EvalCaseSpec(description="c", vars={"query": "q"}, assertions=[{"type": "llm-rubric", "value": "기준"}])
         ]
 
-        config_path = adapter.create_eval_config(cases, provider_path="/p.py")
+        config_path = adapter.create_eval_config(cases, replay_url="http://127.0.0.1:9999/replay")
 
         config = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
         assert config["tests"][0]["assert"] == [{"type": "llm-rubric", "value": "기준"}]
@@ -985,13 +989,13 @@ class TestCreateEvalConfig:
     def test_korean_stays_readable(self, adapter: PromptfooAdapter) -> None:
         cases = [EvalCaseSpec(description="한글 케이스", vars={"query": "안전모 규정은?"}, assertions=[])]
 
-        config_path = adapter.create_eval_config(cases, provider_path="/p.py")
+        config_path = adapter.create_eval_config(cases, replay_url="http://127.0.0.1:9999/replay")
 
         assert "안전모 규정은?" in Path(config_path).read_text(encoding="utf-8")
 
     def test_empty_cases_raise(self, adapter: PromptfooAdapter) -> None:
         with pytest.raises(PromptfooExecutionError) as exc_info:
-            adapter.create_eval_config([], provider_path="/p.py")
+            adapter.create_eval_config([], replay_url="http://127.0.0.1:9999/replay")
 
         assert exc_info.value.error_code == "PROMPTFOO_CONFIG_FAILED"
 
