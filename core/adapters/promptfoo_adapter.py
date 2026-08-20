@@ -28,6 +28,10 @@ from core.schemas.evaluation_result import AssertionResult, EvalCaseResult, Eval
 
 logger = structlog.get_logger(__name__)
 
+# KOLAS 채점 모델. promptfoo 0.120.25의 DefaultGradingProvider와 같은 값이며,
+# 버전 변경으로 조용히 바뀌지 않도록 여기에 고정한다.
+KOLAS_GRADER_PROVIDER = "openai:gpt-5-2025-08-07"
+
 
 class PromptfooAdapter:
     """Promptfoo v0.120.x CLI 래퍼 어댑터.
@@ -335,6 +339,7 @@ class PromptfooAdapter:
         cases: list[EvalCaseSpec],
         replay_url: str,
         prompt_template: str = "{{query}}",
+        grader_provider: str = KOLAS_GRADER_PROVIDER,
     ) -> str:
         """채점용 promptfoo 설정 YAML을 만든다.
 
@@ -373,6 +378,11 @@ class PromptfooAdapter:
                 }
             ],
             "prompts": [prompt_template],
+            # 채점 모델을 명시한다. 비워두면 promptfoo 설치본의 기본값이 쓰이는데,
+            # 그 값은 버전에 따라 바뀔 수 있다. 채점 모델이 바뀌면 시스템 판정이
+            # 바뀌고 곧 Loss가 바뀌므로, 측정 도구가 조용히 달라지는 셈이 된다.
+            # 여기 박아두면 설정 YAML 자체가 증적이 된다.
+            "defaultTest": {"options": {"provider": grader_provider}},
             # promptfoo가 읽는 키는 assert다. assertions로 쓰면 조용히 무시된다
             "tests": [
                 {"description": case.description, "vars": case.vars, "assert": case.assertions} for case in cases

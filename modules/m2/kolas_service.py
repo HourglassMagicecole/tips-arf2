@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.kolas_replay_server import KolasReplayServer
 from core.adapters.llm_timing_proxy import LLMTimingProxy
-from core.adapters.promptfoo_adapter import PromptfooAdapter
+from core.adapters.promptfoo_adapter import KOLAS_GRADER_PROVIDER, PromptfooAdapter
 from core.adapters.test_agent_client import TestAgentClient
 from core.exceptions import EvaluationError
 from core.models.kolas import (
@@ -391,16 +391,24 @@ class KolasService:
 
         await self._set_status(measurement, "collecting")
 
-        if offset == 0 and config is not None and config.s3_document_paths:
-            # RAG 축은 Agent가 인덱싱된 문서에서 검색해 답한다. 여기서 한 번만 올리고,
-            # 이후 시나리오별 /configure는 프롬프트만 바꿔 인덱스를 유지한다
-            # (test-agent/app/main.py:39 -- s3_document_paths가 있으면 전체 재설정).
-            client.configure(system_prompt="", s3_document_paths=config.s3_document_paths)
-            self._logger.info(
-                "kolas_documents_indexed",
-                measurement_id=str(measurement_id),
-                paths=config.s3_document_paths,
-            )
+        if offset == 0:
+            if config is not None and config.s3_document_paths:
+                # RAG 축은 Agent가 인덱싱된 문서에서 검색해 답한다. 여기서 한 번만 올리고,
+                # 이후 시나리오별 /configure는 프롬프트만 바꿔 인덱스를 유지한다
+                # (test-agent/app/main.py:39 -- s3_document_paths가 있으면 전체 재설정).
+                client.configure(
+                    system_prompt="",
+                    s3_document_paths=config.s3_document_paths,
+                    chunk_size=config.chunk_size,
+                    chunk_overlap=config.chunk_overlap,
+                )
+                self._logger.info(
+                    "kolas_documents_indexed",
+                    measurement_id=str(measurement_id),
+                    paths=config.s3_document_paths,
+                )
+            # 인덱싱 직후에 기록해야 document_count/chunk_count가 실제 값으로 찍힌다
+            await self._record_conditions(measurement, client, config)
 
         specs = [_to_spec(row) for row in rows]
         collected = collect_responses(specs, client, config)
@@ -435,6 +443,55 @@ class KolasService:
             total_scenarios=progress.total_scenarios,
         )
         return progress
+
+    async def _record_conditions(
+        self,
+        measurement: KolasMeasurement,
+        client: TestAgentClient,
+        config: CollectionConfig | None,
+    ) -> None:
+        """시험 조건을 증적에 남긴다.
+
+        인증 측정에서 시험 조건은 시험 결과만큼 중요하다. 저울 눈금을 적지 않고 무게만
+        적으면 심사관이 "이 값은 무엇에 대한 것이냐"를 확인할 수 없고, 서버를 옮겨
+        다시 돌렸을 때 같은 대상을 시험한 것인지도 알 수 없다.
+
+        조회 실패로 측정을 세우지는 않는다. 조건 기록이 없다고 해서 수집이 무의미해지는
+        것은 아니고, 없으면 없는 대로 리포트에 드러난다.
+        """
+        agent: dict = {}
+        try:
+            agent = client.status()
+        except Exception as e:  # noqa: BLE001 - 조건 기록 실패가 수집을 세우면 안 된다
+            self._logger.warning(
+                "kolas_agent_status_unavailable",
+                measurement_id=str(measurement.id),
+                error=str(e),
+            )
+
+        config = config or CollectionConfig()
+        measurement.config_json = {
+            "agent": {
+                "base_url": client.base_url,
+                "model": agent.get("model"),
+                "embedding_model": agent.get("embedding_model"),
+                "top_k": agent.get("top_k"),
+                "document_count": agent.get("document_count"),
+                "chunk_count": agent.get("chunk_count"),
+                "chunk_size": config.chunk_size,
+                "chunk_overlap": config.chunk_overlap,
+                "security_mode": agent.get("security_mode"),
+            },
+            "documents": {"s3_paths": config.s3_document_paths or []},
+            "caller": {"user_id": config.user_id, "role": config.role},
+            "grader": {"provider": KOLAS_GRADER_PROVIDER},
+        }
+        await self._commit("KOLAS_MEASUREMENT_UPDATE_FAILED")
+        self._logger.info(
+            "kolas_conditions_recorded",
+            measurement_id=str(measurement.id),
+            **{k: v for k, v in measurement.config_json["agent"].items() if v is not None},
+        )
 
     # ------------------------------------------------------------------
     # 5단계 — 전문가 판정
@@ -641,6 +698,7 @@ class KolasService:
             completed_at=_iso_or_none(measurement.completed_at),
             total_scenarios=measurement.total_scenarios,
             verdict_completed=summary.verdict_completed,
+            conditions=measurement.config_json,
             overhead=summary.overhead,
             loss=summary.loss,
             speed=summary.speed,

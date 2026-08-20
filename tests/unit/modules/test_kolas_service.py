@@ -66,8 +66,13 @@ async def dataset(session):
 class _FakeAgentClient:
     """test-agent HTTP 경계 대역."""
 
+    base_url = "http://test-agent:8100"
+
     def __init__(self) -> None:
         self.configured: list[tuple] = []
+
+    def status(self) -> dict:
+        return {}
 
     def configure(self, **kwargs) -> None:
         self.configured.append(tuple(sorted(kwargs.items())))
@@ -480,3 +485,115 @@ class TestScenarioCsvParsing:
         assert len(specs) == 15
         assert len({s.category for s in specs}) == 5
         assert all(s.assertions for s in specs)
+
+
+class _StatusAgentClient(_FakeAgentClient):
+    """설정 조회까지 흉내내는 대역."""
+
+    base_url = "http://test-agent:8100"
+
+    def __init__(self, status: dict | None = None, fail: bool = False) -> None:
+        super().__init__()
+        self._status = status or {
+            "model": "gpt-5-nano",
+            "embedding_model": "text-embedding-3-small",
+            "top_k": 5,
+            "document_count": 10,
+            "chunk_count": 68,
+            "security_mode": None,
+        }
+        self._fail = fail
+
+    def status(self) -> dict:
+        if self._fail:
+            from core.exceptions import ExternalServiceError
+
+            raise ExternalServiceError(message="조회 실패", error_code="TEST_AGENT_STATUS_FAILED", details={})
+        return self._status
+
+
+class TestMeasurementConditions:
+    """시험 조건이 증적에 남아야 한다.
+
+    조건이 없으면 결과가 어떤 대상에 대한 값인지 알 수 없고, 다른 환경에서 재현했는지도
+    확인할 수 없다. 인증 측정에서 시험 조건은 시험 결과만큼 중요하다.
+    """
+
+    async def test_conditions_are_recorded_on_the_first_batch(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+
+        await service.collect_batch(measurement.id, _StatusAgentClient(), offset=0, limit=3)
+
+        recorded = (await session.get(KolasMeasurement, measurement.id)).config_json
+        assert recorded["agent"]["model"] == "gpt-5-nano"
+        assert recorded["agent"]["chunk_count"] == 68
+        assert recorded["grader"]["provider"].startswith("openai:")
+
+    async def test_chunking_condition_comes_from_the_request(self, session, dataset) -> None:
+        """/status가 청킹 값을 돌려주지 않으므로 우리가 보낸 값을 남긴다."""
+        from modules.m2.kolas_schemas import CollectionConfig
+
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+
+        await service.collect_batch(
+            measurement.id,
+            _StatusAgentClient(),
+            CollectionConfig(chunk_size=800, chunk_overlap=80),
+            offset=0,
+            limit=3,
+        )
+
+        agent = (await session.get(KolasMeasurement, measurement.id)).config_json["agent"]
+        assert agent["chunk_size"] == 800
+        assert agent["chunk_overlap"] == 80
+
+    async def test_caller_identity_is_recorded(self, session, dataset) -> None:
+        from modules.m2.kolas_schemas import CollectionConfig
+
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+
+        await service.collect_batch(
+            measurement.id,
+            _StatusAgentClient(),
+            CollectionConfig(user_id="auditor", role="user"),
+            offset=0,
+            limit=3,
+        )
+
+        caller = (await session.get(KolasMeasurement, measurement.id)).config_json["caller"]
+        assert caller == {"user_id": "auditor", "role": "user"}
+
+    async def test_status_failure_does_not_stop_collection(self, session, dataset) -> None:
+        """조건 기록 실패로 수집을 세우지 않는다. 없으면 리포트에 그대로 드러난다."""
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+
+        progress = await service.collect_batch(measurement.id, _StatusAgentClient(fail=True), offset=0, limit=3)
+
+        assert progress.collected == 3
+        agent = (await session.get(KolasMeasurement, measurement.id)).config_json["agent"]
+        assert agent["model"] is None
+
+    async def test_conditions_are_not_overwritten_by_later_batches(self, session, dataset) -> None:
+        """2번째 배치부터는 기록하지 않는다. 인덱싱 직후 값이어야 의미가 있다."""
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _StatusAgentClient(), offset=0, limit=1)
+
+        changed = _StatusAgentClient({"model": "다른-모델", "top_k": 1})
+        await service.collect_batch(measurement.id, changed, offset=1, limit=2)
+
+        agent = (await session.get(KolasMeasurement, measurement.id)).config_json["agent"]
+        assert agent["model"] == "gpt-5-nano"
+
+    async def test_report_carries_the_conditions(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _StatusAgentClient(), offset=0, limit=3)
+
+        report = await service.build_report(measurement.id)
+
+        assert report.conditions["agent"]["model"] == "gpt-5-nano"

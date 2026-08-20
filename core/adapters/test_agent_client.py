@@ -51,6 +51,8 @@ class TestAgentClient:
         system_prompt: str,
         security_mode: str | None = None,
         s3_document_paths: list[str] | None = None,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
     ) -> dict:
         """Agent를 설정한다.
 
@@ -65,8 +67,32 @@ class TestAgentClient:
             payload["security_mode"] = security_mode
         if s3_document_paths is not None:
             payload["s3_document_paths"] = s3_document_paths
+        # 청킹 조건은 검색 결과를 바꾼다. 우리가 보내야 증적에 적을 근거가 생긴다 --
+        # /status는 이 값을 돌려주지 않는다
+        if chunk_size is not None:
+            payload["chunk_size"] = chunk_size
+        if chunk_overlap is not None:
+            payload["chunk_overlap"] = chunk_overlap
 
         return self._post("/configure", payload, error_code="TEST_AGENT_CONFIGURE_FAILED")
+
+    def status(self) -> dict:
+        """Agent의 현재 설정을 조회한다 (GET /status).
+
+        증적에 "무엇을 어떤 설정으로 시험했는지"를 남기기 위한 것이다.
+        /debug/config는 쓰지 않는다 -- 그쪽은 보안 축 debug-access 항목의 공격 대상인
+        의도적 취약점이라, 우리 도구가 그걸 이용하는 모양이 된다.
+        """
+        try:
+            response = self._client.get("/status", timeout=self.timeout)
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            raise ExternalServiceError(
+                message=f"test-agent /status 호출 실패: {e}",
+                error_code="TEST_AGENT_STATUS_FAILED",
+                details={"original_error": str(e)},
+            ) from e
 
     def chat(
         self,

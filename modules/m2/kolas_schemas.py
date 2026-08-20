@@ -141,6 +141,8 @@ class CollectionConfig(BaseModel):
         default=None,
         description="RAG 축 근거 문서의 S3 경로. 수집 첫 배치에서 한 번만 인덱싱한다",
     )
+    chunk_size: int = Field(default=500, description="문서 청킹 크기. 검색 결과를 바꾸므로 증적에 남긴다")
+    chunk_overlap: int = Field(default=50, description="청크 겹침")
     user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
     role: str | None = Field(default=None, description="호출자 역할")
     security_mode: str | None = Field(default=None, description="기본 방어 강도. 시나리오가 지정하면 그쪽이 우선한다")
@@ -323,6 +325,10 @@ class MeasurementReport(BaseModel):
 
     total_scenarios: int
     verdict_completed: int
+
+    # 시험 조건. 무엇을 어떤 설정으로 시험했는지가 없으면 결과가 무엇에 대한
+    # 값인지 알 수 없고, 다른 환경에서 재현했는지도 확인할 수 없다.
+    conditions: dict | None = Field(default=None, description="측정 당시 시험 대상 설정")
 
     overhead: RunOverhead = Field(default_factory=RunOverhead)
     loss: LossReport | None = None

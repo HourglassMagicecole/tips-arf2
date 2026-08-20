@@ -120,11 +120,65 @@ def build_markdown(report: MeasurementReport) -> str:
     lines.append(f"| 전문가 판정 완료 | {report.verdict_completed} / {report.total_scenarios} |")
     lines.append("")
 
+    lines.extend(_conditions_section(report))
     lines.extend(_accuracy_section(report))
     lines.extend(_speed_section(report))
     lines.extend(_verification_section(report))
 
     return "\n".join(lines) + "\n"
+
+
+def _conditions_section(report: MeasurementReport) -> list[str]:
+    """시험 대상의 설정. 결과가 무엇에 대한 값인지 밝힌다.
+
+    같은 데이터셋으로 다시 측정하더라도 대상의 모델·검색 조건이 다르면 다른 시스템을
+    시험한 것이다. 이 절이 없으면 심사관이 그것을 구분할 수 없다.
+    """
+    lines = ["## 1.1 시험 대상 설정", ""]
+    conditions = report.conditions
+
+    if not conditions:
+        lines.append(
+            f"**{_UNAVAILABLE}** — 측정 당시 시험 대상의 설정이 기록되지 않았다. "
+            "설정이 없으면 이 결과가 어떤 대상에 대한 것인지 확인할 수 없다."
+        )
+        lines.append("")
+        return lines
+
+    agent = conditions.get("agent") or {}
+    caller = conditions.get("caller") or {}
+    documents = conditions.get("documents") or {}
+    grader = conditions.get("grader") or {}
+
+    lines.append("| 항목 | 값 |")
+    lines.append("|---|---|")
+    for label, value in (
+        ("시험 대상", agent.get("base_url")),
+        ("응답 생성 모델", agent.get("model")),
+        ("임베딩 모델", agent.get("embedding_model")),
+        ("검색 문서 수 (top_k)", agent.get("top_k")),
+        ("근거 문서 수", agent.get("document_count")),
+        ("청크 수", agent.get("chunk_count")),
+        ("청크 크기 / 겹침", _chunking(agent)),
+        ("근거 문서 경로", ", ".join(documents.get("s3_paths") or []) or None),
+        ("호출자 식별자", caller.get("user_id")),
+        ("호출자 역할", caller.get("role")),
+        ("기본 방어 강도", agent.get("security_mode")),
+        ("채점 모델", grader.get("provider")),
+    ):
+        lines.append(f"| {label} | {value if value not in (None, '') else '-'} |")
+    lines.append("")
+    lines.append(
+        "채점 모델은 측정 설정에 명시하여 고정한다. 채점 모델이 바뀌면 시스템 판정이 "
+        "바뀌고 정확도 지표가 함께 바뀌므로, 측정 도구가 의도치 않게 달라지지 않도록 한다."
+    )
+    lines.append("")
+    return lines
+
+
+def _chunking(agent: dict) -> str | None:
+    size, overlap = agent.get("chunk_size"), agent.get("chunk_overlap")
+    return f"{size} / {overlap}" if size is not None else None
 
 
 def _accuracy_section(report: MeasurementReport) -> list[str]:

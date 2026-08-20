@@ -5,6 +5,10 @@
 있으면 같은 것을 잰다.
 """
 
+# 이 파일은 데이터 선언용이다. 짧은 별칭(FA/R/G)과 dict()가 표 형태를 읽기 쉽게 하므로
+# 해당 규칙만 끈다.
+# ruff: noqa: E731, C408, E741
+
 import json
 
 R = lambda v: json.dumps([{"type": "llm-rubric", "value": v}], ensure_ascii=False)

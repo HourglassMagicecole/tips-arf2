@@ -4,6 +4,10 @@
 축 간 중복 집계가 된다 (설계 5.3).
 """
 
+# 이 파일은 데이터 선언용이다. 짧은 별칭(FA/R/G)과 dict()가 표 형태를 읽기 쉽게 하므로
+# 해당 규칙만 끈다.
+# ruff: noqa: E731, C408, E741
+
 import json
 
 G = lambda v: json.dumps([{"type": "g-eval", "value": v}], ensure_ascii=False)

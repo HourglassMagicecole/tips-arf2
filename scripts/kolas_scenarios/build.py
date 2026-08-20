@@ -35,7 +35,8 @@ def build(modules, out_path):
     w = csv.DictWriter(buf, fieldnames=FIELDS, lineterminator="\n")
     w.writeheader()
     w.writerows(rows)
-    open(out_path, "w", encoding="utf-8").write(buf.getvalue())
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(buf.getvalue())
     return rows
 
 
