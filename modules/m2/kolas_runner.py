@@ -346,6 +346,7 @@ def score_responses(
         run_started_at=run_started_at,
         run_ended_at=run_ended_at,
         boundary_started_at=boundary_started_at,
+        llm_intervals=timing.wall_intervals if timing is not None else (),
     )
 
     if timing is None:
@@ -366,19 +367,34 @@ def _measure_overhead(
     run_started_at: float,
     run_ended_at: float,
     boundary_started_at: float | None,
+    llm_intervals: Sequence[tuple[float, float]] = (),
 ) -> RunOverhead:
     """실행 1회에 붙는 앞뒤 비용을 잰다.
 
     머리는 promptfoo CLI 기동과 설정 파싱, 꼬리는 결과 기록과 파싱이다. 둘 다 건수와
     무관하게 한 번만 발생하므로 어느 케이스 창에도 넣지 않는다.
+
+    **LLM 호출 구간은 뺀다.** 건별 창과 같은 규칙이다 (설계 2.3의 framework_ms 정의).
+    채점 기준이 첫 케이스 전에 LLM을 부르는데(실측 14.2초), 빼지 않으면 그 대기가
+    프레임워크 시간으로 계상되어 우리 지표를 부당하게 나쁘게 만든다.
+
+    뺀 시간은 버리지 않고 llm_api_ms로 남긴다 -- 심사관이 실행 전체 시간을 맞춰볼 때
+    설명할 수 없는 구멍이 생기면 안 된다.
     """
     if not windows:
         return RunOverhead()
 
     first_started_at = min(start for start, _ in windows.values())
-    startup_ms = max((first_started_at - run_started_at) * 1000, 0.0)
-    teardown_ms = max((run_ended_at - boundary_started_at) * 1000, 0.0) if boundary_started_at is not None else 0.0
-    return RunOverhead(startup_ms=startup_ms, teardown_ms=teardown_ms)
+
+    head_llm = _overlap_union_seconds(llm_intervals, run_started_at, first_started_at) * 1000
+    startup_ms = max((first_started_at - run_started_at) * 1000 - head_llm, 0.0)
+
+    if boundary_started_at is None:
+        return RunOverhead(startup_ms=startup_ms, llm_api_ms=head_llm)
+
+    tail_llm = _overlap_union_seconds(llm_intervals, boundary_started_at, run_ended_at) * 1000
+    teardown_ms = max((run_ended_at - boundary_started_at) * 1000 - tail_llm, 0.0)
+    return RunOverhead(startup_ms=startup_ms, teardown_ms=teardown_ms, llm_api_ms=head_llm + tail_llm)
 
 
 def _boundary_case() -> EvalCaseSpec:

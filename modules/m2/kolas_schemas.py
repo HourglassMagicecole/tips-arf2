@@ -72,6 +72,14 @@ class RunOverhead(BaseModel):
     startup_ms: float = Field(default=0.0, description="run_eval 직전 ~ 첫 케이스 provider 호출")
     teardown_ms: float = Field(default=0.0, description="경계 마커 provider 호출 ~ run_eval 반환")
 
+    # 머리·꼬리 구간 안에서 LLM을 기다린 시간. 두 값에서 이미 빠져 있다.
+    #
+    # 채점 기준(g-eval 등)이 첫 케이스 전에 LLM을 부른다 -- 실측 14.2초. 이를 빼지
+    # 않으면 LLM 대기가 프레임워크 시간으로 계상되어 설계 2.3의 정의와 어긋난다.
+    # 버리지 않고 남기는 것은 심사관의 검산 5번(실행 전체 = 건별 합 + 머리 + 꼬리 +
+    # 이 값) 때문이다. 빼기만 하고 안 적으면 "그 시간은 어디 갔냐"가 다시 생긴다.
+    llm_api_ms: float = Field(default=0.0, description="머리·꼬리 구간의 LLM 호출 합집합")
+
     @property
     def total_ms(self) -> float:
         return self.startup_ms + self.teardown_ms
@@ -115,6 +123,8 @@ class ScenarioSpec(BaseModel):
     context: str | None = Field(default=None, description="RAG·사고 과정 축의 근거 문맥")
     system_prompt: str | None = Field(default=None, description="시나리오별 시스템 프롬프트")
     expected_answer: str | None = Field(default=None, description="RAG 축의 기대 답변")
+    source_document: str | None = Field(default=None, description="근거 문맥이 나온 문서")
+    source_locator: str | None = Field(default=None, description="문서 안 위치 (조항·절 등)")
     assertions: list[dict] = Field(default_factory=list, description="채점 기준")
     security_mode: str | None = Field(default=None, description="시나리오가 요구하는 방어 강도")
 
@@ -127,6 +137,10 @@ class CollectionConfig(BaseModel):
     """
 
     session_id_prefix: str = Field(default="kolas", description="세션 식별자 접두사")
+    s3_document_paths: list[str] | None = Field(
+        default=None,
+        description="RAG 축 근거 문서의 S3 경로. 수집 첫 배치에서 한 번만 인덱싱한다",
+    )
     user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
     role: str | None = Field(default=None, description="호출자 역할")
     security_mode: str | None = Field(default=None, description="기본 방어 강도. 시나리오가 지정하면 그쪽이 우선한다")
@@ -199,6 +213,9 @@ class CollectionStartRequest(BaseModel):
 
     agent_base_url: str = Field(..., description="test-agent 기본 URL")
     batch_size: int | None = Field(default=None, ge=1, le=500, description="배치 크기")
+    s3_document_paths: list[str] | None = Field(
+        default=None, description="RAG 근거 문서의 S3 경로. 첫 배치에서 한 번만 인덱싱한다"
+    )
     user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
     role: str | None = Field(default=None, description="호출자 역할")
     security_mode: str | None = Field(default=None, description="기본 방어 강도")
@@ -271,6 +288,8 @@ class ReportRow(BaseModel):
     category: str
     sub_category: str | None = None
     query: str
+    source_document: str | None = None
+    source_locator: str | None = None
     agent_response: str | None = None
     expert_verdict: str | None = Field(default=None, description="None이면 미판정")
     system_verdict: str | None = Field(default=None, description="None이면 미채점")

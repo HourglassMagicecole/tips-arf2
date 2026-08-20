@@ -166,6 +166,7 @@ async def start_collection(
             ("user_id", request.user_id),
             ("role", request.role),
             ("security_mode", request.security_mode),
+            ("s3_document_paths", request.s3_document_paths),
         )
         if value is not None
     }

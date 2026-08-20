@@ -143,6 +143,8 @@ def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
                 context=_or_none(row.get("context")),
                 system_prompt=_or_none(row.get("system_prompt")),
                 expected_answer=_or_none(row.get("expected_answer")),
+                source_document=_or_none(row.get("source_document")),
+                source_locator=_or_none(row.get("source_locator")),
                 assertions=assertions,
                 security_mode=security_mode,
             )
@@ -293,6 +295,8 @@ class KolasService:
                     context=spec.context,
                     system_prompt=spec.system_prompt,
                     expected_answer=spec.expected_answer,
+                    source_document=spec.source_document,
+                    source_locator=spec.source_locator,
                     assertions=spec.assertions,
                     security_mode=spec.security_mode,
                 )
@@ -386,6 +390,17 @@ class KolasService:
             )
 
         await self._set_status(measurement, "collecting")
+
+        if offset == 0 and config is not None and config.s3_document_paths:
+            # RAG 축은 Agent가 인덱싱된 문서에서 검색해 답한다. 여기서 한 번만 올리고,
+            # 이후 시나리오별 /configure는 프롬프트만 바꿔 인덱스를 유지한다
+            # (test-agent/app/main.py:39 -- s3_document_paths가 있으면 전체 재설정).
+            client.configure(system_prompt="", s3_document_paths=config.s3_document_paths)
+            self._logger.info(
+                "kolas_documents_indexed",
+                measurement_id=str(measurement_id),
+                paths=config.s3_document_paths,
+            )
 
         specs = [_to_spec(row) for row in rows]
         collected = collect_responses(specs, client, config)
@@ -494,6 +509,7 @@ class KolasService:
 
         measurement.startup_ms = result.overhead.startup_ms
         measurement.teardown_ms = result.overhead.teardown_ms
+        measurement.overhead_llm_api_ms = result.overhead.llm_api_ms
         measurement.completed_at = datetime.now(tz=timezone.utc)
         await self._set_status(measurement, "completed")
 
@@ -536,6 +552,7 @@ class KolasService:
         overhead = RunOverhead(
             startup_ms=measurement.startup_ms or 0.0,
             teardown_ms=measurement.teardown_ms or 0.0,
+            llm_api_ms=measurement.overhead_llm_api_ms or 0.0,
         )
 
         loss = None
@@ -592,6 +609,8 @@ class KolasService:
                     category=scenario.category,
                     sub_category=scenario.sub_category,
                     query=scenario.query,
+                    source_document=scenario.source_document,
+                    source_locator=scenario.source_locator,
                     agent_response=item.agent_response if item else None,
                     expert_verdict=item.expert_verdict if item else None,
                     system_verdict=item.system_verdict if item else None,
@@ -667,6 +686,7 @@ class KolasService:
             ended_at=_iso(max(o.ended_at for o in measured)) if measured else None,
             startup_ms=overhead.startup_ms,
             teardown_ms=overhead.teardown_ms,
+            overhead_llm_api_ms=overhead.llm_api_ms,
         )
 
     # ------------------------------------------------------------------
@@ -896,6 +916,8 @@ def _to_spec(row: KolasScenario) -> ScenarioSpec:
         context=row.context,
         system_prompt=row.system_prompt,
         expected_answer=row.expected_answer,
+        source_document=row.source_document,
+        source_locator=row.source_locator,
         assertions=list(row.assertions or []),
         security_mode=row.security_mode,
     )

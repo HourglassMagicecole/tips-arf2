@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from core.exceptions import EvaluationError
-from modules.m2.kolas_runner import attribute_timings
+from modules.m2.kolas_runner import _measure_overhead, attribute_timings
 from modules.m2.kolas_schemas import ScenarioOutcome
 
 
@@ -262,3 +262,92 @@ class TestWindowBoundariesInOutcome:
 
         for outcome in outcomes:
             assert (outcome.ended_at - outcome.started_at) * 1000 == pytest.approx(outcome.total_ms)
+
+
+class TestOverheadExcludesLlmTime:
+    """머리·꼬리도 건별 창과 같은 규칙을 따른다 -- LLM 대기는 프레임워크 시간이 아니다.
+
+    채점 기준이 첫 케이스 전에 LLM을 부른다(실측 14.2초). 빼지 않으면 그 대기가
+    프레임워크 시간으로 계상되어 지표가 실제보다 나빠진다.
+    """
+
+    def _windows(self) -> dict[str, tuple[float, float]]:
+        return {"S-1": (110.0, 110.01)}
+
+    def test_head_llm_time_is_subtracted(self) -> None:
+        overhead = _measure_overhead(
+            windows=self._windows(),
+            run_started_at=100.0,
+            run_ended_at=120.0,
+            boundary_started_at=None,
+            llm_intervals=[(101.0, 108.0)],  # 머리 구간 안 7초
+        )
+
+        assert overhead.startup_ms == pytest.approx(3000.0)  # 10초 - 7초
+        assert overhead.llm_api_ms == pytest.approx(7000.0)
+
+    def test_tail_llm_time_is_subtracted(self) -> None:
+        overhead = _measure_overhead(
+            windows=self._windows(),
+            run_started_at=100.0,
+            run_ended_at=120.0,
+            boundary_started_at=115.0,
+            llm_intervals=[(116.0, 118.0)],  # 꼬리 구간 안 2초
+        )
+
+        assert overhead.teardown_ms == pytest.approx(3000.0)  # 5초 - 2초
+        assert overhead.llm_api_ms == pytest.approx(2000.0)
+
+    def test_llm_time_outside_the_head_and_tail_is_ignored(self) -> None:
+        """케이스 창 안의 LLM 호출은 건별 llm_api_ms가 이미 가져간다."""
+        overhead = _measure_overhead(
+            windows=self._windows(),
+            run_started_at=100.0,
+            run_ended_at=120.0,
+            boundary_started_at=115.0,
+            llm_intervals=[(111.0, 114.0)],  # 케이스 창 안
+        )
+
+        assert overhead.llm_api_ms == pytest.approx(0.0)
+        assert overhead.startup_ms == pytest.approx(10000.0)
+
+    def test_boundary_crossing_interval_is_clipped(self) -> None:
+        """구간이 경계에 걸치면 잘라서 센다. 통째로 빼면 머리가 과소평가된다."""
+        overhead = _measure_overhead(
+            windows=self._windows(),
+            run_started_at=100.0,
+            run_ended_at=120.0,
+            boundary_started_at=None,
+            llm_intervals=[(105.0, 112.0)],  # 머리 밖으로 2초 삐져나감
+        )
+
+        assert overhead.llm_api_ms == pytest.approx(5000.0)  # 105~110만
+        assert overhead.startup_ms == pytest.approx(5000.0)
+
+    def test_without_a_timing_source_nothing_is_subtracted(self) -> None:
+        overhead = _measure_overhead(
+            windows=self._windows(),
+            run_started_at=100.0,
+            run_ended_at=120.0,
+            boundary_started_at=115.0,
+        )
+
+        assert overhead.llm_api_ms == pytest.approx(0.0)
+        assert overhead.startup_ms == pytest.approx(10000.0)
+
+    def test_run_total_is_still_accountable(self) -> None:
+        """검산 5번: 실행 전체 = 창 전체 + 머리 + 꼬리 + 머리·꼬리 LLM 대기."""
+        run_started_at, run_ended_at = 100.0, 120.0
+        windows = {"S-1": (110.0, 110.01)}
+        boundary = 115.0
+        overhead = _measure_overhead(
+            windows=windows,
+            run_started_at=run_started_at,
+            run_ended_at=run_ended_at,
+            boundary_started_at=boundary,
+            llm_intervals=[(101.0, 108.0), (116.0, 118.0)],
+        )
+
+        window_span_ms = (boundary - 110.0) * 1000
+        accounted = window_span_ms + overhead.startup_ms + overhead.teardown_ms + overhead.llm_api_ms
+        assert accounted == pytest.approx((run_ended_at - run_started_at) * 1000)

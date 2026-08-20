@@ -72,6 +72,11 @@ class KolasScenario(TimestampMixin, Base):
     context: Mapped[str | None] = mapped_column(Text, nullable=True)
     system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     expected_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 근거 문맥의 출처. 심사관이 "이 근거가 어느 문서 어디냐"를 표에서 바로 본다.
+    # context는 그 문서에서 발췌한 정답 근거이며 채점 기준으로 고정된다 --
+    # Agent가 엉뚱한 곳을 검색해도 기준은 움직이지 않는다.
+    source_document: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source_locator: Mapped[str | None] = mapped_column(String(200), nullable=True)
     assertions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     security_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
     review_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
@@ -101,6 +106,9 @@ class KolasMeasurement(TimestampMixin, Base):
     # 없으면 심사관이 실행 전체 시간과 건별 합을 대조했을 때 차이를 설명할 수 없다.
     startup_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     teardown_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # 머리·꼬리 구간에서 LLM을 기다린 시간. 위 두 값에서 이미 빠져 있고, 검산 5번
+    # (실행 전체 = 건별 합 + 머리 + 꼬리 + 이 값)을 위해 남긴다.
+    overhead_llm_api_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     verdict_completed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_scenarios: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

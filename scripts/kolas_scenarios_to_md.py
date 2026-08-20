@@ -37,6 +37,8 @@ def render(rows: list[dict], source: str) -> str:
             out += [f"### {row['scenario_id']} — {row.get('sub_category') or '-'}", ""]
             out += [f"**질의**  \n{row['query']}", ""]
             for label, key in (
+                ("출처 문서", "source_document"),
+                ("문서 내 위치", "source_locator"),
                 ("근거 문맥", "context"),
                 ("시스템 프롬프트", "system_prompt"),
                 ("기대 답변", "expected_answer"),

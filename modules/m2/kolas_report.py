@@ -33,6 +33,8 @@ CSV_HEADER = [
     "category",
     "sub_category",
     "query",
+    "source_document",
+    "source_locator",
     "agent_response",
     "expert_verdict",
     "system_verdict",
@@ -77,6 +79,8 @@ def build_csv(report: MeasurementReport, *, with_bom: bool = True) -> str:
                 _cell(row.category),
                 _cell(row.sub_category),
                 _cell(row.query),
+                _cell(row.source_document),
+                _cell(row.source_locator),
                 _cell(row.agent_response),
                 _cell(row.expert_verdict),
                 _cell(row.system_verdict),
@@ -183,6 +187,7 @@ def _speed_section(report: MeasurementReport) -> list[str]:
     lines.append(f"| 실행 오버헤드 | {speed.run_overhead_ms:.2f} ms |")
     lines.append(f"| — 도구 기동 | {report.overhead.startup_ms:.2f} ms |")
     lines.append(f"| — 결과 정리 | {report.overhead.teardown_ms:.2f} ms |")
+    lines.append(f"| 머리·꼬리 구간의 LLM 대기 (제외됨) | {report.overhead.llm_api_ms:.2f} ms |")
     lines.append("")
     lines.append("```")
     lines.append("1건당 평균 = (건별 처리 시간 합 + 실행 오버헤드) / 측정 건수")
@@ -196,7 +201,8 @@ def _speed_section(report: MeasurementReport) -> list[str]:
         "처리 시간은 프레임워크 자체의 처리 시간이다. 외부 LLM API 대기 시간과 응답 반환 "
         "시간은 제외한다. 실행 오버헤드는 측정 도구를 한 번 띄우는 비용으로 시나리오 건수와 "
         "무관하게 실행마다 1회 발생하며, 어느 시나리오에도 속하지 않으므로 건별 행에 배분하지 "
-        "않고 평균에만 합산한다."
+        "않고 평균에만 합산한다. 도구 기동과 결과 정리 시간에서도 외부 LLM 대기 시간은 "
+        "동일하게 제외하며, 제외한 값은 위 표에 별도로 기재한다."
     )
     lines.append("")
     return lines
@@ -219,7 +225,7 @@ def _verification_section(report: MeasurementReport) -> list[str]:
         "| 2 | `total_ms − llm_api_ms − provider_ms = framework_ms` | CSV 각 행 |",
         "| 3 | LLM 호출 구간의 합집합 = `llm_api_ms` | 서버 로그 `kolas_llm_call` |",
         "| 4 | (`framework_ms` 합 + 실행 오버헤드) ÷ 건수 < 300 ms | CSV 합계 + 본 문서 3장 |",
-        "| 5 | 실행 전체 시간 = Σ`total_ms` + 도구 기동 + 결과 정리 | 서버 로그 `kolas_run_measured` |",
+        "| 5 | 실행 전체 시간 = Σ`total_ms` + 도구 기동 + 결과 정리 + 머리·꼬리 LLM 대기 | 서버 로그 `kolas_run_measured` |",
         "",
         "서버 로그는 `logs/app.log`에 남으며 시나리오당 `kolas_scenario_measured` 1줄, "
         "LLM 호출당 `kolas_llm_call` 1줄, 실행당 `kolas_run_measured` 1줄이다. "
