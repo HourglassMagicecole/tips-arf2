@@ -90,6 +90,13 @@ celery_app.conf.update(
             "time_limit": 7200,
             "soft_time_limit": 6000,
         },
+        # 500건 채점은 건당 채점 LLM 6~13초(실측)라 1~2시간 규모다.
+        # 나눌 수 없다 -- 나누면 promptfoo 기동 비용이 배치 수만큼 늘어
+        # 속도 지표가 프레임워크 성능이 아니라 배치 분할의 결과가 된다.
+        "m2.kolas_score": {
+            "time_limit": 14400,
+            "soft_time_limit": 12600,
+        },
     },
 )
 

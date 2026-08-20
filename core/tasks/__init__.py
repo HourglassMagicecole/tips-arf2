@@ -8,6 +8,7 @@ celery_app 인스턴스를 외부로 노출하여 다른 모듈에서
 """
 
 from core.tasks.celery_app import celery_app
+from core.tasks.kolas_tasks import kolas_collect, kolas_score  # noqa: F401
 from core.tasks.m1_tasks import run_batch_generation  # noqa: F401
 from core.tasks.m2_tasks import run_evaluation, run_redteam  # noqa: F401
 from core.tasks.m3_tasks import run_optimization  # noqa: F401
@@ -15,6 +16,8 @@ from core.tasks.pipeline_tasks import pipeline_finalize, pipeline_run_m1, pipeli
 
 __all__ = [
     "celery_app",
+    "kolas_collect",
+    "kolas_score",
     "run_batch_generation",
     "run_evaluation",
     "run_redteam",
