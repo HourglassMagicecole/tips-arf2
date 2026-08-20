@@ -15,7 +15,12 @@ from core.exceptions import (
 )
 
 # CONFIG_NOT_FOUND 등 404로 매핑해야 하는 error_code 집합
-_NOT_FOUND_ERROR_CODES = {"CONFIG_NOT_FOUND"}
+_NOT_FOUND_ERROR_CODES = {
+    "CONFIG_NOT_FOUND",
+    "KOLAS_DATASET_NOT_FOUND",
+    "KOLAS_MEASUREMENT_NOT_FOUND",
+    "KOLAS_ITEM_NOT_FOUND",
+}
 
 
 def _get_status_code(exc: ARFBaseError) -> int:

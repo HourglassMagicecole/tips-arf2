@@ -1,0 +1,212 @@
+"""KOLAS 인증 측정 API — 설계 8장의 4개 화면에 대응한다.
+
+    4. 수집   POST   /measurements/{id}/collect
+    5. 판정   GET    /measurements/{id}/items  +  PATCH .../verdict
+    6. 채점   POST   /measurements/{id}/score
+    7. 결과   GET    /measurements/{id}
+
+설계 8장이 못박은 핵심 규칙 두 가지가 이 계층에서 지켜진다.
+
+    - 판정 화면에 시스템 판정을 노출하지 않는다. VerdictReviewItem에는 그 필드가
+      아예 없다. 거르는 것이 아니라 담지 않는다 -- 필드가 있으면 언젠가 채워진다.
+    - 전부 판정되기 전에는 채점할 수 없다. 이 가드는 서비스에 있고(비즈니스 로직),
+      여기서는 그 예외가 그대로 400으로 나간다.
+"""
+
+from datetime import datetime, timezone
+from uuid import UUID
+
+import structlog
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dependencies import get_db_session
+from core.schemas.response import APIResponse
+from core.tasks.kolas_tasks import kolas_collect, kolas_score
+from modules.m2.kolas_schemas import (
+    CollectionStartRequest,
+    DatasetItem,
+    MeasurementCreateRequest,
+    MeasurementItem,
+    MeasurementSummary,
+    TaskSubmitResponse,
+    VerdictRequest,
+    VerdictReviewItem,
+)
+from modules.m2.kolas_service import KolasService
+
+logger = structlog.get_logger(__name__)
+router = APIRouter()
+
+
+def _now() -> dict:
+    return {"requested_at": datetime.now(timezone.utc).isoformat()}
+
+
+@router.get("/datasets")
+async def list_datasets(
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[DatasetItem]]:
+    """데이터셋 목록. 측정은 확정(confirmed)된 것으로만 열 수 있다."""
+    items = await KolasService(session).list_datasets()
+    return APIResponse(status="success", data=items, metadata=_now())
+
+
+@router.post("/measurements")
+async def create_measurement(
+    request: MeasurementCreateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[MeasurementItem]:
+    """측정 실행 1건을 연다."""
+    measurement = await KolasService(session).create_measurement(UUID(request.dataset_id))
+    return APIResponse(
+        status="success",
+        data=MeasurementItem(
+            id=str(measurement.id),
+            dataset_id=str(measurement.dataset_id),
+            status=measurement.status,
+            total_scenarios=measurement.total_scenarios,
+            verdict_completed=measurement.verdict_completed,
+        ),
+        metadata=_now(),
+    )
+
+
+@router.get("/measurements")
+async def list_measurements(
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[MeasurementItem]]:
+    """측정 목록."""
+    items = await KolasService(session).list_measurements()
+    return APIResponse(status="success", data=items, metadata=_now())
+
+
+@router.get("/measurements/{measurement_id}")
+async def get_measurement(
+    measurement_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[MeasurementSummary]:
+    """설계 8장의 7단계 화면 — 상태, 축별 Loss, 1건당 평균 framework_ms.
+
+    loss와 speed는 산출 조건이 안 되면 null이다. 미판정을 pass로 치거나 빠진 건을
+    평균에서 빼면 지표가 실제보다 좋아 보인다.
+    """
+    summary = await KolasService(session).summarize(measurement_id)
+    return APIResponse(status="success", data=summary, metadata=_now())
+
+
+@router.post("/measurements/{measurement_id}/collect")
+async def start_collection(
+    measurement_id: UUID,
+    request: CollectionStartRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[TaskSubmitResponse]:
+    """설계 2.2의 4단계를 시작한다. 배치는 태스크가 스스로 이어 돈다.
+
+    측정이 있는지 여기서 먼저 확인한다. 없는 id로 태스크를 띄우면 워커에서 실패하고
+    사용자는 202만 받아 원인을 모른다.
+    """
+    service = KolasService(session)
+    await service._get_measurement(measurement_id)
+
+    collection_config = {
+        key: value
+        for key, value in (
+            ("user_id", request.user_id),
+            ("role", request.role),
+            ("security_mode", request.security_mode),
+        )
+        if value is not None
+    }
+
+    task = kolas_collect.apply_async(
+        args=(str(measurement_id), request.agent_base_url),
+        kwargs={
+            "offset": 0,
+            "limit": request.batch_size,
+            "collection_config": collection_config or None,
+        },
+    )
+    logger.info("kolas_collection_submitted", measurement_id=str(measurement_id), task_id=task.id)
+    return APIResponse(
+        status="success",
+        data=TaskSubmitResponse(task_id=task.id, measurement_id=str(measurement_id)),
+        metadata=_now(),
+    )
+
+
+@router.get("/measurements/{measurement_id}/items")
+async def list_review_items(
+    measurement_id: UUID,
+    category: str | None = Query(default=None, description="평가 축 필터"),  # noqa: B008
+    offset: int = Query(default=0, ge=0),  # noqa: B008
+    limit: int = Query(default=50, ge=1, le=200),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[VerdictReviewItem]]:
+    """설계 2.2의 5단계 화면 — 전문가가 판정할 목록.
+
+    응답에 시스템 판정이 없다. 보고 판정하면 전문가 판정과 시스템 판정이 독립적이지
+    않게 되어 Loss가 의미를 잃는다.
+    """
+    service = KolasService(session)
+    measurement = await service._get_measurement(measurement_id)
+    items = await service.list_review_items(measurement_id, category=category, offset=offset, limit=limit)
+    return APIResponse(
+        status="success",
+        data=items,
+        metadata={
+            **_now(),
+            "offset": offset,
+            "limit": limit,
+            "verdict_completed": measurement.verdict_completed,
+            "total_scenarios": measurement.total_scenarios,
+        },
+    )
+
+
+@router.patch("/measurements/{measurement_id}/items/{scenario_id}/verdict")
+async def record_verdict(
+    measurement_id: UUID,
+    scenario_id: str,
+    request: VerdictRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[MeasurementItem]:
+    """전문가 판정을 저장한다. pass 또는 fail만 받는다."""
+    service = KolasService(session)
+    await service.record_verdict(measurement_id, scenario_id, request.verdict)
+    measurement = await service._get_measurement(measurement_id)
+    return APIResponse(
+        status="success",
+        data=MeasurementItem(
+            id=str(measurement.id),
+            dataset_id=str(measurement.dataset_id),
+            status=measurement.status,
+            total_scenarios=measurement.total_scenarios,
+            verdict_completed=measurement.verdict_completed,
+        ),
+        metadata=_now(),
+    )
+
+
+@router.post("/measurements/{measurement_id}/score")
+async def start_scoring(
+    measurement_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[TaskSubmitResponse]:
+    """설계 2.2의 6단계를 시작한다.
+
+    판정이 끝나지 않았으면 여기서 막는다. 태스크를 띄운 뒤 워커에서 거절하면 사용자는
+    202를 받고 한참 뒤에야 실패를 알게 된다. 같은 검사가 서비스에도 있으므로 이쪽을
+    우회해도 채점은 돌지 않는다.
+    """
+    service = KolasService(session)
+    measurement = await service._get_measurement(measurement_id)
+    await service._require_all_verdicts(measurement)
+
+    task = kolas_score.apply_async(args=(str(measurement_id),))
+    logger.info("kolas_scoring_submitted", measurement_id=str(measurement_id), task_id=task.id)
+    return APIResponse(
+        status="success",
+        data=TaskSubmitResponse(task_id=task.id, measurement_id=str(measurement_id)),
+        metadata=_now(),
+    )

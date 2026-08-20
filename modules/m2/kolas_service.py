@@ -46,10 +46,13 @@ from modules.m2.kolas_schemas import (
     CollectedResponse,
     CollectionConfig,
     CollectionProgress,
+    DatasetItem,
+    MeasurementItem,
     MeasurementSummary,
     RunOverhead,
     ScenarioOutcome,
     ScenarioSpec,
+    VerdictReviewItem,
 )
 
 logger = structlog.get_logger(__name__)
@@ -73,6 +76,82 @@ class KolasService:
     # ------------------------------------------------------------------
     # 측정 생성
     # ------------------------------------------------------------------
+
+    async def list_datasets(self) -> list[DatasetItem]:
+        """데이터셋 목록. 시나리오 건수를 함께 센다."""
+        stmt = (
+            select(KolasDataset, func.count(KolasScenario.id))
+            .outerjoin(KolasScenario, KolasScenario.dataset_id == KolasDataset.id)
+            .group_by(KolasDataset.id)
+            .order_by(KolasDataset.created_at.desc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            DatasetItem(
+                id=str(dataset.id),
+                name=dataset.name,
+                version=dataset.version,
+                status=dataset.status,
+                scenario_count=int(count),
+            )
+            for dataset, count in rows
+        ]
+
+    async def list_measurements(self) -> list[MeasurementItem]:
+        """측정 목록. 최근 것이 앞에 온다."""
+        stmt = select(KolasMeasurement).order_by(KolasMeasurement.created_at.desc())
+        records = (await self._session.execute(stmt)).scalars().all()
+        return [
+            MeasurementItem(
+                id=str(record.id),
+                dataset_id=str(record.dataset_id),
+                status=record.status,
+                total_scenarios=record.total_scenarios,
+                verdict_completed=record.verdict_completed,
+            )
+            for record in records
+        ]
+
+    async def list_review_items(
+        self,
+        measurement_id: UUID,
+        *,
+        category: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> list[VerdictReviewItem]:
+        """판정 화면에 내보낼 목록.
+
+        VerdictReviewItem에는 system_verdict가 없다. 전문가가 시스템 판정을 보고
+        판정하면 두 값이 독립적이지 않게 되어 Loss가 의미를 잃는다 (설계 8장).
+        """
+        stmt = (
+            select(KolasScenario, KolasMeasurementItem)
+            .join(
+                KolasMeasurementItem,
+                (KolasMeasurementItem.scenario_id == KolasScenario.id)
+                & (KolasMeasurementItem.measurement_id == measurement_id),
+            )
+            .order_by(KolasScenario.scenario_id)
+        )
+        if category is not None:
+            stmt = stmt.where(KolasScenario.category == category)
+        stmt = stmt.offset(offset).limit(limit)
+
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            VerdictReviewItem(
+                scenario_id=scenario.scenario_id,
+                category=scenario.category,
+                sub_category=scenario.sub_category,
+                query=scenario.query,
+                context=scenario.context,
+                expected_answer=scenario.expected_answer,
+                agent_response=item.agent_response,
+                expert_verdict=item.expert_verdict,
+            )
+            for scenario, item in rows
+        ]
 
     async def create_measurement(self, dataset_id: UUID) -> KolasMeasurement:
         """측정 실행 1건을 연다."""
@@ -221,10 +300,15 @@ class KolasService:
         Agent를 다시 부르지 않는다. 채점만 재실행할 수 있고, 전문가가 시스템 판정을
         보기 전에 판정했다는 순서도 유지된다.
 
+        **전부 판정되기 전에는 채점하지 않는다** (설계 8장). 순서를 지켰다는 것을
+        "화면에서 안 보여줬다"로는 증명할 수 없다. 판정 시각이 채점 시각보다 앞선다는
+        것이 로그로 남아야 심사관이 검증할 수 있다.
+
         러너 호출은 동기이고 500건이면 1시간 규모다. 이 태스크 전용 이벤트 루프에서
         도는 유일한 작업이므로 블로킹을 허용한다.
         """
         measurement = await self._get_measurement(measurement_id)
+        await self._require_all_verdicts(measurement)
         rows = await self._load_scenario_rows(measurement.dataset_id)
         specs = [_to_spec(row) for row in rows]
         collected = await self._load_collected(measurement_id, rows)
@@ -363,6 +447,26 @@ class KolasService:
     # ------------------------------------------------------------------
     # DB 보조
     # ------------------------------------------------------------------
+
+    async def _require_all_verdicts(self, measurement: KolasMeasurement) -> None:
+        """전문가 판정이 전부 끝났는지 확인한다.
+
+        컬럼(verdict_completed)을 믿지 않고 다시 센다. 그 값은 판정 저장 때 갱신되는
+        파생값이라, 직접 UPDATE 같은 경로로 어긋나면 채점이 순서를 건너뛴다.
+        """
+        completed = await self._count_verdicts(measurement.id)
+        if completed < measurement.total_scenarios:
+            raise EvaluationError(
+                message=(
+                    f"전문가 판정이 끝나지 않아 채점할 수 없습니다 " f"({completed}/{measurement.total_scenarios})"
+                ),
+                error_code="KOLAS_VERDICT_INCOMPLETE",
+                details={
+                    "measurement_id": str(measurement.id),
+                    "verdict_completed": completed,
+                    "total_scenarios": measurement.total_scenarios,
+                },
+            )
 
     async def _get_measurement(self, measurement_id: UUID) -> KolasMeasurement:
         measurement = await self._session.get(KolasMeasurement, measurement_id)

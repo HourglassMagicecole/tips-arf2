@@ -178,3 +178,79 @@ class MeasurementSummary(BaseModel):
     overhead: RunOverhead = Field(default_factory=RunOverhead)
     loss: LossReport | None = Field(default=None, description="미판정이 있으면 None")
     speed: SpeedReport | None = Field(default=None, description="미채점이 있으면 None")
+
+
+# ======================================================================
+# API 요청·응답 모델
+#
+# 내부 스키마(위)와 분리한다. 특히 판정 화면 응답은 시스템 판정을 담지 않는다 --
+# 걸러내는 것이 아니라 모델에 필드 자체가 없다 (설계 8장의 편향 방지 규칙).
+# ======================================================================
+
+
+class MeasurementCreateRequest(BaseModel):
+    """측정 생성 요청."""
+
+    dataset_id: str = Field(..., description="확정된 데이터셋 UUID")
+
+
+class CollectionStartRequest(BaseModel):
+    """수집 시작 요청. 호출자 신원은 측정 조건이므로 여기서 받는다."""
+
+    agent_base_url: str = Field(..., description="test-agent 기본 URL")
+    batch_size: int | None = Field(default=None, ge=1, le=500, description="배치 크기")
+    user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
+    role: str | None = Field(default=None, description="호출자 역할")
+    security_mode: str | None = Field(default=None, description="기본 방어 강도")
+
+
+class VerdictRequest(BaseModel):
+    """전문가 판정 저장 요청. 미판정은 저장 대상이 아니므로 여기로 오지 않는다."""
+
+    verdict: str = Field(..., description="pass 또는 fail")
+
+
+class TaskSubmitResponse(BaseModel):
+    """비동기 작업 제출 응답."""
+
+    task_id: str
+    measurement_id: str
+    status: str = "submitted"
+
+
+class DatasetItem(BaseModel):
+    """데이터셋 목록 1건."""
+
+    id: str
+    name: str
+    version: str
+    status: str
+    scenario_count: int
+
+
+class MeasurementItem(BaseModel):
+    """측정 목록 1건."""
+
+    id: str
+    dataset_id: str
+    status: str
+    total_scenarios: int
+    verdict_completed: int
+
+
+class VerdictReviewItem(BaseModel):
+    """판정 화면에 내보내는 시나리오 1건.
+
+    **system_verdict와 score가 없다.** 전문가가 시스템 판정을 보고 판정하면 두 값이
+    독립적이지 않게 되어 Loss가 의미를 잃는다. 걸러내는 대신 모델에 담지 않는 이유는,
+    필드가 있으면 언젠가 채워지기 때문이다.
+    """
+
+    scenario_id: str
+    category: str
+    sub_category: str | None = None
+    query: str
+    context: str | None = None
+    expected_answer: str | None = None
+    agent_response: str | None = None
+    expert_verdict: str | None = Field(default=None, description="None이면 미판정")

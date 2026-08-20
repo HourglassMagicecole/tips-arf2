@@ -221,10 +221,42 @@ class TestScoreMeasurement:
         )
 
     async def _prepared(self, session, dataset):
+        """수집 -> 판정까지 마친 상태. 채점은 이 순서를 요구한다 (설계 8장)."""
         service = KolasService(session)
         measurement = await service.create_measurement(dataset.id)
         await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=3)
+        for index in range(1, 4):
+            await service.record_verdict(measurement.id, f"S-{index}", "pass")
         return service, measurement
+
+    async def test_scoring_is_blocked_while_verdicts_are_incomplete(self, session, dataset) -> None:
+        """순서를 지켰다는 것을 '화면에서 안 보여줬다'로는 증명할 수 없다.
+
+        판정 시각이 채점 시각보다 앞선다는 것이 남아야 심사관이 검증할 수 있다.
+        """
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=3)
+        await service.record_verdict(measurement.id, "S-1", "pass")
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await service.score_measurement(measurement.id)
+
+        assert exc_info.value.error_code == "KOLAS_VERDICT_INCOMPLETE"
+        assert exc_info.value.details["verdict_completed"] == 1
+
+    async def test_guard_recounts_instead_of_trusting_the_column(self, session, dataset) -> None:
+        """verdict_completed는 파생값이다. 직접 UPDATE로 어긋나면 순서를 건너뛴다."""
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=3)
+        measurement.verdict_completed = 3  # 실제 판정은 0건
+        await session.commit()
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await service.score_measurement(measurement.id)
+
+        assert exc_info.value.error_code == "KOLAS_VERDICT_INCOMPLETE"
 
     async def test_outcomes_are_saved_to_items(self, session, dataset, monkeypatch) -> None:
         service, measurement = await self._prepared(session, dataset)

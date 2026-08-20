@@ -6,12 +6,13 @@
 from fastapi import APIRouter
 
 from app.api.v1.experiments import router as experiments_router
+from app.api.v1.kolas import router as kolas_router
 from app.api.v1.m1 import router as m1_router
 from app.api.v1.m2 import router as m2_router
 from app.api.v1.m3 import router as m3_router
+from app.api.v1.perf_eval import router as perf_eval_router
 from app.api.v1.pipeline import router as pipeline_router
 from app.api.v1.settings import router as settings_router
-from app.api.v1.perf_eval import router as perf_eval_router
 from app.api.v1.transfer import router as transfer_router
 
 v1_router = APIRouter()
@@ -34,6 +35,9 @@ v1_router.include_router(experiments_router, prefix="/experiments", tags=["exper
 
 # M2 모듈 라우터 (Story 3.1)
 v1_router.include_router(m2_router, prefix="/m2", tags=["m2"])
+
+# KOLAS 인증 측정 (설계 8장). m2와 별도 prefix -- 기존 M2 평가와 수명 주기가 다르다
+v1_router.include_router(kolas_router, prefix="/kolas", tags=["kolas"])
 
 # M3 모듈 라우터 (Story 4.2)
 v1_router.include_router(m3_router, prefix="/m3", tags=["m3"])
