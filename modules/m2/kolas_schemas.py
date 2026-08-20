@@ -254,3 +254,59 @@ class VerdictReviewItem(BaseModel):
     expected_answer: str | None = None
     agent_response: str | None = None
     expert_verdict: str | None = Field(default=None, description="None이면 미판정")
+
+
+# ======================================================================
+# 증적 리포트
+#
+# 심사관이 리포트만으로 검산 5가지를 할 수 있어야 한다 (설계 7장).
+# 값을 지어내지 않는다 -- 산출할 수 없으면 None이고, 리포트에는 "산출 불가"로 적는다.
+# ======================================================================
+
+
+class ReportRow(BaseModel):
+    """증적 표의 1행. 시나리오 1건에 해당한다."""
+
+    scenario_id: str
+    category: str
+    sub_category: str | None = None
+    query: str
+    agent_response: str | None = None
+    expert_verdict: str | None = Field(default=None, description="None이면 미판정")
+    system_verdict: str | None = Field(default=None, description="None이면 미채점")
+
+    # 창 경계. 로그의 kolas_scenario_measured와 같은 값이어야 한다
+    started_at: str | None = None
+    ended_at: str | None = None
+
+    total_ms: float | None = None
+    llm_api_ms: float | None = None
+    provider_ms: float | None = None
+    framework_ms: float | None = None
+
+    @property
+    def match(self) -> bool | None:
+        """전문가 판정과 시스템 판정의 일치 여부. 한쪽이라도 없으면 None이다."""
+        if self.expert_verdict is None or self.system_verdict is None:
+            return None
+        return self.expert_verdict == self.system_verdict
+
+
+class MeasurementReport(BaseModel):
+    """증적 리포트 1건의 재료. 형식(CSV/Markdown)은 생성기가 정한다."""
+
+    measurement_id: str
+    dataset_name: str
+    dataset_version: str
+    status: str
+    started_at: str | None = None
+    completed_at: str | None = None
+
+    total_scenarios: int
+    verdict_completed: int
+
+    overhead: RunOverhead = Field(default_factory=RunOverhead)
+    loss: LossReport | None = None
+    speed: SpeedReport | None = None
+
+    rows: list[ReportRow] = Field(default_factory=list)

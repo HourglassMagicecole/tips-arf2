@@ -17,12 +17,13 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db_session
 from core.schemas.response import APIResponse
 from core.tasks.kolas_tasks import kolas_collect, kolas_score
+from modules.m2.kolas_report import build_csv, build_markdown
 from modules.m2.kolas_schemas import (
     CollectionStartRequest,
     DatasetItem,
@@ -185,6 +186,41 @@ async def record_verdict(
             verdict_completed=measurement.verdict_completed,
         ),
         metadata=_now(),
+    )
+
+
+@router.get("/measurements/{measurement_id}/report")
+async def download_report(
+    measurement_id: UUID,
+    format: str = Query(default="csv", pattern="^(csv|md)$", description="csv=원자료, md=요약"),  # noqa: A002, B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """증적 리포트를 내려준다.
+
+    csv는 원자료(1행 = 시나리오 1건)로 심사관이 엑셀에서 직접 검산한다.
+    md는 제출용 요약이다. 둘을 합치지 않는 이유는 500행이 문서에 박히면 읽을 수
+    없기 때문이다.
+
+    APIResponse로 감싸지 않는다. 브라우저가 그대로 파일로 저장해야 한다.
+    """
+    report = await KolasService(session).build_report(measurement_id)
+    short_id = str(measurement_id)[:8]
+
+    if format == "csv":
+        # BOM을 붙여야 엑셀에서 한글이 깨지지 않는다
+        body = build_csv(report)
+        media_type = "text/csv; charset=utf-8"
+        filename = f"kolas_{short_id}_raw.csv"
+    else:
+        body = build_markdown(report)
+        media_type = "text/markdown; charset=utf-8"
+        filename = f"kolas_{short_id}_report.md"
+
+    logger.info("kolas_report_downloaded", measurement_id=str(measurement_id), format=format)
+    return Response(
+        content=body.encode("utf-8"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

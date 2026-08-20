@@ -143,6 +143,11 @@ class KolasMeasurementItem(TimestampMixin, Base):
     score: Mapped[float | None] = mapped_column(Float, nullable=True)
     threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # 창 경계. 로그(kolas_scenario_measured)와 같은 값이어야 심사관이 대조할 수 있다.
+    # 이 둘이 없으면 검산 1번(ended_at - started_at = total_ms)을 표로는 할 수 없다.
+    measured_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    measured_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # 심사관 검산식: total_ms - llm_api_ms - agent_ms = framework_ms
     total_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     llm_api_ms: Mapped[float | None] = mapped_column(Float, nullable=True)

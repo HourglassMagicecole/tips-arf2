@@ -1,6 +1,7 @@
 "use client";
 
 import { EmptyState } from "@/components/common/EmptyState";
+import { reportUrl } from "@/lib/api/kolas";
 import type { KolasMeasurementSummary } from "@/lib/types/kolas";
 
 const SPEED_TARGET_MS = 300;
@@ -37,6 +38,28 @@ export function KolasResultPanel({ summary }: Props) {
 
   return (
     <div className="space-y-6">
+      <section className="rounded-md border border-gray-200 p-4">
+        <h3 className="text-sm font-semibold text-gray-900">증적 리포트</h3>
+        <p className="mt-1 text-xs text-gray-500">
+          원자료는 시나리오 1건이 1행인 CSV이고, 요약은 제출용 문서입니다. 심사관은 이
+          둘과 서버 로그로 측정값을 재계산할 수 있습니다.
+        </p>
+        <div className="mt-3 flex gap-2">
+          <a
+            className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+            href={reportUrl(summary.measurement_id, "csv")}
+          >
+            원자료 CSV
+          </a>
+          <a
+            className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+            href={reportUrl(summary.measurement_id, "md")}
+          >
+            요약 리포트
+          </a>
+        </div>
+      </section>
+
       <section>
         <h3 className="text-sm font-semibold text-gray-900">정확도 (Loss)</h3>
         {loss === null ? (

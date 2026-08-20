@@ -48,7 +48,9 @@ from modules.m2.kolas_schemas import (
     CollectionProgress,
     DatasetItem,
     MeasurementItem,
+    MeasurementReport,
     MeasurementSummary,
+    ReportRow,
     RunOverhead,
     ScenarioOutcome,
     ScenarioSpec,
@@ -64,6 +66,18 @@ _OPENAI_BASE_URL = "OPENAI_BASE_URL"
 def _iso(epoch_seconds: float) -> str:
     """벽시계 epoch 초를 ISO8601로. 증적 로그 표기용."""
     return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
+
+
+def _iso_or_none(value: datetime | None) -> str | None:
+    """저장된 datetime을 ISO8601 문자열로. None은 그대로 둔다."""
+    return value.isoformat() if value is not None else None
+
+
+def _to_datetime(epoch_seconds: float | None) -> datetime | None:
+    """벽시계 epoch 초를 timezone-aware datetime으로. 증적 표 저장용."""
+    if epoch_seconds is None:
+        return None
+    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc)
 
 
 class KolasService:
@@ -404,6 +418,69 @@ class KolasService:
         )
 
     # ------------------------------------------------------------------
+    # 증적 리포트
+    # ------------------------------------------------------------------
+
+    async def build_report(self, measurement_id: UUID) -> MeasurementReport:
+        """제출용 증적 리포트의 재료를 모은다. 형식은 kolas_report가 정한다.
+
+        지표는 summarize()를 그대로 쓴다. 화면과 리포트가 다른 숫자를 내면 어느 쪽이
+        맞는지 심사관이 물어보게 된다.
+        """
+        measurement = await self._get_measurement(measurement_id)
+        dataset = await self._session.get(KolasDataset, measurement.dataset_id)
+        summary = await self.summarize(measurement_id)
+
+        scenarios = await self._load_scenario_rows(measurement.dataset_id)
+        by_row_id = {row.id: row for row in scenarios}
+        items = {item.scenario_id: item for item in await self._load_items(measurement_id)}
+
+        rows: list[ReportRow] = []
+        for scenario in scenarios:
+            item = items.get(scenario.id)
+            rows.append(
+                ReportRow(
+                    scenario_id=scenario.scenario_id,
+                    category=scenario.category,
+                    sub_category=scenario.sub_category,
+                    query=scenario.query,
+                    agent_response=item.agent_response if item else None,
+                    expert_verdict=item.expert_verdict if item else None,
+                    system_verdict=item.system_verdict if item else None,
+                    started_at=_iso_or_none(item.measured_started_at if item else None),
+                    ended_at=_iso_or_none(item.measured_ended_at if item else None),
+                    total_ms=item.total_ms if item else None,
+                    llm_api_ms=item.llm_api_ms if item else None,
+                    provider_ms=item.agent_ms if item else None,
+                    framework_ms=item.framework_ms if item else None,
+                )
+            )
+
+        # 데이터셋에 없는 시나리오를 참조하는 행이 있으면 증적이 어긋난 것이다
+        orphans = [item_id for item_id in items if item_id not in by_row_id]
+        if orphans:
+            raise EvaluationError(
+                message=f"데이터셋에 없는 시나리오를 참조하는 측정 결과가 {len(orphans)}건 있습니다",
+                error_code="KOLAS_REPORT_INCONSISTENT",
+                details={"measurement_id": str(measurement_id), "orphan_count": len(orphans)},
+            )
+
+        return MeasurementReport(
+            measurement_id=str(measurement_id),
+            dataset_name=dataset.name if dataset else "(알 수 없음)",
+            dataset_version=dataset.version if dataset else "-",
+            status=measurement.status,
+            started_at=_iso_or_none(measurement.started_at),
+            completed_at=_iso_or_none(measurement.completed_at),
+            total_scenarios=measurement.total_scenarios,
+            verdict_completed=summary.verdict_completed,
+            overhead=summary.overhead,
+            loss=summary.loss,
+            speed=summary.speed,
+            rows=rows,
+        )
+
+    # ------------------------------------------------------------------
     # 증적 로그
     # ------------------------------------------------------------------
 
@@ -601,6 +678,10 @@ class KolasService:
                 details={"measurement_id": str(measurement_id), "scenario_id": outcome.scenario_id},
             )
         item.system_verdict = outcome.system_verdict
+        # 러너가 계산한 창 경계를 그대로 넣는다. 저장 시점의 시각을 찍으면 그 지연만큼
+        # total_ms와 어긋나고, 500건을 순회하며 쓰면 뒤로 갈수록 누적된다
+        item.measured_started_at = _to_datetime(outcome.started_at)
+        item.measured_ended_at = _to_datetime(outcome.ended_at)
         item.total_ms = outcome.total_ms
         item.llm_api_ms = outcome.llm_api_ms
         item.framework_ms = outcome.framework_ms

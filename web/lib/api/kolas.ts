@@ -5,7 +5,7 @@
  *   데이터셋 선택 -> 측정 생성 -> 수집 -> 전문가 판정 -> 채점 -> 결과
  */
 
-import { apiFetch } from "./client";
+import { apiFetch, getBaseUrl } from "./client";
 import type {
   KolasCollectionStartRequest,
   KolasDataset,
@@ -90,4 +90,14 @@ export async function startScoring(measurementId: string): Promise<KolasTaskSubm
   return apiFetch<KolasTaskSubmitResponse>(`${BASE}/measurements/${measurementId}/score`, {
     method: "POST",
   });
+}
+
+/**
+ * 증적 리포트 다운로드 URL.
+ *
+ * apiFetch를 쓰지 않는다. APIResponse로 감싸지 않고 파일 본문을 그대로 내려주므로,
+ * 브라우저가 직접 받아 저장하게 둔다.
+ */
+export function reportUrl(measurementId: string, format: "csv" | "md"): string {
+  return `${getBaseUrl()}${BASE}/measurements/${measurementId}/report?format=${format}`;
 }

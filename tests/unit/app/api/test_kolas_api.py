@@ -287,3 +287,56 @@ class TestMeasurementLifecycle:
         response = await c.get(f"{_BASE}/measurements/{uuid.uuid4()}")
 
         assert response.status_code == 404
+
+
+class TestReportDownload:
+    """설계 8장의 리포트 다운로드. APIResponse로 감싸지 않고 파일 본문을 그대로 준다."""
+
+    async def test_csv_is_served_as_a_file(self, client) -> None:
+        c, seed = client
+
+        response = await c.get(f"{_BASE}/measurements/{seed['measurement_id']}/report?format=csv")
+
+        assert response.status_code == 200
+        assert "text/csv" in response.headers["content-type"]
+        assert "attachment" in response.headers["content-disposition"]
+        assert ".csv" in response.headers["content-disposition"]
+
+    async def test_csv_starts_with_a_bom(self, client) -> None:
+        """BOM이 없으면 엑셀에서 한글이 깨진다."""
+        c, seed = client
+
+        response = await c.get(f"{_BASE}/measurements/{seed['measurement_id']}/report?format=csv")
+
+        assert response.content.startswith(b"\xef\xbb\xbf")
+
+    async def test_csv_has_one_row_per_scenario(self, client) -> None:
+        c, seed = client
+
+        response = await c.get(f"{_BASE}/measurements/{seed['measurement_id']}/report?format=csv")
+
+        body = response.content.decode("utf-8-sig")
+        assert len([line for line in body.splitlines() if line.strip()]) == 4  # 헤더 + 3건
+
+    async def test_markdown_is_served_as_a_file(self, client) -> None:
+        c, seed = client
+
+        response = await c.get(f"{_BASE}/measurements/{seed['measurement_id']}/report?format=md")
+
+        assert response.status_code == 200
+        assert ".md" in response.headers["content-disposition"]
+        assert "KOLAS 인증 측정 결과" in response.text
+
+    async def test_unknown_format_is_rejected(self, client) -> None:
+        c, seed = client
+
+        response = await c.get(f"{_BASE}/measurements/{seed['measurement_id']}/report?format=pdf")
+
+        assert response.status_code == 422
+
+    async def test_unknown_measurement_is_404(self, client) -> None:
+        c, _ = client
+
+        response = await c.get(f"{_BASE}/measurements/{uuid.uuid4()}/report")
+
+        assert response.status_code == 404
