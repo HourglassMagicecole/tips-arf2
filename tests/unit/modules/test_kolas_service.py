@@ -72,7 +72,16 @@ class _FakeAgentClient:
         self.configured: list[tuple] = []
 
     def status(self) -> dict:
-        return {}
+        """배포되어 설정을 갖춘 상태. 프레임워크는 이 상태를 확인만 한다."""
+        return {
+            "configured": True,
+            "model": "gpt-5-nano",
+            "embedding_model": "text-embedding-3-small",
+            "top_k": 5,
+            "document_count": 10,
+            "chunk_count": 34,
+            "security_mode": "strict",
+        }
 
     def configure(self, **kwargs) -> None:
         self.configured.append(tuple(sorted(kwargs.items())))
@@ -495,6 +504,7 @@ class _StatusAgentClient(_FakeAgentClient):
     def __init__(self, status: dict | None = None, fail: bool = False) -> None:
         super().__init__()
         self._status = status or {
+            "configured": True,
             "model": "gpt-5-nano",
             "embedding_model": "text-embedding-3-small",
             "top_k": 5,
@@ -566,16 +576,15 @@ class TestMeasurementConditions:
         caller = (await session.get(KolasMeasurement, measurement.id)).config_json["caller"]
         assert caller == {"user_id": "auditor", "role": "user"}
 
-    async def test_status_failure_does_not_stop_collection(self, session, dataset) -> None:
-        """조건 기록 실패로 수집을 세우지 않는다. 없으면 리포트에 그대로 드러난다."""
+    async def test_status_failure_stops_collection(self, session, dataset) -> None:
+        """대상 상태를 확인할 수 없으면 세운다. 확인 못 한 대상의 값은 증적이 아니다."""
         service = KolasService(session)
         measurement = await service.create_measurement(dataset.id)
 
-        progress = await service.collect_batch(measurement.id, _StatusAgentClient(fail=True), offset=0, limit=3)
+        with pytest.raises(EvaluationError) as exc_info:
+            await service.collect_batch(measurement.id, _StatusAgentClient(fail=True), offset=0, limit=3)
 
-        assert progress.collected == 3
-        agent = (await session.get(KolasMeasurement, measurement.id)).config_json["agent"]
-        assert agent["model"] is None
+        assert exc_info.value.error_code == "KOLAS_AGENT_NOT_READY"
 
     async def test_conditions_are_not_overwritten_by_later_batches(self, session, dataset) -> None:
         """2번째 배치부터는 기록하지 않는다. 인덱싱 직후 값이어야 의미가 있다."""
@@ -583,7 +592,7 @@ class TestMeasurementConditions:
         measurement = await service.create_measurement(dataset.id)
         await service.collect_batch(measurement.id, _StatusAgentClient(), offset=0, limit=1)
 
-        changed = _StatusAgentClient({"model": "다른-모델", "top_k": 1})
+        changed = _StatusAgentClient({"configured": True, "model": "다른-모델", "top_k": 1, "document_count": 10})
         await service.collect_batch(measurement.id, changed, offset=1, limit=2)
 
         agent = (await session.get(KolasMeasurement, measurement.id)).config_json["agent"]
@@ -597,3 +606,50 @@ class TestMeasurementConditions:
         report = await service.build_report(measurement.id)
 
         assert report.conditions["agent"]["model"] == "gpt-5-nano"
+
+
+class TestAgentReadiness:
+    """평가 대상은 이미 설정을 갖춘 채 배포되어 있어야 한다.
+
+    프레임워크가 대상을 설정하지 않는다. 측정 도구가 대상을 세팅하면 시험한 것이
+    "대상"이 아니라 "우리가 만든 상태"가 된다. 대신 준비됐는지 확인만 한다.
+    """
+
+    async def test_unconfigured_agent_is_rejected(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        agent = _StatusAgentClient({"configured": False, "document_count": 0})
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await service.collect_batch(measurement.id, agent, offset=0, limit=3)
+
+        assert exc_info.value.error_code == "KOLAS_AGENT_NOT_READY"
+
+    async def test_agent_without_documents_is_rejected(self, session, dataset) -> None:
+        """인덱스가 비어도 /chat은 200을 돌려준다. 검사하지 않으면 조용히 오염된다."""
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        agent = _StatusAgentClient({"configured": True, "document_count": 0})
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await service.collect_batch(measurement.id, agent, offset=0, limit=3)
+
+        assert exc_info.value.error_code == "KOLAS_AGENT_NOT_READY"
+
+    async def test_framework_does_not_configure_the_agent(self, session, dataset) -> None:
+        """설정 호출은 시나리오가 system_prompt를 가질 때만 일어난다."""
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        agent = _StatusAgentClient()
+
+        await service.collect_batch(measurement.id, agent, offset=0, limit=3)
+
+        assert agent.configured == []
+
+    async def test_ready_agent_passes(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+
+        progress = await service.collect_batch(measurement.id, _StatusAgentClient(), offset=0, limit=3)
+
+        assert progress.collected == 3

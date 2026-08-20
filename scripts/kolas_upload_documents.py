@@ -16,6 +16,7 @@ from pathlib import Path
 from core.adapters.storage_adapter import StorageAdapter
 
 PREFIX = "datasets/kolas/documents/"
+PERSONA_KEY = "datasets/kolas/agent/persona.md"
 
 
 def main() -> int:
@@ -42,7 +43,13 @@ def main() -> int:
         storage.upload(bucket, key, path.read_bytes())
         print(f"  {path.name} -> {key}")
 
-    print(f"\n{len(files)}건 업로드. 수집 시 s3_document_paths=['{PREFIX}']")
+    # 페르소나도 함께 올린다. test-agent가 기동 시 이 경로에서 읽어 스스로 설정한다
+    persona = src.parent / "agent_persona.md"
+    if persona.exists():
+        storage.upload(bucket, PERSONA_KEY, persona.read_bytes())
+        print(f"  {persona.name} -> {PERSONA_KEY}")
+
+    print(f"\n{len(files)}건 업로드. test-agent 기동 시 자동 적용된다")
     return 0
 
 

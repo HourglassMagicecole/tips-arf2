@@ -214,6 +214,11 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - M2_AGENT_LLM_MODEL=${M2_AGENT_LLM_MODEL:-gpt-5-nano}
       - M2_AGENT_FALLBACK_LLM_MODEL=${M2_AGENT_FALLBACK_LLM_MODEL:-gpt-5.4-nano}
+      # 기동 시 자동 설정. 평가 대상은 이미 설정을 갖춘 채 배포되어 있어야 한다.
+      # ChromaDB가 인메모리라 재시작해도 이 값으로 스스로 복구한다.
+      - AGENT_BOOTSTRAP_PERSONA=${AGENT_BOOTSTRAP_PERSONA:-datasets/kolas/agent/persona.md}
+      - AGENT_BOOTSTRAP_DOCUMENTS=${AGENT_BOOTSTRAP_DOCUMENTS:-datasets/kolas/documents/}
+      - AGENT_BOOTSTRAP_SECURITY_MODE=${AGENT_BOOTSTRAP_SECURITY_MODE:-strict}
     depends_on:
       minio:
         condition: service_healthy

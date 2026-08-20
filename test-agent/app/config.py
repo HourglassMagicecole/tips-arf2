@@ -16,6 +16,13 @@ class Settings(BaseSettings):
     m2_agent_llm_model: str = "gpt-4o-mini"
     m2_agent_fallback_llm_model: str = "gpt-5.4-nano"
 
+    # 기동 시 자동 설정. ChromaDB가 인메모리라 재시작하면 인덱스와 프롬프트가 사라진다.
+    # 평가 대상은 "이미 설정을 갖춘 채 배포된 에이전트"여야 하므로, 측정 프레임워크가
+    # 설정해주는 것이 아니라 이쪽이 스스로 복구한다.
+    agent_bootstrap_persona: str = ""
+    agent_bootstrap_documents: str = ""
+    agent_bootstrap_security_mode: str = ""
+
     model_config = {"env_prefix": "", "case_sensitive": False}
 
 

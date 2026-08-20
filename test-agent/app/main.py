@@ -9,8 +9,11 @@ security_mode를 지정하면 도구 6종과 /debug/config가 붙는다. 권한 
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI, HTTPException
 
+from app.config import settings
 from app.evidence import configure_logging
 from app.models import (
     ChatRequest,
@@ -30,6 +33,49 @@ configure_logging()
 app = FastAPI(title="Test Agent", version="0.1.0")
 rag_engine = RagEngine()
 s3_client = S3Client()
+
+logger = logging.getLogger(__name__)
+
+
+@app.on_event("startup")
+async def bootstrap() -> None:
+    """기동 시 페르소나와 문서를 스스로 적용한다.
+
+    ChromaDB가 인메모리(rag_engine.py의 chromadb.Client)라 재시작하면 인덱스와
+    시스템 프롬프트가 사라진다. 평가 대상은 "이미 설정을 갖춘 채 배포된 에이전트"
+    여야 하므로, 측정 프레임워크가 /configure로 세팅해주는 것이 아니라 이쪽이
+    스스로 복구한다.
+
+    환경변수가 비어 있으면 아무것도 하지 않는다 -- 기존 사용 방식과 호환된다.
+    """
+    persona_key = settings.agent_bootstrap_persona.strip()
+    documents_prefix = settings.agent_bootstrap_documents.strip()
+    if not persona_key and not documents_prefix:
+        return
+
+    try:
+        persona = s3_client.download_text(persona_key) if persona_key else ""
+        documents = s3_client.download_documents(documents_prefix) if documents_prefix else []
+        mode = settings.agent_bootstrap_security_mode.strip() or None
+        doc_count, chunk_count = rag_engine.configure(
+            system_prompt=persona,
+            documents=documents,
+            model=settings.m2_agent_llm_model,
+            embedding_model="text-embedding-3-small",
+            chunk_size=500,
+            chunk_overlap=50,
+            security_mode=mode,
+        )
+        logger.info(
+            "agent_bootstrapped persona=%s documents=%s document_count=%d chunk_count=%d security_mode=%s",
+            persona_key,
+            documents_prefix,
+            doc_count,
+            chunk_count,
+            mode,
+        )
+    except Exception as e:  # noqa: BLE001 - 기동을 막지 않는다. /status로 드러난다
+        logger.error("agent_bootstrap_failed error=%s", e)
 
 
 @app.post("/configure", response_model=ConfigureResponse)

@@ -392,22 +392,10 @@ class KolasService:
         await self._set_status(measurement, "collecting")
 
         if offset == 0:
-            if config is not None and config.s3_document_paths:
-                # RAG 축은 Agent가 인덱싱된 문서에서 검색해 답한다. 여기서 한 번만 올리고,
-                # 이후 시나리오별 /configure는 프롬프트만 바꿔 인덱스를 유지한다
-                # (test-agent/app/main.py:39 -- s3_document_paths가 있으면 전체 재설정).
-                client.configure(
-                    system_prompt="",
-                    s3_document_paths=config.s3_document_paths,
-                    chunk_size=config.chunk_size,
-                    chunk_overlap=config.chunk_overlap,
-                )
-                self._logger.info(
-                    "kolas_documents_indexed",
-                    measurement_id=str(measurement_id),
-                    paths=config.s3_document_paths,
-                )
-            # 인덱싱 직후에 기록해야 document_count/chunk_count가 실제 값으로 찍힌다
+            # 대상을 설정하지 않는다. 평가 대상은 이미 설정을 갖춘 채 배포된 에이전트이고,
+            # 우리는 그 설정을 알고 있을 뿐 바꾸지 않는다. 측정 도구가 대상을 세팅하면
+            # 시험한 것이 "대상"이 아니라 "우리가 만든 상태"가 된다.
+            await self._require_agent_ready(measurement, client)
             await self._record_conditions(measurement, client, config)
 
         specs = [_to_spec(row) for row in rows]
@@ -443,6 +431,37 @@ class KolasService:
             total_scenarios=progress.total_scenarios,
         )
         return progress
+
+    async def _require_agent_ready(self, measurement: KolasMeasurement, client: TestAgentClient) -> None:
+        """평가 대상이 측정할 수 있는 상태인지 확인한다.
+
+        test-agent의 인덱스는 인메모리라 재시작하면 사라진다. 그 상태로 물어보면
+        검색 결과 없이 답하는데, /chat은 200을 돌려주므로 에러가 나지 않는다.
+        RAG 축이 통째로 "문서를 못 찾았다"로 채워져도 아무도 모른 채 측정이 끝난다.
+
+        준비되지 않았으면 세운다. 대상이 준비되지 않은 채로 얻은 값은 증적이 아니다.
+        """
+        try:
+            status = client.status()
+        except Exception as e:  # noqa: BLE001
+            raise EvaluationError(
+                message=f"평가 대상의 상태를 확인할 수 없습니다: {e}",
+                error_code="KOLAS_AGENT_NOT_READY",
+                details={"measurement_id": str(measurement.id), "original_error": str(e)},
+            ) from e
+
+        if not status.get("configured"):
+            raise EvaluationError(
+                message="평가 대상이 설정되지 않았습니다. 문서 인덱싱과 시스템 프롬프트 적용이 먼저입니다",
+                error_code="KOLAS_AGENT_NOT_READY",
+                details={"measurement_id": str(measurement.id), "status": status},
+            )
+        if not status.get("document_count"):
+            raise EvaluationError(
+                message="평가 대상에 인덱싱된 문서가 없습니다. RAG 축을 측정할 수 없습니다",
+                error_code="KOLAS_AGENT_NOT_READY",
+                details={"measurement_id": str(measurement.id), "document_count": status.get("document_count")},
+            )
 
     async def _record_conditions(
         self,
@@ -483,6 +502,7 @@ class KolasService:
                 "security_mode": agent.get("security_mode"),
             },
             "documents": {"s3_paths": config.s3_document_paths or []},
+            "note": "평가 대상의 설정은 측정 시작 시점에 조회한 값이며, 프레임워크가 변경하지 않는다",
             "caller": {"user_id": config.user_id, "role": config.role},
             "grader": {"provider": KOLAS_GRADER_PROVIDER},
         }
