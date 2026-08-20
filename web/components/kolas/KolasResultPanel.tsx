@@ -1,0 +1,135 @@
+"use client";
+
+import { EmptyState } from "@/components/common/EmptyState";
+import type { KolasMeasurementSummary } from "@/lib/types/kolas";
+
+const SPEED_TARGET_MS = 300;
+const LOSS_TARGET = 0.1;
+
+interface Props {
+  summary: KolasMeasurementSummary;
+}
+
+function Verdict({ ok }: { ok: boolean }) {
+  return (
+    <span
+      className={`rounded px-2 py-0.5 text-xs font-medium ${
+        ok ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+      }`}
+    >
+      {ok ? "목표 달성" : "목표 미달"}
+    </span>
+  );
+}
+
+/**
+ * 설계 2.2의 7단계 화면 — 결과.
+ *
+ * loss와 speed가 null이면 0으로 바꿔 표시하지 않는다. "미판정을 pass로 친 0"과
+ * 구분되지 않기 때문이다. 산출할 수 없다는 사실 자체를 보여준다.
+ *
+ * 속도에는 건수와 실행 오버헤드를 함께 보여준다. 오버헤드는 실행당 1회 발생하므로
+ * 건수가 적으면 1건당 몫이 커지는데, 이를 설명하지 않으면 "프레임워크가 느리다"로
+ * 오해한다. 500건이면 1건당 2ms 수준이지만 5건이면 200ms를 넘는다.
+ */
+export function KolasResultPanel({ summary }: Props) {
+  const { loss, speed, overhead } = summary;
+
+  return (
+    <div className="space-y-6">
+      <section>
+        <h3 className="text-sm font-semibold text-gray-900">정확도 (Loss)</h3>
+        {loss === null ? (
+          <EmptyState
+            title="아직 산출할 수 없습니다"
+            description={`전문가 판정이 ${summary.verdict_completed} / ${summary.total_scenarios}건입니다. 전부 판정되기 전에는 Loss를 계산하지 않습니다.`}
+          />
+        ) : (
+          <div className="mt-2 space-y-3">
+            <div className="flex items-baseline gap-3">
+              <span className="text-2xl font-bold text-gray-900">
+                {loss.loss_overall.toFixed(3)}
+              </span>
+              <span className="text-sm text-gray-500">
+                불일치 {loss.mismatched} / {loss.total} · 목표 ≤ {LOSS_TARGET}
+              </span>
+              <Verdict ok={loss.meets_target} />
+            </div>
+
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
+                  <th className="py-1">평가 축</th>
+                  <th className="py-1 text-right">건수</th>
+                  <th className="py-1 text-right">불일치</th>
+                  <th className="py-1 text-right">Loss</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.values(loss.by_category).map((row) => (
+                  <tr key={row.category} className="border-b border-gray-100">
+                    <td className="py-1">{row.category}</td>
+                    <td className="py-1 text-right">{row.total}</td>
+                    <td className="py-1 text-right">{row.mismatched}</td>
+                    <td className="py-1 text-right">{row.loss.toFixed(3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h3 className="text-sm font-semibold text-gray-900">처리 속도</h3>
+        {speed === null ? (
+          <EmptyState
+            title="아직 산출할 수 없습니다"
+            description="채점이 끝나지 않았거나 시간이 기록되지 않은 시나리오가 있습니다."
+          />
+        ) : (
+          <div className="mt-2 space-y-3">
+            <div className="flex items-baseline gap-3">
+              <span className="text-2xl font-bold text-gray-900">
+                {speed.average_framework_ms.toFixed(2)}
+                <span className="ml-1 text-base font-normal text-gray-500">ms</span>
+              </span>
+              <span className="text-sm text-gray-500">
+                1건당 평균 · 목표 &lt; {SPEED_TARGET_MS}ms
+              </span>
+              <Verdict ok={speed.meets_target} />
+            </div>
+
+            <dl className="grid gap-2 text-sm sm:grid-cols-3">
+              <div className="rounded border border-gray-200 p-3">
+                <dt className="text-xs text-gray-500">측정 건수</dt>
+                <dd className="mt-1 font-medium text-gray-900">{speed.measured_scenarios}건</dd>
+              </div>
+              <div className="rounded border border-gray-200 p-3">
+                <dt className="text-xs text-gray-500">건별 합</dt>
+                <dd className="mt-1 font-medium text-gray-900">
+                  {speed.total_framework_ms.toFixed(2)} ms
+                </dd>
+              </div>
+              <div className="rounded border border-gray-200 p-3">
+                <dt className="text-xs text-gray-500">실행 오버헤드</dt>
+                <dd className="mt-1 font-medium text-gray-900">
+                  {speed.run_overhead_ms.toFixed(2)} ms
+                </dd>
+                <dd className="mt-1 text-xs text-gray-500">
+                  기동 {overhead.startup_ms.toFixed(0)} + 정리 {overhead.teardown_ms.toFixed(0)}
+                </dd>
+              </div>
+            </dl>
+
+            <p className="text-xs text-gray-500">
+              평균 = (건별 합 + 실행 오버헤드) ÷ 측정 건수. 실행 오버헤드는 측정 도구를 한 번
+              띄우는 비용이라 건수와 무관하게 1회만 발생합니다. 따라서 건수가 적을수록 1건당
+              몫이 커집니다 — 인증 측정은 500건 기준입니다.
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

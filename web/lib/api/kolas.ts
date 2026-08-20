@@ -1,0 +1,93 @@
+/**
+ * KOLAS 인증 측정 API (엔드포인트 8개)
+ *
+ * 설계 2.2의 순서를 그대로 따른다.
+ *   데이터셋 선택 -> 측정 생성 -> 수집 -> 전문가 판정 -> 채점 -> 결과
+ */
+
+import { apiFetch } from "./client";
+import type {
+  KolasCollectionStartRequest,
+  KolasDataset,
+  KolasMeasurement,
+  KolasMeasurementSummary,
+  KolasReviewItem,
+  KolasTaskSubmitResponse,
+} from "../types/kolas";
+
+const BASE = "/api/v1/kolas";
+
+/** 데이터셋 목록. 측정은 확정(confirmed)된 것으로만 열 수 있다 */
+export async function listDatasets(): Promise<KolasDataset[]> {
+  return apiFetch<KolasDataset[]>(`${BASE}/datasets`);
+}
+
+export async function listMeasurements(): Promise<KolasMeasurement[]> {
+  return apiFetch<KolasMeasurement[]>(`${BASE}/measurements`);
+}
+
+export async function createMeasurement(datasetId: string): Promise<KolasMeasurement> {
+  return apiFetch<KolasMeasurement>(`${BASE}/measurements`, {
+    method: "POST",
+    body: JSON.stringify({ dataset_id: datasetId }),
+  });
+}
+
+/**
+ * 측정 요약. loss와 speed는 산출 조건이 안 되면 null이다.
+ *
+ * null을 0으로 바꿔 표시하면 안 된다. "미판정을 pass로 친 0"과 구분되지 않는다.
+ */
+export async function getMeasurement(measurementId: string): Promise<KolasMeasurementSummary> {
+  return apiFetch<KolasMeasurementSummary>(`${BASE}/measurements/${measurementId}`);
+}
+
+/** 4단계 수집 시작. 배치는 서버 태스크가 스스로 이어 돈다 */
+export async function startCollection(
+  measurementId: string,
+  request: KolasCollectionStartRequest
+): Promise<KolasTaskSubmitResponse> {
+  return apiFetch<KolasTaskSubmitResponse>(`${BASE}/measurements/${measurementId}/collect`, {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
+/**
+ * 5단계 판정 목록.
+ *
+ * 응답에 시스템 판정이 없다 -- 서버가 담지 않는다 (설계 8장의 편향 방지).
+ */
+export async function listReviewItems(
+  measurementId: string,
+  options?: { category?: string | null; offset?: number; limit?: number }
+): Promise<KolasReviewItem[]> {
+  const params = new URLSearchParams();
+  if (options?.category) params.set("category", options.category);
+  if (options?.offset !== undefined) params.set("offset", String(options.offset));
+  if (options?.limit !== undefined) params.set("limit", String(options.limit));
+
+  const query = params.toString();
+  return apiFetch<KolasReviewItem[]>(
+    `${BASE}/measurements/${measurementId}/items${query ? `?${query}` : ""}`
+  );
+}
+
+/** 전문가 판정 저장. 갱신된 진행률이 돌아온다 */
+export async function recordVerdict(
+  measurementId: string,
+  scenarioId: string,
+  verdict: "pass" | "fail"
+): Promise<KolasMeasurement> {
+  return apiFetch<KolasMeasurement>(
+    `${BASE}/measurements/${measurementId}/items/${encodeURIComponent(scenarioId)}/verdict`,
+    { method: "PATCH", body: JSON.stringify({ verdict }) }
+  );
+}
+
+/** 6단계 채점 시작. 전부 판정되지 않았으면 서버가 400으로 거절한다 */
+export async function startScoring(measurementId: string): Promise<KolasTaskSubmitResponse> {
+  return apiFetch<KolasTaskSubmitResponse>(`${BASE}/measurements/${measurementId}/score`, {
+    method: "POST",
+  });
+}
