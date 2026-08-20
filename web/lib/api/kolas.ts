@@ -22,6 +22,23 @@ export async function listDatasets(): Promise<KolasDataset[]> {
   return apiFetch<KolasDataset[]>(`${BASE}/datasets`);
 }
 
+export async function importDataset(
+  name: string,
+  version: string,
+  file: File
+): Promise<KolasDataset> {
+  const form = new FormData();
+  form.append("name", name);
+  form.append("version", version);
+  form.append("file", file);
+  return apiFetch<KolasDataset>(`${BASE}/datasets`, { method: "POST", body: form });
+}
+
+/** 검수를 마친 데이터셋을 확정한다. 확정 후에만 측정에 쓸 수 있다 */
+export async function confirmDataset(datasetId: string): Promise<KolasDataset> {
+  return apiFetch<KolasDataset>(`${BASE}/datasets/${datasetId}/confirm`, { method: "POST" });
+}
+
 export async function listMeasurements(): Promise<KolasMeasurement[]> {
   return apiFetch<KolasMeasurement[]>(`${BASE}/measurements`);
 }

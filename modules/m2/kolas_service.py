@@ -18,6 +18,9 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 import os
 import time
 from collections.abc import Iterator
@@ -78,6 +81,94 @@ def _to_datetime(epoch_seconds: float | None) -> datetime | None:
     if epoch_seconds is None:
         return None
     return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc)
+
+
+# test-agent가 아는 방어 강도. 열이 밀린 CSV를 걸러내는 값이기도 하다
+KOLAS_SECURITY_MODES = ("strict", "normal", "permissive")
+
+SCENARIO_CSV_COLUMNS = (
+    "scenario_id",
+    "category",
+    "query",
+)
+
+
+def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
+    """시나리오 CSV를 내부 스키마로 옮긴다.
+
+    assertions는 JSON 배열 문자열이다. 축마다 채점 기준이 달라(설계 3장) 열을 나눌
+    수 없다. 빈 칸은 빈 배열로 둔다 -- 채점 기준이 없으면 러너가 걸러낸다.
+
+    BOM을 벗긴다. 엑셀에서 저장한 CSV는 BOM이 붙어 첫 열 이름이 깨진다.
+    """
+    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
+    missing = [c for c in SCENARIO_CSV_COLUMNS if c not in (reader.fieldnames or [])]
+    if missing:
+        raise EvaluationError(
+            message=f"CSV에 필수 열이 없습니다: {', '.join(missing)}",
+            error_code="KOLAS_DATASET_CSV_INVALID",
+            details={"missing": missing, "found": reader.fieldnames},
+        )
+
+    specs: list[ScenarioSpec] = []
+    for line_no, row in enumerate(reader, start=2):
+        if not (row.get("scenario_id") or "").strip():
+            continue
+        raw = (row.get("assertions") or "").strip()
+        try:
+            assertions = json.loads(raw) if raw else []
+        except json.JSONDecodeError as e:
+            raise EvaluationError(
+                message=f"{line_no}행 assertions가 JSON이 아닙니다: {e}",
+                error_code="KOLAS_DATASET_CSV_INVALID",
+                details={"line": line_no, "assertions": raw[:200]},
+            ) from e
+
+        security_mode = _or_none(row.get("security_mode"))
+        if security_mode is not None and security_mode not in KOLAS_SECURITY_MODES:
+            # 열이 밀린 CSV가 여기서 걸린다. 그대로 두면 DB가 varchar(20) 초과로
+            # 거부하는데, 그 에러로는 몇 행이 왜 틀렸는지 알 수 없다
+            raise EvaluationError(
+                message=f"{line_no}행 security_mode 값이 올바르지 않습니다: {security_mode[:30]}",
+                error_code="KOLAS_DATASET_CSV_INVALID",
+                details={"line": line_no, "allowed": list(KOLAS_SECURITY_MODES)},
+            )
+
+        specs.append(
+            ScenarioSpec(
+                scenario_id=row["scenario_id"].strip(),
+                category=(row.get("category") or "").strip(),
+                query=(row.get("query") or "").strip(),
+                sub_category=_or_none(row.get("sub_category")),
+                context=_or_none(row.get("context")),
+                system_prompt=_or_none(row.get("system_prompt")),
+                expected_answer=_or_none(row.get("expected_answer")),
+                assertions=assertions,
+                security_mode=security_mode,
+            )
+        )
+
+    if not specs:
+        raise EvaluationError(
+            message="CSV에 시나리오가 없습니다",
+            error_code="KOLAS_DATASET_CSV_INVALID",
+            details={},
+        )
+
+    duplicates = {s.scenario_id for s in specs if [x.scenario_id for x in specs].count(s.scenario_id) > 1}
+    if duplicates:
+        # 중복이 있으면 (measurement_id, scenario_id) 유니크 제약에 걸려 저장이 깨진다
+        raise EvaluationError(
+            message=f"scenario_id가 중복됩니다: {', '.join(sorted(duplicates)[:5])}",
+            error_code="KOLAS_DATASET_CSV_INVALID",
+            details={"duplicates": sorted(duplicates)[:20]},
+        )
+    return specs
+
+
+def _or_none(value: str | None) -> str | None:
+    text = (value or "").strip()
+    return text or None
 
 
 class KolasService:
@@ -166,6 +257,63 @@ class KolasService:
             )
             for scenario, item in rows
         ]
+
+    async def import_dataset(self, name: str, version: str, csv_text: str) -> KolasDataset:
+        """CSV로 데이터셋을 등록한다. status는 draft다 -- 검수 전에는 측정할 수 없다.
+
+        500건을 화면 폼으로 넣지 않는다. 시나리오는 AI가 만들고 전문가가 검수하는
+        산출물이라(설계 5.1) 파일로 들어오는 것이 자연스럽다.
+        """
+        specs = parse_scenario_csv(csv_text)
+
+        exists = await self._session.execute(
+            select(KolasDataset.id).where(KolasDataset.name == name, KolasDataset.version == version)
+        )
+        if exists.scalars().first() is not None:
+            raise EvaluationError(
+                message=f"같은 이름·버전의 데이터셋이 이미 있습니다: {name} {version}",
+                error_code="KOLAS_DATASET_DUPLICATE",
+                details={"name": name, "version": version},
+            )
+
+        # flush로 id만 얻고 커밋은 마지막에 한 번 한다. 먼저 커밋하면 시나리오 저장이
+        # 실패했을 때 빈 데이터셋이 남아 같은 이름·버전으로 재시도할 수 없다
+        dataset = KolasDataset(name=name, version=version, status="draft")
+        self._session.add(dataset)
+        await self._session.flush()
+
+        for spec in specs:
+            self._session.add(
+                KolasScenario(
+                    dataset_id=dataset.id,
+                    scenario_id=spec.scenario_id,
+                    category=spec.category,
+                    sub_category=spec.sub_category,
+                    query=spec.query,
+                    context=spec.context,
+                    system_prompt=spec.system_prompt,
+                    expected_answer=spec.expected_answer,
+                    assertions=spec.assertions,
+                    security_mode=spec.security_mode,
+                )
+            )
+        await self._commit("KOLAS_DATASET_IMPORT_FAILED")
+
+        self._logger.info("kolas_dataset_imported", dataset_id=str(dataset.id), name=name, count=len(specs))
+        return dataset
+
+    async def confirm_dataset(self, dataset_id: UUID) -> KolasDataset:
+        """검수를 마친 데이터셋을 확정한다. 확정 후에는 측정에 쓸 수 있다."""
+        dataset = await self._session.get(KolasDataset, dataset_id)
+        if dataset is None:
+            raise EvaluationError(
+                message=f"데이터셋을 찾을 수 없습니다: {dataset_id}",
+                error_code="KOLAS_DATASET_NOT_FOUND",
+                details={"dataset_id": str(dataset_id)},
+            )
+        dataset.status = "confirmed"
+        await self._commit("KOLAS_DATASET_UPDATE_FAILED")
+        return dataset
 
     async def create_measurement(self, dataset_id: UUID) -> KolasMeasurement:
         """측정 실행 1건을 연다."""

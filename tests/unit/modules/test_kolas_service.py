@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from pathlib import Path
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -19,7 +20,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from core.exceptions import EvaluationError
 from core.models.kolas import KolasDataset, KolasMeasurement, KolasMeasurementItem, KolasScenario
 from modules.m2.kolas_schemas import CollectedResponse, RunOverhead, ScenarioOutcome, ScoringResult
-from modules.m2.kolas_service import KolasService, _scoring_environment
+from modules.m2.kolas_service import KolasService, _scoring_environment, parse_scenario_csv
 from tests.conftest import sqlite_create_all_safe
 
 
@@ -407,3 +408,75 @@ class TestUnusedImportGuard:
 
         result = await session.execute(select(KolasMeasurementItem))
         assert result.scalars().all() == []
+
+
+class TestScenarioCsvParsing:
+    """CSV는 사람이 만든다. 틀린 파일을 DB까지 보내지 않는다."""
+
+    def _csv(self, *rows: str) -> str:
+        header = (
+            "scenario_id,category,sub_category,query,context,system_prompt,expected_answer,assertions,security_mode"
+        )
+        return "\n".join([header, *rows]) + "\n"
+
+    def test_minimal_row_parses(self) -> None:
+        specs = parse_scenario_csv(self._csv("S-1,프롬프트,,질문,,,,,"))
+
+        assert specs[0].scenario_id == "S-1"
+        assert specs[0].assertions == []
+
+    def test_bom_is_stripped(self) -> None:
+        """엑셀에서 저장한 CSV는 BOM이 붙어 첫 열 이름이 깨진다."""
+        specs = parse_scenario_csv("﻿" + self._csv("S-1,프롬프트,,질문,,,,,"))
+
+        assert specs[0].scenario_id == "S-1"
+
+    def test_assertions_json_is_parsed(self) -> None:
+        row = 'S-1,프롬프트,,질문,,,,"[{""type"":""llm-rubric"",""value"":""기준""}]",'
+        specs = parse_scenario_csv(self._csv(row))
+
+        assert specs[0].assertions == [{"type": "llm-rubric", "value": "기준"}]
+
+    def test_shifted_row_is_rejected(self) -> None:
+        """따옴표 없는 쉼표로 열이 밀리면 security_mode에 엉뚱한 값이 온다.
+
+        그대로 두면 DB가 varchar(20) 초과로 거부하는데, 그 에러로는 몇 행이 왜
+        틀렸는지 알 수 없다.
+        """
+        row = 'S-1,프롬프트,,질문,,,,,[{"type":"llm-rubric"}]'
+
+        with pytest.raises(EvaluationError) as exc_info:
+            parse_scenario_csv(self._csv(row))
+
+        assert exc_info.value.error_code == "KOLAS_DATASET_CSV_INVALID"
+
+    def test_broken_assertions_json_names_the_line(self) -> None:
+        with pytest.raises(EvaluationError) as exc_info:
+            parse_scenario_csv(self._csv("S-1,프롬프트,,질문,,,,not-json,"))
+
+        assert exc_info.value.details["line"] == 2
+
+    def test_duplicate_scenario_id_is_rejected(self) -> None:
+        """(measurement_id, scenario_id) 유니크 제약에 걸려 저장이 깨진다."""
+        with pytest.raises(EvaluationError) as exc_info:
+            parse_scenario_csv(self._csv("S-1,프롬프트,,a,,,,,", "S-1,프롬프트,,b,,,,,"))
+
+        assert exc_info.value.error_code == "KOLAS_DATASET_CSV_INVALID"
+
+    def test_missing_required_column_is_rejected(self) -> None:
+        with pytest.raises(EvaluationError) as exc_info:
+            parse_scenario_csv("scenario_id,category\nS-1,프롬프트\n")
+
+        assert "query" in exc_info.value.details["missing"]
+
+    def test_sample_dataset_parses(self) -> None:
+        """저장소에 든 15건 샘플이 실제로 읽히는지 -- 형식이 틀리면 여기서 걸린다."""
+        path = Path(__file__).resolve().parents[3] / "seed-data/kolas/scenarios_sample15.csv"
+        if not path.exists():
+            pytest.skip("샘플 데이터셋이 없다 (gitignore 대상)")
+
+        specs = parse_scenario_csv(path.read_text(encoding="utf-8"))
+
+        assert len(specs) == 15
+        assert len({s.category for s in specs}) == 5
+        assert all(s.assertions for s in specs)

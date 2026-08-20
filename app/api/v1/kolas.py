@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db_session
@@ -51,6 +51,56 @@ async def list_datasets(
     """데이터셋 목록. 측정은 확정(confirmed)된 것으로만 열 수 있다."""
     items = await KolasService(session).list_datasets()
     return APIResponse(status="success", data=items, metadata=_now())
+
+
+@router.post("/datasets")
+async def import_dataset(
+    name: str = Form(..., description="데이터셋 이름"),  # noqa: B008
+    version: str = Form(..., description="버전"),  # noqa: B008
+    file: UploadFile = File(..., description="시나리오 CSV"),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[DatasetItem]:
+    """시나리오 CSV로 데이터셋을 등록한다. status는 draft다.
+
+    500건을 화면 폼으로 넣지 않는다. 시나리오는 AI가 만들고 전문가가 검수하는
+    산출물이라(설계 5.1) 파일로 들어오는 것이 자연스럽다.
+    """
+    raw = await file.read()
+    dataset = await KolasService(session).import_dataset(name, version, raw.decode("utf-8-sig"))
+    count = await KolasService(session)._count_scenarios(dataset.id)
+    return APIResponse(
+        status="success",
+        data=DatasetItem(
+            id=str(dataset.id),
+            name=dataset.name,
+            version=dataset.version,
+            status=dataset.status,
+            scenario_count=count,
+        ),
+        metadata=_now(),
+    )
+
+
+@router.post("/datasets/{dataset_id}/confirm")
+async def confirm_dataset(
+    dataset_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[DatasetItem]:
+    """검수를 마친 데이터셋을 확정한다. 확정 후에만 측정에 쓸 수 있다."""
+    service = KolasService(session)
+    dataset = await service.confirm_dataset(dataset_id)
+    count = await service._count_scenarios(dataset_id)
+    return APIResponse(
+        status="success",
+        data=DatasetItem(
+            id=str(dataset.id),
+            name=dataset.name,
+            version=dataset.version,
+            status=dataset.status,
+            scenario_count=count,
+        ),
+        metadata=_now(),
+    )
 
 
 @router.post("/measurements")

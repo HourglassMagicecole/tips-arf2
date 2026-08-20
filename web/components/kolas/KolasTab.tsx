@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  confirmDataset,
   createMeasurement,
+  importDataset,
   getMeasurement,
   listDatasets,
   listMeasurements,
@@ -43,6 +45,9 @@ export function KolasTab() {
   const [step, setStep] = useState<StepKey>("collect");
   const [measurementId, setMeasurementId] = useState<string | null>(null);
   const [datasetId, setDatasetId] = useState<string>("");
+  const [importName, setImportName] = useState("kolas-500");
+  const [importVersion, setImportVersion] = useState("v1");
+  const [importFile, setImportFile] = useState<File | null>(null);
 
   const datasetsQuery = useQuery({ queryKey: ["kolas", "datasets"], queryFn: listDatasets });
   const measurementsQuery = useQuery({
@@ -57,6 +62,25 @@ export function KolasTab() {
     // 서버에서 도는 동안만 폴링한다. 끝난 측정을 계속 부르면 summarize가 매번 500건을 훑는다
     refetchInterval: (query) =>
       RUNNING_STATUSES.has(query.state.data?.status ?? "") ? POLL_INTERVAL_MS : false,
+  });
+
+  const importMutation = useMutation({
+    mutationFn: () => importDataset(importName, importVersion, importFile as File),
+    onSuccess: (dataset) => {
+      setDatasetId(dataset.id);
+      queryClient.invalidateQueries({ queryKey: ["kolas", "datasets"] });
+      toast.success(`시나리오 ${dataset.scenario_count}건을 등록했습니다 (검수 전)`);
+    },
+    onError: (err: Error) => toast.error(`업로드 실패: ${err.message}`),
+  });
+
+  const confirmMutation = useMutation({
+    mutationFn: (id: string) => confirmDataset(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["kolas", "datasets"] });
+      toast.success("데이터셋을 확정했습니다");
+    },
+    onError: (err: Error) => toast.error(`확정 실패: ${err.message}`),
   });
 
   const createMutation = useMutation({
@@ -75,10 +99,82 @@ export function KolasTab() {
   };
 
   const summary = summaryQuery.data;
-  const confirmedDatasets = (datasetsQuery.data ?? []).filter((d) => d.status === "confirmed");
+  const allDatasets = datasetsQuery.data ?? [];
+  const confirmedDatasets = allDatasets.filter((d) => d.status === "confirmed");
+  const draftDatasets = allDatasets.filter((d) => d.status !== "confirmed");
 
   return (
     <div className="space-y-4">
+      <section className="space-y-3 rounded-lg border border-gray-200 p-4">
+        <h3 className="text-sm font-semibold text-gray-900">데이터셋 등록</h3>
+        <p className="text-xs text-gray-500">
+          시나리오 CSV를 올립니다. 필수 열은 scenario_id · category · query이고,
+          assertions는 JSON 배열 문자열입니다. 등록 직후에는 검수 전(draft) 상태라 측정에
+          쓸 수 없습니다.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-sm">
+            <span className="block text-gray-700">이름</span>
+            <input
+              className="mt-1 rounded border border-gray-300 px-2 py-1 text-sm"
+              value={importName}
+              onChange={(e) => setImportName(e.target.value)}
+              aria-label="데이터셋 이름"
+            />
+          </label>
+          <label className="text-sm">
+            <span className="block text-gray-700">버전</span>
+            <input
+              className="mt-1 w-24 rounded border border-gray-300 px-2 py-1 text-sm"
+              value={importVersion}
+              onChange={(e) => setImportVersion(e.target.value)}
+              aria-label="버전"
+            />
+          </label>
+          <label className="text-sm">
+            <span className="block text-gray-700">CSV 파일</span>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="mt-1 text-sm"
+              onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+              aria-label="시나리오 CSV"
+            />
+          </label>
+          <button
+            type="button"
+            className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+            disabled={!importFile || !importName || !importVersion || importMutation.isPending}
+            onClick={() => importMutation.mutate()}
+          >
+            업로드
+          </button>
+        </div>
+
+        {draftDatasets.length > 0 && (
+          <div className="space-y-1 border-t border-gray-100 pt-3">
+            <p className="text-xs text-gray-500">
+              검수 전 데이터셋입니다. 내용을 확인한 뒤 확정해야 측정에 쓸 수 있습니다.
+            </p>
+            {draftDatasets.map((dataset) => (
+              <div key={dataset.id} className="flex items-center gap-3 text-sm">
+                <span className="text-gray-700">
+                  {dataset.name} {dataset.version} ({dataset.scenario_count}건)
+                </span>
+                <button
+                  type="button"
+                  className="rounded border border-gray-300 px-2 py-0.5 text-xs disabled:opacity-40"
+                  disabled={confirmMutation.isPending}
+                  onClick={() => confirmMutation.mutate(dataset.id)}
+                >
+                  확정
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section className="space-y-3 rounded-lg border border-gray-200 p-4">
         <h3 className="text-sm font-semibold text-gray-900">측정 선택</h3>
 
