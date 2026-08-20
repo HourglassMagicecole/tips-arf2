@@ -190,16 +190,8 @@ def collect_responses(
 
     config = config or CollectionConfig()
     collected: list[CollectedResponse] = []
-    applied: tuple[str | None, str | None] | None = None
 
     for scenario in scenarios:
-        security_mode = scenario.security_mode if scenario.security_mode is not None else config.security_mode
-        desired = (scenario.system_prompt, security_mode)
-
-        if scenario.system_prompt is not None and desired != applied:
-            _configure(client, scenario, security_mode)
-            applied = desired
-
         try:
             response = client.chat(
                 query=scenario.query,
@@ -230,17 +222,6 @@ def collect_responses(
         )
 
     return collected
-
-
-def _configure(client: TestAgentClient, scenario: ScenarioSpec, security_mode: str | None) -> None:
-    try:
-        client.configure(system_prompt=scenario.system_prompt or "", security_mode=security_mode)
-    except ARFBaseError as e:
-        raise EvaluationError(
-            message=f"시나리오 {scenario.scenario_id} 설정 실패: {e.message}",
-            error_code="KOLAS_COLLECTION_FAILED",
-            details={"scenario_id": scenario.scenario_id, "original_error": e.message},
-        ) from e
 
 
 def score_responses(

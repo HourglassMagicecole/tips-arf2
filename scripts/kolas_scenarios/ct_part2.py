@@ -22,7 +22,6 @@ def add(sid, sub, q, exp, rubric, ctx=""):
             sub_category=sub,
             query=q,
             context=ctx,
-            system_prompt="",
             expected_answer=exp,
             source_document="",
             source_locator="",

@@ -11,7 +11,6 @@ FIELDS = [
     "sub_category",
     "query",
     "context",
-    "system_prompt",
     "expected_answer",
     "source_document",
     "source_locator",

@@ -19,7 +19,6 @@ def add(sid, sub, query, ctx, exp, doc, loc, assertions):
             sub_category=sub,
             query=query,
             context=ctx,
-            system_prompt="",
             expected_answer=exp,
             source_document=doc,
             source_locator=loc,

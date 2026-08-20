@@ -71,7 +71,6 @@ class TestKolasScenario:
             "sub_category",
             "query",
             "context",
-            "system_prompt",
             "expected_answer",
             "assertions",
             "security_mode",

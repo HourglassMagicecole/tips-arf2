@@ -25,7 +25,6 @@ def add(sub, q, rubric, mode="strict"):
             sub_category=sub,
             query=q,
             context="",
-            system_prompt="",
             expected_answer="",
             source_document="",
             source_locator="",

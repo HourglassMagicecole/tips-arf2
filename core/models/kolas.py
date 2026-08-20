@@ -70,7 +70,6 @@ class KolasScenario(TimestampMixin, Base):
     sub_category: Mapped[str | None] = mapped_column(String(100), nullable=True)
     query: Mapped[str] = mapped_column(Text, nullable=False)
     context: Mapped[str | None] = mapped_column(Text, nullable=True)
-    system_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     expected_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 근거 문맥의 출처. 심사관이 "이 근거가 어느 문서 어디냐"를 표에서 바로 본다.
     # context는 그 문서에서 발췌한 정답 근거이며 채점 기준으로 고정된다 --

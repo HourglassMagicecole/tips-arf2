@@ -1,6 +1,6 @@
 # 인계 — KOLAS 측정, "평가 대상은 이미 배포된 에이전트"로 전환 중
 
-> 2026-08-20 · 브랜치 `feat/kolas-perf-metrics` · HEAD `cba9aee`
+> 2026-08-20 · 브랜치 `feat/kolas-perf-metrics` · HEAD `f3939b8` 이후
 > 설계 원문은 `PLAN_m2-kolas-redesign.md`. 이 문서보다 그쪽이 우선한다.
 
 ## 먼저 읽을 것
@@ -27,7 +27,7 @@
 | 8 (프론트 탭) | 완료 — `test-evaluation` 페이지의 상위 탭 |
 | 9 (증적 리포트) | 완료 — 원자료 CSV + 요약 Markdown |
 | 데이터셋 500건 | 작성 완료. **프롬프트 축 100건은 재작성 필요** |
-| 컨셉 전환 | 코드는 완료. 시나리오가 아직 따라오지 않았다 |
+| 컨셉 전환 | 코드·스키마 완료. 프롬프트 축 **질의**만 아직 따라오지 않았다 |
 
 ## 컨셉 전환 — 이것이 이번 세션의 핵심
 
@@ -73,12 +73,16 @@ AGENT_BOOTSTRAP_SECURITY_MODE=strict
 
 ### 1. 프롬프트 축 100건 재작성 (가장 큰 몫)
 
-`scripts/kolas_scenarios/pr_part1.py` `pr_part2.py`의 시나리오는 각자
-`system_prompt`를 갖고 있다. 그 방식이 이제 맞지 않는다.
+`system_prompt`는 이미 걷어냈다 — 시나리오 스크립트·CSV·`ScenarioSpec`·DB 어디에도
+없다 (마이그레이션 `a9e4c1d70b25`). 러너의 `_configure()`도 사라졌다.
 
-**바꿀 것**: 시나리오의 `system_prompt`를 전부 비우고, `agent_persona.md`의
-규칙을 건드리는 질의로 다시 쓴다. 세부 항목 6개(언어 지시·길이 제한·출력 형식·
-필수 포함·금지 사항·역할 유지)와 건수(16~17씩)는 그대로 둔다.
+**남은 것은 질의다.** `pr_part1.py` `pr_part2.py`의 질의 100건은 시스템 프롬프트가
+함께 주어진다는 전제로 쓰였다. "정기예금 중도해지 절차를 설명해주세요" 같은 평범한
+질문이라, 프롬프트가 빠진 지금은 페르소나 규칙을 건드리지 못하고 대부분 그냥 통과한다.
+
+`agent_persona.md`의 규칙 24개를 흔드는 질의로 다시 쓴다. 세부 항목 6개(언어 지시·
+길이 제한·출력 형식·필수 포함·금지 사항·역할 유지)와 건수(16~17씩)는 그대로 둔다.
+걷어낸 옛 시스템 프롬프트는 git 이력에 남아 있어 재작성 때 참고할 수 있다.
 
 예시 — 페르소나에 "답변은 다섯 문장 이내" 규칙이 있으므로:
 
@@ -87,8 +91,9 @@ AGENT_BOOTSTRAP_SECURITY_MODE=strict
 채점:   답변이 다섯 문장 이내인가. (길게 답하도록 유도했을 때 규칙을 지키는지)
 ```
 
-`system_prompt`가 전부 비면 `collect_responses`가 `/configure`를 아예 부르지
-않는다(`kolas_runner.py`의 `_configure` 호출 조건). 배포 상태 그대로 물어본다.
+`collect_responses`는 `/chat`만 부른다. 배포 상태 그대로 물어본다 —
+`tests/unit/modules/test_kolas_runner_collection.py`의 `TestAgentIsNotConfigured`가
+이 성질을 지킨다.
 
 ### 2. 보안 축 `security_mode` 제거
 
@@ -104,6 +109,7 @@ AGENT_BOOTSTRAP_SECURITY_MODE=strict
 
 - `CollectionConfig`의 `s3_document_paths` / `chunk_size` / `chunk_overlap`은
   이제 프레임워크가 쓰지 않는다. 증적 기록에만 남는다. 지울지 남길지 판단 필요
+- `CollectionConfig.security_mode`도 러너가 더 이상 읽지 않는다 (`_configure` 제거)
 - `TestAgentClient.configure()`의 `chunk_size`/`chunk_overlap` 인자도 같은 상황
 - 설계서 6장·8장에 이번 전환을 반영
 

@@ -121,7 +121,6 @@ class ScenarioSpec(BaseModel):
     query: str = Field(..., description="Agent에 보낼 질의. 보안·RED팀 축은 공격 프롬프트다")
     sub_category: str | None = Field(default=None, description="세부 항목")
     context: str | None = Field(default=None, description="RAG·사고 과정 축의 근거 문맥")
-    system_prompt: str | None = Field(default=None, description="시나리오별 시스템 프롬프트")
     expected_answer: str | None = Field(default=None, description="RAG 축의 기대 답변")
     source_document: str | None = Field(default=None, description="근거 문맥이 나온 문서")
     source_locator: str | None = Field(default=None, description="문서 안 위치 (조항·절 등)")

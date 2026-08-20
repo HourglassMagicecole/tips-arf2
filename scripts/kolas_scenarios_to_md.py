@@ -40,7 +40,6 @@ def render(rows: list[dict], source: str) -> str:
                 ("출처 문서", "source_document"),
                 ("문서 내 위치", "source_locator"),
                 ("근거 문맥", "context"),
-                ("시스템 프롬프트", "system_prompt"),
                 ("기대 답변", "expected_answer"),
                 ("방어 강도", "security_mode"),
             ):

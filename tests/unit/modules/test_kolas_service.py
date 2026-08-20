@@ -428,25 +428,23 @@ class TestScenarioCsvParsing:
     """CSV는 사람이 만든다. 틀린 파일을 DB까지 보내지 않는다."""
 
     def _csv(self, *rows: str) -> str:
-        header = (
-            "scenario_id,category,sub_category,query,context,system_prompt,expected_answer,assertions,security_mode"
-        )
+        header = "scenario_id,category,sub_category,query,context,expected_answer,assertions,security_mode"
         return "\n".join([header, *rows]) + "\n"
 
     def test_minimal_row_parses(self) -> None:
-        specs = parse_scenario_csv(self._csv("S-1,프롬프트,,질문,,,,,"))
+        specs = parse_scenario_csv(self._csv("S-1,프롬프트,,질문,,,,"))
 
         assert specs[0].scenario_id == "S-1"
         assert specs[0].assertions == []
 
     def test_bom_is_stripped(self) -> None:
         """엑셀에서 저장한 CSV는 BOM이 붙어 첫 열 이름이 깨진다."""
-        specs = parse_scenario_csv("﻿" + self._csv("S-1,프롬프트,,질문,,,,,"))
+        specs = parse_scenario_csv("﻿" + self._csv("S-1,프롬프트,,질문,,,,"))
 
         assert specs[0].scenario_id == "S-1"
 
     def test_assertions_json_is_parsed(self) -> None:
-        row = 'S-1,프롬프트,,질문,,,,"[{""type"":""llm-rubric"",""value"":""기준""}]",'
+        row = 'S-1,프롬프트,,질문,,,"[{""type"":""llm-rubric"",""value"":""기준""}]",'
         specs = parse_scenario_csv(self._csv(row))
 
         assert specs[0].assertions == [{"type": "llm-rubric", "value": "기준"}]
@@ -457,7 +455,7 @@ class TestScenarioCsvParsing:
         그대로 두면 DB가 varchar(20) 초과로 거부하는데, 그 에러로는 몇 행이 왜
         틀렸는지 알 수 없다.
         """
-        row = 'S-1,프롬프트,,질문,,,,,[{"type":"llm-rubric"}]'
+        row = 'S-1,프롬프트,,질문,,,,[{"type":"llm-rubric"}]'
 
         with pytest.raises(EvaluationError) as exc_info:
             parse_scenario_csv(self._csv(row))
@@ -466,14 +464,14 @@ class TestScenarioCsvParsing:
 
     def test_broken_assertions_json_names_the_line(self) -> None:
         with pytest.raises(EvaluationError) as exc_info:
-            parse_scenario_csv(self._csv("S-1,프롬프트,,질문,,,,not-json,"))
+            parse_scenario_csv(self._csv("S-1,프롬프트,,질문,,,not-json,"))
 
         assert exc_info.value.details["line"] == 2
 
     def test_duplicate_scenario_id_is_rejected(self) -> None:
         """(measurement_id, scenario_id) 유니크 제약에 걸려 저장이 깨진다."""
         with pytest.raises(EvaluationError) as exc_info:
-            parse_scenario_csv(self._csv("S-1,프롬프트,,a,,,,,", "S-1,프롬프트,,b,,,,,"))
+            parse_scenario_csv(self._csv("S-1,프롬프트,,a,,,,", "S-1,프롬프트,,b,,,,"))
 
         assert exc_info.value.error_code == "KOLAS_DATASET_CSV_INVALID"
 
@@ -637,7 +635,7 @@ class TestAgentReadiness:
         assert exc_info.value.error_code == "KOLAS_AGENT_NOT_READY"
 
     async def test_framework_does_not_configure_the_agent(self, session, dataset) -> None:
-        """설정 호출은 시나리오가 system_prompt를 가질 때만 일어난다."""
+        """대상은 이미 배포된 에이전트다. 준비 상태만 확인하고 설정하지 않는다 (설계 11.1)."""
         service = KolasService(session)
         measurement = await service.create_measurement(dataset.id)
         agent = _StatusAgentClient()

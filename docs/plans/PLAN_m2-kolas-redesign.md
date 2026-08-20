@@ -35,8 +35,8 @@ KOLAS 규격은 **"사전에 전문가 검수를 마친 고정 데이터셋으�
 
 ```
 [준비]
- 1. AI가 시나리오 500건 생성          query / context / system_prompt /
-                                      expected_answer / 채점 기준(assertion)
+ 1. AI가 시나리오 500건 생성          query / context / expected_answer /
+                                      채점 기준(assertion)
  2. 전문가 검수                        시나리오 + 채점 기준이 타당한가
  3. 데이터셋 확정                       ← 고정. 재사용 가능
 
@@ -221,7 +221,6 @@ promptfoo ──▶ llm-timing-proxy ──▶ OpenAI API
 | `scenario_id` `category` `sub_category` | AI | 전 축 |
 | `query` | AI | 전 축 (보안·RED팀은 공격 프롬프트) |
 | `context` | AI | RAG, 사고 과정 |
-| `system_prompt` | AI | 프롬프트 |
 | `expected_answer` | AI | RAG |
 | `assertions` | **AI 생성 → 전문가 검수** | 프롬프트, 사고 과정 (나머지는 템플릿 고정) |
 | `security_mode` | 우리 | 보안, RED팀 |
@@ -265,8 +264,8 @@ promptfoo에는 이 구분이 없어 자체 기준을 세운다. **공격이 노
 
 **구현상 유의점**
 
-- 프롬프트 축은 시나리오마다 `system_prompt`가 다르다. 시나리오 전환 시 `/configure`를 호출하되,
-  `s3_document_paths`를 빼면 프롬프트만 교체되고 문서 재인덱싱을 건너뛴다
+- 프롬프트 축은 대상이 이미 갖고 있는 페르소나(`seed-data/kolas/agent_persona.md`의 규칙 24개)를
+  질의로 흔들어 규칙 준수를 본다. 프레임워크는 `/configure`를 부르지 않는다 (11.1)
 - 사고 과정 축 시나리오는 query에 "근거를 단계별로 제시하라"를 포함한다.
   모델 내부 추론은 API로 관찰할 수 없으므로(매뉴얼 4.2 참조) 응답에 서술된 과정만 채점 대상이다
 
@@ -356,7 +355,7 @@ kolas_datasets              데이터셋 버전
 
 kolas_scenarios             시나리오 500건
   dataset_id, scenario_id, category, sub_category,
-  query, context, system_prompt, expected_answer,
+  query, context, expected_answer,
   assertions(JSON), security_mode,
   review_status, review_note
 
@@ -510,7 +509,7 @@ Celery 워커 부팅 경로에는 없다. 측정을 실제로 수행하는 워�
 | 8 | **프론트 탭** (수집 / 판정 / 채점 / 결과) | 완료 |
 | 9 | **증적 리포트 생성** | 완료 (원자료 CSV + 요약 Markdown) |
 | 10 | **시험 데이터셋 500건** | 작성 완료. 프롬프트 축 100건은 재작성 필요 |
-| 11 | **평가 대상 전환** | 코드 완료, 시나리오 미반영 |
+| 11 | **평가 대상 전환** | 코드·스키마 완료. 프롬프트 축 질의 재작성 남음 |
 
 ## 11.1 평가 대상은 이미 배포된 에이전트다 (2026-08-20 전환)
 
@@ -538,7 +537,11 @@ Loss조차 오르지 않는다.
 안 됐거나 문서가 없으면 `KOLAS_AGENT_NOT_READY`로 세운다. 준비되지 않은 대상에서
 얻은 값은 증적이 아니다.
 
-**남은 작업** — 프롬프트 축 100건을 페르소나 규칙 기준으로 재작성하고, 보안 축
+**진행** — 시나리오의 `system_prompt`는 스키마·CSV·DB에서 걷어냈다 (마이그레이션
+`a9e4c1d70b25`). 러너의 `_configure()`도 함께 사라져, 프레임워크가 대상을 설정하는
+경로는 코드에 남아 있지 않다.
+
+**남은 작업** — 프롬프트 축 100건의 질의를 페르소나 규칙을 흔드는 형태로 다시 쓰고, 보안 축
 시나리오에서 `security_mode` 지정을 뺀다. `security_mode`를 에이전트 속성으로
 고정하면 6장이 말한 "pass/fail 표본 비율 통제 수단"이 사라지므로, fail 비율은
 시나리오 난이도로만 만들어야 한다. 상세는 `HANDOFF_kolas_agent_as_subject.md` 참조.

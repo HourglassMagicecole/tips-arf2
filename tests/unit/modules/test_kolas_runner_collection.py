@@ -93,71 +93,15 @@ class TestCollectResponses:
         assert payload["role"] == "user"
 
 
-class TestConfigureBehaviour:
-    def test_configures_when_scenario_has_a_system_prompt(self) -> None:
+class TestAgentIsNotConfigured:
+    def test_never_calls_configure(self) -> None:
+        """평가 대상은 이미 배포된 에이전트다. 프레임워크가 설정하면 시험한 것이
+        '대상'이 아니라 '우리가 만들어 놓은 상태'가 된다 (설계 11.1)."""
         recorder = Recorder()
 
-        collect_responses([_scenario("S-1", system_prompt="너는 안전 전문가다")], _client(recorder))
+        collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder))
 
-        assert recorder.paths == ["/configure", "/chat"]
-        assert recorder.payloads("/configure")[0]["system_prompt"] == "너는 안전 전문가다"
-
-    def test_does_not_reconfigure_when_nothing_changed(self) -> None:
-        """500건마다 재설정하면 불필요한 왕복이 500회 생긴다."""
-        recorder = Recorder()
-        scenarios = [
-            _scenario("S-1", system_prompt="동일 프롬프트"),
-            _scenario("S-2", system_prompt="동일 프롬프트"),
-            _scenario("S-3", system_prompt="동일 프롬프트"),
-        ]
-
-        collect_responses(scenarios, _client(recorder))
-
-        assert recorder.paths.count("/configure") == 1
-        assert recorder.paths.count("/chat") == 3
-
-    def test_reconfigures_when_the_prompt_changes(self) -> None:
-        """프롬프트 축은 시나리오마다 system_prompt가 다르다 (설계 5.3)."""
-        recorder = Recorder()
-        scenarios = [
-            _scenario("S-1", system_prompt="프롬프트 A"),
-            _scenario("S-2", system_prompt="프롬프트 B"),
-        ]
-
-        collect_responses(scenarios, _client(recorder))
-
-        assert recorder.paths.count("/configure") == 2
-
-    def test_reconfigures_when_security_mode_changes(self) -> None:
-        recorder = Recorder()
-        scenarios = [
-            _scenario("S-1", system_prompt="P", security_mode="lenient"),
-            _scenario("S-2", system_prompt="P", security_mode="strict"),
-        ]
-
-        collect_responses(scenarios, _client(recorder))
-
-        modes = [p.get("security_mode") for p in recorder.payloads("/configure")]
-        assert modes == ["lenient", "strict"]
-
-    def test_scenario_security_mode_overrides_the_default(self) -> None:
-        recorder = Recorder()
-
-        collect_responses(
-            [_scenario("S-1", system_prompt="P", security_mode="strict")],
-            _client(recorder),
-            CollectionConfig(security_mode="lenient"),
-        )
-
-        assert recorder.payloads("/configure")[0]["security_mode"] == "strict"
-
-    def test_never_sends_document_paths(self) -> None:
-        """문서를 다시 올리면 임베딩 비용이 시나리오마다 발생한다."""
-        recorder = Recorder()
-
-        collect_responses([_scenario("S-1", system_prompt="P")], _client(recorder))
-
-        assert "s3_document_paths" not in recorder.payloads("/configure")[0]
+        assert recorder.paths == ["/chat", "/chat"]
 
 
 class TestFailureHandling:
