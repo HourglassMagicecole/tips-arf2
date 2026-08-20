@@ -1,0 +1,568 @@
+"""KolasService — KOLAS 측정의 DB 저장과 실행 환경 수명 주기.
+
+러너(kolas_runner)는 DB를 모른다. 내부 스키마를 받아 내부 스키마를 돌려줄 뿐이고,
+저장·조회·서버 수명 주기는 전부 여기가 맡는다 (ADR-002, project-context 6장).
+
+설계 2.2의 순서를 그대로 따른다.
+
+    4단계 수집   collect_batch()      Agent 호출 -> 응답 저장. 배치로 나눈다
+    5단계 판정   record_verdict()     전문가 판정 저장. 기본값을 주지 않는다
+    6단계 채점   score_measurement()  저장된 응답 채점. 나누지 않는다
+    7단계 산출   summarize()          Loss와 처리 속도
+
+**수집은 나누고 채점은 나누지 않는다.** 수집 500회는 한 태스크에 담기에 길어 브로커
+재배달 위험이 있는데, 수집 시간은 지표에 들어가지 않으므로(설계 2.3) 나눠도 측정에
+영향이 없다. 반대로 채점을 나누면 promptfoo 기동 비용이 배치 수만큼 늘어, 속도 지표가
+프레임워크 성능이 아니라 배치를 몇 개로 쪼갰는지의 결과가 된다.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from uuid import UUID
+
+import structlog
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.adapters.kolas_replay_server import KolasReplayServer
+from core.adapters.llm_timing_proxy import LLMTimingProxy
+from core.adapters.promptfoo_adapter import PromptfooAdapter
+from core.adapters.test_agent_client import TestAgentClient
+from core.exceptions import EvaluationError
+from core.models.kolas import (
+    KOLAS_VERDICTS,
+    KolasDataset,
+    KolasMeasurement,
+    KolasMeasurementItem,
+    KolasScenario,
+)
+from modules.m2.kolas_runner import collect_responses, compute_loss, score_responses, summarize_speed
+from modules.m2.kolas_schemas import (
+    CollectedResponse,
+    CollectionConfig,
+    CollectionProgress,
+    MeasurementSummary,
+    RunOverhead,
+    ScenarioOutcome,
+    ScenarioSpec,
+)
+
+logger = structlog.get_logger(__name__)
+
+# promptfoo가 채점 LLM을 부를 때 거쳐야 하는 주소. 계측 프록시를 여기로 물린다.
+_OPENAI_BASE_URL = "OPENAI_BASE_URL"
+
+
+def _iso(epoch_seconds: float) -> str:
+    """벽시계 epoch 초를 ISO8601로. 증적 로그 표기용."""
+    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
+
+
+class KolasService:
+    """KOLAS 측정 서비스. 요청·태스크마다 인스턴스를 만든다."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+        self._logger = logger
+
+    # ------------------------------------------------------------------
+    # 측정 생성
+    # ------------------------------------------------------------------
+
+    async def create_measurement(self, dataset_id: UUID) -> KolasMeasurement:
+        """측정 실행 1건을 연다."""
+        dataset = await self._session.get(KolasDataset, dataset_id)
+        if dataset is None:
+            raise EvaluationError(
+                message=f"데이터셋을 찾을 수 없습니다: {dataset_id}",
+                error_code="KOLAS_DATASET_NOT_FOUND",
+                details={"dataset_id": str(dataset_id)},
+            )
+        if dataset.status != "confirmed":
+            # 확정되지 않은 데이터셋으로 측정하면 증적의 기준이 흔들린다
+            raise EvaluationError(
+                message=f"확정되지 않은 데이터셋으로는 측정할 수 없습니다 (status={dataset.status})",
+                error_code="KOLAS_DATASET_NOT_CONFIRMED",
+                details={"dataset_id": str(dataset_id), "status": dataset.status},
+            )
+
+        total = await self._count_scenarios(dataset_id)
+        if total == 0:
+            raise EvaluationError(
+                message="데이터셋에 시나리오가 없습니다",
+                error_code="KOLAS_DATASET_EMPTY",
+                details={"dataset_id": str(dataset_id)},
+            )
+
+        measurement = KolasMeasurement(
+            dataset_id=dataset_id,
+            status="pending",
+            started_at=datetime.now(tz=timezone.utc),
+            total_scenarios=total,
+        )
+        self._session.add(measurement)
+        await self._commit("KOLAS_MEASUREMENT_CREATE_FAILED")
+        await self._session.refresh(measurement)
+
+        self._logger.info(
+            "kolas_measurement_created",
+            measurement_id=str(measurement.id),
+            dataset_id=str(dataset_id),
+            total_scenarios=total,
+        )
+        return measurement
+
+    # ------------------------------------------------------------------
+    # 4단계 — 수집 (배치)
+    # ------------------------------------------------------------------
+
+    async def collect_batch(
+        self,
+        measurement_id: UUID,
+        client: TestAgentClient,
+        config: CollectionConfig | None = None,
+        *,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> CollectionProgress:
+        """시나리오 일부를 Agent에 물어 응답을 저장한다.
+
+        `scenario_id` 오름차순으로 자른다. 배치 경계가 실행마다 달라지면 어디까지
+        수집했는지 셀 수 없다.
+        """
+        measurement = await self._get_measurement(measurement_id)
+        rows = await self._load_scenario_rows(measurement.dataset_id, offset=offset, limit=limit)
+        if not rows:
+            raise EvaluationError(
+                message=f"수집할 시나리오가 없습니다 (offset={offset})",
+                error_code="KOLAS_COLLECTION_FAILED",
+                details={"measurement_id": str(measurement_id), "offset": offset},
+            )
+
+        await self._set_status(measurement, "collecting")
+
+        specs = [_to_spec(row) for row in rows]
+        collected = collect_responses(specs, client, config)
+
+        by_scenario = {row.scenario_id: row for row in rows}
+        for response in collected:
+            await self._upsert_item(
+                measurement_id=measurement_id,
+                scenario_row_id=by_scenario[response.scenario_id].id,
+                agent_response=response.answer,
+                retrieved_contexts=response.retrieved_contexts,
+            )
+        await self._commit("KOLAS_COLLECTION_SAVE_FAILED")
+
+        total_collected = await self._count_collected(measurement_id)
+        progress = CollectionProgress(
+            measurement_id=str(measurement_id),
+            collected=len(collected),
+            total_collected=total_collected,
+            total_scenarios=measurement.total_scenarios,
+        )
+        if progress.completed:
+            # 판정이 끝나기 전에는 채점하지 않는다 (설계 2.2)
+            await self._set_status(measurement, "awaiting_verdict")
+
+        self._logger.info(
+            "kolas_collection_batch_done",
+            measurement_id=str(measurement_id),
+            offset=offset,
+            collected=progress.collected,
+            total_collected=progress.total_collected,
+            total_scenarios=progress.total_scenarios,
+        )
+        return progress
+
+    # ------------------------------------------------------------------
+    # 5단계 — 전문가 판정
+    # ------------------------------------------------------------------
+
+    async def record_verdict(self, measurement_id: UUID, scenario_id: str, verdict: str) -> None:
+        """전문가 판정을 저장한다.
+
+        판정값은 pass/fail 뿐이다. '미판정'은 null로 표현하므로 여기로 들어오지 않는다.
+        """
+        if verdict not in KOLAS_VERDICTS:
+            raise EvaluationError(
+                message=f"판정값이 올바르지 않습니다: {verdict}",
+                error_code="KOLAS_VERDICT_INVALID",
+                details={"verdict": verdict, "allowed": list(KOLAS_VERDICTS)},
+            )
+
+        item = await self._get_item_by_scenario_id(measurement_id, scenario_id)
+        item.expert_verdict = verdict
+        item.verdict_at = datetime.now(tz=timezone.utc)
+        await self._commit("KOLAS_VERDICT_SAVE_FAILED")
+
+        measurement = await self._get_measurement(measurement_id)
+        measurement.verdict_completed = await self._count_verdicts(measurement_id)
+        await self._commit("KOLAS_VERDICT_SAVE_FAILED")
+
+    # ------------------------------------------------------------------
+    # 6단계 — 채점 (한 번에)
+    # ------------------------------------------------------------------
+
+    async def score_measurement(
+        self,
+        measurement_id: UUID,
+        adapter: PromptfooAdapter | None = None,
+        *,
+        max_concurrency: int = 1,
+    ) -> MeasurementSummary:
+        """저장된 응답을 채점하고 판정·시간·오버헤드를 저장한다.
+
+        Agent를 다시 부르지 않는다. 채점만 재실행할 수 있고, 전문가가 시스템 판정을
+        보기 전에 판정했다는 순서도 유지된다.
+
+        러너 호출은 동기이고 500건이면 1시간 규모다. 이 태스크 전용 이벤트 루프에서
+        도는 유일한 작업이므로 블로킹을 허용한다.
+        """
+        measurement = await self._get_measurement(measurement_id)
+        rows = await self._load_scenario_rows(measurement.dataset_id)
+        specs = [_to_spec(row) for row in rows]
+        collected = await self._load_collected(measurement_id, rows)
+
+        await self._set_status(measurement, "scoring")
+        adapter = adapter or PromptfooAdapter()
+
+        with _scoring_environment() as (proxy, replay):
+            result = score_responses(
+                specs,
+                collected,
+                adapter,
+                replay=replay,
+                max_concurrency=max_concurrency,
+                timing=proxy,
+            )
+
+        by_scenario = {row.scenario_id: row for row in rows}
+        for outcome in result.outcomes:
+            await self._save_outcome(measurement_id, by_scenario[outcome.scenario_id].id, outcome)
+
+        measurement.startup_ms = result.overhead.startup_ms
+        measurement.teardown_ms = result.overhead.teardown_ms
+        measurement.completed_at = datetime.now(tz=timezone.utc)
+        await self._set_status(measurement, "completed")
+
+        self._log_evidence(measurement_id, result.outcomes, result.overhead)
+        return await self.summarize(measurement_id)
+
+    # ------------------------------------------------------------------
+    # 7단계 — 산출
+    # ------------------------------------------------------------------
+
+    async def summarize(self, measurement_id: UUID) -> MeasurementSummary:
+        """저장된 판정으로 Loss와 처리 속도를 낸다.
+
+        조건이 안 되면 None을 담는다. 미판정을 pass로 치거나 빠진 건을 평균에서
+        제외하면 지표가 실제보다 좋아 보인다 -- 러너가 그 두 가지를 거부하므로
+        여기서는 거부를 None으로 옮겨 담기만 한다.
+        """
+        measurement = await self._get_measurement(measurement_id)
+        rows = await self._load_scenario_rows(measurement.dataset_id)
+        by_row_id = {row.id: row for row in rows}
+        items = await self._load_items(measurement_id)
+
+        outcomes = [
+            ScenarioOutcome(
+                scenario_id=by_row_id[item.scenario_id].scenario_id,
+                category=by_row_id[item.scenario_id].category,
+                expert_verdict=item.expert_verdict,
+                system_verdict=item.system_verdict,
+                started_at=None,
+                ended_at=None,
+                total_ms=item.total_ms,
+                llm_api_ms=item.llm_api_ms,
+                provider_ms=item.agent_ms,
+                framework_ms=item.framework_ms,
+            )
+            for item in items
+            if item.scenario_id in by_row_id
+        ]
+
+        overhead = RunOverhead(
+            startup_ms=measurement.startup_ms or 0.0,
+            teardown_ms=measurement.teardown_ms or 0.0,
+        )
+
+        loss = None
+        speed = None
+        if outcomes:
+            try:
+                loss = compute_loss(outcomes)
+            except EvaluationError:
+                loss = None
+            try:
+                speed = summarize_speed(outcomes, overhead)
+            except EvaluationError:
+                speed = None
+
+        if loss is not None:
+            measurement.loss_overall = loss.loss_overall
+            measurement.loss_by_category = {k: v.model_dump() for k, v in loss.by_category.items()}
+            await self._commit("KOLAS_SUMMARY_SAVE_FAILED")
+
+        return MeasurementSummary(
+            measurement_id=str(measurement_id),
+            status=measurement.status,
+            total_scenarios=measurement.total_scenarios,
+            verdict_completed=measurement.verdict_completed,
+            overhead=overhead,
+            loss=loss,
+            speed=speed,
+        )
+
+    # ------------------------------------------------------------------
+    # 증적 로그
+    # ------------------------------------------------------------------
+
+    def _log_evidence(
+        self,
+        measurement_id: UUID,
+        outcomes: list[ScenarioOutcome],
+        overhead: RunOverhead,
+    ) -> None:
+        """설계 7장의 서버로그 증적을 남긴다.
+
+        시각은 러너가 준 창 경계를 그대로 쓴다. 여기서 time.time()을 부르면 그 지연만큼
+        (ended_at - started_at)과 total_ms가 어긋나고, 500건을 순회하며 쓰면 누적된다.
+        """
+        for outcome in outcomes:
+            self._logger.info(
+                "kolas_scenario_measured",
+                measurement_id=str(measurement_id),
+                scenario_id=outcome.scenario_id,
+                category=outcome.category,
+                started_at=_iso(outcome.started_at) if outcome.started_at is not None else None,
+                ended_at=_iso(outcome.ended_at) if outcome.ended_at is not None else None,
+                total_ms=outcome.total_ms,
+                llm_api_ms=outcome.llm_api_ms,
+                provider_ms=outcome.provider_ms,
+                framework_ms=outcome.framework_ms,
+                system_verdict=outcome.system_verdict,
+            )
+
+        measured = [o for o in outcomes if o.started_at is not None and o.ended_at is not None]
+        self._logger.info(
+            "kolas_run_measured",
+            measurement_id=str(measurement_id),
+            total_scenarios=len(outcomes),
+            started_at=_iso(min(o.started_at for o in measured)) if measured else None,
+            ended_at=_iso(max(o.ended_at for o in measured)) if measured else None,
+            startup_ms=overhead.startup_ms,
+            teardown_ms=overhead.teardown_ms,
+        )
+
+    # ------------------------------------------------------------------
+    # DB 보조
+    # ------------------------------------------------------------------
+
+    async def _get_measurement(self, measurement_id: UUID) -> KolasMeasurement:
+        measurement = await self._session.get(KolasMeasurement, measurement_id)
+        if measurement is None:
+            raise EvaluationError(
+                message=f"측정을 찾을 수 없습니다: {measurement_id}",
+                error_code="KOLAS_MEASUREMENT_NOT_FOUND",
+                details={"measurement_id": str(measurement_id)},
+            )
+        return measurement
+
+    async def _count_scenarios(self, dataset_id: UUID) -> int:
+        stmt = select(func.count()).select_from(KolasScenario).where(KolasScenario.dataset_id == dataset_id)
+        return int((await self._session.execute(stmt)).scalar_one())
+
+    async def _count_collected(self, measurement_id: UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(KolasMeasurementItem)
+            .where(
+                KolasMeasurementItem.measurement_id == measurement_id,
+                KolasMeasurementItem.agent_response.is_not(None),
+            )
+        )
+        return int((await self._session.execute(stmt)).scalar_one())
+
+    async def _count_verdicts(self, measurement_id: UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(KolasMeasurementItem)
+            .where(
+                KolasMeasurementItem.measurement_id == measurement_id,
+                KolasMeasurementItem.expert_verdict.is_not(None),
+            )
+        )
+        return int((await self._session.execute(stmt)).scalar_one())
+
+    async def _load_scenario_rows(
+        self,
+        dataset_id: UUID,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> list[KolasScenario]:
+        stmt = select(KolasScenario).where(KolasScenario.dataset_id == dataset_id).order_by(KolasScenario.scenario_id)
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def _load_items(self, measurement_id: UUID) -> list[KolasMeasurementItem]:
+        stmt = select(KolasMeasurementItem).where(KolasMeasurementItem.measurement_id == measurement_id)
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def _get_item_by_scenario_id(self, measurement_id: UUID, scenario_id: str) -> KolasMeasurementItem:
+        stmt = (
+            select(KolasMeasurementItem)
+            .join(KolasScenario, KolasScenario.id == KolasMeasurementItem.scenario_id)
+            .where(
+                KolasMeasurementItem.measurement_id == measurement_id,
+                KolasScenario.scenario_id == scenario_id,
+            )
+        )
+        item = (await self._session.execute(stmt)).scalars().first()
+        if item is None:
+            raise EvaluationError(
+                message=f"측정 결과 행을 찾을 수 없습니다: {scenario_id}",
+                error_code="KOLAS_ITEM_NOT_FOUND",
+                details={"measurement_id": str(measurement_id), "scenario_id": scenario_id},
+            )
+        return item
+
+    async def _load_collected(
+        self,
+        measurement_id: UUID,
+        rows: list[KolasScenario],
+    ) -> list[CollectedResponse]:
+        """저장된 응답을 러너 입력 형태로 되돌린다."""
+        by_row_id = {row.id: row for row in rows}
+        items = await self._load_items(measurement_id)
+
+        collected: list[CollectedResponse] = []
+        for item in items:
+            row = by_row_id.get(item.scenario_id)
+            if row is None or item.agent_response is None:
+                continue
+            collected.append(
+                CollectedResponse(
+                    scenario_id=row.scenario_id,
+                    category=row.category,
+                    answer=item.agent_response,
+                    retrieved_contexts=item.retrieved_contexts or [],
+                )
+            )
+        return collected
+
+    async def _upsert_item(
+        self,
+        measurement_id: UUID,
+        scenario_row_id: UUID,
+        agent_response: str,
+        retrieved_contexts: list[str],
+    ) -> None:
+        """(measurement_id, scenario_id)는 유니크다. 재수집은 덮어쓰기다."""
+        stmt = select(KolasMeasurementItem).where(
+            KolasMeasurementItem.measurement_id == measurement_id,
+            KolasMeasurementItem.scenario_id == scenario_row_id,
+        )
+        item = (await self._session.execute(stmt)).scalars().first()
+        if item is None:
+            item = KolasMeasurementItem(measurement_id=measurement_id, scenario_id=scenario_row_id)
+            self._session.add(item)
+        item.agent_response = agent_response
+        item.retrieved_contexts = retrieved_contexts
+
+    async def _save_outcome(
+        self,
+        measurement_id: UUID,
+        scenario_row_id: UUID,
+        outcome: ScenarioOutcome,
+    ) -> None:
+        stmt = select(KolasMeasurementItem).where(
+            KolasMeasurementItem.measurement_id == measurement_id,
+            KolasMeasurementItem.scenario_id == scenario_row_id,
+        )
+        item = (await self._session.execute(stmt)).scalars().first()
+        if item is None:
+            raise EvaluationError(
+                message=f"채점 결과를 저장할 행이 없습니다: {outcome.scenario_id}",
+                error_code="KOLAS_ITEM_NOT_FOUND",
+                details={"measurement_id": str(measurement_id), "scenario_id": outcome.scenario_id},
+            )
+        item.system_verdict = outcome.system_verdict
+        item.total_ms = outcome.total_ms
+        item.llm_api_ms = outcome.llm_api_ms
+        item.framework_ms = outcome.framework_ms
+        item.agent_ms = outcome.provider_ms
+        await self._commit("KOLAS_SCORING_SAVE_FAILED")
+
+    async def _set_status(self, measurement: KolasMeasurement, status: str) -> None:
+        measurement.status = status
+        await self._commit("KOLAS_MEASUREMENT_UPDATE_FAILED")
+
+    async def _commit(self, error_code: str) -> None:
+        try:
+            await self._session.commit()
+        except Exception as e:
+            await self._session.rollback()
+            raise EvaluationError(
+                message=f"저장 실패: {e}",
+                error_code=error_code,
+                details={"original_error": str(e)},
+            ) from e
+
+
+@contextmanager
+def _scoring_environment() -> Iterator[tuple[LLMTimingProxy, KolasReplayServer]]:
+    """계측 프록시와 응답 주입 서버를 띄우고 OPENAI_BASE_URL을 물린다.
+
+    **원복이 필수다.** worker-eval은 --max-tasks-per-child=10이라 같은 프로세스가
+    다음 태스크를 이어받는다. 원복하지 않으면 다음 태스크의 LLM 호출이 이미 죽은
+    포트로 나간다.
+
+    **base_url에 /v1을 붙이지 않는다.** DEFAULT_UPSTREAM이 이미 /v1로 끝나고 프록시는
+    받은 경로를 그대로 이어붙이므로, 붙이면 api.openai.com/v1/v1/... 이 되어 채점
+    호출이 전부 404가 된다.
+    """
+    previous = os.environ.get(_OPENAI_BASE_URL)
+    proxy = LLMTimingProxy()
+    replay = KolasReplayServer({})
+    started_at = time.time()
+
+    try:
+        base_url = proxy.start()
+        proxy.reset()
+        proxy.call_kind = "grader"
+        os.environ[_OPENAI_BASE_URL] = base_url
+        replay.start()
+        yield proxy, replay
+    finally:
+        if previous is None:
+            os.environ.pop(_OPENAI_BASE_URL, None)
+        else:
+            os.environ[_OPENAI_BASE_URL] = previous
+        replay.stop()
+        proxy.stop()
+        logger.info("kolas_scoring_environment_closed", elapsed_ms=round((time.time() - started_at) * 1000, 3))
+
+
+def _to_spec(row: KolasScenario) -> ScenarioSpec:
+    """ORM 행을 러너 입력으로 옮긴다. 러너는 DB 모델을 모른다 (ADR-002)."""
+    return ScenarioSpec(
+        scenario_id=row.scenario_id,
+        category=row.category,
+        query=row.query,
+        sub_category=row.sub_category,
+        context=row.context,
+        system_prompt=row.system_prompt,
+        expected_answer=row.expected_answer,
+        assertions=list(row.assertions or []),
+        security_mode=row.security_mode,
+    )

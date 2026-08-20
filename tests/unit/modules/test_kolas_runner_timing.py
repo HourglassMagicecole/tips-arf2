@@ -230,3 +230,35 @@ class TestBoundaryMarker:
             )
 
         assert exc_info.value.error_code == "KOLAS_TIMING_INVALID"
+
+
+class TestWindowBoundariesInOutcome:
+    """증적 로그가 쓸 창 경계. 검산 (ended_at - started_at = total_ms)의 근거다."""
+
+    def test_boundaries_are_carried_into_the_outcome(self) -> None:
+        outcomes = attribute_timings(
+            [_outcome("S-1"), _outcome("S-2")],
+            case_windows={"S-1": (100.0, 100.01), "S-2": (100.5, 100.51)},
+            llm_intervals=[],
+            run_ended_at=101.0,
+            boundary_started_at=100.9,
+        )
+
+        by_id = {o.scenario_id: o for o in outcomes}
+        assert by_id["S-1"].started_at == pytest.approx(100.0)
+        assert by_id["S-1"].ended_at == pytest.approx(100.5)
+        assert by_id["S-2"].started_at == pytest.approx(100.5)
+        assert by_id["S-2"].ended_at == pytest.approx(100.9)
+
+    def test_boundary_difference_equals_total_ms(self) -> None:
+        """로그에 이 값을 그대로 적으면 검산이 정의상 성립한다."""
+        outcomes = attribute_timings(
+            [_outcome("S-1"), _outcome("S-2")],
+            case_windows={"S-1": (100.0, 100.01), "S-2": (100.5, 100.51)},
+            llm_intervals=[(100.05, 100.2)],
+            run_ended_at=101.0,
+            boundary_started_at=100.9,
+        )
+
+        for outcome in outcomes:
+            assert (outcome.ended_at - outcome.started_at) * 1000 == pytest.approx(outcome.total_ms)

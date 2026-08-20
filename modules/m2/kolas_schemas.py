@@ -29,6 +29,13 @@ class ScenarioOutcome(BaseModel):
     category: str = Field(..., description="평가 축 (프롬프트/RAG/사고과정/보안/RED팀)")
     expert_verdict: str | None = Field(default=None, description="전문가 판정. None이면 미판정")
     system_verdict: str | None = Field(default=None, description="시스템 판정. None이면 미채점")
+
+    # 창 경계 (벽시계 epoch 초). 증적 로그가 이 값을 그대로 적어야 심사관의 검산
+    # (ended_at - started_at = total_ms)이 성립한다. 로깅 시점의 time.time()을 찍으면
+    # 그 지연만큼 어긋나고, 500건을 순회하며 쓰면 뒤로 갈수록 누적된다.
+    started_at: float | None = Field(default=None, description="창 시작 시각")
+    ended_at: float | None = Field(default=None, description="창 종료 시각")
+
     total_ms: float | None = Field(default=None, description="채점 전체 소요 시간")
     llm_api_ms: float | None = Field(default=None, description="LLM 호출 구간 합집합")
     provider_ms: float | None = Field(default=None, description="promptfoo provider 지연")
@@ -134,3 +141,40 @@ class CollectedResponse(BaseModel):
     retrieved_contexts: list[str] = Field(default_factory=list)
     model: str = ""
     agent_ms: float = Field(default=0.0, description="측정 대상이 아니다 (설계 2.3)")
+
+
+class CollectionProgress(BaseModel):
+    """수집 배치 1회의 결과.
+
+    수집은 배치로 나눈다. Agent 500회 호출은 한 태스크에 담기에 길고, 브로커가
+    visibility_timeout을 넘긴 태스크를 재배달하면 같은 측정이 두 번 돈다.
+    수집 시간은 지표에 들어가지 않으므로(설계 2.3) 나눠도 측정에 영향이 없다.
+
+    채점은 나누지 않는다. 나누면 promptfoo 기동 비용이 배치 수만큼 늘어 속도 지표가
+    프레임워크 성능이 아니라 배치 분할의 결과가 된다.
+    """
+
+    measurement_id: str
+    collected: int = Field(..., description="이번 배치에서 수집한 건수")
+    total_collected: int = Field(..., description="측정 전체에서 지금까지 수집한 건수")
+    total_scenarios: int = Field(..., description="데이터셋의 시나리오 총 건수")
+
+    @property
+    def completed(self) -> bool:
+        return self.total_collected >= self.total_scenarios
+
+
+class MeasurementSummary(BaseModel):
+    """측정 1건의 현재 상태와 지표.
+
+    loss와 speed는 산출 조건이 갖춰지지 않으면 None이다. 값을 지어내지 않는다 --
+    전문가 판정이 500건 전부 끝나기 전에는 Loss가 존재하지 않는다.
+    """
+
+    measurement_id: str
+    status: str
+    total_scenarios: int
+    verdict_completed: int
+    overhead: RunOverhead = Field(default_factory=RunOverhead)
+    loss: LossReport | None = Field(default=None, description="미판정이 있으면 None")
+    speed: SpeedReport | None = Field(default=None, description="미채점이 있으면 None")

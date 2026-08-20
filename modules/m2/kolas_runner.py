@@ -483,6 +483,8 @@ def attribute_timings(
         attributed.append(
             outcome.model_copy(
                 update={
+                    "started_at": window_start,
+                    "ended_at": window_end,
                     "total_ms": total_ms,
                     "llm_api_ms": llm_api_ms,
                     "provider_ms": provider_ms,
