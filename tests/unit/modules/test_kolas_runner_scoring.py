@@ -138,6 +138,7 @@ class TestConfigAssembly:
         assert case["vars"]["scenario_id"] == "S-1"
 
     def test_passes_scenario_assertions_through(self, tmp_path: Path, replay) -> None:
+        """채점 기준은 시나리오가 정한 그대로 가되, 통과 기준이 붙는다."""
         harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
 
         _run(
@@ -147,7 +148,64 @@ class TestConfigAssembly:
             replay,
         )
 
-        assert harness.written_config()["tests"][0]["assert"] == [{"type": "g-eval", "value": "단계가 일관적인가"}]
+        assert harness.written_config()["tests"][0]["assert"] == [
+            {"type": "g-eval", "value": "단계가 일관적인가", "threshold": 0.7}
+        ]
+
+    def test_every_assertion_carries_a_threshold(self, tmp_path: Path, replay) -> None:
+        """통과 기준을 비워두면 promptfoo 기본값이 쓰인다.
+
+        context-faithfulness의 기본 threshold는 0이라 어떤 점수든 통과하고,
+        llm-rubric은 채점 모델이 pass 필드를 생략하면 통과로 간주된다. 조용히
+        전건 통과하는 채점은 Loss를 무의미하게 만든다.
+        """
+        harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
+
+        _run(
+            harness,
+            [
+                _scenario(
+                    "S-1",
+                    assertions=[
+                        {"type": "context-faithfulness"},
+                        {"type": "factuality", "value": "사실"},
+                        {"type": "llm-rubric", "value": "기준"},
+                    ],
+                )
+            ],
+            [_collected("S-1")],
+            replay,
+        )
+
+        written = harness.written_config()["tests"][0]["assert"]
+        assert [a["threshold"] for a in written] == [0.9, 1.0, 1.0]
+
+    def test_scenario_threshold_wins(self, tmp_path: Path, replay) -> None:
+        harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
+
+        _run(
+            harness,
+            [_scenario("S-1", assertions=[{"type": "llm-rubric", "value": "기준", "threshold": 0.5}])],
+            [_collected("S-1")],
+            replay,
+        )
+
+        assert harness.written_config()["tests"][0]["assert"][0]["threshold"] == 0.5
+
+    def test_factuality_treats_different_but_factual_as_failure(self, tmp_path: Path, replay) -> None:
+        """시험 문서는 실제 규정과 다르게 만들었다.
+
+        카테고리 E("다르지만 사실적으로 타당")를 통과로 두면, 대상이 문서를 읽지 않고
+        자기 지식으로 답해도 현실에서 맞으면 통과한다. RAG 충실도가 아니라 모델의
+        사전 지식을 재는 셈이 된다.
+        """
+        harness = Harness(tmp_path, _eval_payload([{"scenario_id": "S-1", "success": True}]))
+
+        _run(harness, [_scenario("S-1")], [_collected("S-1")], replay)
+
+        options = harness.written_config()["defaultTest"]["options"]
+        assert options["factuality"]["differButFactual"] == 0
+        assert options["factuality"]["disagree"] == 0
 
     def test_includes_context_and_expected_answer(self, tmp_path: Path, replay) -> None:
         """context-faithfulness와 factuality가 이 변수를 쓴다."""

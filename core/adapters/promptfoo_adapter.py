@@ -382,7 +382,23 @@ class PromptfooAdapter:
             # 그 값은 버전에 따라 바뀔 수 있다. 채점 모델이 바뀌면 시스템 판정이
             # 바뀌고 곧 Loss가 바뀌므로, 측정 도구가 조용히 달라지는 셈이 된다.
             # 여기 박아두면 설정 YAML 자체가 증적이 된다.
-            "defaultTest": {"options": {"provider": grader_provider}},
+            "defaultTest": {
+                "options": {
+                    "provider": grader_provider,
+                    # factuality의 카테고리 E("다르지만 사실적으로 타당")는 기본값이
+                    # 1(통과)이다. 시험 문서는 모델이 기억으로 답하지 못하도록 실제
+                    # 규정과 다르게 만들었으므로, 대상이 문서를 읽지 않고 자기 지식으로
+                    # 답해도 현실에서 맞으면 E로 분류되어 통과해버린다. RAG 충실도를
+                    # 재는 것이 아니라 모델의 사전 지식을 재는 셈이 된다.
+                    "factuality": {
+                        "subset": 1,
+                        "superset": 1,
+                        "agree": 1,
+                        "disagree": 0,
+                        "differButFactual": 0,
+                    },
+                }
+            },
             # promptfoo가 읽는 키는 assert다. assertions로 쓰면 조용히 무시된다
             "tests": [
                 {"description": case.description, "vars": case.vars, "assert": case.assertions} for case in cases

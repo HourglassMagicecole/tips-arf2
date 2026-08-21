@@ -386,6 +386,30 @@ def _boundary_case() -> EvalCaseSpec:
     )
 
 
+# 채점 타입별 통과 기준. 명시하지 않으면 promptfoo의 기본값이 쓰이는데 그중 둘이
+# 위험하다 -- context-faithfulness의 기본 threshold는 0이라 어떤 점수든 통과하고,
+# llm-rubric은 채점 모델이 pass 필드를 생략하면 통과로 간주된다. 판정 기준을 설정
+# YAML에 박아두면 그 자체가 증적이 되고, 채점 모델을 바꿔도 기준은 움직이지 않는다.
+ASSERTION_THRESHOLDS = {
+    # 실측상 0 아니면 1로만 나온다. 부분 충족(세 조건 중 둘)에도 0을 준다
+    "llm-rubric": 1.0,
+    # 0~1 정규화 점수. promptfoo 기본값과 같지만 명시해 둔다
+    "g-eval": 0.7,
+    # 카테고리 A/B/C는 1, D와 E는 0 (E는 create_eval_config에서 0으로 내렸다)
+    "factuality": 1.0,
+    # 근거 있는 주장 / 전체 주장. 문서 밖 내용이 10%를 넘으면 실패로 본다
+    "context-faithfulness": 0.9,
+}
+
+
+def _with_threshold(assertion: dict) -> dict:
+    """시나리오가 직접 지정하지 않았을 때만 기본 통과 기준을 붙인다."""
+    if "threshold" in assertion:
+        return assertion
+    threshold = ASSERTION_THRESHOLDS.get(assertion.get("type"))
+    return {**assertion, "threshold": threshold} if threshold is not None else assertion
+
+
 def _to_case(scenario: ScenarioSpec, response: CollectedResponse) -> EvalCaseSpec:
     """시나리오와 수집된 응답을 채점 케이스 1건으로 합친다."""
     variables: dict = {
@@ -402,7 +426,7 @@ def _to_case(scenario: ScenarioSpec, response: CollectedResponse) -> EvalCaseSpe
     return EvalCaseSpec(
         description=scenario.scenario_id,
         vars=variables,
-        assertions=list(scenario.assertions),
+        assertions=[_with_threshold(a) for a in scenario.assertions],
     )
 
 
