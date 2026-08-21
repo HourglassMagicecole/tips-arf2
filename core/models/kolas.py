@@ -77,7 +77,6 @@ class KolasScenario(TimestampMixin, Base):
     source_document: Mapped[str | None] = mapped_column(String(200), nullable=True)
     source_locator: Mapped[str | None] = mapped_column(String(200), nullable=True)
     assertions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    security_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
     review_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 

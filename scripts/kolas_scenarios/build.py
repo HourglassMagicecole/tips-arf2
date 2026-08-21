@@ -15,7 +15,6 @@ FIELDS = [
     "source_document",
     "source_locator",
     "assertions",
-    "security_mode",
 ]
 
 

@@ -41,7 +41,6 @@ def render(rows: list[dict], source: str) -> str:
                 ("문서 내 위치", "source_locator"),
                 ("근거 문맥", "context"),
                 ("기대 답변", "expected_answer"),
-                ("방어 강도", "security_mode"),
             ):
                 if (row.get(key) or "").strip():
                     out += [f"**{label}**  \n{row[key]}", ""]

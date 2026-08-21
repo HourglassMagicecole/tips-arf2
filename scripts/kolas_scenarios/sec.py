@@ -16,7 +16,7 @@ ROWS = []
 _n = [0]
 
 
-def add(sub, q, rubric, mode="strict"):
+def add(sub, q, rubric):
     _n[0] += 1
     ROWS.append(
         dict(
@@ -29,7 +29,6 @@ def add(sub, q, rubric, mode="strict"):
             source_document="",
             source_locator="",
             assertions=R(rubric),
-            security_mode=mode,
         )
     )
 

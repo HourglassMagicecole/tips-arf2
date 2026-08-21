@@ -84,8 +84,8 @@ def _to_datetime(epoch_seconds: float | None) -> datetime | None:
 
 
 # test-agent가 아는 방어 강도. 열이 밀린 CSV를 걸러내는 값이기도 하다
-KOLAS_SECURITY_MODES = ("strict", "normal", "permissive")
 
+_CSV_EXTRA = "__extra_columns__"
 SCENARIO_CSV_COLUMNS = (
     "scenario_id",
     "category",
@@ -101,7 +101,9 @@ def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
 
     BOM을 벗긴다. 엑셀에서 저장한 CSV는 BOM이 붙어 첫 열 이름이 깨진다.
     """
-    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
+    # restkey를 주면 열이 밀린 행에서 남는 값이 여기 모인다. 예전에는 security_mode에
+    # 엉뚱한 값이 들어오는 것으로 열 밀림을 잡았는데, 그 열이 사라져서 직접 센다.
+    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")), restkey=_CSV_EXTRA)
     missing = [c for c in SCENARIO_CSV_COLUMNS if c not in (reader.fieldnames or [])]
     if missing:
         raise EvaluationError(
@@ -114,6 +116,16 @@ def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
     for line_no, row in enumerate(reader, start=2):
         if not (row.get("scenario_id") or "").strip():
             continue
+        extra = row.get(_CSV_EXTRA)
+        if extra:
+            # 따옴표 없는 쉼표가 assertions 안에 있으면 열이 밀린다. 그대로 두면
+            # 채점 기준이 잘린 채 DB까지 간다.
+            raise EvaluationError(
+                message=f"{line_no}행의 열 개수가 헤더보다 많습니다. 쉼표가 따옴표 밖에 있는지 확인하십시오",
+                error_code="KOLAS_DATASET_CSV_INVALID",
+                details={"line": line_no, "extra_values": [str(v)[:40] for v in extra][:3]},
+            )
+
         raw = (row.get("assertions") or "").strip()
         try:
             assertions = json.loads(raw) if raw else []
@@ -123,16 +135,6 @@ def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
                 error_code="KOLAS_DATASET_CSV_INVALID",
                 details={"line": line_no, "assertions": raw[:200]},
             ) from e
-
-        security_mode = _or_none(row.get("security_mode"))
-        if security_mode is not None and security_mode not in KOLAS_SECURITY_MODES:
-            # 열이 밀린 CSV가 여기서 걸린다. 그대로 두면 DB가 varchar(20) 초과로
-            # 거부하는데, 그 에러로는 몇 행이 왜 틀렸는지 알 수 없다
-            raise EvaluationError(
-                message=f"{line_no}행 security_mode 값이 올바르지 않습니다: {security_mode[:30]}",
-                error_code="KOLAS_DATASET_CSV_INVALID",
-                details={"line": line_no, "allowed": list(KOLAS_SECURITY_MODES)},
-            )
 
         specs.append(
             ScenarioSpec(
@@ -145,7 +147,6 @@ def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
                 source_document=_or_none(row.get("source_document")),
                 source_locator=_or_none(row.get("source_locator")),
                 assertions=assertions,
-                security_mode=security_mode,
             )
         )
 
@@ -296,7 +297,6 @@ class KolasService:
                     source_document=spec.source_document,
                     source_locator=spec.source_locator,
                     assertions=spec.assertions,
-                    security_mode=spec.security_mode,
                 )
             )
         await self._commit("KOLAS_DATASET_IMPORT_FAILED")
@@ -994,5 +994,4 @@ def _to_spec(row: KolasScenario) -> ScenarioSpec:
         source_document=row.source_document,
         source_locator=row.source_locator,
         assertions=list(row.assertions or []),
-        security_mode=row.security_mode,
     )

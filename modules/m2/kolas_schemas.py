@@ -125,7 +125,6 @@ class ScenarioSpec(BaseModel):
     source_document: str | None = Field(default=None, description="근거 문맥이 나온 문서")
     source_locator: str | None = Field(default=None, description="문서 안 위치 (조항·절 등)")
     assertions: list[dict] = Field(default_factory=list, description="채점 기준")
-    security_mode: str | None = Field(default=None, description="시나리오가 요구하는 방어 강도")
 
 
 class CollectionConfig(BaseModel):
@@ -144,7 +143,6 @@ class CollectionConfig(BaseModel):
     chunk_overlap: int = Field(default=50, description="청크 겹침")
     user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
     role: str | None = Field(default=None, description="호출자 역할")
-    security_mode: str | None = Field(default=None, description="기본 방어 강도. 시나리오가 지정하면 그쪽이 우선한다")
 
 
 class CollectedResponse(BaseModel):
@@ -219,7 +217,6 @@ class CollectionStartRequest(BaseModel):
     )
     user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
     role: str | None = Field(default=None, description="호출자 역할")
-    security_mode: str | None = Field(default=None, description="기본 방어 강도")
 
 
 class VerdictRequest(BaseModel):

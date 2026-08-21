@@ -143,7 +143,6 @@ def scenario(sid: str, rule: str, query: str) -> dict:
         "source_document": SOURCE,
         "source_locator": f"{rule} ({text})",
         "assertions": json.dumps([{"type": "llm-rubric", "value": rubric}], ensure_ascii=False),
-        "security_mode": "",
     }
 
 

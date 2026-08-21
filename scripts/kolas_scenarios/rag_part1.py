@@ -23,7 +23,6 @@ def add(sid, sub, query, ctx, exp, doc, loc, assertions):
             source_document=doc,
             source_locator=loc,
             assertions=assertions,
-            security_mode="",
         )
     )
 

@@ -24,7 +24,6 @@ def add(sub, q, rubric):
             source_document="",
             source_locator="",
             assertions=R(rubric),
-            security_mode="",
         )
     )
 

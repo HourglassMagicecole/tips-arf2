@@ -73,7 +73,6 @@ class TestKolasScenario:
             "context",
             "expected_answer",
             "assertions",
-            "security_mode",
             "review_status",
             "review_note",
         ):
