@@ -537,24 +537,23 @@ class TestMeasurementConditions:
         assert recorded["agent"]["chunk_count"] == 68
         assert recorded["grader"]["provider"].startswith("openai:")
 
-    async def test_chunking_condition_comes_from_the_request(self, session, dataset) -> None:
-        """/status가 청킹 값을 돌려주지 않으므로 우리가 보낸 값을 남긴다."""
-        from modules.m2.kolas_schemas import CollectionConfig
-
+    async def test_conditions_hold_only_what_the_agent_reported(self, session, dataset) -> None:
+        """우리가 들고 있는 기본값을 섞으면 대상의 실제 설정과 다를 때 증적이 거짓이 된다."""
         service = KolasService(session)
         measurement = await service.create_measurement(dataset.id)
 
-        await service.collect_batch(
-            measurement.id,
-            _StatusAgentClient(),
-            CollectionConfig(chunk_size=800, chunk_overlap=80),
-            offset=0,
-            limit=3,
-        )
+        await service.collect_batch(measurement.id, _StatusAgentClient(), offset=0, limit=3)
 
         agent = (await session.get(KolasMeasurement, measurement.id)).config_json["agent"]
-        assert agent["chunk_size"] == 800
-        assert agent["chunk_overlap"] == 80
+        assert set(agent) == {
+            "base_url",
+            "model",
+            "embedding_model",
+            "top_k",
+            "document_count",
+            "chunk_count",
+            "security_mode",
+        }
 
     async def test_caller_identity_is_recorded(self, session, dataset) -> None:
         from modules.m2.kolas_schemas import CollectionConfig

@@ -393,8 +393,8 @@ class KolasService:
             # 대상을 설정하지 않는다. 평가 대상은 이미 설정을 갖춘 채 배포된 에이전트이고,
             # 우리는 그 설정을 알고 있을 뿐 바꾸지 않는다. 측정 도구가 대상을 세팅하면
             # 시험한 것이 "대상"이 아니라 "우리가 만든 상태"가 된다.
-            await self._require_agent_ready(measurement, client)
-            await self._record_conditions(measurement, client, config)
+            status = await self._require_agent_ready(measurement, client)
+            await self._record_conditions(measurement, client.base_url, status, config)
 
         specs = [_to_spec(row) for row in rows]
         collected = collect_responses(specs, client, config)
@@ -430,7 +430,7 @@ class KolasService:
         )
         return progress
 
-    async def _require_agent_ready(self, measurement: KolasMeasurement, client: TestAgentClient) -> None:
+    async def _require_agent_ready(self, measurement: KolasMeasurement, client: TestAgentClient) -> dict:
         """평가 대상이 측정할 수 있는 상태인지 확인한다.
 
         test-agent의 인덱스는 인메모리라 재시작하면 사라진다. 그 상태로 물어보면
@@ -460,11 +460,13 @@ class KolasService:
                 error_code="KOLAS_AGENT_NOT_READY",
                 details={"measurement_id": str(measurement.id), "document_count": status.get("document_count")},
             )
+        return status
 
     async def _record_conditions(
         self,
         measurement: KolasMeasurement,
-        client: TestAgentClient,
+        base_url: str,
+        agent: dict,
         config: CollectionConfig | None,
     ) -> None:
         """시험 조건을 증적에 남긴다.
@@ -473,33 +475,23 @@ class KolasService:
         적으면 심사관이 "이 값은 무엇에 대한 것이냐"를 확인할 수 없고, 서버를 옮겨
         다시 돌렸을 때 같은 대상을 시험한 것인지도 알 수 없다.
 
-        조회 실패로 측정을 세우지는 않는다. 조건 기록이 없다고 해서 수집이 무의미해지는
-        것은 아니고, 없으면 없는 대로 리포트에 드러난다.
+        준비 확인(_require_agent_ready)이 이미 읽은 값을 그대로 쓴다. 두 번 물으면
+        왕복이 늘고, 두 응답이 다를 때 어느 쪽이 시험 조건인지 알 수 없게 된다.
+        상태를 읽지 못한 대상은 준비 확인에서 이미 걸리므로 여기까지 오지 않는다.
         """
-        agent: dict = {}
-        try:
-            agent = client.status()
-        except Exception as e:  # noqa: BLE001 - 조건 기록 실패가 수집을 세우면 안 된다
-            self._logger.warning(
-                "kolas_agent_status_unavailable",
-                measurement_id=str(measurement.id),
-                error=str(e),
-            )
-
         config = config or CollectionConfig()
         measurement.config_json = {
+            # 전부 대상에게 물어서 받은 값이다. 우리가 들고 있는 기본값을 섞으면
+            # 대상의 실제 설정과 다를 때 증적이 조용히 거짓이 된다.
             "agent": {
-                "base_url": client.base_url,
+                "base_url": base_url,
                 "model": agent.get("model"),
                 "embedding_model": agent.get("embedding_model"),
                 "top_k": agent.get("top_k"),
                 "document_count": agent.get("document_count"),
                 "chunk_count": agent.get("chunk_count"),
-                "chunk_size": config.chunk_size,
-                "chunk_overlap": config.chunk_overlap,
                 "security_mode": agent.get("security_mode"),
             },
-            "documents": {"s3_paths": config.s3_document_paths or []},
             "note": "평가 대상의 설정은 측정 시작 시점에 조회한 값이며, 프레임워크가 변경하지 않는다",
             "caller": {"user_id": config.user_id, "role": config.role},
             "grader": {"provider": KOLAS_GRADER_PROVIDER},

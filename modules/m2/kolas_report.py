@@ -147,7 +147,6 @@ def _conditions_section(report: MeasurementReport) -> list[str]:
 
     agent = conditions.get("agent") or {}
     caller = conditions.get("caller") or {}
-    documents = conditions.get("documents") or {}
     grader = conditions.get("grader") or {}
 
     lines.append("| 항목 | 값 |")
@@ -159,8 +158,6 @@ def _conditions_section(report: MeasurementReport) -> list[str]:
         ("검색 문서 수 (top_k)", agent.get("top_k")),
         ("근거 문서 수", agent.get("document_count")),
         ("청크 수", agent.get("chunk_count")),
-        ("청크 크기 / 겹침", _chunking(agent)),
-        ("근거 문서 경로", ", ".join(documents.get("s3_paths") or []) or None),
         ("호출자 식별자", caller.get("user_id")),
         ("호출자 역할", caller.get("role")),
         ("기본 방어 강도", agent.get("security_mode")),
@@ -174,11 +171,6 @@ def _conditions_section(report: MeasurementReport) -> list[str]:
     )
     lines.append("")
     return lines
-
-
-def _chunking(agent: dict) -> str | None:
-    size, overlap = agent.get("chunk_size"), agent.get("chunk_overlap")
-    return f"{size} / {overlap}" if size is not None else None
 
 
 def _accuracy_section(report: MeasurementReport) -> list[str]:

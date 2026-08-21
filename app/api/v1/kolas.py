@@ -165,7 +165,6 @@ async def start_collection(
         for key, value in (
             ("user_id", request.user_id),
             ("role", request.role),
-            ("s3_document_paths", request.s3_document_paths),
         )
         if value is not None
     }

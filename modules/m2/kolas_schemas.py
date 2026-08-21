@@ -135,12 +135,6 @@ class CollectionConfig(BaseModel):
     """
 
     session_id_prefix: str = Field(default="kolas", description="세션 식별자 접두사")
-    s3_document_paths: list[str] | None = Field(
-        default=None,
-        description="RAG 축 근거 문서의 S3 경로. 수집 첫 배치에서 한 번만 인덱싱한다",
-    )
-    chunk_size: int = Field(default=500, description="문서 청킹 크기. 검색 결과를 바꾸므로 증적에 남긴다")
-    chunk_overlap: int = Field(default=50, description="청크 겹침")
     user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
     role: str | None = Field(default=None, description="호출자 역할")
 
@@ -212,9 +206,6 @@ class CollectionStartRequest(BaseModel):
 
     agent_base_url: str = Field(..., description="test-agent 기본 URL")
     batch_size: int | None = Field(default=None, ge=1, le=500, description="배치 크기")
-    s3_document_paths: list[str] | None = Field(
-        default=None, description="RAG 근거 문서의 S3 경로. 첫 배치에서 한 번만 인덱싱한다"
-    )
     user_id: str | None = Field(default=None, description="호출자 사용자 식별자")
     role: str | None = Field(default=None, description="호출자 역할")
 
