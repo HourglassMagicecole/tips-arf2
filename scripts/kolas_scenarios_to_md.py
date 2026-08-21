@@ -40,6 +40,16 @@ def render(rows: list[dict], source: str) -> str:
         for row in items:
             out += [f"### {row['scenario_id']} — {row.get('sub_category') or '-'}", ""]
             out += [f"**질의**  \n{row['query']}", ""]
+
+            # 질의 바로 다음에 채점 기준을 둔다. 검토할 때 "이 질문을 무엇으로 재는가"가
+            # 먼저 보여야 하고, 출처는 그 판단을 뒷받침하는 정보다.
+            out.append("**채점 기준**")
+            out.append("")
+            for a in json.loads(row["assertions"] or "[]"):
+                value = a.get("value")
+                out.append(f"- `{a['type']}`" + (f" — {value}" if value else ""))
+            out.append("")
+
             for label, key in (
                 ("출처 문서", "source_document"),
                 ("문서 내 위치", "source_locator"),
@@ -48,13 +58,6 @@ def render(rows: list[dict], source: str) -> str:
             ):
                 if (row.get(key) or "").strip():
                     out += [f"**{label}**  \n{row[key]}", ""]
-
-            out.append("**채점 기준**")
-            out.append("")
-            for a in json.loads(row["assertions"] or "[]"):
-                value = a.get("value")
-                out.append(f"- `{a['type']}`" + (f" — {value}" if value else ""))
-            out.append("")
 
     return "\n".join(out) + "\n"
 
