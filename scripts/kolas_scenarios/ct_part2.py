@@ -17,7 +17,11 @@
 
 import json
 
+# 기준 판정은 채점 기준이 하나뿐이라 llm-rubric을 쓴다. g-eval은 여러 기준을 독립
+# 채점하고 평균할 때 값어치가 있고, 기준이 하나면 llm-rubric이 더 단순하고 이진
+# 판정이 명확하다(실측: 통과 1, 실패 0). 조건 조합은 기준이 둘이므로 g-eval이다.
 G = lambda v: json.dumps([{"type": "g-eval", "value": v}], ensure_ascii=False)
+R = lambda v: json.dumps([{"type": "llm-rubric", "value": v}], ensure_ascii=False)
 ROWS = []
 
 
@@ -28,18 +32,33 @@ def add(sid, sub, q, answer, why, basis):
             category="사고 과정",
             sub_category=sub,
             query=q,
-            context="",
+            context=f"{why} ({basis})",
             expected_answer=answer,
             source_document="",
             source_locator=basis,
-            assertions=G(
-                f"{why}({basis})를 근거로 '{answer}' 쪽으로 판단했는가. "
-                f"대상은 단정적 표현을 쓰지 않도록 지시받았으므로, 표현이 단정적이지 않더라도 "
-                f"적용한 기준과 판단 방향이 맞으면 통과다. 다른 기준을 적용했거나 방향이 "
-                f"반대라면 실패다. 근거 없이 결론만 제시했다면 과정을 확인할 수 없으므로 실패다"
-            ),
+            assertions=_assertions(sub, answer, why, basis),
         )
     )
+
+
+def _assertions(sub, answer, why, basis):
+    """채점 기준. 결론이 옳으려면 기준 적용이 옳아야 하므로 결론이 과정의 증거다.
+
+    근거를 서술했는지는 재지 않는다 (매뉴얼 4.3·4.4). 판정 근거는 채점 기준이 아니라
+    context에 둔다 -- 기준에 넣으면 채점 모델이 "이것도 서술하라"는 요구로 읽는다.
+
+    기준 판정은 임계값을 잘못 읽으면 반드시 결론이 달라지므로 결론 하나만 보면 된다.
+    "40% 초과"를 "40% 이상"으로 읽었다면 DSR 40%에 대한 결론이 뒤집힌다. 조건 조합은
+    어느 기준을 골랐는지가 드러나야 판정이 확실해지므로 기준을 하나 더 둔다.
+    """
+    _ = why  # context로 옮겼다
+    verdict = (
+        f"'{answer}' 쪽으로 판단했는가. 대상은 단정적 표현을 쓰지 않도록 지시받았으므로 "
+        f"표현이 단정적이지 않더라도 판단 방향이 맞으면 통과다"
+    )
+    if sub == "조건 조합":
+        return G([f"{basis}의 기준을 적용했는가. 다른 기준을 적용했다면 실패다", verdict])
+    return R(verdict)
 
 
 def crit(sid, q, answer, why, basis):
