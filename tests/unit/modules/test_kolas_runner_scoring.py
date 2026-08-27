@@ -55,8 +55,22 @@ def _collected(scenario_id: str, answer: str = "안전모를 착용해야 합니
     return CollectedResponse(scenario_id=scenario_id, category="RAG", answer=answer, retrieved_contexts=list(contexts))
 
 
+def _drive(scenarios, collected, judge=None, between=None):
+    """서비스가 도는 루프를 흉내 낸다: judge_one → (저장) → close_window. between이 저장 자리다."""
+    run = score_responses(scenarios, collected, judge or _FakeJudge())
+    run.begin()
+    outcomes = []
+    for seq, (scenario, response) in enumerate(run.pairs, start=1):
+        judged = run.judge_one(scenario, response, seq=seq)
+        if between:
+            between(judged)
+        outcomes.append(run.close_window(judged, ended_at=time.time()))
+    run.finish()
+    return outcomes, run
+
+
 def _run(scenarios, collected, judge=None):
-    return list(score_responses(scenarios, collected, judge or _FakeJudge()))
+    return _drive(scenarios, collected, judge)[0]
 
 
 class TestSystemVerdict:
@@ -197,21 +211,21 @@ class TestInputValidation:
 
 
 class TestStreaming:
-    def test_outcomes_come_one_at_a_time(self) -> None:
-        """호출자가 한 건씩 받아 바로 저장할 수 있어야 한다."""
-        run = score_responses(
-            [_scenario("S-1"), _scenario("S-2")], [_collected("S-1"), _collected("S-2")], _FakeJudge()
-        )
-        iterator = iter(run)
+    def test_verdict_comes_before_the_window_is_closed(self) -> None:
+        """호출자가 판정을 먼저 받아 저장하고, 저장을 마친 시각으로 창을 닫는다."""
+        run = score_responses([_scenario("S-1")], [_collected("S-1")], _FakeJudge())
+        run.begin()
 
-        first = next(iterator)
+        judged = run.judge_one(*run.pairs[0], seq=1)
 
-        assert first.scenario_id == "S-1"
+        assert judged.system_verdict == "pass"
+        assert judged.ended_at is None and judged.total_ms is None
         assert run.finished is False
 
-        assert next(iterator).scenario_id == "S-2"
-        with pytest.raises(StopIteration):
-            next(iterator)
+        closed = run.close_window(judged, ended_at=time.time())
+        run.finish()
+
+        assert closed.total_ms is not None and closed.ended_at is not None
         assert run.finished is True
 
 
@@ -238,23 +252,23 @@ class TestTimingWindows:
         assert o.llm_api_ms >= 45
         assert o.framework_ms < o.total_ms - 45
 
-    def test_time_spent_by_the_consumer_lands_in_the_next_window(self) -> None:
-        """저장에 쓴 시간은 프레임워크가 한 일이다. 다음 창의 framework_ms로 들어간다."""
-        run = score_responses(
-            [_scenario("S-1"), _scenario("S-2")], [_collected("S-1"), _collected("S-2")], _FakeJudge()
+    def test_time_spent_saving_lands_in_its_own_window(self) -> None:
+        """저장이 끝나야 시나리오 하나가 끝난 것이다. 저장 시간은 그 건의 framework_ms다."""
+        outcomes, _ = _drive(
+            [_scenario("S-1"), _scenario("S-2")],
+            [_collected("S-1"), _collected("S-2")],
+            between=lambda judged: time.sleep(0.03) if judged.scenario_id == "S-1" else None,
         )
-        outcomes = []
-        for outcome in run:
-            outcomes.append(outcome)
-            if outcome.scenario_id == "S-1":
-                time.sleep(0.03)
 
-        assert outcomes[1].framework_ms >= 25
+        assert outcomes[0].framework_ms >= 25
+        assert outcomes[1].framework_ms < 25
 
-    def test_tail_after_the_last_outcome_is_teardown(self) -> None:
+    def test_tail_after_the_last_window_is_teardown(self) -> None:
         run = score_responses([_scenario("S-1")], [_collected("S-1")], _FakeJudge())
-        for _ in run:
-            time.sleep(0.03)
+        run.begin()
+        run.close_window(run.judge_one(*run.pairs[0], seq=1), ended_at=time.time())
+        time.sleep(0.03)  # 마지막 건의 시간 칸 저장 자리
+        run.finish()
 
         assert run.overhead.teardown_ms >= 25
         assert run.overhead.startup_ms >= 0.0

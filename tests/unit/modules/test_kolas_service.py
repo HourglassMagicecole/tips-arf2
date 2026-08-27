@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -179,14 +180,28 @@ class TestRecordVerdict:
 
 
 class _StubRun:
-    """러너 대역. 이터레이터로 한 건씩 내보내고 overhead를 든다."""
+    """러너 대역. judge_one → close_window 순서로 정해진 결과를 내보내고 overhead를 든다."""
 
     def __init__(self, outcomes, overhead) -> None:
-        self._outcomes = outcomes
+        self._outcomes = {o.scenario_id: o for o in outcomes}
+        self.pairs = [(SimpleNamespace(scenario_id=o.scenario_id), None) for o in outcomes]
         self.overhead = overhead
+        self.finished = False
 
-    def __iter__(self):
-        yield from self._outcomes
+    def begin(self) -> None:
+        pass
+
+    def judge_one(self, scenario, response, *, seq=0):
+        return self._outcomes[scenario.scenario_id].model_copy(
+            update={"started_at": None, "ended_at": None, "total_ms": None, "llm_api_ms": None, "framework_ms": None}
+        )
+
+    def close_window(self, judged, *, ended_at):
+        return self._outcomes[judged.scenario_id]
+
+    def finish(self):
+        self.finished = True
+        return self.overhead
 
 
 class TestScoreMeasurement:

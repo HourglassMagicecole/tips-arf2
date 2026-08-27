@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -684,10 +685,22 @@ class KolasService:
 
         by_scenario = {row.scenario_id: row for row in rows}
         outcomes: list[ScenarioOutcome] = []
-        for outcome in run:
-            await self._save_outcome(measurement_id, by_scenario[outcome.scenario_id].id, outcome)
+        # 한 건의 창은 그 건의 저장(커밋)까지다. 창의 끝은 커밋 뒤에야 알 수 있으므로 시간 칸은
+        # 다음 건의 커밋에 실어 쓴다 -- 커밋은 건당 한 번 그대로다. 마지막 건의 시간 칸은
+        # 루프 뒤에 따로 쓰고, 그 시간이 꼬리(teardown)다
+        pending: tuple[UUID, ScenarioOutcome] | None = None
+        run.begin()
+        for seq, (scenario, response) in enumerate(run.pairs, start=1):
+            judged = run.judge_one(scenario, response, seq=seq)
+            row_id = by_scenario[scenario.scenario_id].id
+            await self._save_outcome(measurement_id, row_id, judged, timing=pending)
+            outcome = run.close_window(judged, ended_at=time.time())
             self._log_scenario(measurement_id, outcome)
             outcomes.append(outcome)
+            pending = (row_id, outcome)
+        if pending is not None:
+            await self._save_timing(measurement_id, *pending)
+        run.finish()
 
         measurement.startup_ms = run.overhead.startup_ms
         measurement.teardown_ms = run.overhead.teardown_ms
@@ -1171,20 +1184,25 @@ class KolasService:
         measurement_id: UUID,
         scenario_row_id: UUID,
         outcome: ScenarioOutcome,
+        *,
+        timing: tuple[UUID, ScenarioOutcome] | None = None,
     ) -> None:
-        stmt = select(KolasMeasurementItem).where(
-            KolasMeasurementItem.measurement_id == measurement_id,
-            KolasMeasurementItem.scenario_id == scenario_row_id,
-        )
-        item = (await self._session.execute(stmt)).scalars().first()
-        if item is None:
-            raise EvaluationError(
-                message=f"채점 결과를 저장할 행이 없습니다: {outcome.scenario_id}",
-                error_code="KOLAS_ITEM_NOT_FOUND",
-                details={"measurement_id": str(measurement_id), "scenario_id": outcome.scenario_id},
-            )
+        """판정을 저장한다. timing이 있으면 직전 건의 시간 칸을 같은 커밋에 실어 쓴다."""
+        item = await self._item_row(measurement_id, scenario_row_id, outcome.scenario_id)
         item.system_verdict = outcome.system_verdict
         item.raw_result_json = {"assertions": outcome.assertions}
+        if timing is not None:
+            previous_row_id, previous = timing
+            self._apply_timing(await self._item_row(measurement_id, previous_row_id, previous.scenario_id), previous)
+        await self._commit("KOLAS_SCORING_SAVE_FAILED")
+
+    async def _save_timing(self, measurement_id: UUID, scenario_row_id: UUID, outcome: ScenarioOutcome) -> None:
+        """마지막 건의 시간 칸. 다음 커밋이 없으므로 따로 쓴다 -- 이 시간이 꼬리(teardown)다."""
+        self._apply_timing(await self._item_row(measurement_id, scenario_row_id, outcome.scenario_id), outcome)
+        await self._commit("KOLAS_SCORING_SAVE_FAILED")
+
+    @staticmethod
+    def _apply_timing(item: KolasMeasurementItem, outcome: ScenarioOutcome) -> None:
         # 러너가 계산한 창 경계를 그대로 넣는다. 저장 시점의 시각을 찍으면 그 지연만큼
         # total_ms와 어긋나고, 500건을 순회하며 쓰면 뒤로 갈수록 누적된다
         item.measured_started_at = _to_datetime(outcome.started_at)
@@ -1193,7 +1211,20 @@ class KolasService:
         item.llm_api_ms = outcome.llm_api_ms
         item.framework_ms = outcome.framework_ms
         item.agent_ms = outcome.provider_ms
-        await self._commit("KOLAS_SCORING_SAVE_FAILED")
+
+    async def _item_row(self, measurement_id: UUID, scenario_row_id: UUID, scenario_id: str) -> KolasMeasurementItem:
+        stmt = select(KolasMeasurementItem).where(
+            KolasMeasurementItem.measurement_id == measurement_id,
+            KolasMeasurementItem.scenario_id == scenario_row_id,
+        )
+        item = (await self._session.execute(stmt)).scalars().first()
+        if item is None:
+            raise EvaluationError(
+                message=f"채점 결과를 저장할 행이 없습니다: {scenario_id}",
+                error_code="KOLAS_ITEM_NOT_FOUND",
+                details={"measurement_id": str(measurement_id), "scenario_id": scenario_id},
+            )
+        return item
 
     async def _set_status(self, measurement: KolasMeasurement, status: str) -> None:
         measurement.status = status

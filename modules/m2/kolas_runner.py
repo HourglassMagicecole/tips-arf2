@@ -256,8 +256,8 @@ def score_responses(
     Agent를 다시 부르지 않는다. 응답이 5단계에서 고정되므로 채점만 재실행할 수 있고,
     전문가가 시스템 판정을 보기 전에 판정했다는 순서도 유지된다.
 
-    돌려주는 것은 이터레이터다. 호출자가 한 건씩 받아 바로 저장한다 -- 끝에 한꺼번에
-    저장하면 중간에 죽었을 때 한 건도 남지 않는다 (실제로 겪었다).
+    돌려주는 것은 ScoringRun이다. 호출자가 한 건씩 judge_one → 저장 → close_window로 돈다 --
+    끝에 한꺼번에 저장하면 중간에 죽었을 때 한 건도 남지 않는다 (실제로 겪었다).
 
     입력 검사는 여기서 한다. 제너레이터 본문에 두면 첫 순회 전까지 돌지 않아 잘못된
     호출이 한참 뒤에야 드러난다.
@@ -303,48 +303,41 @@ def score_responses(
 
 
 class ScoringRun:
-    """채점 실행 1회. for 문으로 돌리면 한 건씩 나오고, 다 돌면 `overhead`가 채워진다.
+    """채점 실행 1회. 호출자(서비스)가 루프를 돈다 -- judge_one → 저장 → close_window.
 
     시간 구획 (설계 2.3, 매뉴얼 8장):
 
-        창_i        = [직전 창의 끝, 이 건의 채점이 끝난 시각)
+        창_i        = [직전 창의 끝, 이 건의 저장(커밋)이 끝난 시각)
         provider_i  = 0            (저장된 답변을 메모리에서 읽는다)
         llm_i       = 창과 겹치는 채점 LLM 호출 구간의 합집합
         framework_i = 창_i - llm_i
 
-    창이 서로 맞닿아 있어 실행 중 어느 순간도 빠지지 않는다. 호출자가 i-1번째 결과를
-    저장하는 동안의 시간은 i번째 창에 들어간다 -- 저장은 프레임워크가 한 일이므로
-    framework_ms에 계상하는 것이 맞고, 어느 건에 붙는지는 항등식에 영향을 주지 않는다.
-    첫 창 앞이 머리(startup), 마지막 창 뒤(마지막 건 저장·상태 갱신)가 꼬리(teardown)다.
+    창이 서로 맞닿아 있어 실행 중 어느 순간도 빠지지 않는다. 한 건의 창은 **그 건의 저장까지**
+    포함한다 -- 저장이 끝나야 시나리오 하나가 끝난 것이다. 창의 끝은 커밋 뒤에야 알 수
+    있으므로 시간 칸은 다음 건의 커밋에 실어 쓰고(호출자 책임), 마지막 건의 시간 칸을 쓰는
+    시간이 꼬리(teardown)다. 첫 창 앞이 머리(startup)다.
+
+    러너는 DB를 모르므로(ADR-002) 창을 닫는 시각은 호출자가 넘긴다.
     """
 
     def __init__(self, pairs: list[tuple[ScenarioSpec, CollectedResponse]], judge: KolasJudge) -> None:
-        self._pairs = pairs
+        self.pairs = pairs
         self._judge = judge
         self.overhead = RunOverhead()
         self.finished = False
+        self._boundary: float | None = None
+        self._first_interval = 0
 
-    def __iter__(self) -> Iterator[ScenarioOutcome]:
-        run_started_at = time.time()
-        boundary = time.time()
-        self.overhead = RunOverhead(startup_ms=(boundary - run_started_at) * 1000)
-        for seq, (scenario, response) in enumerate(self._pairs, start=1):
-            outcome = self._score_one(scenario, response, window_start=boundary, seq=seq, total=len(self._pairs))
-            boundary = outcome.ended_at
-            yield outcome
-        run_ended_at = time.time()
-        self.overhead = RunOverhead(startup_ms=self.overhead.startup_ms, teardown_ms=(run_ended_at - boundary) * 1000)
-        self.finished = True
+    def begin(self) -> None:
+        """첫 창을 연다."""
+        begun_at = time.time()
+        self._boundary = time.time()
+        self.overhead = RunOverhead(startup_ms=(self._boundary - begun_at) * 1000)
 
-    def _score_one(
-        self,
-        scenario: ScenarioSpec,
-        response: CollectedResponse,
-        window_start: float,
-        *,
-        seq: int = 0,
-        total: int = 0,
-    ) -> ScenarioOutcome:
+    def judge_one(self, scenario: ScenarioSpec, response: CollectedResponse, *, seq: int = 0) -> ScenarioOutcome:
+        """한 건을 판정한다. 시간은 아직 없다 -- 창은 호출자가 저장을 마친 뒤 close_window로 닫는다."""
+        if self._boundary is None:
+            self.begin()
         self._judge.scenario_id = scenario.scenario_id
         # 한 건의 처음부터 끝까지가 로그에 순서대로 남는다: start → (호출 시작 → 호출) → 기준별
         # 판정 → 프레임워크 구간 → measured(저장). 결과 줄만 있으면 도는 동안 무엇을 하는지 안 보인다.
@@ -355,11 +348,11 @@ class ScoringRun:
             scenario_id=scenario.scenario_id,
             category=scenario.category,
             seq=seq,
-            total=total,
+            total=len(self.pairs),
             assertions=len(scenario.assertions),
         )
         variables = grading_variables(scenario, response)
-        first_interval = len(self._judge.intervals)
+        self._first_interval = len(self._judge.intervals)
 
         results = []
         for index, assertion in enumerate(scenario.assertions, start=1):
@@ -375,35 +368,52 @@ class ScoringRun:
                 reason=result.reason[:160],
             )
 
-        window_end = time.time()
-        intervals = self._judge.intervals[first_interval:]
-        total_ms = (window_end - window_start) * 1000
-        llm_api_ms = _overlap_union_seconds(intervals, window_start, window_end) * 1000
-        provider_ms = 0.0
-
-        # LLM 호출 사이의 빈틈이 곧 프레임워크가 일한 구간이다. 합계(framework_ms)만 남기면
-        # 로그를 라이브로 보는 사람이 LLM 줄 사이를 눈으로 빼야 하므로 조각마다 한 줄씩 남긴다.
-        # 창이 닫혀야 계산되므로 LLM 줄보다 뒤에 찍히지만, 줄마다 시각이 있어 순서는 복원된다
-        for seq, (start, end) in enumerate(framework_segments(window_start, window_end, intervals), start=1):
-            logger.info(
-                "kolas_framework_segment",
-                scenario_id=scenario.scenario_id,
-                seq=seq,
-                duration_ms=round((end - start) * 1000, 3),
-            )
-
         return ScenarioOutcome(
             scenario_id=scenario.scenario_id,
             category=scenario.category,
             system_verdict="pass" if all(r.passed for r in results) else "fail",
             assertions=[r.model_dump() for r in results],
-            started_at=window_start,
-            ended_at=window_end,
-            total_ms=total_ms,
-            llm_api_ms=llm_api_ms,
-            provider_ms=provider_ms,
-            framework_ms=compute_framework_ms(total_ms, llm_api_ms, provider_ms),
         )
+
+    def close_window(self, judged: ScenarioOutcome, *, ended_at: float) -> ScenarioOutcome:
+        """저장까지 끝난 시각으로 창을 닫고 시간을 채운다. 다음 창은 여기서 시작한다."""
+        if self._boundary is None:
+            raise RuntimeError("judge_one 전에 close_window를 불렀다")
+        window_start = self._boundary
+        intervals = self._judge.intervals[self._first_interval :]
+        total_ms = (ended_at - window_start) * 1000
+        llm_api_ms = _overlap_union_seconds(intervals, window_start, ended_at) * 1000
+        provider_ms = 0.0
+
+        # LLM 호출 사이의 빈틈이 곧 프레임워크가 일한 구간이다. 합계(framework_ms)만 남기면
+        # 로그를 라이브로 보는 사람이 LLM 줄 사이를 눈으로 빼야 하므로 조각마다 한 줄씩 남긴다.
+        # 창이 닫혀야 계산되므로 LLM 줄보다 뒤에 찍힌다. 마지막 조각이 이 건의 저장이다
+        for seq, (start, end) in enumerate(framework_segments(window_start, ended_at, intervals), start=1):
+            logger.info(
+                "kolas_framework_segment",
+                scenario_id=judged.scenario_id,
+                seq=seq,
+                duration_ms=round((end - start) * 1000, 3),
+            )
+
+        self._boundary = ended_at
+        return judged.model_copy(
+            update={
+                "started_at": window_start,
+                "ended_at": ended_at,
+                "total_ms": total_ms,
+                "llm_api_ms": llm_api_ms,
+                "provider_ms": provider_ms,
+                "framework_ms": compute_framework_ms(total_ms, llm_api_ms, provider_ms),
+            }
+        )
+
+    def finish(self) -> RunOverhead:
+        """마지막 창 뒤의 꼬리(마지막 건의 시간 칸 저장 등)를 닫는다."""
+        boundary = self._boundary if self._boundary is not None else time.time()
+        self.overhead = RunOverhead(startup_ms=self.overhead.startup_ms, teardown_ms=(time.time() - boundary) * 1000)
+        self.finished = True
+        return self.overhead
 
 
 def framework_segments(
