@@ -763,3 +763,28 @@ describe("시작 직후 폴링", () => {
     expect(pollInterval(false, 100_000, 100_000 + 20_000)).toBe(false);
   });
 });
+
+
+describe("다시 수집 -- 판정·채점이 지워지므로 두 번 눌러야 한다", () => {
+  it("첫 클릭은 경고만 띄우고, 정말 다시 수집을 눌러야 보낸다", async () => {
+    const fetchMock = vi.fn(() => apiSuccess({ task_id: "t", measurement_id: "m-1", status: "submitted" }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <KolasCollectPanel
+        summary={summaryOf({ status: "awaiting_verdict", total_scenarios: 100, collected: 100 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    fireEvent.click(screen.getByText("다시 수집"));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/응답·전문가 판정·채점 결과가 모두 지워지고/)).toBeTruthy();
+
+    fireEvent.click(screen.getByText("정말 다시 수집"));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    vi.unstubAllGlobals();
+  });
+});

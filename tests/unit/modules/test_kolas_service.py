@@ -144,6 +144,22 @@ class TestCollectBatch:
         refreshed = await session.get(KolasMeasurement, measurement.id)
         assert refreshed.status == "awaiting_verdict"
 
+    async def test_recollection_clears_verdicts_and_runs_every_batch(self, session, dataset) -> None:
+        """다시 수집하면 옛 판정이 지워지고, 첫 배치 뒤에 '이미 다 있다'로 멈추지 않는다."""
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=10)
+        await service.record_verdict(measurement.id, "S-1", "pass")
+
+        progress = await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=2)
+
+        refreshed = await session.get(KolasMeasurement, measurement.id)
+        assert refreshed.verdict_completed == 0
+        assert progress.total_collected == 2
+        assert progress.completed is False
+        items = await service._load_items(measurement.id)
+        assert all(item.expert_verdict is None for item in items)
+
     async def test_recollection_overwrites(self, session, dataset) -> None:
         """(measurement_id, scenario_id)는 유니크다. 재수집은 행을 늘리지 않는다."""
         service = KolasService(session)

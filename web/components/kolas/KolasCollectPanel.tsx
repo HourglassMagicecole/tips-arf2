@@ -32,6 +32,8 @@ export function KolasCollectPanel({ summary, onSubmitted }: Props) {
   const [agentBaseUrl, setAgentBaseUrl] = useState(DEFAULT_AGENT_URL);
   const [userId, setUserId] = useState(DEFAULT_USER_ID);
   const [role, setRole] = useState(DEFAULT_ROLE);
+  // 다시 수집은 응답·판정·채점을 전부 지운다. 브라우저 confirm 대신 화면 안에서 확인받는다
+  const [confirmRecollect, setConfirmRecollect] = useState(false);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -106,14 +108,43 @@ export function KolasCollectPanel({ summary, onSubmitted }: Props) {
 
       {mutation.isError && <ErrorAlert message={(mutation.error as Error).message} />}
 
-      <button
-        type="button"
-        className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
-        disabled={mutation.isPending || running}
-        onClick={() => mutation.mutate()}
-      >
-        {running ? "수집 중..." : done ? "다시 수집" : "수집 시작"}
-      </button>
+      {done && !running && confirmRecollect ? (
+        <div className="space-y-2 rounded border border-red-200 bg-red-50 p-3 text-sm">
+          <p className="text-red-700">
+            다시 수집하면 이 측정의 응답·전문가 판정·채점 결과가 모두 지워지고 {summary.total_scenarios}건을
+            새로 받습니다.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="rounded bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+              disabled={mutation.isPending}
+              onClick={() => {
+                setConfirmRecollect(false);
+                mutation.mutate();
+              }}
+            >
+              정말 다시 수집
+            </button>
+            <button
+              type="button"
+              className="rounded border border-gray-300 px-4 py-2 text-sm text-gray-700"
+              onClick={() => setConfirmRecollect(false)}
+            >
+              취소
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:bg-gray-300"
+          disabled={mutation.isPending || running}
+          onClick={() => (done ? setConfirmRecollect(true) : mutation.mutate())}
+        >
+          {running ? "수집 중..." : done ? "다시 수집" : "수집 시작"}
+        </button>
+      )}
 
       {done && (
         <p className="text-sm text-gray-600">

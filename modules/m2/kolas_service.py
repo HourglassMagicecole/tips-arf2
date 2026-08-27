@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import structlog
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL, KolasJudge
@@ -497,6 +497,7 @@ class KolasService:
         await self._set_status(measurement, "collecting")
 
         if offset == 0:
+            await self._reset_for_recollection(measurement)
             # 대상을 설정하지 않는다. 평가 대상은 이미 설정을 갖춘 채 배포된 에이전트이고,
             # 우리는 그 설정을 알고 있을 뿐 바꾸지 않는다. 측정 도구가 대상을 세팅하면
             # 시험한 것이 "대상"이 아니라 "우리가 만든 상태"가 된다.
@@ -546,6 +547,49 @@ class KolasService:
             total_scenarios=progress.total_scenarios,
         )
         return progress
+
+    async def _reset_for_recollection(self, measurement: KolasMeasurement) -> None:
+        """다시 수집하면 응답·판정·채점을 전부 비운다.
+
+        판정은 옛 응답을 보고 한 것이라 새 응답에는 뜻이 없다. 비우지 않으면 두 가지가
+        어긋난다 -- (1) 새 응답 위에 옛 판정이 남아 Loss가 섞인 데이터로 나오고, (2) "응답이
+        있는 행 수"로 완료를 판정하므로 첫 배치 뒤에 100/100으로 보여 나머지 배치를 돌지 않는다
+        (2026-08-27 실제로 겪었다: 10건만 다시 받고 끝났다).
+        """
+        already = await self._count_collected(measurement.id)
+        if already == 0:
+            return
+        await self._session.execute(
+            update(KolasMeasurementItem)
+            .where(KolasMeasurementItem.measurement_id == measurement.id)
+            .values(
+                agent_response=None,
+                retrieved_contexts=None,
+                expert_verdict=None,
+                verdict_at=None,
+                system_verdict=None,
+                score=None,
+                threshold=None,
+                raw_result_json=None,
+                measured_started_at=None,
+                measured_ended_at=None,
+                total_ms=None,
+                llm_api_ms=None,
+                framework_ms=None,
+                agent_ms=None,
+            )
+        )
+        measurement.verdict_completed = 0
+        measurement.loss_overall = None
+        measurement.loss_by_category = None
+        measurement.scoring_started_at = None
+        measurement.completed_at = None
+        await self._commit("KOLAS_COLLECTION_SAVE_FAILED")
+        self._logger.info(
+            "kolas_collection_reset",
+            measurement_id=str(measurement.id),
+            cleared_responses=already,
+        )
 
     async def _require_agent_ready(self, measurement: KolasMeasurement, client: TestAgentClient) -> dict:
         """평가 대상이 측정할 수 있는 상태인지 확인한다.

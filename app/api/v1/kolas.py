@@ -247,7 +247,8 @@ async def start_collection(
     사용자는 202만 받아 원인을 모른다.
     """
     service = KolasService(session)
-    await service._get_measurement(measurement_id)
+    measurement = await service._get_measurement(measurement_id)
+    service.require_not_running(measurement)
 
     collection_config = {
         key: value
