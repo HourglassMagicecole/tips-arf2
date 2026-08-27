@@ -120,6 +120,9 @@ def setup_logging(
         console_handler.setFormatter(processor_formatter)
         root_logger.addHandler(console_handler)
 
+    # openai SDK가 쓰는 httpx의 "HTTP Request: POST ... 200 OK" INFO 줄은 kolas_llm_call과 겹친다
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
     # structlog 쪽 프로세서: 이벤트 dict 가공 후 stdlib로 전달
     structlog.configure(
         processors=[

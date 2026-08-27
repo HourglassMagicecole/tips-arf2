@@ -347,16 +347,16 @@ class ScoringRun:
     ) -> ScenarioOutcome:
         self._judge.scenario_id = scenario.scenario_id
         # 한 건의 처음부터 끝까지가 로그에 순서대로 남는다: start → (호출 시작 → 호출) → 기준별
-        # 판정 → 프레임워크 구간 → measured(저장). 결과 줄만 있으면 도는 동안 무엇을 하는지 안 보인다
+        # 판정 → 프레임워크 구간 → measured(저장). 결과 줄만 있으면 도는 동안 무엇을 하는지 안 보인다.
+        # 과정 줄은 사람이 읽는 것이라 measurement_id·시각을 뺀다 -- 증적 검산에 쓰는 시각은
+        # kolas_llm_call과 kolas_scenario_measured에 있다
         logger.info(
             "kolas_scenario_start",
-            measurement_id=self._judge.measurement_id,
             scenario_id=scenario.scenario_id,
             category=scenario.category,
             seq=seq,
             total=total,
             assertions=len(scenario.assertions),
-            window_started_at=_iso(window_start),
         )
         variables = grading_variables(scenario, response)
         first_interval = len(self._judge.intervals)
@@ -367,7 +367,6 @@ class ScoringRun:
             results.append(result)
             logger.info(
                 "kolas_assertion_judged",
-                measurement_id=self._judge.measurement_id,
                 scenario_id=scenario.scenario_id,
                 assertion_seq=index,
                 type=result.type,
@@ -388,11 +387,8 @@ class ScoringRun:
         for seq, (start, end) in enumerate(framework_segments(window_start, window_end, intervals), start=1):
             logger.info(
                 "kolas_framework_segment",
-                measurement_id=self._judge.measurement_id,
                 scenario_id=scenario.scenario_id,
                 seq=seq,
-                started_at=_iso(start),
-                ended_at=_iso(end),
                 duration_ms=round((end - start) * 1000, 3),
             )
 

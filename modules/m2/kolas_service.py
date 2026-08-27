@@ -517,7 +517,6 @@ class KolasService:
             collected_count += 1
             self._logger.info(
                 "kolas_collect_saved",
-                measurement_id=str(measurement_id),
                 scenario_id=response.scenario_id,
                 batch_offset=offset,
                 batch_saved=collected_count,
