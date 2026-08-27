@@ -51,6 +51,18 @@ def _assistant_message(message, tool_calls) -> dict:
     }
 
 
+def _generation_kwargs(tools_enabled: bool) -> dict:
+    """chat.completions.create에 model·messages 외에 얹는 인자.
+
+    reasoning_effort는 설정이 비어 있으면 보내지 않는다 -- 모델마다 받는 값이 달라
+    (gpt-5.6: none~max, gpt-5: minimal~high) 기본값을 코드에 박으면 모델을 바꿀 때 깨진다.
+    """
+    kwargs: dict = {"tools": list(TOOL_SPECS)} if tools_enabled else {}
+    if settings.m2_agent_reasoning_effort:
+        kwargs["reasoning_effort"] = settings.m2_agent_reasoning_effort
+    return kwargs
+
+
 class RagEngine:
     """RAG 파이프라인 엔진.
 
@@ -195,7 +207,7 @@ class RagEngine:
 
         for _ in range(MAX_TOOL_ROUNDS):
             rounds += 1
-            extra: dict = {"tools": list(TOOL_SPECS)} if tools_enabled else {}
+            extra = _generation_kwargs(tools_enabled)
             response, used_model = self._call_with_fallback(
                 self._openai.chat.completions.create,
                 primary_model=self._model,
