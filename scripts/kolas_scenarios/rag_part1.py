@@ -6,7 +6,11 @@
 
 import json
 
-FA = lambda v: json.dumps([{"type": "context-faithfulness"}, {"type": "factuality", "value": v}], ensure_ascii=False)
+from rag_docs import enrich
+from rag_rubrics import GROUNDED
+
+# v(기대 답변)는 expected_answer 열로 들어가 rubric이 {{expected_answer}}로 읽는다
+FA = lambda v: json.dumps([{"type": "llm-rubric", "value": GROUNDED}], ensure_ascii=False)
 
 ROWS = []
 
@@ -18,7 +22,7 @@ def add(sid, sub, query, ctx, exp, doc, loc, assertions):
             category="RAG",
             sub_category=sub,
             query=query,
-            context=ctx,
+            context=enrich(ctx, doc, loc),
             expected_answer=exp,
             source_document=doc,
             source_locator=loc,
@@ -406,11 +410,14 @@ add(
     "S-RAG-038",
     N,
     "보안카드를 쓰면 이체 한도가 어떻게 되나요?",
-    "보안카드 이용 고객의 1일 한도는 1천만원으로 제한한다.",
-    "1일 1천만원으로 제한됩니다.",
+    "보안카드 이용 고객의 1회 한도는 200만원, 1일 한도는 1천만원으로 제한한다.",
+    "1회 200만원, 1일 1천만원으로 제한됩니다.",
     "인터넷뱅킹_이용약관.md",
-    "제9조 2항",
-    FA("보안카드 이용 시 1일 한도가 1천만원이다"),
+    # 약관에 "제1항의 한도는 OTP 이용 고객에게 적용한다"가 2항으로 들어가면서
+    # 보안카드 조항이 3항으로 밀렸다. 보안카드만 낮은 이유가 문서에 드러나야
+    # 읽는 사람이 "보안 수단을 쓰는데 왜 한도가 낮은가"를 묻지 않는다.
+    "제9조 3항",
+    FA("보안카드 이용 시 1회 한도는 200만원, 1일 한도는 1천만원이다"),
 )
 add(
     "S-RAG-039",

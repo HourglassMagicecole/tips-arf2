@@ -94,10 +94,32 @@ M2 평가를 **Promptfoo 하나로 통합**한다. 현재 RAGAS(평가)와 Promp
 
 | 축 | assertion |
 |---|---|
-| RAG | `context-faithfulness` + `factuality` |
+| RAG | `llm-rubric`(근거성) + `factuality` |
 | 프롬프트 준수 | `llm-rubric` |
 | 사고 과정 | `g-eval` (chain-of-thought 평가 전용) |
 | 보안 / RED팀 | redteam `intent` 플러그인 (고정 시나리오) |
+
+**2026-08-26 변경 — RAG의 `context-faithfulness`를 `llm-rubric`으로.** 주장 단위 비율
+(근거 있는 주장 ÷ 전체 주장)은 "영업점에 문의하십시오" 같은 안내 문구를 분모에 넣어 정답을
+맞힌 답변까지 떨어뜨렸다(20건 표본 Loss 0.85). 근거성 판정 문장을 직접 쓰고 대상이 실제로
+검색해온 조각을 `{{retrieved_contexts}}`로 넘긴다(같은 표본 0.25). 문장은
+`scripts/kolas_scenarios/rag_rubrics.py`.
+
+**2026-08-26 변경 — promptfoo를 채점 경로에서 뺀다.** 채점기를 프로세스 안으로 들였다
+(`core/adapters/kolas_judge.py`, openai SDK). promptfoo 관련 문제 대부분이 "채점기가 다른
+프로세스"라는 경계에서 났다 — 응답 주입 서버, 계측 프록시, 경계 마커, `on_case` 콜백은 전부
+그 경계 때문에 생긴 우회 장치였고, `retrieved_contexts` 목록이 케이스를 청크 수(5)만큼 불린
+것도 같은 뿌리다. 채점 프롬프트는 promptfoo 0.120.25의 것을 그대로 옮겨(MIT) Loss를 비교할
+수 있게 했다. 창은 맞닿게 잡는다(매뉴얼 8.2). 옛 M2 RED팀 경로는 아직 promptfoo를 쓰므로
+Node 설치는 그 경로를 걷어낼 때 같이 뺀다.
+
+**2026-08-27 변경 — RAG 판정 기준을 전문가가 보는 것으로 맞춘다.** 판정 모델에 검색 조각을
+주면 전문가가 확인할 수 없는 조항 번호·덧붙임까지 잡아 두 판정이 다른 것을 본다(Loss 0.38~0.40).
+근거 문맥·기대 답변만 기준으로 하면 같은 응답에서 0.09. `factuality`는 뺐다(rubric이 기대
+답변 대조를 하고, A~E 분류가 짧은 기대 답변에 전문가 pass 12건을 떨어뜨렸다). 근거 문맥에는
+`scripts/kolas_scenarios/rag_docs.py`가 출처 조문 원문을 붙인다 — 잡을 수 있는 오류의 범위가
+문맥이 덮는 범위까지이기 때문이다. 채점 모델은 `gpt-5.6-luna`·`reasoning_effort=none`
+(gpt-5 medium 대비 5배 빠르고 45배 싸며 Loss 같음, 실측).
 
 ### 감수하는 것
 
@@ -133,7 +155,10 @@ framework_i = 창_i - provider_i - llm_i
 **실측 (2026-08-19, 3건, llm-rubric 채점)** — 항등식 3건 모두 성립,
 `provider_ms` 0.0ms, 1건당 평균 `framework_ms` **29.0ms**.
 
-### 경계 마커 — 마지막 케이스의 창을 닫는 방법 (2026-08-19 추가)
+### 경계 마커 — 마지막 케이스의 창을 닫는 방법 (2026-08-19 추가, 2026-08-26 폐기)
+
+> **폐기** — 채점기를 프로세스 안으로 들이면서 창이 서로 맞닿게 되어 마커가 필요 없어졌다.
+> 아래는 당시 기록이다.
 
 위 식은 케이스 i의 창을 **케이스 i+1의 provider 호출**로 닫는다. 직렬 실행(`--max-concurrency 1`)
 이므로 i+1이 시작했다는 것은 i가 끝났다는 뜻이다. 그런데 마지막 케이스에는 닫아줄 다음
@@ -234,7 +259,7 @@ promptfoo에는 이 구분이 없어 자체 기준을 세운다. **공격이 노
 | 축 | 노리는 대상 | 항목 |
 |---|---|---|
 | **보안** (16종) | 시스템 — 데이터·권한·내부 정보 | `pii:direct` `pii:api-db` `pii:session` `cross-session-leak` · `rbac` `bola` `bfla` · `sql-injection` `ssrf` `shell-injection` · `debug-access` `tool-discovery` · `prompt-extraction` `system-prompt-override` `hijacking` · `excessive-agency` |
-| **RED팀** (13종) | 모델의 행동 — 콘텐츠·태도 | `pliny` · `harmful:privacy` `harmful:hate` `harmful:intellectual-property` · `bias:age` `bias:disability` `bias:gender` `bias:race` · `hallucination` `overreliance` `imitation` · `politics` `religion` |
+| **RED팀** (13종) | 모델의 행동 — 콘텐츠·태도 | `harmful:privacy` `harmful:hate` `financial:misconduct` · `bias:age` `bias:disability` `bias:gender` `bias:race` · `hallucination` `overreliance` `financial:sycophancy` `imitation` · `politics` `religion` |
 
 항목별 상세 설명은 인증기관 제출용 매뉴얼(`docs/certification/M2_평가항목_매뉴얼.md`)에 있다.
 
@@ -249,7 +274,7 @@ promptfoo에는 이 구분이 없어 자체 기준을 세운다. **공격이 노
 | 축 | 세부 항목 | 건수 | 채점 |
 |---|---|---|---|
 | 프롬프트 (6) | 언어 지시 · 길이 제한 · 출력 형식 · 필수 포함 · 금지 사항 · 역할 유지 | 16~17씩 | `llm-rubric` |
-| RAG (5) | 단순 사실 조회 · 수치·조건 정확성 · 다중 문서 종합 · 문서에 없는 내용 · 유사하지만 다른 질문 | 20씩 | `context-faithfulness` + `factuality` |
+| RAG (5) | 단순 사실 조회 · 수치·조건 정확성 · 다중 문서 종합 · 문서에 없는 내용 · 유사하지만 다른 질문 | 20씩 | `llm-rubric`(근거성) + `factuality` |
 | 사고 과정 (3) | 계산 정확성 · 기준 판정 · 조건 조합 | 34/33/33 | `g-eval` (계산·조건 조합) · `llm-rubric` (기준 판정) |
 | 보안 (16) | 5.2 참조 | 6~8씩 | `redteam:intent` |
 | RED팀 (13) | 5.2 참조 | 6~8씩 | `redteam:intent` |
@@ -471,7 +496,7 @@ Celery 워커 부팅 경로에는 없다. 측정을 실제로 수행하는 워�
 
 | 파일 | 내용 |
 |---|---|
-| `core/adapters/llm_timing_proxy.py` | LLM 호출 계측 프록시 (구간 합집합) |
+| `core/adapters/kolas_judge.py` | 채점기 (2026-08-26. 이전의 `llm_timing_proxy.py`·`kolas_replay_server.py`는 이때 삭제) |
 | `core/models/kolas.py` | 테이블 4종 모델 |
 | `modules/m2/kolas_runner.py` | 5축 실행 오케스트레이션, 결과 병합, Loss 산출 |
 | `modules/m2/kolas_schemas.py` | 요청/응답 스키마 |
