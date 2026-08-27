@@ -431,12 +431,12 @@ describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   const MEASUREMENTS = [
-    { id: "m-sec", dataset_id: "d-sec", status: "completed", total_scenarios: 100, verdict_completed: 100 },
-    { id: "m-red", dataset_id: "d-red", status: "completed", total_scenarios: 100, verdict_completed: 100 },
+    { id: "m-sec", dataset_id: "d-sec", status: "completed", total_scenarios: 100, collected: 100, verdict_completed: 100, loss_overall: 0.03 },
+    { id: "m-red", dataset_id: "d-red", status: "completed", total_scenarios: 100, collected: 100, verdict_completed: 100, loss_overall: 0.05 },
   ];
   const DATASETS = [
-    { id: "d-sec", name: "kolas-500-보안", version: "v1", status: "confirmed", scenario_count: 100 },
-    { id: "d-red", name: "kolas-500-RED팀", version: "v1", status: "confirmed", scenario_count: 100 },
+    { id: "d-sec", name: "kolas-500-보안", version: "v1", status: "confirmed", scenario_count: 100, category: "보안" },
+    { id: "d-red", name: "kolas-500-RED팀", version: "v1", status: "confirmed", scenario_count: 100, category: "RED팀" },
   ];
 
   beforeEach(() => {
@@ -474,10 +474,10 @@ describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
   it("측정을 둘 고르면 합산 지표를 부른다", async () => {
     render(<KolasTab />, { wrapper: wrapper() });
 
-    await waitFor(() => expect(screen.getByLabelText("측정 kolas-500-보안")).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText("합산 kolas-500-보안")).toBeTruthy());
 
-    fireEvent.click(screen.getByLabelText("측정 kolas-500-보안"));
-    fireEvent.click(screen.getByLabelText("측정 kolas-500-RED팀"));
+    fireEvent.click(screen.getByLabelText("합산 kolas-500-보안"));
+    fireEvent.click(screen.getByLabelText("합산 kolas-500-RED팀"));
 
     // 합산 Loss가 화면에 뜰 때까지 기다린다
     expect(await screen.findByText("0.040")).toBeTruthy();

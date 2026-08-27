@@ -24,6 +24,8 @@ export interface KolasDataset {
   version: string;
   status: string;
   scenario_count: number;
+  /** 평가 축. 축별로 올리므로 데이터셋당 하나 */
+  category: string | null;
 }
 
 export interface KolasMeasurement {
@@ -31,7 +33,11 @@ export interface KolasMeasurement {
   dataset_id: string;
   status: string;
   total_scenarios: number;
+  /** 응답이 저장된 건수 */
+  collected: number;
   verdict_completed: number;
+  /** 채점이 끝났을 때만 값이 있다 */
+  loss_overall: number | null;
 }
 
 /** 판정 화면에 내려오는 시나리오 1건. 시스템 판정이 없다. */

@@ -225,16 +225,19 @@ class DatasetItem(BaseModel):
     version: str
     status: str
     scenario_count: int
+    category: str | None = Field(default=None, description="평가 축. 축별로 올리므로 데이터셋당 하나다")
 
 
 class MeasurementItem(BaseModel):
-    """측정 목록 1건."""
+    """측정 목록 1건. 목록만 보고 어느 단계에 있는지 읽을 수 있어야 한다."""
 
     id: str
     dataset_id: str
     status: str
     total_scenarios: int
+    collected: int = Field(default=0, description="응답이 저장된 건수")
     verdict_completed: int
+    loss_overall: float | None = Field(default=None, description="채점이 끝났을 때만 값이 있다")
 
 
 class VerdictReviewItem(BaseModel):

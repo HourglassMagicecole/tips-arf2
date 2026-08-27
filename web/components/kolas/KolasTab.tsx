@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+
+import type { KolasMeasurement } from "@/lib/types/kolas";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   combinedReportUrl,
@@ -48,6 +50,21 @@ const RUNNING_STATUSES = new Set(["pending", "collecting", "scoring"]);
 /** 고른 측정을 기억해 두는 자리. 수집이 30분씩 걸려 그 사이 새로고침이 잦다 */
 const SELECTION_KEY = "kolas.selectedMeasurements";
 
+// 상태 코드는 화면에 그대로 내보내지 않는다. 표의 채점 열에 쓴다
+const SCORING_LABEL: Record<string, string> = {
+  scoring: "진행 중",
+  completed: "완료",
+  failed: "실패",
+};
+
+/** 측정이 지금 어느 단계에 있는지 -- 열었을 때 바로 그 탭을 보여준다 */
+function stepOf(status: string): StepKey {
+  if (status === "awaiting_verdict") return "verdict";
+  if (status === "scoring") return "scoring";
+  if (status === "completed") return "result";
+  return "collect";
+}
+
 /**
  * KOLAS 인증 측정 탭 (설계 8장).
  *
@@ -63,7 +80,10 @@ export function KolasTab() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<StepKey>("collect");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // 열기(진행할 측정 하나)와 합산(지표를 합칠 측정들)은 다른 선택이다. 한 체크박스에
+  // 두 뜻을 실으면 하나를 고르면 진행, 둘을 고르면 합산이 되어 진행하려다 탭이 사라진다
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [combineIds, setCombineIds] = useState<string[]>([]);
   const [datasetId, setDatasetId] = useState<string>("");
 
   const datasetsQuery = useQuery({ queryKey: ["kolas", "datasets"], queryFn: listDatasets });
@@ -75,17 +95,12 @@ export function KolasTab() {
   const measurements = measurementsQuery.data ?? [];
 
   // 지워진 측정이 저장돼 있으면 조회하지 않는다. 없는 id로 부르면 404가 화면에 뜬다.
-  // 목록이 아직 안 왔을 때는 거르지 않는다 -- 그러면 첫 렌더에 선택이 통째로 사라진다.
-  // "안 왔다"는 data가 없는 것이지 목록이 빈 것이 아니다. 측정을 전부 지우면 목록은
-  // 비어 있고, 그때 거르지 않으면 저장된 옛 id가 그대로 조회돼 404가 뜬다 (실제로 겪었다)
-  const activeIds =
-    measurementsQuery.data !== undefined
-      ? selectedIds.filter((id) => measurements.some((item) => item.id === id))
-      : selectedIds;
-
-  // 측정 1개면 4~7단계를 진행하고, 2개 이상이면 합산 결과만 본다. 수집·판정·채점은
-  // 측정 단위의 작업이라 여러 개를 한 화면에서 동시에 진행할 수 없다.
-  const singleId = activeIds.length === 1 ? activeIds[0] : null;
+  // "목록이 안 왔다"는 data가 없는 것이지 목록이 빈 것이 아니다 -- 측정을 전부 지우면
+  // 목록은 비어 있고, 그때 거르지 않으면 저장된 옛 id가 그대로 조회돼 404가 뜬다
+  const loaded = measurementsQuery.data !== undefined;
+  const exists = (id: string) => measurements.some((item) => item.id === id);
+  const singleId = openId !== null && (!loaded || exists(openId)) ? openId : null;
+  const activeIds = loaded ? combineIds.filter(exists) : combineIds;
   const combining = activeIds.length >= 2;
 
   const summaryQuery = useQuery({
@@ -106,7 +121,7 @@ export function KolasTab() {
   const createMutation = useMutation({
     mutationFn: () => createMeasurement(datasetId),
     onSuccess: (measurement) => {
-      setSelectedIds([measurement.id]);
+      setOpenId(measurement.id);
       setStep("collect");
       queryClient.invalidateQueries({ queryKey: ["kolas", "measurements"] });
       toast.success("측정을 생성했습니다");
@@ -127,37 +142,56 @@ export function KolasTab() {
     } catch {
       return; // 저장값이 깨졌으면 빈 선택으로 시작한다
     }
-    if (!Array.isArray(saved)) return;
-    const usable = saved.filter((id): id is string => typeof id === "string");
-    if (usable.length === 0) return;
+    // 옛 저장 형식은 id 배열이었다 -- 하나면 열기, 둘 이상이면 합산으로 읽는다
+    const ids = (value: unknown) =>
+      Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+    let open: string | null = null;
+    let combine: string[] = [];
+    if (Array.isArray(saved)) {
+      const usable = ids(saved);
+      if (usable.length === 1) open = usable[0];
+      else combine = usable;
+    } else if (saved && typeof saved === "object") {
+      const record = saved as { open?: unknown; combine?: unknown };
+      open = typeof record.open === "string" ? record.open : null;
+      combine = ids(record.combine);
+    }
+    if (open === null && combine.length === 0) return;
     // 저장된 선택은 마운트 후에만 알 수 있다. 서버에는 localStorage가 없어 렌더 중에는
     // 읽을 수 없고, 마운트 직후 1회뿐이라 규칙이 막으려는 연쇄 렌더가 되지 않는다
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedIds(usable);
+    setOpenId(open);
+    setCombineIds(combine);
   }, []);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(SELECTION_KEY, JSON.stringify(selectedIds));
+      window.localStorage.setItem(SELECTION_KEY, JSON.stringify({ open: openId, combine: combineIds }));
     } catch {
       // 저장에 실패해도 화면은 그대로 돌아간다. 다음 새로고침에 선택이 사라질 뿐이다
     }
-  }, [selectedIds]);
+  }, [openId, combineIds]);
 
   const refreshSummary = () => {
     queryClient.invalidateQueries({ queryKey: ["kolas", "summary", singleId] });
   };
 
-  const toggleMeasurement = (id: string) =>
-    setSelectedIds((current) =>
+  const toggleCombine = (id: string) =>
+    setCombineIds((current) =>
       current.includes(id) ? current.filter((value) => value !== id) : [...current, id]
     );
+  const openMeasurement = (measurement: KolasMeasurement) => {
+    setOpenId(measurement.id);
+    setStep(stepOf(measurement.status));
+  };
+  const completedIds = measurements.filter((m) => m.status === "completed").map((m) => m.id);
 
   const allDatasets = datasetsQuery.data ?? [];
   const confirmedDatasets = allDatasets.filter((d) => d.status === "confirmed");
   const draftDatasets = allDatasets.filter((d) => d.status !== "confirmed");
-  const datasetNameOf = (id: string) =>
-    allDatasets.find((dataset) => dataset.id === id)?.name ?? id.slice(0, 8);
+  const datasetOf = (id: string) => allDatasets.find((dataset) => dataset.id === id);
+  const datasetNameOf = (id: string) => datasetOf(id)?.name ?? id.slice(0, 8);
+  const axisOf = (id: string) => datasetOf(id)?.category ?? datasetNameOf(id);
 
   const summary = summaryQuery.data;
 
@@ -166,13 +200,13 @@ export function KolasTab() {
       <KolasDatasetPanel
         drafts={draftDatasets}
         onMeasurementCreated={(id) => {
-          setSelectedIds([id]);
+          setOpenId(id);
           setStep("collect");
         }}
       />
 
       <section className="space-y-3 rounded-lg border border-gray-200 p-4">
-        <h3 className="text-sm font-semibold text-gray-900">측정 선택</h3>
+        <h3 className="text-sm font-semibold text-gray-900">측정</h3>
 
         {datasetsQuery.isLoading && <LoadingSpinner label="데이터셋을 불러오는 중" />}
         {datasetsQuery.isError && (
@@ -229,33 +263,112 @@ export function KolasTab() {
         )}
 
         {measurements.length > 0 && (
-          <div className="space-y-1">
+          <div className="space-y-2">
             <p className="text-xs text-gray-500">
-              하나를 고르면 그 측정의 4~7단계를 진행합니다. 둘 이상 고르면 합쳐서 500건
+              측정은 축(데이터셋)마다 하나씩이고, 수집 → 전문가 판정 → 채점 → 결과를 따로 밟습니다.
+              <strong>열기</strong>는 그 측정을 진행하고, <strong>합산</strong>은 끝난 측정들을 합쳐 500건
               전체 지표를 냅니다.
             </p>
-            {measurements.map((measurement) => (
-              <label key={measurement.id} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={activeIds.includes(measurement.id)}
-                  onChange={() => toggleMeasurement(measurement.id)}
-                  aria-label={`측정 ${datasetNameOf(measurement.dataset_id)}`}
-                />
-                <span className="text-gray-700">
-                  {datasetNameOf(measurement.dataset_id)} · {measurement.status} · 판정{" "}
-                  {measurement.verdict_completed}/{measurement.total_scenarios}
-                </span>
-              </label>
-            ))}
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 text-left text-xs text-gray-500">
+                    <th className="py-1 pr-3 font-medium">축</th>
+                    <th className="py-1 pr-3 font-medium">수집</th>
+                    <th className="py-1 pr-3 font-medium">전문가 판정</th>
+                    <th className="py-1 pr-3 font-medium">채점</th>
+                    <th className="py-1 pr-3 font-medium">Loss</th>
+                    <th className="py-1 pr-3 font-medium" />
+                    <th className="py-1 font-medium">합산</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {measurements.map((measurement) => {
+                    const name = datasetNameOf(measurement.dataset_id);
+                    const total = measurement.total_scenarios;
+                    const done = measurement.status === "completed";
+                    const isOpen = singleId === measurement.id;
+                    return (
+                      <tr
+                        key={measurement.id}
+                        className={`border-b border-gray-100 ${isOpen ? "bg-blue-50" : ""}`}
+                      >
+                        <td className="py-1.5 pr-3 text-gray-900">
+                          {axisOf(measurement.dataset_id)}
+                          <span className="ml-1 text-xs text-gray-400">{name}</span>
+                        </td>
+                        <td className="py-1.5 pr-3 tabular-nums text-gray-700">
+                          {measurement.collected}/{total}
+                          {measurement.collected >= total && total > 0 ? " ✓" : ""}
+                        </td>
+                        <td className="py-1.5 pr-3 tabular-nums text-gray-700">
+                          {measurement.verdict_completed}/{total}
+                          {measurement.verdict_completed >= total && total > 0 ? " ✓" : ""}
+                        </td>
+                        <td className="py-1.5 pr-3 text-gray-700">
+                          {SCORING_LABEL[measurement.status] ?? "대기"}
+                          {done ? " ✓" : ""}
+                        </td>
+                        <td className="py-1.5 pr-3 tabular-nums text-gray-700">
+                          {measurement.loss_overall === null ? "–" : measurement.loss_overall.toFixed(3)}
+                        </td>
+                        <td className="py-1.5 pr-3">
+                          <button
+                            type="button"
+                            className={`rounded border px-2 py-0.5 text-xs ${
+                              isOpen
+                                ? "border-blue-600 text-blue-600"
+                                : "border-gray-300 text-gray-700 hover:bg-gray-50"
+                            }`}
+                            aria-label={`열기 ${name}`}
+                            onClick={() => openMeasurement(measurement)}
+                          >
+                            {isOpen ? "열림" : "열기"}
+                          </button>
+                        </td>
+                        <td className="py-1.5">
+                          {/* 끝나지 않은 측정은 합산에 넣을 수 없다 -- Loss가 아직 없다 */}
+                          <input
+                            type="checkbox"
+                            checked={activeIds.includes(measurement.id)}
+                            disabled={!done}
+                            onChange={() => toggleCombine(measurement.id)}
+                            aria-label={`합산 ${name}`}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="rounded border border-gray-300 px-3 py-1 text-xs text-gray-700 disabled:opacity-40"
+                disabled={completedIds.length < 2}
+                onClick={() => setCombineIds(completedIds)}
+              >
+                완료된 측정 전부 합산 ({completedIds.length}개)
+              </button>
+              {activeIds.length > 0 && (
+                <button
+                  type="button"
+                  className="rounded border border-gray-300 px-3 py-1 text-xs text-gray-500"
+                  onClick={() => setCombineIds([])}
+                >
+                  합산 해제
+                </button>
+              )}
+            </div>
           </div>
         )}
       </section>
 
-      {activeIds.length === 0 && (
+      {singleId === null && !combining && (
         <EmptyState
-          title="측정을 선택하세요"
-          description="CSV를 올려 측정을 시작하거나, 진행 중인 측정을 골라 이어서 하세요. 둘 이상 고르면 전체 지표를 합산합니다."
+          title="측정을 열어 주세요"
+          description="CSV를 올려 측정을 시작하거나, 표에서 측정을 열어 이어서 하세요. 끝난 측정을 둘 이상 합산하면 전체 지표가 나옵니다."
         />
       )}
 

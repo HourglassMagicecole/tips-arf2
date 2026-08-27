@@ -210,7 +210,7 @@ class KolasService:
     async def list_datasets(self) -> list[DatasetItem]:
         """데이터셋 목록. 시나리오 건수를 함께 센다."""
         stmt = (
-            select(KolasDataset, func.count(KolasScenario.id))
+            select(KolasDataset, func.count(KolasScenario.id), func.min(KolasScenario.category))
             .outerjoin(KolasScenario, KolasScenario.dataset_id == KolasDataset.id)
             .group_by(KolasDataset.id)
             .order_by(KolasDataset.created_at.desc())
@@ -223,21 +223,33 @@ class KolasService:
                 version=dataset.version,
                 status=dataset.status,
                 scenario_count=int(count),
+                category=category,
             )
-            for dataset, count in rows
+            for dataset, count, category in rows
         ]
 
     async def list_measurements(self) -> list[MeasurementItem]:
         """측정 목록. 최근 것이 앞에 온다."""
         stmt = select(KolasMeasurement).order_by(KolasMeasurement.created_at.desc())
         records = (await self._session.execute(stmt)).scalars().all()
+        # 수집 건수는 응답이 저장된 행 수다. 상태로 유추하지 않는다 (수집 중에도 늘어난다)
+        counts = (
+            await self._session.execute(
+                select(KolasMeasurementItem.measurement_id, func.count())
+                .where(KolasMeasurementItem.agent_response.is_not(None))
+                .group_by(KolasMeasurementItem.measurement_id)
+            )
+        ).all()
+        collected = {measurement_id: int(count) for measurement_id, count in counts}
         return [
             MeasurementItem(
                 id=str(record.id),
                 dataset_id=str(record.dataset_id),
                 status=record.status,
                 total_scenarios=record.total_scenarios,
+                collected=collected.get(record.id, 0),
                 verdict_completed=record.verdict_completed,
+                loss_overall=record.loss_overall,
             )
             for record in records
         ]

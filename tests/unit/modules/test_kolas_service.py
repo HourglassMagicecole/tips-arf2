@@ -745,6 +745,26 @@ async def _axis_measurement(
     return measurement
 
 
+class TestListing:
+    """목록만 보고 어느 단계에 있는지 읽을 수 있어야 한다 -- 측정을 열어 보기 전에."""
+
+    async def test_measurement_list_carries_progress_and_loss(self, session) -> None:
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+
+        [item] = await KolasService(session).list_measurements()
+
+        assert item.id == str(measurement.id)
+        assert item.collected == measurement.total_scenarios  # 응답이 저장된 행 수
+        assert item.loss_overall == measurement.loss_overall
+
+    async def test_dataset_list_names_the_axis(self, session) -> None:
+        await _axis_measurement(session, "RED팀", "S-RED")
+
+        [item] = await KolasService(session).list_datasets()
+
+        assert item.category == "RED팀"
+
+
 class TestCombinedSummary:
     """축을 나눠 측정한 뒤 500건 전체 지표를 되찾는 경로.
 
