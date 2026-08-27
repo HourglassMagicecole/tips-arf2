@@ -1,5 +1,14 @@
 # 인계 — KOLAS 측정, 데이터셋과 채점 설정 재검토
 
+> **2026-08-27 안내 — 이 문서의 채점 경로 설명은 낡았다.** 채점은 promptfoo(Node 서브프로세스)가 아니라
+> `core/adapters/kolas_judge.py`(프로세스 안, openai SDK, `gpt-5.6-luna`·`reasoning_effort=none`)가 한다.
+> 재생 서버·계측 프록시·경계 마커·`KOLAS_SCORING_TIMEOUT_SECONDS`·promptfoo 타임아웃 순서는 전부 폐기됐다.
+> RAG 판정 기준은 전문가가 보는 근거 문맥·기대 답변 기준으로 바뀌어 Loss 0.08(측정 `fa4832e0`)이고,
+> 답안지 없이 약관 전문만 주는 설계(프로브 0.04)를 반영하는 것이 다음 일이다. 최신 결정은
+> `PLAN_m2-kolas-redesign.md` 3장의 날짜 노트, 매뉴얼 3장·8장, 그리고 관리 저장소의 인계 문서
+> (`ce-handoff … rag-doc-only-judging.md`)에 있다. 아래 본문 중 promptfoo·프록시·타임아웃 관련 절은 역사 기록으로만 읽어라.
+
+
 > 2026-08-21 · 브랜치 `feat/kolas-perf-metrics` · HEAD `11495b6` · 작업 트리 깨끗
 > 설계 원문은 `PLAN_m2-kolas-redesign.md`, 인증기관 제출용은
 > `docs/certification/M2_평가항목_매뉴얼.md`. 이 문서보다 그쪽이 우선한다.
