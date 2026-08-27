@@ -47,6 +47,17 @@ class _BlockEndEventDict(dict):
         return super().__str__() + "\n"
 
 
+# 줄의 앞머리. 콘솔에서 어느 건의 무슨 일인지 먼저 읽히도록 scenario_id → event 순으로 앞에 둔다
+_LEAD_KEYS = ("scenario_id", "event")
+
+
+def _lead_with_scenario_and_event(logger: object, method_name: str, event_dict: dict) -> dict:
+    lead = {key: event_dict[key] for key in _LEAD_KEYS if key in event_dict}
+    if len(lead) < 2:
+        return event_dict
+    return {**lead, **{key: value for key, value in event_dict.items() if key not in lead}}
+
+
 def _separate_scenario_blocks(logger: object, method_name: str, event_dict: dict) -> dict:
     if event_dict.get("event") in _BLOCK_END_EVENTS:
         return _BlockEndEventDict(event_dict)
@@ -152,6 +163,7 @@ def setup_logging(
             structlog.processors.add_log_level,
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
+            _lead_with_scenario_and_event,
             _separate_scenario_blocks,
             structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
         ],
