@@ -94,6 +94,13 @@ export function KolasTab() {
   const measurementsQuery = useQuery({
     queryKey: ["kolas", "measurements"],
     queryFn: listMeasurements,
+    // 표의 수집·채점 열이 살아 움직이려면 도는 측정이 있는 동안 목록도 폴링해야 한다.
+    // 판정 수는 판정을 저장할 때 refreshSummary가 목록을 무효화해 갱신한다
+    // pending(만들어만 둔 측정)은 돌지 않으므로 폴링 이유가 아니다
+    refetchInterval: (query) =>
+      query.state.data?.some((item) => item.status === "collecting" || item.status === "scoring")
+        ? POLL_INTERVAL_MS
+        : false,
   });
 
   const measurements = measurementsQuery.data ?? [];
@@ -201,6 +208,7 @@ export function KolasTab() {
 
   const refreshSummary = () => {
     queryClient.invalidateQueries({ queryKey: ["kolas", "summary", singleId] });
+    queryClient.invalidateQueries({ queryKey: ["kolas", "measurements"] });
   };
 
   const toggleCombine = (id: string) =>
