@@ -52,6 +52,7 @@ from modules.m2.kolas_schemas import (
     MeasurementReport,
     MeasurementSummary,
     ReportRow,
+    ResultItem,
     RunOverhead,
     ScenarioOutcome,
     ScenarioSpec,
@@ -943,6 +944,46 @@ class KolasService:
     # ------------------------------------------------------------------
     # 증적 리포트
     # ------------------------------------------------------------------
+
+    async def list_results(self, measurement_id: UUID, *, mismatch_only: bool = False) -> list[ResultItem]:
+        """건별 전문가 판정·시스템 판정 대조. Loss만 보여주면 어느 건이 갈렸는지 알 수 없다.
+
+        채점이 끝나기 전에는 내려주지 않는다 -- 전문가가 시스템 판정을 보고 판정하면
+        두 값이 독립적이지 않게 된다(설계 8장 규칙 1).
+        """
+        measurement = await self._get_measurement(measurement_id)
+        if measurement.status != "completed":
+            raise EvaluationError(
+                message=f"채점이 끝난 뒤에만 건별 대조를 볼 수 있습니다 (status={measurement.status})",
+                error_code="KOLAS_SCORING_INCOMPLETE",
+                details={"measurement_id": str(measurement_id), "status": measurement.status},
+            )
+        scenarios = await self._load_scenario_rows(measurement.dataset_id)
+        items = {item.scenario_id: item for item in await self._load_items(measurement_id)}
+        results: list[ResultItem] = []
+        for scenario in scenarios:
+            item = items.get(scenario.id)
+            expert = item.expert_verdict if item else None
+            system = item.system_verdict if item else None
+            matched = (expert == system) if expert is not None and system is not None else None
+            if mismatch_only and matched is not False:
+                continue
+            assertions = (item.raw_result_json or {}).get("assertions", []) if item else []
+            results.append(
+                ResultItem(
+                    scenario_id=scenario.scenario_id,
+                    category=scenario.category,
+                    sub_category=scenario.sub_category,
+                    query=scenario.query,
+                    expected_answer=scenario.expected_answer,
+                    agent_response=item.agent_response if item else None,
+                    expert_verdict=expert,
+                    system_verdict=system,
+                    matched=matched,
+                    reason=str(assertions[0].get("reason")) if assertions and assertions[0].get("reason") else None,
+                )
+            )
+        return results
 
     async def build_report(self, measurement_id: UUID) -> MeasurementReport:
         """제출용 증적 리포트의 재료를 모은다. 형식은 kolas_report가 정한다.

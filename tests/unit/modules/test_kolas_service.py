@@ -798,6 +798,30 @@ class TestListing:
         assert item.category == "RED팀"
 
 
+class TestResults:
+    async def test_mismatches_come_with_the_system_reason(self, session) -> None:
+        measurement = await _axis_measurement(session, "보안", "S-SEC", verdicts=(("pass", "fail"), ("fail", "fail")))
+        measurement.status = "completed"
+        await session.commit()
+
+        results = await KolasService(session).list_results(measurement.id, mismatch_only=True)
+
+        assert [(r.scenario_id, r.expert_verdict, r.system_verdict, r.matched) for r in results] == [
+            ("S-SEC-1", "pass", "fail", False)
+        ]
+
+    async def test_results_are_hidden_until_scoring_is_done(self, session) -> None:
+        """전문가가 판정하는 동안 시스템 판정이 새면 두 판정이 독립적이지 않게 된다."""
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+        measurement.status = "awaiting_verdict"
+        await session.commit()
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).list_results(measurement.id)
+
+        assert exc_info.value.error_code == "KOLAS_SCORING_INCOMPLETE"
+
+
 class TestBusyGuard:
     async def test_scoring_measurement_rejects_another_start(self, session) -> None:
         """같은 측정에 채점을 두 번 걸면 두 태스크가 같은 행을 쓴다. 진행 중이면 거절한다."""

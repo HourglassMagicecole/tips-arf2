@@ -131,3 +131,19 @@ export interface KolasReviewPage {
   items: KolasReviewItem[];
   progress: KolasReviewProgress;
 }
+
+/** 결과 화면의 건별 대조 1행. 채점이 끝난 뒤에만 내려온다 */
+export interface KolasResultItem {
+  scenario_id: string;
+  category: string;
+  sub_category: string | null;
+  query: string;
+  expected_answer: string | null;
+  agent_response: string | null;
+  expert_verdict: "pass" | "fail" | null;
+  system_verdict: "pass" | "fail" | null;
+  /** 둘 다 있을 때만 값이 있다 */
+  matched: boolean | null;
+  /** 시스템이 그렇게 판정한 이유 */
+  reason: string | null;
+}

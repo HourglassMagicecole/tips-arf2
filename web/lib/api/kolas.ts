@@ -11,6 +11,7 @@ import type {
   KolasDataset,
   KolasMeasurement,
   KolasMeasurementSummary,
+  KolasResultItem,
   KolasReviewItem,
   KolasTaskSubmitResponse,
 } from "../types/kolas";
@@ -146,6 +147,13 @@ export async function startScoring(measurementId: string): Promise<KolasTaskSubm
  * apiFetch를 쓰지 않는다. APIResponse로 감싸지 않고 파일 본문을 그대로 내려주므로,
  * 브라우저가 직접 받아 저장하게 둔다.
  */
+/** 건별 전문가·시스템 판정 대조. 채점이 끝난 측정만 (아니면 400) */
+export async function listResults(measurementId: string, mismatchOnly: boolean): Promise<KolasResultItem[]> {
+  return apiFetch<KolasResultItem[]>(
+    `${BASE}/measurements/${measurementId}/results?mismatch_only=${mismatchOnly ? "true" : "false"}`
+  );
+}
+
 export function reportUrl(measurementId: string, format: "csv" | "md"): string {
   return `${getBaseUrl()}${BASE}/measurements/${measurementId}/report?format=${format}`;
 }

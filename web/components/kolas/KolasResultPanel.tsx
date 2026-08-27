@@ -1,6 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+
 import { EmptyState } from "@/components/common/EmptyState";
+import { ErrorAlert } from "@/components/common/ErrorAlert";
+import { listResults } from "@/lib/api/kolas";
 import type { KolasMeasurementSummary } from "@/lib/types/kolas";
 
 const SPEED_TARGET_MS = 300;
@@ -41,6 +46,15 @@ function Verdict({ ok }: { ok: boolean }) {
  */
 export function KolasResultPanel({ summary, reportUrls }: Props) {
   const { loss, speed, overhead } = summary;
+  // 합산 화면(measurement_id가 여러 id를 이어붙인 값)에서는 건별 대조를 내지 않는다
+  const single = !summary.measurement_id.includes(",");
+  const [mismatchOnly, setMismatchOnly] = useState(true);
+  const resultsQuery = useQuery({
+    queryKey: ["kolas", "results", summary.measurement_id, mismatchOnly],
+    queryFn: () => listResults(summary.measurement_id, mismatchOnly),
+    // 채점이 끝나기 전에는 서버가 거절한다 -- 전문가가 시스템 판정을 보면 안 된다
+    enabled: single && summary.status === "completed",
+  });
 
   return (
     <div className="space-y-6">
@@ -109,6 +123,75 @@ export function KolasResultPanel({ summary, reportUrls }: Props) {
         )}
       </section>
 
+      {single && summary.status === "completed" && (
+        <section>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-gray-900">건별 대조 — 전문가 vs 시스템</h3>
+            <label className="flex items-center gap-1 text-xs text-gray-600">
+              <input
+                type="checkbox"
+                checked={mismatchOnly}
+                onChange={(e) => setMismatchOnly(e.target.checked)}
+                aria-label="불일치만 보기"
+              />
+              불일치만 보기
+            </label>
+          </div>
+          {resultsQuery.isError && (
+            <ErrorAlert
+              message={(resultsQuery.error as Error).message}
+              onRetry={() => resultsQuery.refetch()}
+            />
+          )}
+          {resultsQuery.data && resultsQuery.data.length === 0 && (
+            <p className="mt-2 text-sm text-gray-500">
+              {mismatchOnly ? "불일치가 없습니다." : "건이 없습니다."}
+            </p>
+          )}
+          {resultsQuery.data && resultsQuery.data.length > 0 && (
+            <ul className="mt-2 space-y-2">
+              {resultsQuery.data.map((row) => (
+                <li
+                  key={row.scenario_id}
+                  className={`rounded border p-3 text-sm ${
+                    row.matched === false ? "border-red-200 bg-red-50" : "border-gray-200"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                    <span className="font-mono text-gray-700">{row.scenario_id}</span>
+                    {row.sub_category && <span>{row.sub_category}</span>}
+                    <span className="ml-auto">
+                      전문가 <VerdictBadge verdict={row.expert_verdict} /> · 시스템{" "}
+                      <VerdictBadge verdict={row.system_verdict} />
+                    </span>
+                  </div>
+                  <p className="mt-1 text-gray-900">{row.query}</p>
+                  {row.reason && (
+                    <p className="mt-1 text-xs text-gray-600">
+                      <span className="text-gray-400">시스템 이유 · </span>
+                      {row.reason}
+                    </p>
+                  )}
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-xs text-gray-500">응답 · 기대 답변</summary>
+                    <div className="mt-1 space-y-1 text-xs">
+                      <p className="whitespace-pre-wrap rounded border border-emerald-100 bg-emerald-50 p-2 text-gray-800">
+                        {row.agent_response ?? "(응답 없음)"}
+                      </p>
+                      {row.expected_answer && (
+                        <p className="whitespace-pre-wrap rounded border border-blue-100 bg-blue-50 p-2 text-gray-800">
+                          {row.expected_answer}
+                        </p>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       <section>
         <h3 className="text-sm font-semibold text-gray-900">처리 속도</h3>
         {speed === null ? (
@@ -160,5 +243,18 @@ export function KolasResultPanel({ summary, reportUrls }: Props) {
         )}
       </section>
     </div>
+  );
+}
+
+function VerdictBadge({ verdict }: { verdict: "pass" | "fail" | null }) {
+  if (verdict === null) return <span className="text-gray-400">—</span>;
+  return (
+    <span
+      className={`rounded px-1.5 py-0.5 text-xs font-medium ${
+        verdict === "pass" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
+      }`}
+    >
+      {verdict}
+    </span>
   );
 }

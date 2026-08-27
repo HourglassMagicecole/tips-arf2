@@ -31,6 +31,7 @@ from modules.m2.kolas_schemas import (
     MeasurementCreateRequest,
     MeasurementItem,
     MeasurementSummary,
+    ResultItem,
     TaskSubmitResponse,
     VerdictRequest,
     VerdictReviewItem,
@@ -326,6 +327,17 @@ async def record_verdict(
         ),
         metadata=_now(),
     )
+
+
+@router.get("/measurements/{measurement_id}/results")
+async def list_results(
+    measurement_id: UUID,
+    mismatch_only: bool = Query(default=False, description="전문가와 시스템 판정이 다른 건만"),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[ResultItem]]:
+    """건별 전문가 판정·시스템 판정 대조. 채점이 끝난 측정만 (400)."""
+    results = await KolasService(session).list_results(measurement_id, mismatch_only=mismatch_only)
+    return APIResponse(status="success", data=results, metadata=_now())
 
 
 @router.get("/measurements/{measurement_id}/report")

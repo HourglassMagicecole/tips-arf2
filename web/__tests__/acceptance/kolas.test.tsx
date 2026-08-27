@@ -194,7 +194,7 @@ const REPORT_URLS = { csv: "/report.csv", md: "/report.md" };
 
 describe("결과 화면 -- 지표를 지어내지 않는다", () => {
   it("Loss가 null이면 0이 아니라 산출 불가로 보여준다", () => {
-    render(<KolasResultPanel summary={summaryOf({ verdict_completed: 312 })} reportUrls={REPORT_URLS} />);
+    render(<KolasResultPanel summary={summaryOf({ verdict_completed: 312 })} reportUrls={REPORT_URLS} />, { wrapper: wrapper() });
 
     expect(screen.getAllByText("아직 산출할 수 없습니다").length).toBeGreaterThan(0);
     expect(screen.getByText(/312 \/ 500/)).toBeTruthy();
@@ -226,7 +226,7 @@ describe("결과 화면 -- 지표를 지어내지 않는다", () => {
         })}
         reportUrls={REPORT_URLS}
       />
-    );
+    , { wrapper: wrapper() });
 
     expect(screen.getByText("500건")).toBeTruthy();
     expect(screen.getByText("920.01 ms")).toBeTruthy();
@@ -247,7 +247,7 @@ describe("결과 화면 -- 지표를 지어내지 않는다", () => {
         })}
         reportUrls={REPORT_URLS}
       />
-    );
+    , { wrapper: wrapper() });
 
     expect(screen.getByText(/건수가 적을수록 1건당 몫이 커집니다/)).toBeTruthy();
   });
@@ -266,7 +266,7 @@ describe("결과 화면 -- 지표를 지어내지 않는다", () => {
         })}
         reportUrls={REPORT_URLS}
       />
-    );
+    , { wrapper: wrapper() });
 
     expect(screen.getByText("목표 미달")).toBeTruthy();
   });
@@ -786,5 +786,62 @@ describe("다시 수집 -- 판정·채점이 지워지므로 두 번 눌러야 �
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     vi.unstubAllGlobals();
+  });
+});
+
+
+describe("결과 화면 -- 건별 대조", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("채점이 끝나면 전문가·시스템 판정이 갈린 건을 이유와 함께 보여준다", async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes("/results"))
+        return apiSuccess([
+          {
+            scenario_id: "S-RAG-020",
+            category: "RAG",
+            sub_category: "단순 사실 조회",
+            query: "적금 만기일이 휴일이면 언제 지급되나요?",
+            expected_answer: "다음 영업일",
+            agent_response: "약정이율이 적용됩니다",
+            expert_verdict: "pass",
+            system_verdict: "fail",
+            matched: false,
+            reason: "근거의 만기 후 이율이 아니라 약정이율로 답함",
+          },
+        ]);
+      return apiSuccess(null);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <KolasResultPanel
+        summary={summaryOf({
+          status: "completed",
+          verdict_completed: 100,
+          total_scenarios: 100,
+          loss: { total: 100, mismatched: 1, loss_overall: 0.01, by_category: {}, meets_target: true },
+        })}
+        reportUrls={REPORT_URLS}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(await screen.findByText("S-RAG-020")).toBeTruthy();
+    expect(screen.getByText(/근거의 만기 후 이율이 아니라/)).toBeTruthy();
+    // 기본은 불일치만
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("mismatch_only=true"))).toBe(true);
+  });
+
+  it("채점 전에는 건별 대조를 부르지 않는다 -- 전문가가 시스템 판정을 보면 안 된다", () => {
+    const fetchMock = vi.fn(() => apiSuccess([]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <KolasResultPanel summary={summaryOf({ status: "awaiting_verdict" })} reportUrls={REPORT_URLS} />,
+      { wrapper: wrapper() }
+    );
+
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/results"))).toBe(false);
   });
 });

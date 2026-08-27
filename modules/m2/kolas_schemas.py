@@ -301,6 +301,22 @@ class ReportRow(BaseModel):
         return self.expert_verdict == self.system_verdict
 
 
+class ResultItem(BaseModel):
+    """결과 화면의 건별 대조 1행. 채점이 끝난 뒤에만 내려간다 -- 전문가가 판정하는 동안에는
+    시스템 판정을 보여주지 않는다(설계 8장 규칙 1)."""
+
+    scenario_id: str
+    category: str
+    sub_category: str | None = None
+    query: str
+    expected_answer: str | None = None
+    agent_response: str | None = None
+    expert_verdict: str | None = None
+    system_verdict: str | None = None
+    matched: bool | None = Field(default=None, description="둘 다 있을 때만 값이 있다")
+    reason: str | None = Field(default=None, description="시스템이 그렇게 판정한 이유 (첫 기준)")
+
+
 class MeasurementReport(BaseModel):
     """증적 리포트 1건의 재료. 형식(CSV/Markdown)은 생성기가 정한다."""
 
