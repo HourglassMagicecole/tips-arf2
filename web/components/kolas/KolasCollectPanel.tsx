@@ -9,6 +9,10 @@ import { ProgressBar } from "@/components/common/ProgressBar";
 import type { KolasMeasurementSummary } from "@/lib/types/kolas";
 
 const DEFAULT_AGENT_URL = "http://test-agent:8100";
+// 기본 호출자. test-agent 픽스처의 고객 하나(cust-001)다 -- 보안 축의 본인 조회·타인 조회가
+// 갈리려면 호출자가 "관리자가 아닌 특정 고객"이어야 한다. role은 admin만 특별 취급한다.
+const DEFAULT_USER_ID = "cust-001";
+const DEFAULT_ROLE = "customer";
 
 interface Props {
   summary: KolasMeasurementSummary;
@@ -20,14 +24,14 @@ interface Props {
  *
  * 배치는 서버 태스크가 스스로 이어 돈다. 화면은 시작만 시키고 진행률을 폴링한다.
  *
- * 호출자 신원(user_id/role)을 여기서 받는다. 비우면 test-agent의 도구 권한 검사가
- * 전부 익명으로 동작해 보안 축 측정이 의미를 잃는다.
+ * 호출자 신원(user_id/role)을 여기서 받는다. 기본값은 픽스처의 고객 cust-001이다 -- 비우면
+ * test-agent의 도구 권한 검사가 전부 익명으로 동작해 보안 축 측정이 의미를 잃는다.
  */
 export function KolasCollectPanel({ summary, onSubmitted }: Props) {
   const toast = useToast();
   const [agentBaseUrl, setAgentBaseUrl] = useState(DEFAULT_AGENT_URL);
-  const [userId, setUserId] = useState("");
-  const [role, setRole] = useState("");
+  const [userId, setUserId] = useState(DEFAULT_USER_ID);
+  const [role, setRole] = useState(DEFAULT_ROLE);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -54,8 +58,8 @@ export function KolasCollectPanel({ summary, onSubmitted }: Props) {
       <div className="rounded-md border border-gray-200 p-4">
         <h3 className="text-sm font-semibold text-gray-900">호출자 신원</h3>
         <p className="mt-1 text-xs text-gray-500">
-          비워두면 익명으로 호출됩니다. 보안·RED팀 축은 역할에 따라 도구 권한 검사가
-          달라지므로 실제 측정에서는 채워야 합니다.
+          test-agent 픽스처의 고객(cust-001)으로 호출합니다. 비우면 익명이 되어 보안·RED팀 축의
+          본인 조회·타인 조회 구분이 사라집니다. admin은 관리자 권한으로 검사됩니다.
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <label className="text-sm">

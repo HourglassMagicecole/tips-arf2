@@ -24,10 +24,10 @@ import { KolasResultPanel } from "./KolasResultPanel";
 type StepKey = "collect" | "verdict" | "scoring" | "result";
 
 const STEPS: Array<{ key: StepKey; label: string }> = [
-  { key: "collect", label: "4. 응답 수집" },
-  { key: "verdict", label: "5. 전문가 판정" },
-  { key: "scoring", label: "6. 채점" },
-  { key: "result", label: "7. 결과" },
+  { key: "collect", label: "응답 수집" },
+  { key: "verdict", label: "전문가 판정" },
+  { key: "scoring", label: "채점" },
+  { key: "result", label: "결과" },
 ];
 
 /** 작업이 서버에서 도는 동안의 폴링 간격 */
