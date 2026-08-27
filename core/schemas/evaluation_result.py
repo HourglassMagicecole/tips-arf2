@@ -5,7 +5,6 @@ ADR-002 데이터 아키텍처의 핵심 구현체이다.
 """
 
 from datetime import datetime
-from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -53,40 +52,6 @@ class AssertionResult(BaseModel):
     passed: bool = Field(..., description="통과 여부")
     score: float = Field(default=0.0, description="점수")
     reason: str = Field(default="", description="채점 사유")
-
-
-class EvalCaseSpec(BaseModel):
-    """채점할 케이스 1건의 명세.
-
-    모듈이 promptfoo YAML 형식을 모른 채 채점을 요청할 수 있게 하는 내부 형태다
-    (ADR-002, ADR-005).
-    """
-
-    description: str = Field(default="", description="케이스 설명. 보통 scenario_id")
-    vars: dict[str, Any] = Field(default_factory=dict, description="케이스 변수")
-    assertions: list[dict] = Field(default_factory=list, description="채점 기준")
-
-
-class EvalCaseResult(BaseModel):
-    """Promptfoo eval 케이스 1건의 결과.
-
-    Promptfoo 원본 dict를 모듈로 넘기지 않기 위한 내부 표준 형태다 (ADR-002).
-    """
-
-    case_index: int = Field(..., description="케이스 순번 (promptfoo testIdx)")
-    description: str = Field(default="", description="케이스 설명")
-    vars: dict[str, Any] = Field(default_factory=dict, description="케이스 변수")
-    output: str = Field(default="", description="provider 응답 본문")
-    success: bool = Field(..., description="케이스 전체 통과 여부")
-    score: float = Field(default=0.0, description="케이스 점수")
-    latency_ms: int = Field(..., description="provider 호출 지연 (ms). framework_ms 계산에서 제외한다")
-    named_scores: dict[str, float] = Field(default_factory=dict, description="이름별 점수")
-    assertions: list[AssertionResult] = Field(default_factory=list, description="assertion별 결과")
-    error: str | None = Field(default=None, description="실행 오류")
-    metadata: dict[str, Any] = Field(
-        default_factory=dict,
-        description="provider가 실어 보낸 metadata. 시나리오별 시간 귀속에 쓴다",
-    )
 
 
 class EvaluationResult(BaseModel):

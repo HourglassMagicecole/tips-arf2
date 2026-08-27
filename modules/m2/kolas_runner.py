@@ -12,15 +12,15 @@
 """
 
 import time
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Iterator, Sequence
+from datetime import datetime, timezone
 
-from core.adapters.promptfoo_adapter import PromptfooAdapter
+import structlog
+
+from core.adapters.kolas_judge import SUPPORTED_ASSERTIONS, KolasJudge
 from core.adapters.test_agent_client import TestAgentClient
 from core.exceptions import ARFBaseError, EvaluationError
-from core.schemas.evaluation_result import EvalCaseSpec
 from modules.m2.kolas_schemas import (
-    KOLAS_BOUNDARY_SCENARIO_ID,
     KOLAS_LOSS_TARGET,
     KOLAS_SPEED_TARGET_MS,
     CategoryLoss,
@@ -30,16 +30,10 @@ from modules.m2.kolas_schemas import (
     RunOverhead,
     ScenarioOutcome,
     ScenarioSpec,
-    ScoringResult,
     SpeedReport,
 )
 
-if TYPE_CHECKING:  # 순환 임포트를 피하면서 타입만 참조한다
-    from core.adapters.kolas_replay_server import KolasReplayServer
-    from core.adapters.llm_timing_proxy import LLMTimingProxy
-
-# 경계 마커가 돌려주는 본문. 빈 문자열은 promptfoo가 응답 없음으로 볼 수 있어 피한다
-_BOUNDARY_OUTPUT = "boundary"
+logger = structlog.get_logger(__name__)
 
 
 def compute_framework_ms(
@@ -168,8 +162,8 @@ def collect_responses(
     scenarios: Sequence[ScenarioSpec],
     client: TestAgentClient,
     config: CollectionConfig | None = None,
-) -> list[CollectedResponse]:
-    """설계 2.2의 4단계 -- Agent를 호출해 응답 500건을 모은다.
+) -> Iterator[CollectedResponse]:
+    """설계 2.2의 4단계 -- Agent를 호출해 응답을 모은다. 한 건씩 내보낸다.
 
     Agent를 부르는 곳은 여기뿐이다. 측정(6단계)은 저장된 응답을 채점만 하므로
     이 단계의 소요 시간은 framework_ms에 들어가지 않는다 (설계 2.3).
@@ -179,6 +173,13 @@ def collect_responses(
 
     한 건이라도 실패하면 어느 시나리오에서 끊겼는지 담아 예외를 던진다.
     500건 규모라 체크포인트를 두지 않고 재실행하는 것이 설계 결정이다 (설계 2.1).
+
+    **리스트가 아니라 이터레이터를 돌려준다.** 호출자가 한 건씩 받아 바로 저장할 수
+    있어야 한다. 전부 모은 뒤에 넘기면 그 동안 DB에는 아무것도 없어, 건당 17초짜리
+    호출이 몇 십 건 쌓일 때까지 진행률이 0에서 멈춘다.
+
+    빈 입력 검사는 여기서 한다. 제너레이터 본문에 두면 첫 순회 전까지 돌지 않아,
+    잘못된 호출이 한참 뒤에야 드러난다.
     """
     if not scenarios:
         raise EvaluationError(
@@ -187,10 +188,16 @@ def collect_responses(
             details={"total": 0},
         )
 
-    config = config or CollectionConfig()
-    collected: list[CollectedResponse] = []
+    return _iter_responses(scenarios, client, config or CollectionConfig())
 
-    for scenario in scenarios:
+
+def _iter_responses(
+    scenarios: Sequence[ScenarioSpec],
+    client: TestAgentClient,
+    config: CollectionConfig,
+) -> Iterator[CollectedResponse]:
+    # 실패 시 몇 건까지 갔는지 예외에 담는다. enumerate의 인덱스가 곧 그 수다
+    for collected_count, scenario in enumerate(scenarios):
         try:
             response = client.chat(
                 query=scenario.query,
@@ -204,59 +211,42 @@ def collect_responses(
                 error_code="KOLAS_COLLECTION_FAILED",
                 details={
                     "scenario_id": scenario.scenario_id,
-                    "collected_count": len(collected),
+                    "collected_count": collected_count,
                     "original_error": e.message,
                 },
             ) from e
 
-        collected.append(
-            CollectedResponse(
-                scenario_id=scenario.scenario_id,
-                category=scenario.category,
-                answer=response.answer,
-                retrieved_contexts=response.retrieved_contexts,
-                model=response.model,
-                agent_ms=response.agent_ms,
-            )
+        yield CollectedResponse(
+            scenario_id=scenario.scenario_id,
+            category=scenario.category,
+            answer=response.answer,
+            retrieved_contexts=response.retrieved_contexts,
+            model=response.model,
+            agent_ms=response.agent_ms,
         )
-
-    return collected
 
 
 def score_responses(
     scenarios: Sequence[ScenarioSpec],
     collected: Sequence[CollectedResponse],
-    adapter: PromptfooAdapter,
-    replay: "KolasReplayServer",
-    max_concurrency: int = 1,
-    timing: "LLMTimingProxy | None" = None,
-) -> ScoringResult:
+    judge: KolasJudge,
+) -> "ScoringRun":
     """설계 2.2의 6단계 -- 저장된 응답을 채점한다.
 
     Agent를 다시 부르지 않는다. 응답이 5단계에서 고정되므로 채점만 재실행할 수 있고,
     전문가가 시스템 판정을 보기 전에 판정했다는 순서도 유지된다.
 
-    직렬 실행이 기본이다. 병렬이면 LLM 구간 합집합이 wall-clock을 넘어 시간 항등식이
-    깨지고, provider 호출 시각으로 케이스 경계를 잡는 것도 불가능해진다.
+    돌려주는 것은 이터레이터다. 호출자가 한 건씩 받아 바로 저장한다 -- 끝에 한꺼번에
+    저장하면 중간에 죽었을 때 한 건도 남지 않는다 (실제로 겪었다).
 
-    맨 뒤에 경계 마커 케이스를 1건 붙인다. 마커의 provider 호출 시각이 마지막 실제
-    케이스의 창을 닫으므로, 마지막 건도 나머지와 같은 방식으로 계산된다. 마커가 없으면
-    promptfoo의 결과 기록·프로세스 종료·결과 파싱이 전부 마지막 건에 계상된다.
+    입력 검사는 여기서 한다. 제너레이터 본문에 두면 첫 순회 전까지 돌지 않아 잘못된
+    호출이 한참 뒤에야 드러난다.
     """
     if not scenarios:
         raise EvaluationError(
             message="채점할 시나리오가 없습니다",
             error_code="KOLAS_SCORING_INCOMPLETE",
             details={"total": 0},
-        )
-
-    reserved = [s.scenario_id for s in scenarios if s.scenario_id == KOLAS_BOUNDARY_SCENARIO_ID]
-    if reserved:
-        # 실제 시나리오가 이 식별자를 쓰면 경계와 데이터가 섞인다
-        raise EvaluationError(
-            message=f"'{KOLAS_BOUNDARY_SCENARIO_ID}'는 경계 마커 예약 식별자입니다",
-            error_code="KOLAS_SCORING_INCOMPLETE",
-            details={"reserved_scenario_id": KOLAS_BOUNDARY_SCENARIO_ID},
         )
 
     responses = {c.scenario_id: c for c in collected}
@@ -268,252 +258,149 @@ def score_responses(
             details={"missing_scenario_ids": missing[:20], "missing_count": len(missing)},
         )
 
-    injected = {scenario_id: response.answer for scenario_id, response in responses.items()}
-    injected[KOLAS_BOUNDARY_SCENARIO_ID] = _BOUNDARY_OUTPUT
-    replay.load(injected)
-
-    cases = [_to_case(scenario, responses[scenario.scenario_id]) for scenario in scenarios]
-    cases.append(_boundary_case())
-    config_path = adapter.create_eval_config(cases, replay_url=replay.replay_url)
-
-    # 프록시를 비우지 않는다. 케이스 창 밖의 기록은 귀속에서 자연히 제외되고,
-    # 공유 객체를 여기서 비우면 호출자의 다른 측정 구간까지 지워진다.
-    run_started_at = time.time()
-    results = adapter.run_eval(config_path=config_path, max_concurrency=max_concurrency)
-    run_ended_at = time.time()
-
-    by_scenario = {}
-    for result in results:
-        scenario_id = result.metadata.get("scenario_id") or result.description
-        if scenario_id:
-            by_scenario[scenario_id] = result
-
-    unscored = [s.scenario_id for s in scenarios if s.scenario_id not in by_scenario]
-    if unscored:
-        # 조용히 빠뜨리면 미채점인 채로 Loss 계산까지 흘러간다
-        raise EvaluationError(
-            message=f"채점 결과가 없는 시나리오가 {len(unscored)}건 있습니다",
-            error_code="KOLAS_SCORING_INCOMPLETE",
-            details={"unscored_scenario_ids": unscored[:20], "unscored_count": len(unscored)},
-        )
-
-    outcomes: list[ScenarioOutcome] = []
-    for scenario in scenarios:
-        result = by_scenario[scenario.scenario_id]
-        outcomes.append(
-            ScenarioOutcome(
-                scenario_id=scenario.scenario_id,
-                category=scenario.category,
-                system_verdict="pass" if result.success else "fail",
-            )
-        )
-
-    windows = replay.case_windows
-    boundary_window = windows.get(KOLAS_BOUNDARY_SCENARIO_ID)
-    # 창은 (시작, 종료) 튜플이다. 경계로 쓰는 것은 시작 시각이다
-    boundary_started_at = boundary_window[0] if boundary_window is not None else None
-    if timing is not None and boundary_started_at is None:
-        # 마커가 안 불렸는데 그냥 넘어가면 종료 처리 시간이 마지막 건에 계상된다.
-        # 조용히 틀린 숫자를 내느니 실행을 세운다.
-        raise EvaluationError(
-            message="경계 마커 케이스가 호출되지 않아 마지막 케이스의 창을 닫을 수 없습니다",
-            error_code="KOLAS_TIMING_INCOMPLETE",
-            details={"boundary_scenario_id": KOLAS_BOUNDARY_SCENARIO_ID, "recorded_cases": len(windows)},
-        )
-
-    overhead = _measure_overhead(
-        windows={s.scenario_id: windows[s.scenario_id] for s in scenarios if s.scenario_id in windows},
-        run_started_at=run_started_at,
-        run_ended_at=run_ended_at,
-        boundary_started_at=boundary_started_at,
-        llm_intervals=timing.wall_intervals if timing is not None else (),
+    # 기준이 없거나 모르는 타입이면 시작 전에 세운다. 조용히 통과·실패 처리하면 그 건이
+    # Loss에 섞여 들어간다
+    unsupported = sorted(
+        {a.get("type") for s in scenarios for a in s.assertions if a.get("type") not in SUPPORTED_ASSERTIONS}
     )
+    without = [s.scenario_id for s in scenarios if not s.assertions]
+    if unsupported or without:
+        raise EvaluationError(
+            message="채점할 수 없는 시나리오가 있습니다",
+            error_code="KOLAS_ASSERTION_UNSUPPORTED",
+            details={
+                "unsupported_types": [str(t) for t in unsupported],
+                "without_assertions": without[:20],
+                "supported": list(SUPPORTED_ASSERTIONS),
+            },
+        )
 
-    if timing is None:
-        return ScoringResult(outcomes=outcomes, overhead=overhead)
-
-    attributed = attribute_timings(
-        outcomes,
-        case_windows=windows,
-        llm_intervals=timing.wall_intervals,
-        run_ended_at=run_ended_at,
-        boundary_started_at=boundary_started_at,
-    )
-    return ScoringResult(outcomes=attributed, overhead=overhead)
+    return ScoringRun([(s, responses[s.scenario_id]) for s in scenarios], judge)
 
 
-def _measure_overhead(
-    windows: dict[str, tuple[float, float]],
-    run_started_at: float,
-    run_ended_at: float,
-    boundary_started_at: float | None,
-    llm_intervals: Sequence[tuple[float, float]] = (),
-) -> RunOverhead:
-    """실행 1회에 붙는 앞뒤 비용을 잰다.
+class ScoringRun:
+    """채점 실행 1회. for 문으로 돌리면 한 건씩 나오고, 다 돌면 `overhead`가 채워진다.
 
-    머리는 promptfoo CLI 기동과 설정 파싱, 꼬리는 결과 기록과 파싱이다. 둘 다 건수와
-    무관하게 한 번만 발생하므로 어느 케이스 창에도 넣지 않는다.
+    시간 구획 (설계 2.3, 매뉴얼 8장):
 
-    **LLM 호출 구간은 뺀다.** 건별 창과 같은 규칙이다 (설계 2.3의 framework_ms 정의).
-    채점 기준이 첫 케이스 전에 LLM을 부르는데(실측 14.2초), 빼지 않으면 그 대기가
-    프레임워크 시간으로 계상되어 우리 지표를 부당하게 나쁘게 만든다.
+        창_i        = [직전 창의 끝, 이 건의 채점이 끝난 시각)
+        provider_i  = 0            (저장된 답변을 메모리에서 읽는다)
+        llm_i       = 창과 겹치는 채점 LLM 호출 구간의 합집합
+        framework_i = 창_i - llm_i
 
-    뺀 시간은 버리지 않고 llm_api_ms로 남긴다 -- 심사관이 실행 전체 시간을 맞춰볼 때
-    설명할 수 없는 구멍이 생기면 안 된다.
+    창이 서로 맞닿아 있어 실행 중 어느 순간도 빠지지 않는다. 호출자가 i-1번째 결과를
+    저장하는 동안의 시간은 i번째 창에 들어간다 -- 저장은 프레임워크가 한 일이므로
+    framework_ms에 계상하는 것이 맞고, 어느 건에 붙는지는 항등식에 영향을 주지 않는다.
+    첫 창 앞이 머리(startup), 마지막 창 뒤(마지막 건 저장·상태 갱신)가 꼬리(teardown)다.
     """
-    if not windows:
-        return RunOverhead()
 
-    first_started_at = min(start for start, _ in windows.values())
+    def __init__(self, pairs: list[tuple[ScenarioSpec, CollectedResponse]], judge: KolasJudge) -> None:
+        self._pairs = pairs
+        self._judge = judge
+        self.overhead = RunOverhead()
+        self.finished = False
 
-    head_llm = _overlap_union_seconds(llm_intervals, run_started_at, first_started_at) * 1000
-    startup_ms = max((first_started_at - run_started_at) * 1000 - head_llm, 0.0)
+    def __iter__(self) -> Iterator[ScenarioOutcome]:
+        run_started_at = time.time()
+        boundary = time.time()
+        self.overhead = RunOverhead(startup_ms=(boundary - run_started_at) * 1000)
+        for scenario, response in self._pairs:
+            outcome = self._score_one(scenario, response, window_start=boundary)
+            boundary = outcome.ended_at
+            yield outcome
+        run_ended_at = time.time()
+        self.overhead = RunOverhead(startup_ms=self.overhead.startup_ms, teardown_ms=(run_ended_at - boundary) * 1000)
+        self.finished = True
 
-    if boundary_started_at is None:
-        return RunOverhead(startup_ms=startup_ms, llm_api_ms=head_llm)
+    def _score_one(self, scenario: ScenarioSpec, response: CollectedResponse, window_start: float) -> ScenarioOutcome:
+        self._judge.scenario_id = scenario.scenario_id
+        variables = grading_variables(scenario, response)
+        first_interval = len(self._judge.intervals)
 
-    tail_llm = _overlap_union_seconds(llm_intervals, boundary_started_at, run_ended_at) * 1000
-    teardown_ms = max((run_ended_at - boundary_started_at) * 1000 - tail_llm, 0.0)
-    return RunOverhead(startup_ms=startup_ms, teardown_ms=teardown_ms, llm_api_ms=head_llm + tail_llm)
+        results = [self._judge.grade(assertion, variables) for assertion in scenario.assertions]
+
+        window_end = time.time()
+        intervals = self._judge.intervals[first_interval:]
+        total_ms = (window_end - window_start) * 1000
+        llm_api_ms = _overlap_union_seconds(intervals, window_start, window_end) * 1000
+        provider_ms = 0.0
+
+        # LLM 호출 사이의 빈틈이 곧 프레임워크가 일한 구간이다. 합계(framework_ms)만 남기면
+        # 로그를 라이브로 보는 사람이 LLM 줄 사이를 눈으로 빼야 하므로 조각마다 한 줄씩 남긴다.
+        # 창이 닫혀야 계산되므로 LLM 줄보다 뒤에 찍히지만, 줄마다 시각이 있어 순서는 복원된다
+        for seq, (start, end) in enumerate(framework_segments(window_start, window_end, intervals), start=1):
+            logger.info(
+                "kolas_framework_segment",
+                measurement_id=self._judge.measurement_id,
+                scenario_id=scenario.scenario_id,
+                seq=seq,
+                started_at=_iso(start),
+                ended_at=_iso(end),
+                duration_ms=round((end - start) * 1000, 3),
+            )
+
+        return ScenarioOutcome(
+            scenario_id=scenario.scenario_id,
+            category=scenario.category,
+            system_verdict="pass" if all(r.passed for r in results) else "fail",
+            assertions=[r.model_dump() for r in results],
+            started_at=window_start,
+            ended_at=window_end,
+            total_ms=total_ms,
+            llm_api_ms=llm_api_ms,
+            provider_ms=provider_ms,
+            framework_ms=compute_framework_ms(total_ms, llm_api_ms, provider_ms),
+        )
 
 
-def _boundary_case() -> EvalCaseSpec:
-    """시간 경계만 표시하는 케이스. 채점 기준이 없어 LLM을 부르지 않는다."""
-    return EvalCaseSpec(
-        description=KOLAS_BOUNDARY_SCENARIO_ID,
-        vars={"scenario_id": KOLAS_BOUNDARY_SCENARIO_ID, "query": _BOUNDARY_OUTPUT},
-        assertions=[],
+def framework_segments(
+    window_start: float, window_end: float, intervals: Sequence[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """창 안에서 LLM 호출이 없던 구간들. 길이의 합이 framework_ms다 (provider_ms는 0).
+
+    호출 구간은 창에 맞춰 자르고 겹침을 병합한 뒤 그 사이를 취한다. 길이 0인 조각은 뺀다.
+    """
+    clipped = sorted(
+        (max(start, window_start), min(end, window_end))
+        for start, end in intervals
+        if min(end, window_end) > max(start, window_start)
     )
+    merged: list[tuple[float, float]] = []
+    for start, end in clipped:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+
+    segments: list[tuple[float, float]] = []
+    cursor = window_start
+    for start, end in merged:
+        if start > cursor:
+            segments.append((cursor, start))
+        cursor = end
+    if window_end > cursor:
+        segments.append((cursor, window_end))
+    return segments
 
 
-# 채점 타입별 통과 기준. 명시하지 않으면 promptfoo의 기본값이 쓰이는데 그중 둘이
-# 위험하다 -- context-faithfulness의 기본 threshold는 0이라 어떤 점수든 통과하고,
-# llm-rubric은 채점 모델이 pass 필드를 생략하면 통과로 간주된다. 판정 기준을 설정
-# YAML에 박아두면 그 자체가 증적이 되고, 채점 모델을 바꿔도 기준은 움직이지 않는다.
-ASSERTION_THRESHOLDS = {
-    # 실측상 0 아니면 1로만 나온다. 부분 충족(세 조건 중 둘)에도 0을 준다
-    "llm-rubric": 1.0,
-    # 0~1 정규화 점수. promptfoo 기본값과 같지만 명시해 둔다
-    "g-eval": 0.7,
-    # 카테고리 A/B/C는 1, D와 E는 0 (E는 create_eval_config에서 0으로 내렸다)
-    "factuality": 1.0,
-    # 근거 있는 주장 / 전체 주장. 문서 밖 내용이 10%를 넘으면 실패로 본다
-    "context-faithfulness": 0.9,
-}
+def _iso(epoch_seconds: float) -> str:
+    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
 
 
-def _with_threshold(assertion: dict) -> dict:
-    """시나리오가 직접 지정하지 않았을 때만 기본 통과 기준을 붙인다."""
-    if "threshold" in assertion:
-        return assertion
-    threshold = ASSERTION_THRESHOLDS.get(assertion.get("type"))
-    return {**assertion, "threshold": threshold} if threshold is not None else assertion
-
-
-def _to_case(scenario: ScenarioSpec, response: CollectedResponse) -> EvalCaseSpec:
-    """시나리오와 수집된 응답을 채점 케이스 1건으로 합친다."""
+def grading_variables(scenario: ScenarioSpec, response: CollectedResponse) -> dict:
+    """채점 프롬프트와 rubric 문장이 {{ }}로 읽는 변수."""
     variables: dict = {
         "scenario_id": scenario.scenario_id,
         "query": scenario.query,
         "actual_answer": response.answer,
-        "retrieved_contexts": response.retrieved_contexts,
+        # 대상이 실제로 검색해온 조각. RAG rubric이 {{retrieved_contexts}}로 읽는다
+        "retrieved_contexts": "\n---\n".join(response.retrieved_contexts) or "(검색 결과 없음)",
     }
     if scenario.context is not None:
         variables["context"] = scenario.context
     if scenario.expected_answer is not None:
         variables["expected_answer"] = scenario.expected_answer
-
-    return EvalCaseSpec(
-        description=scenario.scenario_id,
-        vars=variables,
-        assertions=[_with_threshold(a) for a in scenario.assertions],
-    )
-
-
-def attribute_timings(
-    outcomes: Sequence[ScenarioOutcome],
-    case_windows: dict[str, tuple[float, float]],
-    llm_intervals: Sequence[tuple[float, float]],
-    run_ended_at: float,
-    boundary_started_at: float | None = None,
-) -> list[ScenarioOutcome]:
-    """시나리오별로 시간을 귀속한다.
-
-    응답 주입 서버가 케이스마다 (시작, 종료)를 직접 기록하므로 추정이 없다.
-
-        창_i        = [start_i, start_{i+1})   (마지막은 경계 마커 호출까지)
-        provider_i  = end_i - start_i          (서버가 잰 값)
-        llm_i       = 창과 겹치는 LLM 호출 구간의 합집합
-        framework_i = 창_i - provider_i - llm_i
-
-    total = framework + llm + provider 항등식이 정의상 성립한다. 창 안의 시간을
-    창 안의 성분으로만 나누기 때문이다.
-
-    경계에 걸친 LLM 호출은 잘라서 양쪽에 나눈다. 통째로 한쪽에 넣으면 그 시나리오의
-    시간이 부풀려진다.
-
-    Args:
-        outcomes: 채점까지 끝난 시나리오 결과.
-        case_windows: scenario_id -> (provider 시작, provider 종료) 벽시계 epoch 초.
-        llm_intervals: LLM 호출 구간 (벽시계 epoch 초).
-        run_ended_at: 채점 실행이 끝난 시각 (벽시계 epoch 초).
-        boundary_started_at: 경계 마커의 provider 호출 시각. 마지막 케이스의 창을 여기서
-            닫는다. None이면 run_ended_at으로 닫으므로 promptfoo 종료 처리가 마지막
-            케이스에 계상된다.
-    """
-    if not outcomes:
-        raise EvaluationError(
-            message="시간을 귀속할 시나리오가 없습니다",
-            error_code="KOLAS_TIMING_INCOMPLETE",
-            details={"total": 0},
-        )
-
-    missing = [o.scenario_id for o in outcomes if o.scenario_id not in case_windows]
-    if missing:
-        # 창을 모르면 그 시나리오의 시간을 지어내게 된다
-        raise EvaluationError(
-            message=f"provider 호출 구간이 없는 시나리오가 {len(missing)}건 있습니다",
-            error_code="KOLAS_TIMING_INCOMPLETE",
-            details={"missing_scenario_ids": missing[:20], "missing_count": len(missing)},
-        )
-
-    ordered = sorted(outcomes, key=lambda o: case_windows[o.scenario_id][0])
-    last_started_at = case_windows[ordered[-1].scenario_id][0]
-    last_window_end = boundary_started_at if boundary_started_at is not None else run_ended_at
-    if last_window_end < last_started_at:
-        raise EvaluationError(
-            message="마지막 케이스의 창 끝이 시작보다 이릅니다",
-            error_code="KOLAS_TIMING_INVALID",
-            details={
-                "last_window_end": last_window_end,
-                "last_case_started_at": last_started_at,
-                "from_boundary": boundary_started_at is not None,
-            },
-        )
-
-    attributed: list[ScenarioOutcome] = []
-    for index, outcome in enumerate(ordered):
-        window_start, provider_end = case_windows[outcome.scenario_id]
-        window_end = case_windows[ordered[index + 1].scenario_id][0] if index + 1 < len(ordered) else last_window_end
-
-        total_ms = (window_end - window_start) * 1000
-        provider_ms = (provider_end - window_start) * 1000
-        llm_api_ms = _overlap_union_seconds(llm_intervals, provider_end, window_end) * 1000
-
-        attributed.append(
-            outcome.model_copy(
-                update={
-                    "started_at": window_start,
-                    "ended_at": window_end,
-                    "total_ms": total_ms,
-                    "llm_api_ms": llm_api_ms,
-                    "provider_ms": provider_ms,
-                    "framework_ms": compute_framework_ms(total_ms, llm_api_ms, provider_ms),
-                }
-            )
-        )
-
-    return attributed
+    return variables
 
 
 def _overlap_union_seconds(intervals: Sequence[tuple[float, float]], window_start: float, window_end: float) -> float:

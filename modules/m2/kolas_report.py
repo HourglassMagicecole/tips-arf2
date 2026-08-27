@@ -115,6 +115,9 @@ def build_markdown(report: MeasurementReport) -> str:
     lines.append(f"| 데이터셋 | {report.dataset_name} {report.dataset_version} |")
     lines.append(f"| 상태 | {report.status} |")
     lines.append(f"| 시작 | {report.started_at or '-'} |")
+    # 판정이 채점보다 앞섰다는 것을 이 표로 확인한다 (설계 8장). 없으면 서버로그를
+    # 뒤져야만 순서를 검증할 수 있다
+    lines.append(f"| 채점 시작 | {report.scoring_started_at or _UNAVAILABLE} |")
     lines.append(f"| 종료 | {report.completed_at or '-'} |")
     lines.append(f"| 시나리오 수 | {report.total_scenarios} |")
     lines.append(f"| 전문가 판정 완료 | {report.verdict_completed} / {report.total_scenarios} |")
@@ -161,7 +164,8 @@ def _conditions_section(report: MeasurementReport) -> list[str]:
         ("호출자 식별자", caller.get("user_id")),
         ("호출자 역할", caller.get("role")),
         ("기본 방어 강도", agent.get("security_mode")),
-        ("채점 모델", grader.get("provider")),
+        ("채점 모델", grader.get("model") or grader.get("provider")),
+        ("채점 추론 강도", grader.get("reasoning_effort")),
     ):
         lines.append(f"| {label} | {value if value not in (None, '') else '-'} |")
     lines.append("")
@@ -271,14 +275,14 @@ def _verification_section(report: MeasurementReport) -> list[str]:
         "| 2 | `total_ms − llm_api_ms − provider_ms = framework_ms` | CSV 각 행 |",
         "| 3 | LLM 호출 구간의 합집합 = `llm_api_ms` | 서버 로그 `kolas_llm_call` |",
         "| 4 | (`framework_ms` 합 + 실행 오버헤드) ÷ 건수 < 300 ms | CSV 합계 + 본 문서 3장 |",
-        "| 5 | 실행 전체 시간 = Σ`total_ms` + 도구 기동 + 결과 정리 + 머리·꼬리 LLM 대기 | 서버 로그 `kolas_run_measured` |",
+        "| 5 | 실행 전체 시간 = Σ`total_ms` + 머리(채점 준비) + 꼬리(마지막 건 저장·상태 갱신) | 서버 로그 `kolas_run_measured` |",
         "",
         "서버 로그는 `logs/app.log`에 남으며 시나리오당 `kolas_scenario_measured` 1줄, "
         "LLM 호출당 `kolas_llm_call` 1줄, 실행당 `kolas_run_measured` 1줄이다. "
         "CSV의 시각과 로그의 시각은 같은 값이다.",
         "",
-        "원자료 CSV의 `__kolas_boundary__` 항목은 존재하지 않는다. 이는 채점 도구 내부에서 "
-        "마지막 시나리오의 측정 구간을 닫기 위한 표식이며, 채점·정확도·처리 속도 어디에도 "
-        "포함되지 않는다.",
+        "시나리오의 측정 구간은 서로 맞닿아 있다 -- 한 건의 구간은 직전 건의 구간이 끝난 "
+        "시각에서 시작해 그 건의 채점이 끝난 시각에 끝난다. 그래서 실행 중 어느 순간도 "
+        "어느 건에도 속하지 않는 채로 빠지지 않는다.",
         "",
     ]

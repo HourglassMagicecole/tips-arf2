@@ -6,7 +6,7 @@
 4개 프로세스가 동시에 test-agent를 두드린다. 수집은 순차여야 세션이 섞이지 않고,
 실패해도 마지막 offset부터 재개할 수 있다.
 
-**채점은 나누지 않는다.** 나누면 promptfoo 기동 비용이 배치 수만큼 늘어 속도 지표가
+**채점은 나누지 않는다.** 나누면 실행 단위 머리·꼬리가 배치 수만큼 늘어 속도 지표가
 프레임워크 성능이 아니라 배치를 몇 개로 쪼갰는지의 결과가 된다 (설계 3장).
 
 재배달 방어 -- task_acks_late=True라 1시간짜리 채점은 브로커의 visibility_timeout
@@ -19,6 +19,7 @@ import os
 from uuid import UUID
 
 import structlog
+from celery.signals import worker_init
 
 from core.exceptions import EvaluationError
 from core.tasks.celery_app import celery_app
@@ -28,8 +29,89 @@ logger = structlog.get_logger(__name__)
 # visibility_timeout(3600s)보다 짧아야 재배달분이 확실히 폐기된다
 TASK_EXPIRES_SECONDS = int(os.getenv("KOLAS_TASK_EXPIRES_SECONDS", "1800"))
 
-# 배치 1회의 크기. 건당 Agent 왕복 1회이므로 50건이면 수 분 규모다
-DEFAULT_COLLECT_BATCH_SIZE = int(os.getenv("KOLAS_COLLECT_BATCH_SIZE", "50"))
+# 배치 1회의 크기. 건당 Agent 왕복 1회다.
+#
+# 진행률은 배치 단위로만 움직인다 -- 배치가 끝나야 커밋되기 때문이다. 50건이면 수 분
+# 동안 화면이 0에서 멈춰 있어 수집이 도는지 알 수 없었다. 10건이면 수십 초마다 갱신된다.
+# 배치를 늘려도 얻는 것은 태스크 재큐잉 몇 십 밀리초뿐이고, 수집 시간은 속도 지표에
+# 들어가지 않는다 (설계 2.3).
+DEFAULT_COLLECT_BATCH_SIZE = int(os.getenv("KOLAS_COLLECT_BATCH_SIZE", "10"))
+
+
+# 워커가 죽었을 때 갇히는 상태와, 되돌릴 상태.
+#
+# scoring은 판정이 이미 끝난 뒤의 단계라 awaiting_verdict로 되돌린다. pending으로
+# 되돌리면 끝난 수집을 처음부터 다시 하게 된다.
+ORPHANED_STATUS_RESET: tuple[tuple[str, str], ...] = (
+    ("collecting", "pending"),
+    ("scoring", "awaiting_verdict"),
+)
+
+
+async def reset_orphaned_measurements(session) -> dict[str, int]:
+    """진행 중인 것으로 남은 측정을 되돌린다. 되돌린 건수를 상태별로 돌려준다.
+
+    수집·채점 결과는 건드리지 않는다. 상태만 되돌리므로 이미 모은 응답은 남고,
+    다시 시작하면 그 자리에서 덮어쓴다.
+    """
+    from sqlalchemy import update
+
+    from core.models.kolas import KolasMeasurement
+
+    reset: dict[str, int] = {}
+    for stuck, restored in ORPHANED_STATUS_RESET:
+        result = await session.execute(
+            update(KolasMeasurement).where(KolasMeasurement.status == stuck).values(status=restored)
+        )
+        if result.rowcount:
+            reset[stuck] = result.rowcount
+    await session.commit()
+    return reset
+
+
+async def _reset_orphaned_on_startup() -> dict[str, int]:
+    from core.database import close_db, get_session_factory, init_db
+
+    # NullPool로 열고 반드시 닫는다. MainProcess에서 커넥션을 풀에 남기면 prefork
+    # 자식이 그 소켓을 물려받아 깨진다.
+    init_db(os.getenv("DATABASE_URL", "postgresql://localhost:5432/tips_arf2"), use_null_pool=True)
+    try:
+        async with get_session_factory()() as session:
+            return await reset_orphaned_measurements(session)
+    finally:
+        await close_db()
+
+
+@worker_init.connect
+def reset_orphaned_measurements_on_startup(**kwargs):
+    """워커가 기동하면 갇힌 측정을 풀어준다.
+
+    워커가 강제 종료되면(재배포·OOM·docker restart) _KolasTaskBase.on_failure가
+    불리지 않는다. 예외가 아니라 프로세스가 사라진 것이기 때문이다. 그래서 status는
+    collecting/scoring에 남는데, 화면은 그 상태를 "도는 중"으로 읽어 버튼을 잠근다 --
+    아무도 진행하지 않는 측정을 다시 시작할 수 없게 된다.
+
+    evaluation 큐를 듣는 워커는 worker-eval 하나뿐이므로(docker-compose.yml), 이 워커가
+    기동하는 시점에 살아 있는 kolas 태스크는 없다. WORKER_EVAL로 가드하는 것은 다른
+    워커(default/optimization)가 재시작할 때 남이 돌리는 측정을 되돌리지 않기 위해서다.
+
+    asyncio.run()을 쓴다. 공유 루프(_run)를 여기서 만들면 fork된 자식이 부모의 루프
+    객체를 물려받는다.
+    """
+    if os.getenv("WORKER_EVAL", "") != "1":
+        return
+
+    import asyncio
+
+    try:
+        reset = asyncio.run(_reset_orphaned_on_startup())
+    except Exception as exc:
+        # 정리에 실패해도 워커는 떠야 한다. 태스크 처리와는 무관한 청소다
+        logger.warning("kolas_orphan_reset_failed", error=str(exc))
+        return
+
+    if reset:
+        logger.info("kolas_orphaned_measurements_reset", reset=reset)
 
 
 class _KolasTaskBase(celery_app.Task):
@@ -185,7 +267,8 @@ def kolas_score(self, measurement_id: str, max_concurrency: int = 1) -> dict:
 
     Args:
         measurement_id: 측정 UUID (str).
-        max_concurrency: promptfoo 동시 실행 수. 1을 벗어나면 시간 항등식이 깨진다.
+        max_concurrency: 채점 동시 실행 수. 1을 벗어나면 시간 항등식이 깨진다. 채점기는
+            직렬로만 돌며, 이 인자는 호출자가 다른 값을 넣는 것을 막는 문이다.
 
     Returns:
         dict: 측정 요약 (status, loss, speed, overhead).
@@ -205,10 +288,10 @@ async def _score_measurement(measurement_id: str) -> dict:
     from core.tasks.worker_deps import init_m2_worker_deps
     from modules.m2.kolas_service import KolasService
 
-    session_factory, _storage, _ragas, promptfoo_adapter, _cost = init_m2_worker_deps()
+    session_factory, *_ = init_m2_worker_deps()
 
     async with session_factory() as session:
         service = KolasService(session)
-        summary = await service.score_measurement(UUID(measurement_id), promptfoo_adapter)
+        summary = await service.score_measurement(UUID(measurement_id))
 
     return summary.model_dump(mode="json")

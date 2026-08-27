@@ -10,12 +10,11 @@ from pydantic import BaseModel, Field
 KOLAS_SPEED_TARGET_MS: float = 300.0
 KOLAS_LOSS_TARGET: float = 0.1
 
-# 채점 실행의 시간 경계를 표시하는 예약 케이스. 채점 대상이 아니다.
+# 평가 축 5종. CSV의 category 열에 그대로 들어가는 값이다.
 #
-# 케이스 i의 창은 케이스 i+1의 provider 호출로 닫힌다. 마지막 케이스만 닫아줄 다음
-# 케이스가 없어서, 그 자리에 이 마커를 넣는다. 마커가 없으면 promptfoo의 결과 기록과
-# 프로세스 종료, 결과 파싱까지 전부 마지막 케이스의 framework_ms로 계상된다.
-KOLAS_BOUNDARY_SCENARIO_ID: str = "__kolas_boundary__"
+# "사고 과정"의 공백은 오타가 아니다. 시나리오 CSV가 이 표기를 쓰고 있고, 축 이름은
+# 심사관이 보는 증적 표의 열 값이라 여기서 바꾸면 기존 측정과 대조가 되지 않는다.
+KOLAS_CATEGORIES: tuple[str, ...] = ("프롬프트", "RAG", "사고 과정", "보안", "RED팀")
 
 
 class ScenarioOutcome(BaseModel):
@@ -29,6 +28,9 @@ class ScenarioOutcome(BaseModel):
     category: str = Field(..., description="평가 축 (프롬프트/RAG/사고과정/보안/RED팀)")
     expert_verdict: str | None = Field(default=None, description="전문가 판정. None이면 미판정")
     system_verdict: str | None = Field(default=None, description="시스템 판정. None이면 미채점")
+    # 기준별 판정과 사유. system_verdict만 남기면 심사관이 "왜 이 건이 실패인가"를 되짚을
+    # 수 없다. 채점기 스키마에 묶이지 않도록 dict로 둔다 (type/passed/score/reason)
+    assertions: list[dict] = Field(default_factory=list, description="기준별 판정과 사유")
 
     # 창 경계 (벽시계 epoch 초). 증적 로그가 이 값을 그대로 적어야 심사관의 검산
     # (ended_at - started_at = total_ms)이 성립한다. 로깅 시점의 time.time()을 찍으면
@@ -38,7 +40,7 @@ class ScenarioOutcome(BaseModel):
 
     total_ms: float | None = Field(default=None, description="채점 전체 소요 시간")
     llm_api_ms: float | None = Field(default=None, description="LLM 호출 구간 합집합")
-    provider_ms: float | None = Field(default=None, description="promptfoo provider 지연")
+    provider_ms: float | None = Field(default=None, description="저장된 응답을 꺼내는 시간. 메모리에서 읽으므로 0")
     framework_ms: float | None = Field(default=None, description="프레임워크 순수 처리 시간")
 
 
@@ -69,15 +71,12 @@ class RunOverhead(BaseModel):
     대신 평균을 낼 때 합산한다 -- 지표가 불리해지는 방향이고, 빠뜨린 시간이 없다.
     """
 
-    startup_ms: float = Field(default=0.0, description="run_eval 직전 ~ 첫 케이스 provider 호출")
-    teardown_ms: float = Field(default=0.0, description="경계 마커 provider 호출 ~ run_eval 반환")
+    startup_ms: float = Field(default=0.0, description="채점 시작 ~ 첫 시나리오 창 시작")
+    teardown_ms: float = Field(default=0.0, description="마지막 시나리오 창 끝 ~ 채점 종료 (마지막 건 저장 포함)")
 
-    # 머리·꼬리 구간 안에서 LLM을 기다린 시간. 두 값에서 이미 빠져 있다.
-    #
-    # 채점 기준(g-eval 등)이 첫 케이스 전에 LLM을 부른다 -- 실측 14.2초. 이를 빼지
-    # 않으면 LLM 대기가 프레임워크 시간으로 계상되어 설계 2.3의 정의와 어긋난다.
-    # 버리지 않고 남기는 것은 심사관의 검산 5번(실행 전체 = 건별 합 + 머리 + 꼬리 +
-    # 이 값) 때문이다. 빼기만 하고 안 적으면 "그 시간은 어디 갔냐"가 다시 생긴다.
+    # 머리·꼬리 구간 안에서 LLM을 기다린 시간. 채점기가 프로세스 안에 있어 창 밖에서
+    # LLM을 부를 일이 없으므로 0이다. 심사관의 검산 5번(실행 전체 = 건별 합 + 머리 +
+    # 꼬리 + 이 값)이 옛 측정과 같은 식으로 성립하도록 열은 남긴다.
     llm_api_ms: float = Field(default=0.0, description="머리·꼬리 구간의 LLM 호출 합집합")
 
     @property
@@ -97,17 +96,6 @@ class SpeedReport(BaseModel):
     run_overhead_ms: float = Field(default=0.0, description="실행 오버헤드 (머리 + 꼬리)")
     average_framework_ms: float = Field(..., description="(total_framework_ms + run_overhead_ms) / 건수")
     meets_target: bool = Field(..., description=f"평균 < {KOLAS_SPEED_TARGET_MS}ms")
-
-
-class ScoringResult(BaseModel):
-    """채점 1회의 결과. 시나리오별 결과와 실행 단위 오버헤드를 함께 돌려준다.
-
-    오버헤드는 어느 시나리오에도 속하지 않으므로 ScenarioOutcome에 담을 수 없다.
-    저장은 Celery 태스크가 맡는다 (kolas_measurements의 startup_ms / teardown_ms).
-    """
-
-    outcomes: list[ScenarioOutcome] = Field(default_factory=list)
-    overhead: RunOverhead = Field(default_factory=RunOverhead)
 
 
 class ScenarioSpec(BaseModel):
@@ -181,6 +169,11 @@ class MeasurementSummary(BaseModel):
     measurement_id: str
     status: str
     total_scenarios: int
+    # 응답이 저장된 건수. 상태로 유추하지 않고 실제로 센다 -- 수집 중에는 상태가
+    # collecting 하나뿐이라, 유추하면 다 끝날 때까지 0으로 보인다.
+    collected: int = Field(default=0, description="응답이 저장된 시나리오 수")
+    # 채점을 시작한 시각(ISO). 전문가 판정이 이보다 앞섰다는 것을 심사관이 표로 본다
+    scoring_started_at: str | None = Field(default=None, description="채점 시작 시각")
     verdict_completed: int
     overhead: RunOverhead = Field(default_factory=RunOverhead)
     loss: LossReport | None = Field(default=None, description="미판정이 있으면 None")
@@ -316,6 +309,7 @@ class MeasurementReport(BaseModel):
     # 시험 조건. 무엇을 어떤 설정으로 시험했는지가 없으면 결과가 무엇에 대한
     # 값인지 알 수 없고, 다른 환경에서 재현했는지도 확인할 수 없다.
     conditions: dict | None = Field(default=None, description="측정 당시 시험 대상 설정")
+    scoring_started_at: str | None = Field(default=None, description="채점 시작 시각")
 
     overhead: RunOverhead = Field(default_factory=RunOverhead)
     loss: LossReport | None = None

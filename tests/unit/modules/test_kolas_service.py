@@ -4,23 +4,22 @@
 러너가 낸 값이 어느 컬럼으로 가는지, 실행 환경이 뒷정리되는지, 조건이 안 될 때 지표를
 지어내지 않는지.
 
-DB는 실제 세션(SQLite in-memory)을 쓰고, 외부 경계(Agent HTTP, promptfoo subprocess)만
-대체한다.
+DB는 실제 세션(SQLite in-memory)을 쓰고, 외부 경계(Agent HTTP, 채점 LLM)만 대체한다.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from pathlib import Path
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL
 from core.exceptions import EvaluationError
 from core.models.kolas import KolasDataset, KolasMeasurement, KolasMeasurementItem, KolasScenario
-from modules.m2.kolas_schemas import CollectedResponse, RunOverhead, ScenarioOutcome, ScoringResult
-from modules.m2.kolas_service import KolasService, _scoring_environment, parse_scenario_csv
+from modules.m2.kolas_schemas import CollectedResponse, RunOverhead, ScenarioOutcome
+from modules.m2.kolas_service import KolasService, parse_scenario_csv
 from tests.conftest import sqlite_create_all_safe
 
 
@@ -95,42 +94,6 @@ class _FakeAgentClient:
             model="test-model",
             agent_ms=1.0,
         )
-
-
-class TestScoringEnvironment:
-    """OPENAI_BASE_URL은 프로세스 전역이다. 원복하지 않으면 다음 태스크가 죽는다."""
-
-    def test_base_url_is_restored(self, monkeypatch) -> None:
-        monkeypatch.setenv("OPENAI_BASE_URL", "https://original.example/v1")
-
-        with _scoring_environment():
-            assert os.environ["OPENAI_BASE_URL"] != "https://original.example/v1"
-
-        assert os.environ["OPENAI_BASE_URL"] == "https://original.example/v1"
-
-    def test_base_url_is_removed_when_absent_before(self, monkeypatch) -> None:
-        monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-
-        with _scoring_environment():
-            assert "OPENAI_BASE_URL" in os.environ
-
-        assert "OPENAI_BASE_URL" not in os.environ
-
-    def test_base_url_is_restored_on_exception(self, monkeypatch) -> None:
-        """예외가 나도 원복해야 한다. worker는 --max-tasks-per-child=10이다."""
-        monkeypatch.setenv("OPENAI_BASE_URL", "https://original.example/v1")
-
-        with pytest.raises(RuntimeError), _scoring_environment():
-            raise RuntimeError("채점 실패")
-
-        assert os.environ["OPENAI_BASE_URL"] == "https://original.example/v1"
-
-    def test_base_url_has_no_v1_suffix(self, monkeypatch) -> None:
-        """DEFAULT_UPSTREAM이 이미 /v1이다. 붙이면 /v1/v1이 되어 전부 404다."""
-        monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-
-        with _scoring_environment():
-            assert not os.environ["OPENAI_BASE_URL"].endswith("/v1")
 
 
 class TestCreateMeasurement:
@@ -213,16 +176,28 @@ class TestRecordVerdict:
         assert exc_info.value.error_code == "KOLAS_VERDICT_INVALID"
 
 
+class _StubRun:
+    """러너 대역. 이터레이터로 한 건씩 내보내고 overhead를 든다."""
+
+    def __init__(self, outcomes, overhead) -> None:
+        self._outcomes = outcomes
+        self.overhead = overhead
+
+    def __iter__(self):
+        yield from self._outcomes
+
+
 class TestScoreMeasurement:
     """러너가 낸 값이 어느 컬럼으로 가는지."""
 
-    def _stub_result(self) -> ScoringResult:
-        return ScoringResult(
+    def _stub_result(self) -> _StubRun:
+        return _StubRun(
             outcomes=[
                 ScenarioOutcome(
                     scenario_id=f"S-{i}",
                     category="프롬프트",
                     system_verdict="pass",
+                    assertions=[{"type": "llm-rubric", "passed": True, "score": 1.0, "reason": "근거 있음"}],
                     started_at=100.0 + i,
                     ended_at=100.5 + i,
                     total_ms=500.0,
@@ -283,6 +258,43 @@ class TestScoreMeasurement:
         assert all(item.system_verdict == "pass" for item in items)
         assert all(item.framework_ms == pytest.approx(39.95) for item in items)
 
+    async def test_grader_settings_are_recorded_at_scoring_time(self, session, dataset, monkeypatch) -> None:
+        """채점 모델·추론 강도는 채점 시점의 조건이다. 재채점 때 모델을 바꾸면 그 값이 남아야 한다."""
+        service, measurement = await self._prepared(session, dataset)
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+
+        await service.score_measurement(measurement.id)
+
+        refreshed = await session.get(KolasMeasurement, measurement.id)
+        assert refreshed.config_json["grader"] == {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT}
+
+    async def test_each_scenario_is_logged_right_after_it_is_saved(self, session, dataset, monkeypatch) -> None:
+        """끝에 몰아 찍으면 라이브로 보는 사람에게 건별 시간이 안 보인다."""
+        service, measurement = await self._prepared(session, dataset)
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+        captured: list[dict] = []
+        monkeypatch.setattr(service._logger, "info", lambda event, **kw: captured.append({"event": event, **kw}))
+
+        await service.score_measurement(measurement.id)
+
+        scenario_lines = [line for line in captured if line["event"] == "kolas_scenario_measured"]
+        assert [line["scenario_id"] for line in scenario_lines] == ["S-1", "S-2", "S-3"]
+        assert all(line["framework_ms"] == pytest.approx(39.95) for line in scenario_lines)
+
+    async def test_assertion_details_are_saved_for_the_auditor(self, session, dataset, monkeypatch) -> None:
+        """system_verdict만 남기면 '왜 실패인가'를 되짚을 수 없다. 기준별 판정·사유를 raw_result_json에 둔다."""
+        service, measurement = await self._prepared(session, dataset)
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+
+        await service.score_measurement(measurement.id)
+
+        items = await service._load_items(measurement.id)
+        assert all(
+            item.raw_result_json
+            == {"assertions": [{"type": "llm-rubric", "passed": True, "score": 1.0, "reason": "근거 있음"}]}
+            for item in items
+        )
+
     async def test_overhead_is_saved_to_the_measurement(self, session, dataset, monkeypatch) -> None:
         """머리와 꼬리는 건별 행이 아니라 실행 행에 남는다."""
         service, measurement = await self._prepared(session, dataset)
@@ -309,7 +321,7 @@ class TestScoreMeasurement:
         service, measurement = await self._prepared(session, dataset)
         seen: dict = {}
 
-        def _capture(specs, collected, adapter, **kwargs):
+        def _capture(specs, collected, judge):
             seen["collected"] = list(collected)
             return self._stub_result()
 
@@ -380,7 +392,7 @@ class TestEvidenceLog:
             lambda event, **kw: captured.append({"event": event, **kw}),
         )
 
-        service._log_evidence(measurement.id, [outcome], RunOverhead(startup_ms=910.0, teardown_ms=33.0))
+        service._log_scenario(measurement.id, outcome)
 
         scenario_line = next(line for line in captured if line["event"] == "kolas_scenario_measured")
         assert scenario_line["started_at"].startswith("1970-01-01T00:16:40")
@@ -535,7 +547,7 @@ class TestMeasurementConditions:
         recorded = (await session.get(KolasMeasurement, measurement.id)).config_json
         assert recorded["agent"]["model"] == "gpt-5-nano"
         assert recorded["agent"]["chunk_count"] == 68
-        assert recorded["grader"]["provider"].startswith("openai:")
+        assert recorded["grader"]["model"] == KOLAS_GRADER_MODEL
 
     async def test_conditions_hold_only_what_the_agent_reported(self, session, dataset) -> None:
         """우리가 들고 있는 기본값을 섞으면 대상의 실제 설정과 다를 때 증적이 거짓이 된다."""
@@ -649,3 +661,363 @@ class TestAgentReadiness:
         progress = await service.collect_batch(measurement.id, _StatusAgentClient(), offset=0, limit=3)
 
         assert progress.collected == 3
+
+
+async def _axis_measurement(
+    session,
+    category: str,
+    prefix: str,
+    *,
+    config: dict | None = None,
+    verdicts: tuple[tuple[str, str], ...] = (("pass", "pass"), ("fail", "fail")),
+    dataset_record: KolasDataset | None = None,
+) -> KolasMeasurement:
+    """축 하나를 측정해 끝낸 상태를 만든다.
+
+    수집·채점 흐름을 태우지 않고 결과만 심는다. 여기서 보려는 것은 합산이지
+    수집이 아니다.
+    """
+    record = dataset_record
+    if record is None:
+        record = KolasDataset(name=f"kolas-{category}", version="v1", status="confirmed")
+        session.add(record)
+        await session.commit()
+        await session.refresh(record)
+
+        for index in range(1, len(verdicts) + 1):
+            session.add(
+                KolasScenario(
+                    dataset_id=record.id,
+                    scenario_id=f"{prefix}-{index}",
+                    category=category,
+                    query=f"질문 {index}",
+                    assertions=[],
+                    review_status="approved",
+                )
+            )
+        await session.commit()
+
+    service = KolasService(session)
+    scenarios = await service._load_scenario_rows(record.id)
+
+    measurement = KolasMeasurement(
+        dataset_id=record.id,
+        status="completed",
+        total_scenarios=len(scenarios),
+        verdict_completed=len(scenarios),
+        startup_ms=100.0,
+        teardown_ms=10.0,
+        overhead_llm_api_ms=0.0,
+        config_json=config,
+    )
+    session.add(measurement)
+    await session.commit()
+    await session.refresh(measurement)
+
+    for scenario, (expert, system) in zip(scenarios, verdicts, strict=True):
+        session.add(
+            KolasMeasurementItem(
+                measurement_id=measurement.id,
+                scenario_id=scenario.id,
+                agent_response="응답",
+                expert_verdict=expert,
+                system_verdict=system,
+                total_ms=50.0,
+                llm_api_ms=39.0,
+                agent_ms=1.0,
+                framework_ms=10.0,
+            )
+        )
+    await session.commit()
+    return measurement
+
+
+class TestCombinedSummary:
+    """축을 나눠 측정한 뒤 500건 전체 지표를 되찾는 경로.
+
+    축별로 나누면 Loss가 축별로만 나온다. 규격이 요구하는 것은 전체 값이므로,
+    합산이 축별 화면과 같은 식으로 계산되는지가 이 클래스의 관심사다.
+    """
+
+    async def test_loss_spans_every_axis(self, session) -> None:
+        security = await _axis_measurement(session, "보안", "S-SEC")
+        redteam = await _axis_measurement(session, "RED팀", "S-RED", verdicts=(("pass", "fail"), ("fail", "fail")))
+
+        summary = await KolasService(session).summarize_many([security.id, redteam.id])
+
+        assert summary.total_scenarios == 4
+        assert summary.loss.total == 4
+        # 불일치는 RED팀의 1건뿐이다
+        assert summary.loss.mismatched == 1
+        assert summary.loss.loss_overall == pytest.approx(0.25)
+        assert set(summary.loss.by_category) == {"보안", "RED팀"}
+        assert summary.loss.by_category["보안"].mismatched == 0
+        assert summary.loss.by_category["RED팀"].mismatched == 1
+
+    async def test_overhead_counts_every_run(self, session) -> None:
+        """축을 나눠 돌리면 채점 도구도 그만큼 여러 번 뜬다.
+
+        한 번만 세면 실제로 쓴 시간이 지표에서 사라진다 -- 심사관이 실행 전체
+        시간과 건별 합을 대조했을 때 설명할 수 없는 차이가 남는다.
+        """
+        first = await _axis_measurement(session, "보안", "S-SEC")
+        second = await _axis_measurement(session, "RED팀", "S-RED")
+
+        summary = await KolasService(session).summarize_many([first.id, second.id])
+
+        assert summary.overhead.startup_ms == pytest.approx(200.0)
+        assert summary.overhead.teardown_ms == pytest.approx(20.0)
+        assert summary.speed.run_overhead_ms == pytest.approx(220.0)
+        # (건별 합 40 + 오버헤드 220) / 4건
+        assert summary.speed.average_framework_ms == pytest.approx(65.0)
+
+    async def test_status_shows_the_least_advanced_measurement(self, session) -> None:
+        """4개가 끝나고 1개가 도는 중인데 '완료'로 보이면 없는 지표를 읽게 된다."""
+        done = await _axis_measurement(session, "보안", "S-SEC")
+        running = await _axis_measurement(session, "RED팀", "S-RED")
+        running.status = "collecting"
+        await session.commit()
+
+        summary = await KolasService(session).summarize_many([done.id, running.id])
+
+        assert summary.status == "collecting"
+
+    async def test_condition_mismatch_is_rejected(self, session) -> None:
+        """대상의 방어 강도 하나만 달라도 Loss의 의미가 바뀐다."""
+        strict = await _axis_measurement(session, "보안", "S-SEC", config={"security_mode": "strict"})
+        lenient = await _axis_measurement(session, "RED팀", "S-RED", config={"security_mode": "lenient"})
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).summarize_many([strict.id, lenient.id])
+
+        assert exc_info.value.error_code == "KOLAS_COMBINE_CONDITION_MISMATCH"
+
+    async def test_scenario_overlap_is_rejected(self, session) -> None:
+        """같은 시나리오가 두 번 들어오면 분모가 부풀어 Loss가 실제보다 낮아진다."""
+        first = await _axis_measurement(session, "보안", "S-SEC")
+        shared = await session.get(KolasDataset, first.dataset_id)
+        second = await _axis_measurement(session, "보안", "S-SEC", dataset_record=shared)
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).summarize_many([first.id, second.id])
+
+        assert exc_info.value.error_code == "KOLAS_COMBINE_SCENARIO_OVERLAP"
+
+    async def test_same_measurement_twice_is_rejected(self, session) -> None:
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).summarize_many([measurement.id, measurement.id])
+
+        assert exc_info.value.error_code == "KOLAS_COMBINE_DUPLICATE_MEASUREMENT"
+
+    async def test_combined_report_orders_rows_by_axis(self, session) -> None:
+        """행 순서가 화면에서 체크박스를 누른 순서에 따라 달라지면 대조가 어렵다."""
+        security = await _axis_measurement(session, "보안", "S-SEC")
+        prompt = await _axis_measurement(session, "프롬프트", "S-PR")
+
+        # 일부러 보안을 먼저 골라 넘긴다 -- 축 순서상 프롬프트가 앞이다
+        report = await KolasService(session).build_combined_report([security.id, prompt.id])
+
+        assert [row.category for row in report.rows] == ["프롬프트", "프롬프트", "보안", "보안"]
+        assert report.total_scenarios == 4
+        assert report.loss.total == 4
+
+
+class TestDatasetAxisImport:
+    """축을 고르고 CSV를 올리는 경로.
+
+    고른 축과 파일 내용이 어긋나면 증적에 적히는 축 이름과 실제 내용이 달라진다.
+    """
+
+    def _csv(self, *rows: str) -> str:
+        header = "scenario_id,category,sub_category,query,context,expected_answer,assertions"
+        return "\n".join([header, *rows]) + "\n"
+
+    async def test_matching_axis_is_accepted(self, session) -> None:
+        dataset = await KolasService(session).import_dataset(
+            "kolas-500", "v1", self._csv("S-SEC-001,보안,,질문,,,"), category="보안"
+        )
+
+        assert dataset.status == "draft"
+
+    async def test_mismatched_axis_is_rejected(self, session) -> None:
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).import_dataset(
+                "kolas-500", "v1", self._csv("S-RED-001,RED팀,,질문,,,"), category="보안"
+            )
+
+        assert exc_info.value.error_code == "KOLAS_DATASET_CATEGORY_MISMATCH"
+        assert exc_info.value.details["found"] == ["RED팀"]
+
+    async def test_unknown_axis_is_rejected(self, session) -> None:
+        """오타 한 글자가 그대로 심사 서류에 실린다."""
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).import_dataset(
+                "kolas-500", "v1", self._csv("S-1,보안,,질문,,,"), category="보안축"
+            )
+
+        assert exc_info.value.error_code == "KOLAS_UNKNOWN_CATEGORY"
+
+    async def test_axis_is_optional(self, session) -> None:
+        """500건을 한 덩어리로 올리던 기존 경로는 그대로 열려 있어야 한다."""
+        dataset = await KolasService(session).import_dataset(
+            "kolas-500", "v1", self._csv("S-1,보안,,질문,,,", "S-2,RED팀,,질문,,,")
+        )
+
+        assert await KolasService(session)._count_scenarios(dataset.id) == 2
+
+
+class TestCollectionSavesAsItGoes:
+    """수집은 한 건씩 저장한다.
+
+    배치를 다 모은 뒤 한 번에 커밋하면 그 동안 DB에 아무것도 없어 진행률이 배치
+    단위로만 움직인다. 건당 Agent 왕복이 십수 초라 배치 하나가 몇 분이다.
+    """
+
+    class _FailingAt:
+        """n번째 시나리오에서 끊기는 Agent."""
+
+        base_url = "http://test-agent:8100"
+
+        def __init__(self, fail_on: str) -> None:
+            self._fail_on = fail_on
+            self.calls: list[str] = []
+
+        def status(self) -> dict:
+            return {
+                "configured": True,
+                "model": "gpt-5-nano",
+                "embedding_model": "text-embedding-3-small",
+                "top_k": 5,
+                "document_count": 10,
+                "chunk_count": 34,
+                "security_mode": "strict",
+            }
+
+        def chat(self, query: str, session_id: str, user_id=None, role=None):
+            from core.exceptions import ARFBaseError
+            from core.schemas.agent_response import AgentResponse
+
+            self.calls.append(session_id)
+            if self._fail_on in session_id:
+                raise ARFBaseError(message="test-agent /chat 호출 실패", error_code="AGENT_CALL_FAILED")
+            return AgentResponse(
+                answer=f"{query}에 대한 답변",
+                retrieved_contexts=["문맥"],
+                model="test-model",
+                agent_ms=1.0,
+            )
+
+    async def test_responses_before_the_failure_survive(self, session, dataset) -> None:
+        """중간에 끊겨도 거기까지는 남는다. 통째로 롤백하면 부른 응답을 버린다."""
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        client = self._FailingAt("S-2")
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await service.collect_batch(measurement.id, client, offset=0, limit=3)
+
+        assert exc_info.value.error_code == "KOLAS_COLLECTION_FAILED"
+        # S-1은 저장되고 S-2에서 끊겼다
+        assert await service._count_collected(measurement.id) == 1
+        assert client.calls == ["kolas-S-1", "kolas-S-2"]
+
+    async def test_every_response_is_saved_on_success(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+
+        progress = await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=3)
+
+        assert progress.collected == 3
+        assert await service._count_collected(measurement.id) == 3
+
+
+class TestScoringStartedAt:
+    """채점 시작 시각은 증적이다.
+
+    설계 8장이 못박은 "전문가가 시스템 판정을 보기 전에 판정한다"를 심사관이 표로
+    검증하려면 이 시각이 있어야 한다. 서버로그에만 있으면 판정 시각과 대조하기 위해
+    로그를 뒤져야 한다.
+    """
+
+    def _stub_result(self):
+        return _StubRun(
+            outcomes=[
+                ScenarioOutcome(
+                    scenario_id=f"S-{i}",
+                    category="프롬프트",
+                    system_verdict="pass",
+                    assertions=[{"type": "llm-rubric", "passed": True, "score": 1.0, "reason": "근거 있음"}],
+                    started_at=100.0 + i,
+                    ended_at=100.5 + i,
+                    total_ms=500.0,
+                    llm_api_ms=460.0,
+                    provider_ms=0.05,
+                    framework_ms=39.95,
+                )
+                for i in range(1, 4)
+            ],
+            overhead=RunOverhead(startup_ms=910.0, teardown_ms=33.0),
+        )
+
+    async def _prepared(self, session, dataset):
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=3)
+        for index in range(1, 4):
+            await service.record_verdict(measurement.id, f"S-{index}", "pass")
+        return service, measurement
+
+    async def test_scoring_records_its_own_start_time(self, session, dataset, monkeypatch) -> None:
+        """started_at은 측정을 연 시각이라 채점 시작과 다르다."""
+        service, measurement = await self._prepared(session, dataset)
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+
+        assert measurement.scoring_started_at is None
+        await service.score_measurement(measurement.id)
+
+        refreshed = await session.get(KolasMeasurement, measurement.id)
+        assert refreshed.scoring_started_at is not None
+        assert refreshed.scoring_started_at != refreshed.started_at
+
+    async def test_every_verdict_precedes_scoring(self, session, dataset, monkeypatch) -> None:
+        """이 순서가 깨지면 Loss가 두 판정의 독립적인 비교가 아니게 된다."""
+        service, measurement = await self._prepared(session, dataset)
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+
+        await service.score_measurement(measurement.id)
+
+        refreshed = await session.get(KolasMeasurement, measurement.id)
+        items = await service._load_items(measurement.id)
+        assert items
+
+        # SQLite는 타임존을 저장하지 않아 읽어올 때 naive가 된다(PostgreSQL은 aware).
+        # 여기서 보려는 것은 순서이므로 기준을 맞춰 비교한다
+        def bare(value):
+            return value.replace(tzinfo=None) if value.tzinfo else value
+
+        for item in items:
+            assert item.verdict_at is not None
+            assert bare(item.verdict_at) <= bare(refreshed.scoring_started_at)
+
+    async def test_report_carries_the_scoring_start(self, session, dataset, monkeypatch) -> None:
+        """심사관은 로그가 아니라 이 표로 순서를 확인한다."""
+        service, measurement = await self._prepared(session, dataset)
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+        await service.score_measurement(measurement.id)
+
+        report = await service.build_report(measurement.id)
+
+        assert report.scoring_started_at is not None
+        from modules.m2.kolas_report import build_markdown
+
+        assert "| 채점 시작 |" in build_markdown(report)
+
+    async def test_unscored_measurement_reports_no_start(self, session, dataset) -> None:
+        """채점하지 않았으면 지어내지 않는다."""
+        service, measurement = await self._prepared(session, dataset)
+
+        summary = await service.summarize(measurement.id)
+
+        assert summary.scoring_started_at is None

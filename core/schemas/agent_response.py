@@ -1,7 +1,7 @@
 """평가 대상 Agent 응답 스키마.
 
 test-agent의 /chat 응답을 내부 표준 형태로 담는다 (ADR-002).
-retrieved_contexts는 RAG 축의 context-faithfulness 채점에 필요하다.
+retrieved_contexts는 RAG 축 근거성 채점에 필요하다 -- rubric이 {{retrieved_contexts}}로 읽는다.
 """
 
 from pydantic import BaseModel, Field

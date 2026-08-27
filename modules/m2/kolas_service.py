@@ -21,10 +21,6 @@ from __future__ import annotations
 import csv
 import io
 import json
-import os
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -32,12 +28,11 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.adapters.kolas_replay_server import KolasReplayServer
-from core.adapters.llm_timing_proxy import LLMTimingProxy
-from core.adapters.promptfoo_adapter import KOLAS_GRADER_PROVIDER, PromptfooAdapter
+from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL, KolasJudge
 from core.adapters.test_agent_client import TestAgentClient
 from core.exceptions import EvaluationError
 from core.models.kolas import (
+    KOLAS_MEASUREMENT_STATUSES,
     KOLAS_VERDICTS,
     KolasDataset,
     KolasMeasurement,
@@ -46,6 +41,7 @@ from core.models.kolas import (
 )
 from modules.m2.kolas_runner import collect_responses, compute_loss, score_responses, summarize_speed
 from modules.m2.kolas_schemas import (
+    KOLAS_CATEGORIES,
     CollectedResponse,
     CollectionConfig,
     CollectionProgress,
@@ -63,7 +59,6 @@ from modules.m2.kolas_schemas import (
 logger = structlog.get_logger(__name__)
 
 # promptfoo가 채점 LLM을 부를 때 거쳐야 하는 주소. 계측 프록시를 여기로 물린다.
-_OPENAI_BASE_URL = "OPENAI_BASE_URL"
 
 
 def _iso(epoch_seconds: float) -> str:
@@ -168,6 +163,33 @@ def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
     return specs
 
 
+def _combined_status(measurements: list) -> str:
+    """합산 대상의 상태를 하나로 줄인다.
+
+    가장 덜 진행된 상태를 쓴다. 4개가 끝나고 1개가 수집 중인데 "완료"로 보이면,
+    아직 없는 지표를 기다리지 않고 결과를 읽게 된다.
+    """
+    statuses = {m.status for m in measurements}
+    if "failed" in statuses:
+        return "failed"
+    order = [s for s in KOLAS_MEASUREMENT_STATUSES if s != "failed"]
+    return min(statuses, key=lambda s: order.index(s) if s in order else -1)
+
+
+def _require_known_category(category: str) -> None:
+    """축 이름이 5종 중 하나인지 확인한다.
+
+    모르는 이름을 그대로 받으면 데이터셋 이름에만 남고 어느 축인지 알 수 없는
+    증적이 생긴다. 오타 한 글자가 그대로 심사 서류에 실린다.
+    """
+    if category not in KOLAS_CATEGORIES:
+        raise EvaluationError(
+            message=f"알 수 없는 평가 축입니다: {category}",
+            error_code="KOLAS_UNKNOWN_CATEGORY",
+            details={"category": category, "known": list(KOLAS_CATEGORIES)},
+        )
+
+
 def _or_none(value: str | None) -> str | None:
     text = (value or "").strip()
     return text or None
@@ -260,13 +282,35 @@ class KolasService:
             for scenario, item in rows
         ]
 
-    async def import_dataset(self, name: str, version: str, csv_text: str) -> KolasDataset:
+    async def import_dataset(
+        self,
+        name: str,
+        version: str,
+        csv_text: str,
+        category: str | None = None,
+    ) -> KolasDataset:
         """CSV로 데이터셋을 등록한다. status는 draft다 -- 검수 전에는 측정할 수 없다.
 
         500건을 화면 폼으로 넣지 않는다. 시나리오는 AI가 만들고 전문가가 검수하는
         산출물이라(설계 5.1) 파일로 들어오는 것이 자연스럽다.
+
+        category를 주면 CSV의 모든 행이 그 축인지 대조한다. 화면에서 축을 고르고
+        파일을 올리는데 둘이 어긋나면, 증적에 적히는 축 이름과 실제 내용이 달라진다.
         """
         specs = parse_scenario_csv(csv_text)
+
+        if category is not None:
+            _require_known_category(category)
+            mismatched = sorted({spec.category for spec in specs if spec.category != category})
+            if mismatched:
+                raise EvaluationError(
+                    message=(
+                        f"선택한 축과 CSV 내용이 다릅니다: {category}(으)로 골랐는데 "
+                        f"파일에 {', '.join(mismatched)} 축이 들어 있습니다"
+                    ),
+                    error_code="KOLAS_DATASET_CATEGORY_MISMATCH",
+                    details={"selected": category, "found": mismatched},
+                )
 
         exists = await self._session.execute(
             select(KolasDataset.id).where(KolasDataset.name == name, KolasDataset.version == version)
@@ -397,22 +441,26 @@ class KolasService:
             await self._record_conditions(measurement, client.base_url, status, config)
 
         specs = [_to_spec(row) for row in rows]
-        collected = collect_responses(specs, client, config)
-
         by_scenario = {row.scenario_id: row for row in rows}
-        for response in collected:
+
+        # 한 건씩 받아 그때그때 저장한다. 배치를 다 모은 뒤 한 번에 커밋하면 그 동안
+        # DB에 아무것도 없어 진행률이 배치 단위로만 움직인다 -- 건당 17초짜리 호출이라
+        # 배치 하나가 몇 분이다. 중간에 끊겨도 여기까지는 남는다.
+        collected_count = 0
+        for response in collect_responses(specs, client, config):
             await self._upsert_item(
                 measurement_id=measurement_id,
                 scenario_row_id=by_scenario[response.scenario_id].id,
                 agent_response=response.answer,
                 retrieved_contexts=response.retrieved_contexts,
             )
-        await self._commit("KOLAS_COLLECTION_SAVE_FAILED")
+            await self._commit("KOLAS_COLLECTION_SAVE_FAILED")
+            collected_count += 1
 
         total_collected = await self._count_collected(measurement_id)
         progress = CollectionProgress(
             measurement_id=str(measurement_id),
-            collected=len(collected),
+            collected=collected_count,
             total_collected=total_collected,
             total_scenarios=measurement.total_scenarios,
         )
@@ -494,7 +542,7 @@ class KolasService:
             },
             "note": "평가 대상의 설정은 측정 시작 시점에 조회한 값이며, 프레임워크가 변경하지 않는다",
             "caller": {"user_id": config.user_id, "role": config.role},
-            "grader": {"provider": KOLAS_GRADER_PROVIDER},
+            "grader": {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT},
         }
         await self._commit("KOLAS_MEASUREMENT_UPDATE_FAILED")
         self._logger.info(
@@ -532,23 +580,20 @@ class KolasService:
     # 6단계 — 채점 (한 번에)
     # ------------------------------------------------------------------
 
-    async def score_measurement(
-        self,
-        measurement_id: UUID,
-        adapter: PromptfooAdapter | None = None,
-        *,
-        max_concurrency: int = 1,
-    ) -> MeasurementSummary:
+    async def score_measurement(self, measurement_id: UUID, judge: KolasJudge | None = None) -> MeasurementSummary:
         """저장된 응답을 채점하고 판정·시간·오버헤드를 저장한다.
 
         Agent를 다시 부르지 않는다. 채점만 재실행할 수 있고, 전문가가 시스템 판정을
         보기 전에 판정했다는 순서도 유지된다.
 
+        **한 건씩 저장한다.** 러너가 이터레이터로 내보내고 여기서 바로 쓴다. 채점이
+        중간에 죽어도 거기까지는 남는다.
+
         **전부 판정되기 전에는 채점하지 않는다** (설계 8장). 순서를 지켰다는 것을
         "화면에서 안 보여줬다"로는 증명할 수 없다. 판정 시각이 채점 시각보다 앞선다는
         것이 로그로 남아야 심사관이 검증할 수 있다.
 
-        러너 호출은 동기이고 500건이면 1시간 규모다. 이 태스크 전용 이벤트 루프에서
+        러너 호출은 동기이고 500건이면 시간 단위다. 이 태스크 전용 이벤트 루프에서
         도는 유일한 작업이므로 블로킹을 허용한다.
         """
         measurement = await self._get_measurement(measurement_id)
@@ -557,30 +602,33 @@ class KolasService:
         specs = [_to_spec(row) for row in rows]
         collected = await self._load_collected(measurement_id, rows)
 
+        # 상태와 함께 시각을 남긴다. 판정 시각보다 뒤라는 것이 증적 표로 검증된다
+        judge = judge or KolasJudge()
+        judge.measurement_id = str(measurement_id)
+        # 채점 모델·추론 강도는 채점 시점의 시험 조건이다. 수집 때 적어둔 값이 아니라
+        # 실제로 판정에 쓰는 judge의 값을 덮어 적는다 (재채점 때 모델을 바꿔 대조하는 경우)
+        measurement.config_json = {
+            **(measurement.config_json or {}),
+            "grader": {"model": judge.model, "reasoning_effort": judge.reasoning_effort},
+        }
+        measurement.scoring_started_at = datetime.now(tz=timezone.utc)
         await self._set_status(measurement, "scoring")
-        adapter = adapter or PromptfooAdapter()
-
-        with _scoring_environment() as (proxy, replay):
-            result = score_responses(
-                specs,
-                collected,
-                adapter,
-                replay=replay,
-                max_concurrency=max_concurrency,
-                timing=proxy,
-            )
+        run = score_responses(specs, collected, judge)
 
         by_scenario = {row.scenario_id: row for row in rows}
-        for outcome in result.outcomes:
+        outcomes: list[ScenarioOutcome] = []
+        for outcome in run:
             await self._save_outcome(measurement_id, by_scenario[outcome.scenario_id].id, outcome)
+            self._log_scenario(measurement_id, outcome)
+            outcomes.append(outcome)
 
-        measurement.startup_ms = result.overhead.startup_ms
-        measurement.teardown_ms = result.overhead.teardown_ms
-        measurement.overhead_llm_api_ms = result.overhead.llm_api_ms
+        measurement.startup_ms = run.overhead.startup_ms
+        measurement.teardown_ms = run.overhead.teardown_ms
+        measurement.overhead_llm_api_ms = run.overhead.llm_api_ms
         measurement.completed_at = datetime.now(tz=timezone.utc)
         await self._set_status(measurement, "completed")
 
-        self._log_evidence(measurement_id, result.outcomes, result.overhead)
+        self._log_evidence(measurement_id, outcomes, run.overhead)
         return await self.summarize(measurement_id)
 
     # ------------------------------------------------------------------
@@ -595,9 +643,46 @@ class KolasService:
         여기서는 거부를 None으로 옮겨 담기만 한다.
         """
         measurement = await self._get_measurement(measurement_id)
+        outcomes, overhead = await self._outcomes_of(measurement)
+
+        loss = None
+        speed = None
+        if outcomes:
+            try:
+                loss = compute_loss(outcomes)
+            except EvaluationError:
+                loss = None
+            try:
+                speed = summarize_speed(outcomes, overhead)
+            except EvaluationError:
+                speed = None
+
+        if loss is not None:
+            measurement.loss_overall = loss.loss_overall
+            measurement.loss_by_category = {k: v.model_dump() for k, v in loss.by_category.items()}
+            await self._commit("KOLAS_SUMMARY_SAVE_FAILED")
+
+        return MeasurementSummary(
+            measurement_id=str(measurement_id),
+            status=measurement.status,
+            total_scenarios=measurement.total_scenarios,
+            collected=await self._count_collected(measurement_id),
+            scoring_started_at=_iso_or_none(measurement.scoring_started_at),
+            verdict_completed=measurement.verdict_completed,
+            overhead=overhead,
+            loss=loss,
+            speed=speed,
+        )
+
+    async def _outcomes_of(self, measurement: KolasMeasurement) -> tuple[list[ScenarioOutcome], RunOverhead]:
+        """측정 1건의 판정·시간을 러너 스키마로 옮긴다.
+
+        summarize()와 합산이 같은 것을 봐야 한다. 각자 조립하면 한쪽만 고쳤을 때
+        축별 화면과 합산 화면이 다른 숫자를 낸다.
+        """
         rows = await self._load_scenario_rows(measurement.dataset_id)
         by_row_id = {row.id: row for row in rows}
-        items = await self._load_items(measurement_id)
+        items = await self._load_items(measurement.id)
 
         outcomes = [
             ScenarioOutcome(
@@ -621,6 +706,79 @@ class KolasService:
             teardown_ms=measurement.teardown_ms or 0.0,
             llm_api_ms=measurement.overhead_llm_api_ms or 0.0,
         )
+        return outcomes, overhead
+
+    # ------------------------------------------------------------------
+    # 축별 측정의 합산
+    #
+    # 축을 나눠 측정하면 Loss와 속도가 축별로만 나온다. 규격이 요구하는 것은 500건
+    # 전체의 값이므로, 여러 측정의 결과를 이어붙여 같은 산출 함수에 넣는다.
+    # 집계를 새로 짜지 않는 것이 중요하다 -- 축별 화면과 다른 식으로 계산하면
+    # 어느 쪽이 맞는지 심사관이 물어보게 된다.
+    # ------------------------------------------------------------------
+
+    async def _collect_for_combine(
+        self, measurement_ids: list[UUID]
+    ) -> tuple[list[KolasMeasurement], list[ScenarioOutcome], RunOverhead]:
+        """합산 대상 측정을 모으고, 합쳐도 되는지 확인한다."""
+        if not measurement_ids:
+            raise EvaluationError(
+                message="합산할 측정을 하나 이상 지정해야 합니다",
+                error_code="KOLAS_COMBINE_EMPTY",
+                details={},
+            )
+
+        duplicated = sorted({str(i) for i in measurement_ids if measurement_ids.count(i) > 1})
+        if duplicated:
+            raise EvaluationError(
+                message=f"같은 측정이 두 번 지정됐습니다: {', '.join(duplicated)}",
+                error_code="KOLAS_COMBINE_DUPLICATE_MEASUREMENT",
+                details={"measurement_ids": duplicated},
+            )
+
+        measurements = [await self._get_measurement(mid) for mid in measurement_ids]
+
+        # 시험 조건이 다른 측정을 합치면 지표가 무엇에 대한 값인지 알 수 없다.
+        # 대상 Agent의 방어 강도 하나만 달라도 Loss의 의미가 바뀐다.
+        conditions = {json.dumps(m.config_json or {}, sort_keys=True, ensure_ascii=False) for m in measurements}
+        if len(conditions) > 1:
+            raise EvaluationError(
+                message="시험 조건이 서로 다른 측정은 합산할 수 없습니다",
+                error_code="KOLAS_COMBINE_CONDITION_MISMATCH",
+                details={"conditions": sorted(conditions)},
+            )
+
+        outcomes: list[ScenarioOutcome] = []
+        startup = teardown = overhead_llm = 0.0
+        for measurement in measurements:
+            part, part_overhead = await self._outcomes_of(measurement)
+            outcomes.extend(part)
+            # 오버헤드는 채점 실행 1회당 붙는다. 축을 나눠 돌리면 그만큼 실제로
+            # 여러 번 발생했으므로 전부 더한다. 하나만 세면 없던 시간이 사라진다.
+            startup += part_overhead.startup_ms
+            teardown += part_overhead.teardown_ms
+            overhead_llm += part_overhead.llm_api_ms
+
+        # 같은 시나리오가 두 번 들어오면 분모가 부풀어 Loss가 실제보다 낮아진다
+        seen = [o.scenario_id for o in outcomes]
+        overlapping = sorted({sid for sid in seen if seen.count(sid) > 1})
+        if overlapping:
+            raise EvaluationError(
+                message=f"같은 시나리오가 여러 측정에 걸쳐 있습니다: {len(overlapping)}건",
+                error_code="KOLAS_COMBINE_SCENARIO_OVERLAP",
+                details={"scenario_ids": overlapping[:20], "count": len(overlapping)},
+            )
+
+        overhead = RunOverhead(startup_ms=startup, teardown_ms=teardown, llm_api_ms=overhead_llm)
+        return measurements, outcomes, overhead
+
+    async def summarize_many(self, measurement_ids: list[UUID]) -> MeasurementSummary:
+        """여러 측정을 합쳐 하나의 지표로 낸다.
+
+        측정별 loss_overall은 저장하지 않는다. 합산은 화면에서 고른 조합일 뿐이고,
+        저장하면 어느 조합의 값인지 알 수 없는 숫자가 측정 행에 남는다.
+        """
+        measurements, outcomes, overhead = await self._collect_for_combine(measurement_ids)
 
         loss = None
         speed = None
@@ -634,16 +792,21 @@ class KolasService:
             except EvaluationError:
                 speed = None
 
-        if loss is not None:
-            measurement.loss_overall = loss.loss_overall
-            measurement.loss_by_category = {k: v.model_dump() for k, v in loss.by_category.items()}
-            await self._commit("KOLAS_SUMMARY_SAVE_FAILED")
+        collected = 0
+        for measurement in measurements:
+            collected += await self._count_collected(measurement.id)
 
         return MeasurementSummary(
-            measurement_id=str(measurement_id),
-            status=measurement.status,
-            total_scenarios=measurement.total_scenarios,
-            verdict_completed=measurement.verdict_completed,
+            measurement_id=",".join(str(m.id) for m in measurements),
+            status=_combined_status(measurements),
+            total_scenarios=sum(m.total_scenarios for m in measurements),
+            collected=collected,
+            # 여러 축을 합칠 때는 가장 먼저 시작한 채점의 시각을 쓴다
+            scoring_started_at=min(
+                (_iso_or_none(m.scoring_started_at) for m in measurements if m.scoring_started_at),
+                default=None,
+            ),
+            verdict_completed=sum(m.verdict_completed for m in measurements),
             overhead=overhead,
             loss=loss,
             speed=speed,
@@ -709,6 +872,45 @@ class KolasService:
             total_scenarios=measurement.total_scenarios,
             verdict_completed=summary.verdict_completed,
             conditions=measurement.config_json,
+            scoring_started_at=summary.scoring_started_at,
+            overhead=summary.overhead,
+            loss=summary.loss,
+            speed=summary.speed,
+            rows=rows,
+        )
+
+    async def build_combined_report(self, measurement_ids: list[UUID]) -> MeasurementReport:
+        """축별 측정을 묶어 증적 리포트 한 벌로 만든다.
+
+        지표는 summarize_many()를 그대로 쓰고, 행은 각 측정의 리포트를 이어붙인다.
+        합칠 수 있는지의 판단(시험 조건 동일·시나리오 중복 없음)도 거기서 이미 끝난다.
+        """
+        summary = await self.summarize_many(measurement_ids)
+        parts = [await self.build_report(mid) for mid in measurement_ids]
+
+        versions = sorted({part.dataset_version for part in parts})
+        starts = sorted(part.started_at for part in parts if part.started_at)
+        ends = [part.completed_at for part in parts]
+
+        rows = [row for part in parts for row in part.rows]
+        # 고른 순서가 아니라 축 순서로 정렬한다. 심사관이 받는 표의 행 순서가
+        # 화면에서 체크박스를 누른 순서에 따라 달라지면 대조가 어려워진다.
+        order = {name: index for index, name in enumerate(KOLAS_CATEGORIES)}
+        rows.sort(key=lambda row: order.get(row.category, len(order)))
+
+        return MeasurementReport(
+            measurement_id=summary.measurement_id,
+            dataset_name=", ".join(part.dataset_name for part in parts),
+            dataset_version=", ".join(versions),
+            status=summary.status,
+            total_scenarios=summary.total_scenarios,
+            verdict_completed=summary.verdict_completed,
+            started_at=starts[0] if starts else None,
+            # 하나라도 안 끝났으면 완료 시각이 없다. 끝난 것들 중 마지막을 적으면
+            # 아직 도는 측정이 있는데도 끝난 것처럼 보인다.
+            completed_at=max(ends) if all(ends) else None,
+            conditions=parts[0].conditions if parts else None,
+            scoring_started_at=summary.scoring_started_at,
             overhead=summary.overhead,
             loss=summary.loss,
             speed=summary.speed,
@@ -719,32 +921,33 @@ class KolasService:
     # 증적 로그
     # ------------------------------------------------------------------
 
+    def _log_scenario(self, measurement_id: UUID, outcome: ScenarioOutcome) -> None:
+        """설계 7장의 건별 서버로그 증적. 저장 직후에 남겨 라이브로 볼 수 있게 한다.
+
+        시각은 러너가 준 창 경계를 그대로 쓴다. 여기서 time.time()을 부르면 그 지연만큼
+        (ended_at - started_at)과 total_ms가 어긋나고, 500건을 순회하며 쓰면 누적된다.
+        """
+        self._logger.info(
+            "kolas_scenario_measured",
+            measurement_id=str(measurement_id),
+            scenario_id=outcome.scenario_id,
+            category=outcome.category,
+            started_at=_iso(outcome.started_at) if outcome.started_at is not None else None,
+            ended_at=_iso(outcome.ended_at) if outcome.ended_at is not None else None,
+            total_ms=outcome.total_ms,
+            llm_api_ms=outcome.llm_api_ms,
+            provider_ms=outcome.provider_ms,
+            framework_ms=outcome.framework_ms,
+            system_verdict=outcome.system_verdict,
+        )
+
     def _log_evidence(
         self,
         measurement_id: UUID,
         outcomes: list[ScenarioOutcome],
         overhead: RunOverhead,
     ) -> None:
-        """설계 7장의 서버로그 증적을 남긴다.
-
-        시각은 러너가 준 창 경계를 그대로 쓴다. 여기서 time.time()을 부르면 그 지연만큼
-        (ended_at - started_at)과 total_ms가 어긋나고, 500건을 순회하며 쓰면 누적된다.
-        """
-        for outcome in outcomes:
-            self._logger.info(
-                "kolas_scenario_measured",
-                measurement_id=str(measurement_id),
-                scenario_id=outcome.scenario_id,
-                category=outcome.category,
-                started_at=_iso(outcome.started_at) if outcome.started_at is not None else None,
-                ended_at=_iso(outcome.ended_at) if outcome.ended_at is not None else None,
-                total_ms=outcome.total_ms,
-                llm_api_ms=outcome.llm_api_ms,
-                provider_ms=outcome.provider_ms,
-                framework_ms=outcome.framework_ms,
-                system_verdict=outcome.system_verdict,
-            )
-
+        """설계 7장의 실행 단위 서버로그 증적. 건별 줄은 _log_scenario가 저장 직후에 남긴다."""
         measured = [o for o in outcomes if o.started_at is not None and o.ended_at is not None]
         self._logger.info(
             "kolas_run_measured",
@@ -914,6 +1117,7 @@ class KolasService:
                 details={"measurement_id": str(measurement_id), "scenario_id": outcome.scenario_id},
             )
         item.system_verdict = outcome.system_verdict
+        item.raw_result_json = {"assertions": outcome.assertions}
         # 러너가 계산한 창 경계를 그대로 넣는다. 저장 시점의 시각을 찍으면 그 지연만큼
         # total_ms와 어긋나고, 500건을 순회하며 쓰면 뒤로 갈수록 누적된다
         item.measured_started_at = _to_datetime(outcome.started_at)
@@ -938,40 +1142,6 @@ class KolasService:
                 error_code=error_code,
                 details={"original_error": str(e)},
             ) from e
-
-
-@contextmanager
-def _scoring_environment() -> Iterator[tuple[LLMTimingProxy, KolasReplayServer]]:
-    """계측 프록시와 응답 주입 서버를 띄우고 OPENAI_BASE_URL을 물린다.
-
-    **원복이 필수다.** worker-eval은 --max-tasks-per-child=10이라 같은 프로세스가
-    다음 태스크를 이어받는다. 원복하지 않으면 다음 태스크의 LLM 호출이 이미 죽은
-    포트로 나간다.
-
-    **base_url에 /v1을 붙이지 않는다.** DEFAULT_UPSTREAM이 이미 /v1로 끝나고 프록시는
-    받은 경로를 그대로 이어붙이므로, 붙이면 api.openai.com/v1/v1/... 이 되어 채점
-    호출이 전부 404가 된다.
-    """
-    previous = os.environ.get(_OPENAI_BASE_URL)
-    proxy = LLMTimingProxy()
-    replay = KolasReplayServer({})
-    started_at = time.time()
-
-    try:
-        base_url = proxy.start()
-        proxy.reset()
-        proxy.call_kind = "grader"
-        os.environ[_OPENAI_BASE_URL] = base_url
-        replay.start()
-        yield proxy, replay
-    finally:
-        if previous is None:
-            os.environ.pop(_OPENAI_BASE_URL, None)
-        else:
-            os.environ[_OPENAI_BASE_URL] = previous
-        replay.stop()
-        proxy.stop()
-        logger.info("kolas_scoring_environment_closed", elapsed_ms=round((time.time() - started_at) * 1000, 3))
 
 
 def _to_spec(row: KolasScenario) -> ScenarioSpec:

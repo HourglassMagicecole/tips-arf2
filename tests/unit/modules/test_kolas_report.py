@@ -186,8 +186,8 @@ class TestMarkdownVerificationSection:
         ]:
             assert fragment in text
 
-    def test_boundary_marker_is_explained(self) -> None:
-        """501번째 케이스가 무엇인지 심사관이 묻기 전에 적어둔다."""
+    def test_contiguous_windows_are_explained(self) -> None:
+        """건별 합과 실행 전체 시간이 왜 맞아떨어지는지 심사관이 묻기 전에 적어둔다."""
         text = build_markdown(_report())
-        assert "__kolas_boundary__" in text
-        assert "포함되지 않는다" in text
+        assert "맞닿아" in text
+        assert "빠지지 않는다" in text

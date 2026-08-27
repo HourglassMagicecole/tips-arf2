@@ -5,7 +5,7 @@
 
 수집 단계에서 promptfoo의 http provider 대신 우리가 직접 부르는 이유:
     - provider는 transformResponse로 답변 하나만 꺼낸다. RAG 축의
-      context-faithfulness 채점에는 retrieved_contexts가 필요하다.
+      근거성 채점에는 retrieved_contexts가 필요하다.
     - 시나리오마다 호출자 신원(session_id/user_id/role)이 달라야 도구 권한 검사가
       의미를 갖는다.
 """
