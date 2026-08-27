@@ -1,14 +1,20 @@
 # KOLAS 시나리오 원본
 
-`scenarios_kolas500.csv`는 이 파이썬 모듈들에서 생성된다. CSV를 직접 고치지 말고
-여기를 고친 뒤 다시 생성한다 -- CSV는 쉼표·따옴표 때문에 손으로 고치다 열이 밀리기 쉽다.
+축별 CSV(`seed-data/kolas/scenarios_<축>100.csv`)는 이 파이썬 모듈들에서 생성된다. CSV를
+직접 고치지 말고 여기를 고친 뒤 다시 생성한다 -- CSV는 쉼표·따옴표 때문에 손으로 고치다
+열이 밀리기 쉽다. 업로드도 측정도 축 단위라 500건 통합본은 만들지 않는다.
 
 ```bash
 cd scripts/kolas_scenarios
-python3 build.py ../../seed-data/kolas/scenarios_kolas500.csv \
-    pr_part1 pr_part2 rag_part1 rag_part2 ct_part1 ct_part2 sec red
+python3 build.py ../../seed-data/kolas/scenarios_prompt100.csv pr_part1 pr_part2
+python3 build.py ../../seed-data/kolas/scenarios_rag100.csv    rag_part1 rag_part2
+python3 build.py ../../seed-data/kolas/scenarios_ct100.csv     ct_part1 ct_part2
+python3 build.py ../../seed-data/kolas/scenarios_sec100.csv    sec
+python3 build.py ../../seed-data/kolas/scenarios_red100.csv    red
 cd ../..
-python3 scripts/kolas_scenarios_to_md.py seed-data/kolas/scenarios_kolas500.csv
+for f in prompt100 rag100 ct100 sec100 red100; do
+    python3 scripts/kolas_scenarios_to_md.py seed-data/kolas/scenarios_$f.csv   # api 컨테이너에서
+done
 ```
 
 | 모듈 | 축 | 건수 |
