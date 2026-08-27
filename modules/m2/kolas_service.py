@@ -65,7 +65,10 @@ logger = structlog.get_logger(__name__)
 
 def _iso(epoch_seconds: float) -> str:
     """벽시계 epoch 초를 ISO8601로. 증적 로그 표기용."""
-    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat(timespec="milliseconds")
+    # UTC 표시는 "+00:00" 대신 "Z" -- 로그에서 읽기 좋게. 값은 같은 UTC다
+    return (
+        datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    )
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
