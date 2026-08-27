@@ -76,8 +76,10 @@ export function KolasTab() {
 
   // 지워진 측정이 저장돼 있으면 조회하지 않는다. 없는 id로 부르면 404가 화면에 뜬다.
   // 목록이 아직 안 왔을 때는 거르지 않는다 -- 그러면 첫 렌더에 선택이 통째로 사라진다.
+  // "안 왔다"는 data가 없는 것이지 목록이 빈 것이 아니다. 측정을 전부 지우면 목록은
+  // 비어 있고, 그때 거르지 않으면 저장된 옛 id가 그대로 조회돼 404가 뜬다 (실제로 겪었다)
   const activeIds =
-    measurements.length > 0
+    measurementsQuery.data !== undefined
       ? selectedIds.filter((id) => measurements.some((item) => item.id === id))
       : selectedIds;
 
