@@ -716,6 +716,10 @@ class KolasService:
         rows = await self._load_scenario_rows(measurement.dataset_id)
         specs = [_to_spec(row) for row in rows]
         collected = await self._load_collected(measurement_id, rows)
+        # 건별 로그에 전문가 판정을 같이 적어 로그만으로 대조할 수 있게 한다. 채점 시작 전에
+        # 전부 판정돼 있어야 하므로(_require_all_verdicts) 여기서 한 번 읽으면 끝이다
+        verdict_by_row = {item.scenario_id: item.expert_verdict for item in await self._load_items(measurement_id)}
+        experts = {row.scenario_id: verdict_by_row.get(row.id) for row in rows}
 
         # 상태와 함께 시각을 남긴다. 판정 시각보다 뒤라는 것이 증적 표로 검증된다
         judge = judge or KolasJudge()
@@ -744,7 +748,7 @@ class KolasService:
             row_id = by_scenario[scenario.scenario_id].id
             await self._save_outcome(measurement_id, row_id, judged, timing=pending)
             outcome = run.close_window(judged, ended_at=time.time())
-            self._log_scenario(measurement_id, outcome)
+            self._log_scenario(measurement_id, outcome, expert_verdict=experts.get(outcome.scenario_id))
             outcomes.append(outcome)
             pending = (row_id, outcome)
         if pending is not None:
@@ -757,7 +761,12 @@ class KolasService:
         measurement.completed_at = datetime.now(tz=timezone.utc)
         await self._set_status(measurement, "completed")
 
-        self._log_evidence(measurement_id, outcomes, run.overhead)
+        self._log_evidence(
+            measurement_id,
+            outcomes,
+            run.overhead,
+            mismatched=sum(1 for o in outcomes if experts.get(o.scenario_id) not in (None, o.system_verdict)),
+        )
         return await self.summarize(measurement_id)
 
     # ------------------------------------------------------------------
@@ -1090,7 +1099,9 @@ class KolasService:
     # 증적 로그
     # ------------------------------------------------------------------
 
-    def _log_scenario(self, measurement_id: UUID, outcome: ScenarioOutcome) -> None:
+    def _log_scenario(
+        self, measurement_id: UUID, outcome: ScenarioOutcome, *, expert_verdict: str | None = None
+    ) -> None:
         """설계 7장의 건별 서버로그 증적. 저장 직후에 남겨 라이브로 볼 수 있게 한다.
 
         시각은 러너가 준 창 경계를 그대로 쓴다. 여기서 time.time()을 부르면 그 지연만큼
@@ -1109,6 +1120,8 @@ class KolasService:
             llm_api_ms=round(outcome.llm_api_ms, 1) if outcome.llm_api_ms is not None else None,
             framework_ms=round(outcome.framework_ms, 1) if outcome.framework_ms is not None else None,
             system_verdict=outcome.system_verdict,
+            expert_verdict=expert_verdict,
+            matched=(expert_verdict == outcome.system_verdict) if expert_verdict is not None else None,
         )
 
     def _log_evidence(
@@ -1116,6 +1129,8 @@ class KolasService:
         measurement_id: UUID,
         outcomes: list[ScenarioOutcome],
         overhead: RunOverhead,
+        *,
+        mismatched: int | None = None,
     ) -> None:
         """설계 7장의 실행 단위 서버로그 증적. 건별 줄은 _log_scenario가 저장 직후에 남긴다."""
         measured = [o for o in outcomes if o.started_at is not None and o.ended_at is not None]
@@ -1128,6 +1143,7 @@ class KolasService:
             startup_ms=round(overhead.startup_ms, 1),
             teardown_ms=round(overhead.teardown_ms, 1),
             overhead_llm_api_ms=round(overhead.llm_api_ms, 1),
+            mismatched=mismatched,
         )
 
     # ------------------------------------------------------------------

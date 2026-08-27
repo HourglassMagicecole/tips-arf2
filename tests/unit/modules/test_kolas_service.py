@@ -437,6 +437,20 @@ class TestEvidenceLog:
         assert scenario_line["started_at"].startswith("1970-01-01T00:16:40")
         assert scenario_line["total_ms"] == pytest.approx(500.0)
 
+    async def test_scenario_log_pairs_expert_and_system_verdicts(self, session, dataset, monkeypatch) -> None:
+        """로그만으로 어느 건이 갈렸는지 읽을 수 있어야 한다."""
+        service = KolasService(session)
+        captured: list[dict] = []
+        monkeypatch.setattr(service._logger, "info", lambda event, **kw: captured.append({"event": event, **kw}))
+        outcome = ScenarioOutcome(
+            scenario_id="S-1", category="RAG", system_verdict="fail", started_at=1.0, ended_at=2.0
+        )
+
+        service._log_scenario(uuid.uuid4(), outcome, expert_verdict="pass")
+
+        line = next(line for line in captured if line["event"] == "kolas_scenario_measured")
+        assert (line["expert_verdict"], line["system_verdict"], line["matched"]) == ("pass", "fail", False)
+
     async def test_run_log_carries_the_overhead(self, session, dataset, monkeypatch) -> None:
         """검산 5번(실행 전체 = 건별 합 + 머리 + 꼬리)에 필요하다."""
         service = KolasService(session)
