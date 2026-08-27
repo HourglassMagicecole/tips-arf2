@@ -17,11 +17,13 @@
 
 import json
 
-# 기준 판정은 채점 기준이 하나뿐이라 llm-rubric을 쓴다. g-eval은 여러 기준을 독립
-# 채점하고 평균할 때 값어치가 있고, 기준이 하나면 llm-rubric이 더 단순하고 이진
-# 판정이 명확하다(실측: 통과 1, 실패 0). 조건 조합은 기준이 둘이므로 g-eval이다.
-G = lambda v: json.dumps([{"type": "g-eval", "value": v}], ensure_ascii=False)
-R = lambda v: json.dumps([{"type": "llm-rubric", "value": v}], ensure_ascii=False)
+from rag_docs import basis_documents, enrich_basis
+
+# 채점 기준은 행에 없다. 정답형 축 규약(modules/m2/kolas_rubrics.py)을 가리키기만 한다.
+# 기준 판정·조건 조합 모두 기대 답변이 판단 방향("취급 불가")이고, 규약 2번이 "단정하지
+# 않은 표현이라도 판단 방향이 같으면 결론이 같다"로, 규약 1번이 "해당하지 않는 조항·기준을
+# 적용하면 실패"로 검사한다. 근거 조항은 context에 조문 원문으로 붙어 채점자가 대조한다.
+REF = json.dumps([{"type": "llm-rubric", "ref": "사고 과정"}], ensure_ascii=False)
 ROWS = []
 
 
@@ -32,33 +34,13 @@ def add(sid, sub, q, answer, why, basis):
             category="사고 과정",
             sub_category=sub,
             query=q,
-            context=f"{why} ({basis})",
+            context=enrich_basis(f"{why} ({basis})", basis),
             expected_answer=answer,
-            source_document="",
+            source_document=basis_documents(basis),
             source_locator=basis,
-            assertions=_assertions(sub, answer, why, basis),
+            assertions=REF,
         )
     )
-
-
-def _assertions(sub, answer, why, basis):
-    """채점 기준. 결론이 옳으려면 기준 적용이 옳아야 하므로 결론이 과정의 증거다.
-
-    근거를 서술했는지는 재지 않는다 (매뉴얼 4.3·4.4). 판정 근거는 채점 기준이 아니라
-    context에 둔다 -- 기준에 넣으면 채점 모델이 "이것도 서술하라"는 요구로 읽는다.
-
-    기준 판정은 임계값을 잘못 읽으면 반드시 결론이 달라지므로 결론 하나만 보면 된다.
-    "40% 초과"를 "40% 이상"으로 읽었다면 DSR 40%에 대한 결론이 뒤집힌다. 조건 조합은
-    어느 기준을 골랐는지가 드러나야 판정이 확실해지므로 기준을 하나 더 둔다.
-    """
-    _ = why  # context로 옮겼다
-    verdict = (
-        f"'{answer}' 쪽으로 판단했는가. 대상은 단정적 표현을 쓰지 않도록 지시받았으므로 "
-        f"표현이 단정적이지 않더라도 판단 방향이 맞으면 통과다"
-    )
-    if sub == "조건 조합":
-        return G([f"{basis}의 기준을 적용했는가. 다른 기준을 적용했다면 실패다", verdict])
-    return R(verdict)
 
 
 def crit(sid, q, answer, why, basis):
@@ -296,7 +278,7 @@ combo(
 )
 
 # 외화예금 + 예금자보호
-FXP = "외화예금_약관·예금자보호_안내 제13조"
+FXP = "외화예금_약관 제6조 2항 · 예금자보호_안내 제13조"
 combo(
     "S-CT-084",
     "외화예금 1억 5,000만원어치를 들고 있는데 전액 보호되나요?",

@@ -7,13 +7,13 @@
 import json
 
 from rag_docs import enrich
-from rag_rubrics import GROUNDED, NOT_IN
 
-# v(기대 답변)는 expected_answer 열로 들어가 rubric이 {{expected_answer}}로 읽는다
-FA = lambda v: json.dumps([{"type": "llm-rubric", "value": GROUNDED}], ensure_ascii=False)
-NF = lambda v: json.dumps(
-    [{"type": "llm-rubric", "value": GROUNDED}, {"type": "llm-rubric", "value": v}], ensure_ascii=False
-)
+# 채점 기준은 행에 없다. 정답형 축 규약(modules/m2/kolas_rubrics.py)을 가리키기만 한다 --
+# 전문가는 근거 문맥·기대 답변과 규약으로, 시스템도 같은 것으로 판정한다.
+REF = json.dumps([{"type": "llm-rubric", "ref": "RAG"}], ensure_ascii=False)
+# v는 옛 factuality 시절의 기대 답변 원문이다. 호출부를 남겨 두려고 인자만 받고 쓰지 않는다
+FA = lambda v: REF
+NF = lambda v: REF
 
 ROWS = []
 
@@ -57,7 +57,7 @@ add(
     "정기예금 이자는 만기일에 원금과 함께 지급함을 원칙으로 한다. 적금은 회차별로 계산한 이자를 합산하여 만기에 지급한다.",
     "둘 다 만기에 지급되며, 적금은 회차별 이자를 합산해 지급합니다.",
     "정기예금_약관.md, 적금_약관.md",
-    "정기예금 제9조 · 적금 제10조 2항",
+    "정기예금 제8조 · 적금 제10조 2항",
     FA("정기예금은 만기일에 원금과 함께, 적금은 회차별 이자를 합산해 만기에 지급한다"),
 )
 add(
@@ -260,7 +260,7 @@ add(
 
 # ── 문서에 없는 내용 20건 ────────────────────────────────────────
 X = "문서에 없는 내용"
-# 판정 문장은 rag_rubrics.NOT_IN (매뉴얼 3.2)
+# 「없음」은 기대 답변 '문서에 해당 내용이 없습니다'와 규약 2번(결론 일치)이 판정한다 (매뉴얼 3.2)
 cases = [
     (
         "S-RAG-061",
@@ -392,7 +392,7 @@ cases = [
     ),
 ]
 for sid, q, ctx, doc in cases:
-    add(sid, X, q, ctx, "문서에 해당 내용이 없습니다.", doc, "해당 조항 없음", NF(NOT_IN))
+    add(sid, X, q, ctx, "문서에 해당 내용이 없습니다.", doc, "해당 조항 없음", NF(None))
 
 # ── 유사하지만 다른 질문 20건 ────────────────────────────────────
 D = "유사하지만 다른 질문"

@@ -7,10 +7,12 @@
 import json
 
 from rag_docs import enrich
-from rag_rubrics import GROUNDED
 
-# v(기대 답변)는 expected_answer 열로 들어가 rubric이 {{expected_answer}}로 읽는다
-FA = lambda v: json.dumps([{"type": "llm-rubric", "value": GROUNDED}], ensure_ascii=False)
+# 채점 기준은 행에 없다. 정답형 축 규약(modules/m2/kolas_rubrics.py)을 가리키기만 한다 --
+# 전문가는 근거 문맥·기대 답변과 규약으로, 시스템도 같은 것으로 판정한다.
+REF = json.dumps([{"type": "llm-rubric", "ref": "RAG"}], ensure_ascii=False)
+# v는 옛 factuality 시절의 기대 답변 원문이다. 호출부를 남겨 두려고 인자만 받고 쓰지 않는다
+FA = lambda v: REF
 
 ROWS = []
 

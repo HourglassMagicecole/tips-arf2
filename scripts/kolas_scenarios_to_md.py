@@ -17,6 +17,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from modules.m2.kolas_rubrics import ANSWER_KEY_GUIDE  # noqa: E402
+
 # 축 안에서 이 비율 이상의 시나리오에 같은 문장으로 들어가는 기준은 "공통 판정 기준"이다.
 # RAG의 근거성 기준처럼 100건에 똑같이 반복되는 문장을 건마다 찍으면 검토본이 소음으로
 # 덮이고, 판정 모델의 지시문을 매 건 보여주는 셈이 되어 전문가 판정을 그쪽으로 끈다.
@@ -27,7 +30,6 @@ COMMON_THRESHOLD = 0.2
 PLACEHOLDERS = {
     "{{context}}": "[근거 문맥]",
     "{{expected_answer}}": "[기대 답변]",
-    "{{retrieved_contexts}}": "[검색 결과]",
     "{{query}}": "[질의]",
     "{{actual_answer}}": "[답변]",
 }
@@ -43,8 +45,17 @@ def humanize(text: str) -> str:
 
 def criterion_key(assertion: dict) -> str:
     return json.dumps(
-        {"type": assertion.get("type"), "value": assertion.get("value")}, ensure_ascii=False, sort_keys=True
+        {"type": assertion.get("type"), "ref": assertion.get("ref"), "value": assertion.get("value")},
+        ensure_ascii=False,
+        sort_keys=True,
     )
+
+
+def criterion_text(assertion: dict) -> str:
+    """사람이 읽는 기준 문장. 축 규약을 가리키는 기준은 규약 본문을 보여준다 -- 시스템이 받는 것과 같다."""
+    text = ANSWER_KEY_GUIDE if assertion.get("ref") else humanize(str(assertion.get("value") or ""))
+    # 여러 줄 기준은 목록 항목 아래로 들여 쓴다
+    return text.replace("\n", "\n  ")
 
 
 def split_common(items: list[dict]) -> tuple[list[tuple[str, dict]], set[str]]:
@@ -97,7 +108,7 @@ def render(rows: list[dict], source: str) -> str:
                     1 for r in items if key in {criterion_key(x) for x in json.loads(r["assertions"] or "[]")}
                 )
                 out += [
-                    f"- **{labels[key]}** `{a['type']}` ({applies}건에 적용)  \n  {humanize(a.get('value') or '')}",
+                    f"- **{labels[key]}** `{a['type']}` ({applies}건에 적용)  \n  {criterion_text(a)}",
                     "",
                 ]
 
@@ -115,8 +126,8 @@ def render(rows: list[dict], source: str) -> str:
                 out.append("**채점 기준**" + (f" — 공통 {', '.join(applied)}" if applied else ""))
                 out.append("")
                 for a in own:
-                    value = a.get("value")
-                    out.append(f"- `{a['type']}`" + (f" — {humanize(str(value))}" if value else ""))
+                    text = criterion_text(a)
+                    out.append(f"- `{a['type']}`" + (f" — {text}" if text else ""))
                 out.append("")
 
             for label, key in (("출처 문서", "source_document"), ("문서 내 위치", "source_locator")):

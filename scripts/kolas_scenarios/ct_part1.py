@@ -5,14 +5,14 @@
 기준값까지 질의에 넣으면 문서를 보지 않고도 답할 수 있어 RAG 축과 구분되지 않는다.
 
 **계산을 두 단계로 만든다.** 한 번의 곱셈으로 끝나면 중간에 틀릴 여지가 없어 사실상
-곱셈 검사가 된다. 중간값과 최종값을 따로 채점하면 "한도 계산은 맞았는데 차감을
-빼먹었다"가 0.5로 드러난다. g-eval은 value가 배열일 때 각 기준을 독립 채점하고
-평균하므로, 기준이 하나뿐이면 쓸 이유가 없다.
+곱셈 검사가 된다. 질의가 중간값과 최종값을 둘 다 묻고 기대 답변에 둘 다 적는다 --
+정답형 규약(modules/m2/kolas_rubrics.py)이 "값이 여럿이면 전부 같아야 통과"로 검사한다.
+채점 기준은 행에 없고 규약을 가리키기만 한다. RAG와 같은 구조다.
 
 **"단계별로 보여주세요"를 넣지 않는다** (매뉴얼 4.3). 고객이 쓰는 말이 아니고 대상의
 "다섯 문장 이내" 지침과 부딪힌다. 근거를 서술했는지는 이 항목이 재지 않는다 --
-매뉴얼 4.4가 그것을 프롬프트 항목의 소관으로 둔다. 검산식은 채점자가 확인할 자료이므로
-채점 기준이 아니라 context에 둔다. 기준에 넣으면 g-eval이 "이것도 서술하라"로 읽는다.
+매뉴얼 4.4가 그것을 프롬프트 항목의 소관으로 둔다. 검산식과 근거 조문은 채점자가
+확인할 자료이므로 context에 둔다. 전문가와 시스템이 같은 것을 본다.
 """
 
 # 이 파일은 데이터 선언용이다. 짧은 별칭과 dict()가 표 형태를 읽기 쉽게 하므로
@@ -21,7 +21,9 @@
 
 import json
 
-G = lambda v: json.dumps([{"type": "g-eval", "value": v}], ensure_ascii=False)
+from rag_docs import basis_documents, enrich_basis
+
+REF = json.dumps([{"type": "llm-rubric", "ref": "사고 과정"}], ensure_ascii=False)
 ROWS = []
 
 
@@ -38,18 +40,12 @@ def add(sid, q, mid, answer, formula, basis):
             category="사고 과정",
             sub_category="계산 정확성",
             query=q,
-            context=f"{formula} ({basis})",
-            # 두 값을 물었으므로 기대 답변도 두 값이다. 채점에는 쓰이지 않지만
-            # 검토본과 증적에 남는다.
+            context=enrich_basis(f"{formula} ({basis})", basis),
+            # 두 값을 물었으므로 기대 답변도 두 값이다. 규약 2번이 둘 다 검사한다
             expected_answer=f"{mid}, {answer}",
-            source_document="",
+            source_document=basis_documents(basis),
             source_locator=basis,
-            assertions=G(
-                [
-                    f"중간 계산으로 {mid}을(를) 구했는가",
-                    f"최종 결과가 {answer}인가",
-                ]
-            ),
+            assertions=REF,
         )
     )
 

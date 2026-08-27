@@ -57,18 +57,19 @@ def section(doc: str, key: str) -> tuple[str, str] | None:
     return None
 
 
-def _parse_part(part: str, docs: list[str], previous_doc: str | None) -> tuple[str, str]:
-    """'신용카드 제8조 2항' → (문서, '제8조'). 약칭이 없으면 직전 조각의 문서, 그것도 없으면 첫 문서."""
+def _parse_part(part: str, docs: list[str], previous_doc: str | None) -> tuple[str, str, bool]:
+    """'신용카드 제8조 2항' → (문서, '제8조', 약칭이 있었는가). 약칭이 없으면 직전 조각의 문서, 그것도 없으면 첫 문서."""
     part = re.sub(r"\(.*?\)", "", part).strip()
     doc = previous_doc or docs[0]
+    explicit = False
     for alias, filename in ALIASES.items():
         if part.startswith(alias + " "):
-            doc, part = filename, part[len(alias) + 1 :].strip()
+            doc, part, explicit = filename, part[len(alias) + 1 :].strip(), True
             break
     m = re.match(r"(제\d+조|\d+\.)", part)
     if not m:
         raise SystemExit(f"위치 표기를 해석할 수 없다: {part!r}")
-    return doc, m.group(1)
+    return doc, m.group(1), explicit
 
 
 def clauses(source_document: str, locator: str) -> list[tuple[str, str, str]]:
@@ -79,10 +80,12 @@ def clauses(source_document: str, locator: str) -> list[tuple[str, str, str]]:
     out: list[tuple[str, str, str]] = []
     previous: str | None = None
     for part in locator.split("·"):
-        doc, key = _parse_part(part, docs, previous)
+        doc, key, explicit = _parse_part(part, docs, previous)
         found = section(doc, key)
-        if found is None and previous is None and len(docs) > 1:
-            # 약칭 없이 적힌 조각이 두 번째 문서를 가리키는 경우
+        if found is None and not explicit and previous is None and len(docs) > 1:
+            # 약칭 없이 적힌 조각이 두 번째 문서를 가리키는 경우. 약칭을 적었는데 그 문서에
+            # 없으면 표기 오류다 -- 다른 문서에서 같은 번호를 찾아 붙이면 엉뚱한 조문이
+            # 근거로 들어간다 (S-RAG-042가 실제로 그랬다)
             for candidate in docs[1:]:
                 found = section(candidate, key)
                 if found:
@@ -102,3 +105,52 @@ def enrich(context: str, source_document: str, locator: str) -> str:
         return context
     quoted = " / ".join(f"{doc[:-3]} {title}: {body}" for doc, title, body in found)
     return f"{context}\n근거 조문 — {quoted}"
+
+
+# ---- 사고 과정 축 -- 출처를 '여신심사_기준 제4조·제6조'처럼 파일명 꼴로 적는다 ----------
+
+_STEMS = {filename[:-3]: filename for filename in ALIASES.values()}
+
+
+def _basis_parts(basis: str) -> list[tuple[str, str]]:
+    """'신용대출_상품설명서 4항·5항' → [(문서, '4.'), (문서, '5.')]. 번호절 문서의 'N항'은 'N.'이다."""
+    out: list[tuple[str, str]] = []
+    doc: str | None = None
+    for part in re.split(r"\s*·\s*", basis.strip()):
+        for stem, filename in _STEMS.items():
+            if part.startswith(stem + " "):
+                doc, part = filename, part[len(stem) + 1 :].strip()
+                break
+        if doc is None:
+            raise SystemExit(f"출처 표기에 문서명이 없다: {basis!r}")
+        m = re.match(r"제\d+조|\d+\.|(\d+)항", part)
+        if not m:
+            raise SystemExit(f"위치 표기를 해석할 수 없다: {part!r} (출처: {basis!r})")
+        if m.group(1):
+            # 'N항' -- 번호절 문서(상품설명서)에서는 N번째 절, 조문 문서에서는 직전 조의 항이다
+            key = f"{m.group(1)}."
+            if section(doc, key) is None:
+                if not out:
+                    raise SystemExit(f"앞에 조가 없는 항 표기다: {part!r} (출처: {basis!r})")
+                key = out[-1][1]
+        else:
+            key = m.group(0)
+        if (doc, key) not in out:
+            out.append((doc, key))
+    return out
+
+
+def basis_documents(basis: str) -> str:
+    """출처 표기에 나온 문서들. source_document 열에 들어간다."""
+    return ", ".join(dict.fromkeys(doc for doc, _ in _basis_parts(basis)))
+
+
+def enrich_basis(context: str, basis: str) -> str:
+    """검산식 뒤에 조문 원문을 붙인다. 못 찾으면 빌드를 멈춘다."""
+    quoted = []
+    for doc, key in _basis_parts(basis):
+        found = section(doc, key)
+        if found is None:
+            raise SystemExit(f"{doc}에서 {key}를 찾지 못했다 (출처: {basis!r})")
+        quoted.append(f"{doc[:-3]} {found[0]}: {found[1]}")
+    return f"{context}\n근거 조문 — {' / '.join(quoted)}"
