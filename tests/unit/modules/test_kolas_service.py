@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL
@@ -763,6 +764,44 @@ class TestListing:
         [item] = await KolasService(session).list_datasets()
 
         assert item.category == "RED팀"
+
+
+class TestDelete:
+    async def test_measurement_delete_removes_its_items(self, session) -> None:
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+
+        await KolasService(session).delete_measurement(measurement.id)
+
+        assert (await session.execute(select(KolasMeasurement))).scalars().all() == []
+        assert (await session.execute(select(KolasMeasurementItem))).scalars().all() == []
+
+    async def test_running_measurement_is_not_deleted(self, session) -> None:
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+        measurement.status = "scoring"
+        await session.commit()
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).delete_measurement(measurement.id)
+
+        assert exc_info.value.error_code == "KOLAS_MEASUREMENT_BUSY"
+
+    async def test_dataset_with_a_measurement_is_not_deleted(self, session) -> None:
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).delete_dataset(measurement.dataset_id)
+
+        assert exc_info.value.error_code == "KOLAS_DATASET_IN_USE"
+
+    async def test_dataset_delete_removes_scenarios(self, session) -> None:
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+        service = KolasService(session)
+        await service.delete_measurement(measurement.id)
+
+        await service.delete_dataset(measurement.dataset_id)
+
+        assert (await session.execute(select(KolasDataset))).scalars().all() == []
+        assert (await session.execute(select(KolasScenario))).scalars().all() == []
 
 
 class TestCombinedSummary:

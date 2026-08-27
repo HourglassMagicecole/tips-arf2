@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   combinedReportUrl,
   createMeasurement,
+  deleteDataset,
+  deleteMeasurement,
   getCombinedSummary,
   getMeasurement,
   listDatasets,
@@ -84,6 +86,8 @@ export function KolasTab() {
   // 두 뜻을 실으면 하나를 고르면 진행, 둘을 고르면 합산이 되어 진행하려다 탭이 사라진다
   const [openId, setOpenId] = useState<string | null>(null);
   const [combineIds, setCombineIds] = useState<string[]>([]);
+  // 삭제는 두 번 눌러야 한다. 브라우저 confirm 대신 화면 안에서 확인받는다
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [datasetId, setDatasetId] = useState<string>("");
 
   const datasetsQuery = useQuery({ queryKey: ["kolas", "datasets"], queryFn: listDatasets });
@@ -172,6 +176,29 @@ export function KolasTab() {
     }
   }, [openId, combineIds]);
 
+  const deleteMeasurementMutation = useMutation({
+    mutationFn: (id: string) => deleteMeasurement(id),
+    onSuccess: (_, id) => {
+      if (openId === id) setOpenId(null);
+      setCombineIds((current) => current.filter((value) => value !== id));
+      queryClient.invalidateQueries({ queryKey: ["kolas", "measurements"] });
+      toast.success("측정을 지웠습니다");
+    },
+    onError: (err: Error) => toast.error(`측정 삭제 실패: ${err.message}`),
+    onSettled: () => setPendingDelete(null),
+  });
+
+  const deleteDatasetMutation = useMutation({
+    mutationFn: (id: string) => deleteDataset(id),
+    onSuccess: () => {
+      setDatasetId("");
+      queryClient.invalidateQueries({ queryKey: ["kolas", "datasets"] });
+      toast.success("데이터셋을 지웠습니다");
+    },
+    onError: (err: Error) => toast.error(`데이터셋 삭제 실패: ${err.message}`),
+    onSettled: () => setPendingDelete(null),
+  });
+
   const refreshSummary = () => {
     queryClient.invalidateQueries({ queryKey: ["kolas", "summary", singleId] });
   };
@@ -252,6 +279,35 @@ export function KolasTab() {
               >
                 다시 측정
               </button>
+              {datasetId &&
+                (pendingDelete === `dataset:${datasetId}` ? (
+                  <span className="flex items-center gap-1 text-xs">
+                    <button
+                      type="button"
+                      className="rounded border border-red-600 px-2 py-1 text-red-600"
+                      disabled={deleteDatasetMutation.isPending}
+                      onClick={() => deleteDatasetMutation.mutate(datasetId)}
+                    >
+                      정말 삭제
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border border-gray-300 px-2 py-1 text-gray-500"
+                      onClick={() => setPendingDelete(null)}
+                    >
+                      취소
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-500 hover:text-red-600"
+                    aria-label="데이터셋 삭제"
+                    onClick={() => setPendingDelete(`dataset:${datasetId}`)}
+                  >
+                    데이터셋 삭제
+                  </button>
+                ))}
             </div>
           </details>
         )}
@@ -279,7 +335,8 @@ export function KolasTab() {
                     <th className="py-1 pr-3 font-medium">채점</th>
                     <th className="py-1 pr-3 font-medium">Loss</th>
                     <th className="py-1 pr-3 font-medium" />
-                    <th className="py-1 font-medium">합산</th>
+                    <th className="py-1 pr-3 font-medium">합산</th>
+                    <th className="py-1 font-medium" />
                   </tr>
                 </thead>
                 <tbody>
@@ -326,7 +383,7 @@ export function KolasTab() {
                             {isOpen ? "열림" : "열기"}
                           </button>
                         </td>
-                        <td className="py-1.5">
+                        <td className="py-1.5 pr-3">
                           {/* 끝나지 않은 측정은 합산에 넣을 수 없다 -- Loss가 아직 없다 */}
                           <input
                             type="checkbox"
@@ -335,6 +392,39 @@ export function KolasTab() {
                             onChange={() => toggleCombine(measurement.id)}
                             aria-label={`합산 ${name}`}
                           />
+                        </td>
+                        <td className="py-1.5 text-xs">
+                          {/* 수집·채점이 도는 중에는 서버도 거절한다. 버튼부터 막는다 */}
+                          {pendingDelete === measurement.id ? (
+                            <span className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                className="rounded border border-red-600 px-2 py-0.5 text-red-600"
+                                aria-label={`정말 삭제 ${name}`}
+                                disabled={deleteMeasurementMutation.isPending}
+                                onClick={() => deleteMeasurementMutation.mutate(measurement.id)}
+                              >
+                                정말 삭제
+                              </button>
+                              <button
+                                type="button"
+                                className="rounded border border-gray-300 px-2 py-0.5 text-gray-500"
+                                onClick={() => setPendingDelete(null)}
+                              >
+                                취소
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="text-gray-400 hover:text-red-600 disabled:opacity-40"
+                              aria-label={`삭제 ${name}`}
+                              disabled={measurement.status === "collecting" || measurement.status === "scoring"}
+                              onClick={() => setPendingDelete(measurement.id)}
+                            >
+                              삭제
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

@@ -108,6 +108,16 @@ async def confirm_dataset(
     )
 
 
+@router.delete("/datasets/{dataset_id}")
+async def delete_dataset(
+    dataset_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[None]:
+    """데이터셋을 지운다. 측정이 붙어 있으면 400 -- 측정을 먼저 지워야 한다."""
+    await KolasService(session).delete_dataset(dataset_id)
+    return APIResponse(status="success", data=None, metadata=_now())
+
+
 @router.post("/measurements")
 async def create_measurement(
     request: MeasurementCreateRequest,
@@ -199,6 +209,16 @@ async def download_combined_report(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.delete("/measurements/{measurement_id}")
+async def delete_measurement(
+    measurement_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[None]:
+    """측정과 항목을 지운다. 수집·채점이 도는 중이면 400."""
+    await KolasService(session).delete_measurement(measurement_id)
+    return APIResponse(status="success", data=None, metadata=_now())
 
 
 @router.get("/measurements/{measurement_id}")

@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL, KolasJudge
@@ -227,6 +227,49 @@ class KolasService:
             )
             for dataset, count, category in rows
         ]
+
+    async def delete_dataset(self, dataset_id: UUID) -> None:
+        """데이터셋과 시나리오를 지운다. 측정이 하나라도 붙어 있으면 거절한다 -- 측정의 증적이 같이 사라진다."""
+        dataset = await self._session.get(KolasDataset, dataset_id)
+        if dataset is None:
+            raise EvaluationError(
+                message=f"데이터셋을 찾을 수 없습니다: {dataset_id}",
+                error_code="KOLAS_DATASET_NOT_FOUND",
+                details={"dataset_id": str(dataset_id)},
+            )
+        in_use = int(
+            (
+                await self._session.execute(
+                    select(func.count()).select_from(KolasMeasurement).where(KolasMeasurement.dataset_id == dataset_id)
+                )
+            ).scalar_one()
+        )
+        if in_use:
+            raise EvaluationError(
+                message=f"측정 {in_use}개가 이 데이터셋을 쓰고 있습니다. 측정을 먼저 지우세요",
+                error_code="KOLAS_DATASET_IN_USE",
+                details={"dataset_id": str(dataset_id), "measurements": in_use},
+            )
+        await self._session.execute(delete(KolasScenario).where(KolasScenario.dataset_id == dataset_id))
+        await self._session.delete(dataset)
+        await self._commit("KOLAS_DATASET_DELETE_FAILED")
+        self._logger.info("kolas_dataset_deleted", dataset_id=str(dataset_id), name=dataset.name)
+
+    async def delete_measurement(self, measurement_id: UUID) -> None:
+        """측정과 항목(응답·판정·채점)을 지운다. 태스크가 도는 중이면 거절한다."""
+        measurement = await self._get_measurement(measurement_id)
+        if measurement.status in ("collecting", "scoring"):
+            raise EvaluationError(
+                message=f"진행 중인 측정은 지울 수 없습니다 (status={measurement.status})",
+                error_code="KOLAS_MEASUREMENT_BUSY",
+                details={"measurement_id": str(measurement_id), "status": measurement.status},
+            )
+        await self._session.execute(
+            delete(KolasMeasurementItem).where(KolasMeasurementItem.measurement_id == measurement_id)
+        )
+        await self._session.delete(measurement)
+        await self._commit("KOLAS_MEASUREMENT_DELETE_FAILED")
+        self._logger.info("kolas_measurement_deleted", measurement_id=str(measurement_id), status=measurement.status)
 
     async def list_measurements(self) -> list[MeasurementItem]:
         """측정 목록. 최근 것이 앞에 온다."""

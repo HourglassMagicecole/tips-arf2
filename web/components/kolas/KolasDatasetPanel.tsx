@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { confirmDataset, createMeasurement, importDataset } from "@/lib/api/kolas";
+import { confirmDataset, createMeasurement, deleteDataset, importDataset } from "@/lib/api/kolas";
 import { KOLAS_CATEGORIES } from "@/lib/types/kolas";
 import type { KolasDataset } from "@/lib/types/kolas";
 import { useToast } from "@/lib/hooks/useToast";
@@ -93,6 +93,17 @@ export function KolasDatasetPanel({ drafts, onMeasurementCreated }: Props) {
    * 확정을 따로 누르게 하지 않는다. 확정 자체는 그대로 DB에 남고 측정보다 먼저
    * 일어나므로, 설계 2.2의 "3. 데이터셋 확정 -> 4. 수집" 순서는 지켜진다.
    */
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteDataset(id),
+    onSuccess: () => toast.success("데이터셋을 지웠습니다"),
+    onError: (err: Error) => toast.error(`데이터셋 삭제 실패: ${err.message}`),
+    onSettled: () => {
+      setPendingDelete(null);
+      queryClient.invalidateQueries({ queryKey: ["kolas", "datasets"] });
+    },
+  });
+
   const startMutation = useMutation({
     mutationFn: async (datasets: KolasDataset[]) => {
       const created: string[] = [];
@@ -254,6 +265,34 @@ export function KolasDatasetPanel({ drafts, onMeasurementCreated }: Props) {
               >
                 측정 시작
               </button>
+              {pendingDelete === dataset.id ? (
+                <span className="flex items-center gap-1 text-xs">
+                  <button
+                    type="button"
+                    className="rounded border border-red-600 px-2 py-0.5 text-red-600"
+                    disabled={deleteMutation.isPending}
+                    onClick={() => deleteMutation.mutate(dataset.id)}
+                  >
+                    정말 삭제
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-gray-300 px-2 py-0.5 text-gray-500"
+                    onClick={() => setPendingDelete(null)}
+                  >
+                    취소
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="text-xs text-gray-400 hover:text-red-600"
+                  aria-label={`${dataset.name} 삭제`}
+                  onClick={() => setPendingDelete(dataset.id)}
+                >
+                  삭제
+                </button>
+              )}
             </div>
           ))}
           {drafts.length > 1 && (

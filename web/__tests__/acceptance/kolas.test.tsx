@@ -492,6 +492,27 @@ describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
     ).toBeTruthy();
   });
 
+  it("측정 삭제는 두 번 눌러야 하고 DELETE로 보낸다", async () => {
+    render(<KolasTab />, { wrapper: wrapper() });
+
+    await waitFor(() => expect(screen.getByLabelText("삭제 kolas-500-보안")).toBeTruthy());
+    fireEvent.click(screen.getByLabelText("삭제 kolas-500-보안"));
+
+    // 한 번 눌러서는 지워지지 않는다
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit)?.method === "DELETE")).toBe(false);
+
+    fireEvent.click(screen.getByLabelText("정말 삭제 kolas-500-보안"));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/measurements/m-sec") && (init as RequestInit)?.method === "DELETE"
+        )
+      ).toBe(true)
+    );
+  });
+
   it("합본 리포트 주소는 고른 측정을 전부 담는다", () => {
     const url = combinedReportUrl(["m-sec", "m-red"], "csv");
 

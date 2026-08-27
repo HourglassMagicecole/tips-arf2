@@ -47,6 +47,16 @@ export async function confirmDataset(datasetId: string): Promise<KolasDataset> {
   return apiFetch<KolasDataset>(`${BASE}/datasets/${datasetId}/confirm`, { method: "POST" });
 }
 
+/** 데이터셋 삭제. 측정이 붙어 있으면 서버가 거절한다 */
+export async function deleteDataset(datasetId: string): Promise<void> {
+  await apiFetch<null>(`${BASE}/datasets/${datasetId}`, { method: "DELETE" });
+}
+
+/** 측정 삭제 (응답·판정·채점 결과가 같이 지워진다). 수집·채점 중이면 서버가 거절한다 */
+export async function deleteMeasurement(measurementId: string): Promise<void> {
+  await apiFetch<null>(`${BASE}/measurements/${measurementId}`, { method: "DELETE" });
+}
+
 export async function listMeasurements(): Promise<KolasMeasurement[]> {
   return apiFetch<KolasMeasurement[]>(`${BASE}/measurements`);
 }
