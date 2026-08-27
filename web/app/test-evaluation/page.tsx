@@ -287,10 +287,6 @@ export default function TestEvaluationPage() {
         description="테스트 실행 결과를 평가하고 분석합니다."
       />
 
-      <section className="space-y-2 rounded-lg border border-gray-200 p-4">
-        <ExperimentSelector allowCreate={false} title="실험 선택" />
-      </section>
-
       {/* 상위 탭 버튼 */}
       <div className="flex border-b border-gray-200">
         <button
@@ -327,6 +323,11 @@ export default function TestEvaluationPage() {
 
       {pageTab === "evaluation" ? (
       <>
+      {/* 실험 선택은 실험에 묶인 탭 안에 둔다. KOLAS 인증 측정은 데이터셋·측정이 단위라 없다 */}
+      <section className="space-y-2 rounded-lg border border-gray-200 p-4">
+        <ExperimentSelector allowCreate={false} title="실험 선택" />
+      </section>
+
       <SuiteSelector />
 
       {completedRuns.length > 0 && (
@@ -456,7 +457,12 @@ export default function TestEvaluationPage() {
       </div>
       </>
       ) : pageTab === "performance" ? (
-        <M2PerfEvaluationTab />
+        <>
+          <section className="space-y-2 rounded-lg border border-gray-200 p-4">
+            <ExperimentSelector allowCreate={false} title="실험 선택" />
+          </section>
+          <M2PerfEvaluationTab />
+        </>
       ) : (
         <KolasTab />
       )}
