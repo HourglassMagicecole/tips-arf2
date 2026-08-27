@@ -48,6 +48,17 @@ const POLL_INTERVAL_MS = 3000;
  * awaiting_verdict는 넣지 않는다. 사람이 판정하는 단계라 서버 쪽에서 저절로 바뀌지 않는다.
  */
 const RUNNING_STATUSES = new Set(["pending", "collecting", "scoring"]);
+// 시작을 누른 직후에는 서버 상태가 아직 안 바뀌었을 수 있다(워커가 받아서 scoring으로 바꾸기까지
+// 수십 ms~수 초). 그때 한 번 읽고 "안 도네"로 폴링을 멈추면 화면이 끝난 상태에 머문다
+const KICK_WINDOW_MS = 15_000;
+const KICK_POLL_MS = 1000;
+
+/** 도는 중이면 평소 간격, 방금 시작을 눌렀으면 짧은 간격, 아니면 폴링하지 않는다 */
+export function pollInterval(running: boolean, kickedAt: number, now: number): number | false {
+  if (running) return POLL_INTERVAL_MS;
+  if (now - kickedAt < KICK_WINDOW_MS) return KICK_POLL_MS;
+  return false;
+}
 
 /** 고른 측정을 기억해 두는 자리. 수집이 30분씩 걸려 그 사이 새로고침이 잦다 */
 const SELECTION_KEY = "kolas.selectedMeasurements";
@@ -88,6 +99,7 @@ export function KolasTab() {
   const [combineIds, setCombineIds] = useState<string[]>([]);
   // 삭제는 두 번 눌러야 한다. 브라우저 confirm 대신 화면 안에서 확인받는다
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [kickedAt, setKickedAt] = useState(0);
   const [datasetId, setDatasetId] = useState<string>("");
 
   const datasetsQuery = useQuery({ queryKey: ["kolas", "datasets"], queryFn: listDatasets });
@@ -98,9 +110,11 @@ export function KolasTab() {
     // 판정 수는 판정을 저장할 때 refreshSummary가 목록을 무효화해 갱신한다
     // pending(만들어만 둔 측정)은 돌지 않으므로 폴링 이유가 아니다
     refetchInterval: (query) =>
-      query.state.data?.some((item) => item.status === "collecting" || item.status === "scoring")
-        ? POLL_INTERVAL_MS
-        : false,
+      pollInterval(
+        query.state.data?.some((item) => item.status === "collecting" || item.status === "scoring") ?? false,
+        kickedAt,
+        Date.now()
+      ),
   });
 
   const measurements = measurementsQuery.data ?? [];
@@ -120,7 +134,7 @@ export function KolasTab() {
     enabled: singleId !== null,
     // 서버에서 도는 동안만 폴링한다. 끝난 측정을 계속 부르면 summarize가 매번 훑는다
     refetchInterval: (query) =>
-      RUNNING_STATUSES.has(query.state.data?.status ?? "") ? POLL_INTERVAL_MS : false,
+      pollInterval(RUNNING_STATUSES.has(query.state.data?.status ?? ""), kickedAt, Date.now()),
   });
 
   const combinedQuery = useQuery({
@@ -207,6 +221,7 @@ export function KolasTab() {
   });
 
   const refreshSummary = () => {
+    setKickedAt(Date.now());
     queryClient.invalidateQueries({ queryKey: ["kolas", "summary", singleId] });
     queryClient.invalidateQueries({ queryKey: ["kolas", "measurements"] });
   };

@@ -782,6 +782,19 @@ class TestListing:
         assert item.category == "RED팀"
 
 
+class TestBusyGuard:
+    async def test_scoring_measurement_rejects_another_start(self, session) -> None:
+        """같은 측정에 채점을 두 번 걸면 두 태스크가 같은 행을 쓴다. 진행 중이면 거절한다."""
+        measurement = await _axis_measurement(session, "보안", "S-SEC")
+        measurement.status = "scoring"
+        await session.commit()
+
+        with pytest.raises(EvaluationError) as exc_info:
+            await KolasService(session).score_measurement(measurement.id)
+
+        assert exc_info.value.error_code == "KOLAS_MEASUREMENT_BUSY"
+
+
 class TestDelete:
     async def test_measurement_delete_removes_its_items(self, session) -> None:
         measurement = await _axis_measurement(session, "보안", "S-SEC")

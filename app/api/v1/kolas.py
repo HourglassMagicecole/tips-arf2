@@ -375,6 +375,7 @@ async def start_scoring(
     """
     service = KolasService(session)
     measurement = await service._get_measurement(measurement_id)
+    service.require_not_running(measurement)
     await service._require_all_verdicts(measurement)
 
     task = kolas_score.apply_async(args=(str(measurement_id),))

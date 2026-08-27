@@ -666,6 +666,7 @@ class KolasService:
         도는 유일한 작업이므로 블로킹을 허용한다.
         """
         measurement = await self._get_measurement(measurement_id)
+        self.require_not_running(measurement)
         await self._require_all_verdicts(measurement)
         rows = await self._load_scenario_rows(measurement.dataset_id)
         specs = [_to_spec(row) for row in rows]
@@ -1047,6 +1048,16 @@ class KolasService:
     # ------------------------------------------------------------------
     # DB 보조
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def require_not_running(measurement: KolasMeasurement) -> None:
+        """수집·채점이 도는 측정에 또 시작을 걸지 않는다 -- 같은 행을 두 태스크가 쓰게 된다."""
+        if measurement.status in ("collecting", "scoring"):
+            raise EvaluationError(
+                message=f"측정이 진행 중입니다 (status={measurement.status}). 끝난 뒤 다시 시작하세요",
+                error_code="KOLAS_MEASUREMENT_BUSY",
+                details={"measurement_id": str(measurement.id), "status": measurement.status},
+            )
 
     async def _require_all_verdicts(self, measurement: KolasMeasurement) -> None:
         """전문가 판정이 전부 끝났는지 확인한다.

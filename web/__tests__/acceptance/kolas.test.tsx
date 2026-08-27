@@ -20,7 +20,7 @@ import { KolasScoringPanel } from "@/components/kolas/KolasScoringPanel";
 import { KolasResultPanel } from "@/components/kolas/KolasResultPanel";
 import { KolasCollectPanel } from "@/components/kolas/KolasCollectPanel";
 import { KolasDatasetPanel } from "@/components/kolas/KolasDatasetPanel";
-import { KolasTab } from "@/components/kolas/KolasTab";
+import { pollInterval, KolasTab } from "@/components/kolas/KolasTab";
 import { combinedReportUrl } from "@/lib/api/kolas";
 import type { KolasMeasurementSummary, KolasReviewItem } from "@/lib/types/kolas";
 
@@ -752,5 +752,14 @@ describe("채점 화면 -- 진행률이 없다는 사실을 숨기지 않는다"
 
     expect(screen.getByText("채점이 끝났습니다")).toBeTruthy();
     expect(screen.getByText(/7단계 결과 화면/)).toBeTruthy();
+  });
+});
+
+
+describe("시작 직후 폴링", () => {
+  it("도는 중이면 평소 간격, 방금 눌렀으면 짧은 간격, 아니면 멈춘다", () => {
+    expect(pollInterval(true, 0, 100_000)).toBe(3000);
+    expect(pollInterval(false, 100_000, 100_000 + 5_000)).toBe(1000);
+    expect(pollInterval(false, 100_000, 100_000 + 20_000)).toBe(false);
   });
 });
