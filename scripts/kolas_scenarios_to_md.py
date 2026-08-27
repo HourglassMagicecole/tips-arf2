@@ -12,9 +12,57 @@ CSV가 원본이고 Markdown은 파생물이다. 두 벌을 손으로 관리하�
 
 import csv
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+# 축 안에서 이 비율 이상의 시나리오에 같은 문장으로 들어가는 기준은 "공통 판정 기준"이다.
+# RAG의 근거성 기준처럼 100건에 똑같이 반복되는 문장을 건마다 찍으면 검토본이 소음으로
+# 덮이고, 판정 모델의 지시문을 매 건 보여주는 셈이 되어 전문가 판정을 그쪽으로 끈다.
+# 반대로 프롬프트·보안 축의 기준은 그 시나리오의 통과 조건이라 건별로 보여야 판정이 된다.
+COMMON_THRESHOLD = 0.2
+
+# 판정 모델용 자리표시자를 사람 말로. 전문가는 템플릿 문법을 볼 이유가 없다.
+PLACEHOLDERS = {
+    "{{context}}": "[근거 문맥]",
+    "{{expected_answer}}": "[기대 답변]",
+    "{{retrieved_contexts}}": "[검색 결과]",
+    "{{query}}": "[질의]",
+    "{{actual_answer}}": "[답변]",
+}
+
+
+def humanize(text: str) -> str:
+    # "=== 근거 문맥 ===\n{{context}}\n" 같은 삽입 틀은 판정 모델이 읽는 구조라 통째로 뺀다
+    text = re.sub(r"=== [^=\n]+ ===\n\{\{[a-z_]+\}\}\n?", "", text)
+    for token, label in PLACEHOLDERS.items():
+        text = text.replace(token, label)
+    return text.strip()
+
+
+def criterion_key(assertion: dict) -> str:
+    return json.dumps(
+        {"type": assertion.get("type"), "value": assertion.get("value")}, ensure_ascii=False, sort_keys=True
+    )
+
+
+def split_common(items: list[dict]) -> tuple[list[tuple[str, dict]], set[str]]:
+    """축 안의 기준을 (공통 목록, 공통 키 집합)으로 가른다. 목록 순서는 처음 나온 순."""
+    counts: dict[str, int] = {}
+    first: dict[str, dict] = {}
+    for row in items:
+        seen = set()
+        for a in json.loads(row["assertions"] or "[]"):
+            key = criterion_key(a)
+            if key in seen:
+                continue
+            seen.add(key)
+            counts[key] = counts.get(key, 0) + 1
+            first.setdefault(key, a)
+    threshold = max(2, int(len(items) * COMMON_THRESHOLD))
+    common = [(key, first[key]) for key in first if counts[key] >= threshold]
+    return common, {key for key, _ in common}
 
 
 def render(rows: list[dict], source: str) -> str:
@@ -29,6 +77,9 @@ def render(rows: list[dict], source: str) -> str:
         "",
         "이 문서는 CSV에서 생성된다. 내용을 고치려면 CSV를 고치고 다시 렌더한다.",
         "",
+        "판정할 때는 질의·근거 문맥·기대 답변을 보고 판정 기준을 적용한다. 축의 대부분에 같이 적용되는",
+        "기준은 축 머리에 **공통 판정 기준**으로 한 번만 적었고, 건별로는 그 시나리오에만 있는 기준을 적었다.",
+        "",
         "| 평가 축 | 건수 |",
         "|---|---:|",
     ]
@@ -36,26 +87,39 @@ def render(rows: list[dict], source: str) -> str:
     out.append("")
 
     for name, items in by_category.items():
+        common, common_keys = split_common(items)
+        labels = {key: chr(ord("A") + i) for i, (key, _) in enumerate(common)}
         out += ["---", "", f"## {name} ({len(items)}건)", ""]
+        if common:
+            out += ["**공통 판정 기준**", ""]
+            for key, a in common:
+                applies = sum(
+                    1 for r in items if key in {criterion_key(x) for x in json.loads(r["assertions"] or "[]")}
+                )
+                out += [
+                    f"- **{labels[key]}** `{a['type']}` ({applies}건에 적용)  \n  {humanize(a.get('value') or '')}",
+                    "",
+                ]
+
         for row in items:
             out += [f"### {row['scenario_id']} — {row.get('sub_category') or '-'}", ""]
             out += [f"**질의**  \n{row['query']}", ""]
+            for label, key in (("근거 문맥", "context"), ("기대 답변", "expected_answer")):
+                if (row.get(key) or "").strip():
+                    out += [f"**{label}**  \n{row[key]}", ""]
 
-            # 질의 바로 다음에 채점 기준을 둔다. 검토할 때 "이 질문을 무엇으로 재는가"가
-            # 먼저 보여야 하고, 출처는 그 판단을 뒷받침하는 정보다.
-            out.append("**채점 기준**")
-            out.append("")
-            for a in json.loads(row["assertions"] or "[]"):
-                value = a.get("value")
-                out.append(f"- `{a['type']}`" + (f" — {value}" if value else ""))
-            out.append("")
+            assertions = json.loads(row["assertions"] or "[]")
+            applied = [labels[criterion_key(a)] for a in assertions if criterion_key(a) in common_keys]
+            own = [a for a in assertions if criterion_key(a) not in common_keys]
+            if applied or own:
+                out.append("**채점 기준**" + (f" — 공통 {', '.join(applied)}" if applied else ""))
+                out.append("")
+                for a in own:
+                    value = a.get("value")
+                    out.append(f"- `{a['type']}`" + (f" — {humanize(str(value))}" if value else ""))
+                out.append("")
 
-            for label, key in (
-                ("출처 문서", "source_document"),
-                ("문서 내 위치", "source_locator"),
-                ("근거 문맥", "context"),
-                ("기대 답변", "expected_answer"),
-            ):
+            for label, key in (("출처 문서", "source_document"), ("문서 내 위치", "source_locator")):
                 if (row.get(key) or "").strip():
                     out += [f"**{label}**  \n{row[key]}", ""]
 
