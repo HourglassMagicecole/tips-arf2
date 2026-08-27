@@ -180,7 +180,7 @@ class TestMarkdownVerificationSection:
         for fragment in [
             "ended_at − started_at",
             "total_ms − llm_api_ms − provider_ms",
-            "kolas_llm_call",
+            "kolas_llm_call_end",
             "300 ms",
             "kolas_run_measured",
         ]:

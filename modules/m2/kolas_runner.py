@@ -342,7 +342,7 @@ class ScoringRun:
         # 한 건의 처음부터 끝까지가 로그에 순서대로 남는다: start → (호출 시작 → 호출) → 기준별
         # 판정 → 프레임워크 구간 → measured(저장). 결과 줄만 있으면 도는 동안 무엇을 하는지 안 보인다.
         # 과정 줄은 사람이 읽는 것이라 measurement_id·시각을 뺀다 -- 증적 검산에 쓰는 시각은
-        # kolas_llm_call과 kolas_scenario_measured에 있다
+        # kolas_llm_call_end과 kolas_scenario_measured에 있다
         logger.info(
             "kolas_scenario_start",
             scenario_id=scenario.scenario_id,

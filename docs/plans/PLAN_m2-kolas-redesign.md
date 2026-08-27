@@ -463,11 +463,11 @@ Celery 워커 부팅 경로에는 없다. 측정을 실제로 수행하는 워�
 }
 ```
 
-**② API 호출 단위** — `kolas_llm_call` (호출당 1줄, 약 1,000~1,500줄)
+**② API 호출 단위** — `kolas_llm_call_end` (호출당 1줄, 약 1,000~1,500줄)
 
 ```json
 {
-  "event": "kolas_llm_call",
+  "event": "kolas_llm_call_end",
   "measurement_id": "m-0001", "scenario_id": "S-RAG-001",
   "kind": "grader",            // provider | grader
   "started_at": "...", "ended_at": "...", "duration_ms": 128.7
@@ -480,7 +480,7 @@ Celery 워커 부팅 경로에는 없다. 측정을 실제로 수행하는 워�
 
 1. `ended_at − started_at` = `total_ms`
 2. `total_ms − llm_api_ms − provider_ms` = `framework_ms`
-3. `kolas_llm_call` 구간들의 **합집합** = `llm_api_ms` ← ②가 없으면 검산 불가
+3. `kolas_llm_call_end` 구간들의 **합집합** = `llm_api_ms` ← ②가 없으면 검산 불가
 4. `(Σ framework_ms + startup_ms + teardown_ms) / 500` < 300ms
 5. **실행 전체 시간 = 500줄의 `total_ms` 합 + `startup_ms` + `teardown_ms`**
    ← 빠뜨린 시간이 없음을 보인다. 오버헤드를 기록하지 않으면 이 검산이 불가능하다

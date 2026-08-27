@@ -273,12 +273,12 @@ def _verification_section(report: MeasurementReport) -> list[str]:
         "|---|---|---|",
         "| 1 | `ended_at − started_at = total_ms` | CSV 각 행 |",
         "| 2 | `total_ms − llm_api_ms − provider_ms = framework_ms` | CSV 각 행 |",
-        "| 3 | LLM 호출 구간의 합집합 = `llm_api_ms` | 서버 로그 `kolas_llm_call` |",
+        "| 3 | LLM 호출 구간의 합집합 = `llm_api_ms` | 서버 로그 `kolas_llm_call_end` |",
         "| 4 | (`framework_ms` 합 + 실행 오버헤드) ÷ 건수 < 300 ms | CSV 합계 + 본 문서 3장 |",
         "| 5 | 실행 전체 시간 = Σ`total_ms` + 머리(채점 준비) + 꼬리(마지막 건 저장·상태 갱신) | 서버 로그 `kolas_run_measured` |",
         "",
         "서버 로그는 `logs/app.log`에 남으며 시나리오당 `kolas_scenario_measured` 1줄, "
-        "LLM 호출당 `kolas_llm_call` 1줄, 실행당 `kolas_run_measured` 1줄이다. "
+        "LLM 호출당 `kolas_llm_call_end` 1줄, 실행당 `kolas_run_measured` 1줄이다. "
         "CSV의 시각과 로그의 시각은 같은 값이다.",
         "",
         "시나리오의 측정 구간은 서로 맞닿아 있다 -- 한 건의 구간은 직전 건의 구간이 끝난 "

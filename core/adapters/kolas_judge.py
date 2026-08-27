@@ -178,7 +178,7 @@ class KolasJudge:
         request: dict = {"model": self.model, "messages": messages}
         if self.reasoning_effort:
             request["reasoning_effort"] = self.reasoning_effort
-        # 호출 뒤의 kolas_llm_call만 있으면 "지금 무엇을 기다리는가"가 로그에 없다
+        # 호출 뒤의 kolas_llm_call_end만 있으면 "지금 무엇을 기다리는가"가 로그에 없다
         logger.info(
             "kolas_llm_call_start",
             scenario_id=self.scenario_id,
@@ -208,7 +208,7 @@ class KolasJudge:
             ended_at = time.time()
             self.intervals.append((started_at, ended_at))
             logger.info(
-                "kolas_llm_call",
+                "kolas_llm_call_end",
                 measurement_id=self.measurement_id,
                 scenario_id=self.scenario_id,
                 kind="grader",
