@@ -258,3 +258,24 @@ class TestOrphanedMeasurementReset:
         kolas_tasks.reset_orphaned_measurements_on_startup()
 
         assert called == []
+
+
+class TestTidyTimes:
+    """Celery 성공 줄에 붙는 반환값의 시간 표기."""
+
+    def test_ms_rounded_and_datetimes_shortened(self) -> None:
+        from core.tasks.kolas_tasks import _tidy_times
+
+        tidy = _tidy_times(
+            {
+                "scoring_started_at": "2026-08-27T11:10:13.231204+00:00",
+                "overhead": {"teardown_ms": 1.8301010131835938, "llm_api_ms": 0.0},
+                "speed": {"average_framework_ms": 8.434886932373047, "measured_scenarios": 100},
+                "loss": {"loss_overall": 0.04},
+            }
+        )
+
+        assert tidy["scoring_started_at"] == "2026-08-27T11:10:13.231Z"
+        assert tidy["overhead"] == {"teardown_ms": 1.8, "llm_api_ms": 0.0}
+        assert tidy["speed"] == {"average_framework_ms": 8.4, "measured_scenarios": 100}
+        assert tidy["loss"] == {"loss_overall": 0.04}  # ms·시각이 아닌 값은 그대로

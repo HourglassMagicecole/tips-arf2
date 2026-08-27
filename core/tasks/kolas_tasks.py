@@ -284,6 +284,27 @@ def kolas_score(self, measurement_id: str, max_concurrency: int = 1) -> dict:
     return _run(_score_measurement(measurement_id))
 
 
+def _tidy_times(value):
+    """태스크 반환값의 시간 표기를 로그에서 읽기 좋게 -- ms는 한 자리, 시각은 밀리초까지 Z.
+
+    Celery가 성공 줄에 반환값을 그대로 붙인다. 정확한 값은 DB와 API에 있다.
+    """
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if key.endswith("_ms") and isinstance(item, (int, float)):
+                out[key] = round(item, 1)
+            elif key.endswith("_at") and isinstance(item, str) and "T" in item:
+                head, _, tail = item.partition(".")
+                out[key] = f"{head}.{tail[:3]}Z" if tail else item.replace("+00:00", "Z")
+            else:
+                out[key] = _tidy_times(item)
+        return out
+    if isinstance(value, list):
+        return [_tidy_times(item) for item in value]
+    return value
+
+
 async def _score_measurement(measurement_id: str) -> dict:
     from core.tasks.worker_deps import init_m2_worker_deps
     from modules.m2.kolas_service import KolasService
@@ -294,4 +315,4 @@ async def _score_measurement(measurement_id: str) -> dict:
         service = KolasService(session)
         summary = await service.score_measurement(UUID(measurement_id))
 
-    return summary.model_dump(mode="json")
+    return _tidy_times(summary.model_dump(mode="json"))
