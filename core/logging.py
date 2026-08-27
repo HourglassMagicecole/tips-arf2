@@ -31,6 +31,28 @@ def _rename_level_key(logger: object, method_name: str, event_dict: dict) -> dic
     return event_dict
 
 
+# 시나리오 블록의 마지막 이벤트. 콘솔에서 블록 사이를 빈 줄로 띄우기 위해 쓴다
+_BLOCK_END_EVENTS = frozenset({"kolas_scenario_measured", "kolas_collect_saved"})
+
+
+class _BlockEndEventDict(dict):
+    """str()로 찍힐 때만 끝에 빈 줄이 붙는 이벤트 dict.
+
+    Celery 워커의 콘솔 핸들러는 이벤트 dict를 str()로 찍는다. 시나리오 100건의 줄이 붙어
+    나오면 어디서 한 건이 끝나는지 눈으로 가르기 어렵다. JSON 파일 핸들러는 dict를
+    직렬화하므로 한 줄 = JSON 하나가 그대로 유지된다.
+    """
+
+    def __str__(self) -> str:
+        return super().__str__() + "\n"
+
+
+def _separate_scenario_blocks(logger: object, method_name: str, event_dict: dict) -> dict:
+    if event_dict.get("event") in _BLOCK_END_EVENTS:
+        return _BlockEndEventDict(event_dict)
+    return event_dict
+
+
 def _has_file_handler(logger: logging.Logger, log_file: Path) -> bool:
     """logger에 log_file을 보는 파일 핸들러가 이미 붙어 있는지 확인한다."""
     target = str(log_file.resolve())
@@ -130,6 +152,7 @@ def setup_logging(
             structlog.processors.add_log_level,
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
+            _separate_scenario_blocks,
             structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
         ],
         wrapper_class=structlog.make_filtering_bound_logger(numeric_level),
