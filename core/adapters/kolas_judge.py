@@ -175,6 +175,17 @@ class KolasJudge:
         request: dict = {"model": self.model, "messages": messages}
         if self.reasoning_effort:
             request["reasoning_effort"] = self.reasoning_effort
+        # 호출 뒤의 kolas_llm_call만 있으면 "지금 무엇을 기다리는가"가 로그에 없다
+        logger.info(
+            "kolas_llm_call_start",
+            measurement_id=self.measurement_id,
+            scenario_id=self.scenario_id,
+            kind="grader",
+            assertion=kind,
+            model=self.model,
+            reasoning_effort=self.reasoning_effort or None,
+            prompt_chars=sum(len(str(m.get("content", ""))) for m in messages),
+        )
         started_at = time.time()
         status_code: int | None = None
         error: str | None = None

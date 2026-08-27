@@ -199,10 +199,20 @@ def _iter_responses(
 ) -> Iterator[CollectedResponse]:
     # 실패 시 몇 건까지 갔는지 예외에 담는다. enumerate의 인덱스가 곧 그 수다
     for collected_count, scenario in enumerate(scenarios):
+        session_id = f"{config.session_id_prefix}-{scenario.scenario_id}"
+        logger.info(
+            "kolas_collect_start",
+            scenario_id=scenario.scenario_id,
+            category=scenario.category,
+            seq=collected_count + 1,
+            total=len(scenarios),
+            session_id=session_id,
+            query=scenario.query[:80],
+        )
         try:
             response = client.chat(
                 query=scenario.query,
-                session_id=f"{config.session_id_prefix}-{scenario.scenario_id}",
+                session_id=session_id,
                 user_id=config.user_id,
                 role=config.role,
             )
@@ -217,6 +227,15 @@ def _iter_responses(
                 },
             ) from e
 
+        logger.info(
+            "kolas_agent_responded",
+            scenario_id=scenario.scenario_id,
+            model=response.model,
+            agent_ms=round(response.agent_ms, 1),
+            retrieved=len(response.retrieved_contexts),
+            answer_chars=len(response.answer),
+            answer=response.answer[:80],
+        )
         yield CollectedResponse(
             scenario_id=scenario.scenario_id,
             category=scenario.category,
@@ -309,20 +328,53 @@ class ScoringRun:
         run_started_at = time.time()
         boundary = time.time()
         self.overhead = RunOverhead(startup_ms=(boundary - run_started_at) * 1000)
-        for scenario, response in self._pairs:
-            outcome = self._score_one(scenario, response, window_start=boundary)
+        for seq, (scenario, response) in enumerate(self._pairs, start=1):
+            outcome = self._score_one(scenario, response, window_start=boundary, seq=seq, total=len(self._pairs))
             boundary = outcome.ended_at
             yield outcome
         run_ended_at = time.time()
         self.overhead = RunOverhead(startup_ms=self.overhead.startup_ms, teardown_ms=(run_ended_at - boundary) * 1000)
         self.finished = True
 
-    def _score_one(self, scenario: ScenarioSpec, response: CollectedResponse, window_start: float) -> ScenarioOutcome:
+    def _score_one(
+        self,
+        scenario: ScenarioSpec,
+        response: CollectedResponse,
+        window_start: float,
+        *,
+        seq: int = 0,
+        total: int = 0,
+    ) -> ScenarioOutcome:
         self._judge.scenario_id = scenario.scenario_id
+        # 한 건의 처음부터 끝까지가 로그에 순서대로 남는다: start → (호출 시작 → 호출) → 기준별
+        # 판정 → 프레임워크 구간 → measured(저장). 결과 줄만 있으면 도는 동안 무엇을 하는지 안 보인다
+        logger.info(
+            "kolas_scenario_start",
+            measurement_id=self._judge.measurement_id,
+            scenario_id=scenario.scenario_id,
+            category=scenario.category,
+            seq=seq,
+            total=total,
+            assertions=len(scenario.assertions),
+            window_started_at=_iso(window_start),
+        )
         variables = grading_variables(scenario, response)
         first_interval = len(self._judge.intervals)
 
-        results = [self._judge.grade(assertion, variables) for assertion in scenario.assertions]
+        results = []
+        for index, assertion in enumerate(scenario.assertions, start=1):
+            result = self._judge.grade(assertion, variables)
+            results.append(result)
+            logger.info(
+                "kolas_assertion_judged",
+                measurement_id=self._judge.measurement_id,
+                scenario_id=scenario.scenario_id,
+                assertion_seq=index,
+                type=result.type,
+                passed=result.passed,
+                score=result.score,
+                reason=result.reason[:160],
+            )
 
         window_end = time.time()
         intervals = self._judge.intervals[first_interval:]

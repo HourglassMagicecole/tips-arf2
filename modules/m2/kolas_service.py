@@ -515,6 +515,13 @@ class KolasService:
             )
             await self._commit("KOLAS_COLLECTION_SAVE_FAILED")
             collected_count += 1
+            self._logger.info(
+                "kolas_collect_saved",
+                measurement_id=str(measurement_id),
+                scenario_id=response.scenario_id,
+                batch_offset=offset,
+                batch_saved=collected_count,
+            )
 
         total_collected = await self._count_collected(measurement_id)
         progress = CollectionProgress(

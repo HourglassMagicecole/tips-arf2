@@ -148,6 +148,20 @@ class TestAxisRubrics:
         assert judge.seen == []
 
 
+class TestProcessLog:
+    def test_one_scenario_logs_start_then_verdict_then_segments(self) -> None:
+        """도는 동안 무엇을 하는지 보이려면 결과 줄만이 아니라 시작·판정 줄이 순서대로 있어야 한다."""
+        with capture_logs() as logs:
+            _run([_scenario("S-1", category="RAG")], [_collected("S-1")])
+
+        events = [(log["event"], log.get("scenario_id")) for log in logs]
+        assert events[0] == ("kolas_scenario_start", "S-1")
+        assert events[1] == ("kolas_assertion_judged", "S-1")
+        assert all(event == "kolas_framework_segment" for event, _ in events[2:])
+        start = next(log for log in logs if log["event"] == "kolas_scenario_start")
+        assert (start["seq"], start["total"], start["category"]) == (1, 1, "RAG")
+
+
 class TestInputValidation:
     def test_empty_input_raises(self) -> None:
         with pytest.raises(EvaluationError) as exc_info:
