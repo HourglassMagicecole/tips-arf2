@@ -92,7 +92,7 @@ def first_json(text: str) -> dict | None:
 
 
 def _iso(epoch_seconds: float) -> str:
-    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
+    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat(timespec="milliseconds")
 
 
 class KolasJudge:
@@ -217,7 +217,7 @@ class KolasJudge:
                 error=error,
                 started_at=_iso(started_at),
                 ended_at=_iso(ended_at),
-                duration_ms=round((ended_at - started_at) * 1000, 3),
+                duration_ms=round((ended_at - started_at) * 1000, 1),
                 # 비용 추정용. 추론 토큰은 출력 토큰에 포함되어 과금된다
                 input_tokens=getattr(usage, "prompt_tokens", None),
                 output_tokens=getattr(usage, "completion_tokens", None),

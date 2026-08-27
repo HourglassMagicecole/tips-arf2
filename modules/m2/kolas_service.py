@@ -65,7 +65,7 @@ logger = structlog.get_logger(__name__)
 
 def _iso(epoch_seconds: float) -> str:
     """벽시계 epoch 초를 ISO8601로. 증적 로그 표기용."""
-    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
+    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat(timespec="milliseconds")
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
@@ -1014,10 +1014,11 @@ class KolasService:
             category=outcome.category,
             started_at=_iso(outcome.started_at) if outcome.started_at is not None else None,
             ended_at=_iso(outcome.ended_at) if outcome.ended_at is not None else None,
-            total_ms=outcome.total_ms,
-            llm_api_ms=outcome.llm_api_ms,
-            provider_ms=outcome.provider_ms,
-            framework_ms=outcome.framework_ms,
+            # 로그는 사람이 읽는다. 값은 DB에 그대로 있고, ms 한 자리면 검산(총합 = llm + framework)에
+            # 충분하다. provider_ms는 채점 단계에서 늘 0이라 적지 않는다 (DB agent_ms 열에는 남는다)
+            total_ms=round(outcome.total_ms, 1) if outcome.total_ms is not None else None,
+            llm_api_ms=round(outcome.llm_api_ms, 1) if outcome.llm_api_ms is not None else None,
+            framework_ms=round(outcome.framework_ms, 1) if outcome.framework_ms is not None else None,
             system_verdict=outcome.system_verdict,
         )
 
@@ -1035,9 +1036,9 @@ class KolasService:
             total_scenarios=len(outcomes),
             started_at=_iso(min(o.started_at for o in measured)) if measured else None,
             ended_at=_iso(max(o.ended_at for o in measured)) if measured else None,
-            startup_ms=overhead.startup_ms,
-            teardown_ms=overhead.teardown_ms,
-            overhead_llm_api_ms=overhead.llm_api_ms,
+            startup_ms=round(overhead.startup_ms, 1),
+            teardown_ms=round(overhead.teardown_ms, 1),
+            overhead_llm_api_ms=round(overhead.llm_api_ms, 1),
         )
 
     # ------------------------------------------------------------------

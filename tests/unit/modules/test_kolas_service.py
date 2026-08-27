@@ -301,7 +301,8 @@ class TestScoreMeasurement:
 
         scenario_lines = [line for line in captured if line["event"] == "kolas_scenario_measured"]
         assert [line["scenario_id"] for line in scenario_lines] == ["S-1", "S-2", "S-3"]
-        assert all(line["framework_ms"] == pytest.approx(39.95) for line in scenario_lines)
+        # 로그는 ms 한 자리로 반올림한다 -- 정확한 값은 DB에 있다
+        assert all(line["framework_ms"] == pytest.approx(39.95, abs=0.06) for line in scenario_lines)
 
     async def test_assertion_details_are_saved_for_the_auditor(self, session, dataset, monkeypatch) -> None:
         """system_verdict만 남기면 '왜 실패인가'를 되짚을 수 없다. 기준별 판정·사유를 raw_result_json에 둔다."""

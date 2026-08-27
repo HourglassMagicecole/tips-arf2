@@ -393,7 +393,7 @@ class ScoringRun:
                 "kolas_framework_segment",
                 scenario_id=judged.scenario_id,
                 seq=seq,
-                duration_ms=round((end - start) * 1000, 3),
+                duration_ms=round((end - start) * 1000, 2),
             )
 
         self._boundary = ended_at
@@ -447,7 +447,7 @@ def framework_segments(
 
 
 def _iso(epoch_seconds: float) -> str:
-    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat()
+    return datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat(timespec="milliseconds")
 
 
 def grading_variables(scenario: ScenarioSpec, response: CollectedResponse) -> dict:
