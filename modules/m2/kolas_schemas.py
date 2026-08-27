@@ -251,6 +251,11 @@ class VerdictReviewItem(BaseModel):
     query: str
     context: str | None = None
     expected_answer: str | None = None
+    source_document: str | None = None
+    source_locator: str | None = None
+    # 전문가가 행만 보고 판정할 수 있어야 한다. 조건형 축은 행의 조건 문장, 정답형 축은
+    # 축 규약 -- 시스템이 받는 것과 같은 문장이다
+    criteria: list[str] = Field(default_factory=list, description="판정 기준 문장. 사람이 읽는 형태")
     agent_response: str | None = None
     expert_verdict: str | None = Field(default=None, description="None이면 미판정")
 

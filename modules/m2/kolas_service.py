@@ -39,6 +39,7 @@ from core.models.kolas import (
     KolasMeasurementItem,
     KolasScenario,
 )
+from modules.m2.kolas_rubrics import AXIS_RUBRICS, criteria_text
 from modules.m2.kolas_runner import collect_responses, compute_loss, score_responses, summarize_speed
 from modules.m2.kolas_schemas import (
     KOLAS_CATEGORIES,
@@ -276,6 +277,9 @@ class KolasService:
                 query=scenario.query,
                 context=scenario.context,
                 expected_answer=scenario.expected_answer,
+                source_document=scenario.source_document,
+                source_locator=scenario.source_locator,
+                criteria=[criteria_text(a) for a in (scenario.assertions or [])],
                 agent_response=item.agent_response,
                 expert_verdict=item.expert_verdict,
             )
@@ -609,7 +613,9 @@ class KolasService:
         # 실제로 판정에 쓰는 judge의 값을 덮어 적는다 (재채점 때 모델을 바꿔 대조하는 경우)
         measurement.config_json = {
             **(measurement.config_json or {}),
-            "grader": {"model": judge.model, "reasoning_effort": judge.reasoning_effort},
+            # 행의 기준이 축 규약을 가리키면 문장은 행에 없다. 어떤 문장으로 판정했는지는
+            # 측정이 기억한다
+            "grader": {"model": judge.model, "reasoning_effort": judge.reasoning_effort, "rubrics": AXIS_RUBRICS},
         }
         measurement.scoring_started_at = datetime.now(tz=timezone.utc)
         await self._set_status(measurement, "scoring")

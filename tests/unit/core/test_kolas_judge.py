@@ -40,7 +40,7 @@ def _judge(*replies) -> tuple[KolasJudge, _FakeClient]:
 VARS = {
     "query": "질문",
     "actual_answer": "답변 본문",
-    "retrieved_contexts": "검색된 조각",
+    "context": "근거 문맥",
     "expected_answer": "기대 답변",
 }
 
@@ -82,14 +82,24 @@ class TestRubric:
         assert judge.grade({"type": "llm-rubric", "value": "기준"}, VARS).passed is False
 
     def test_rubric_placeholders_are_rendered_into_the_prompt(self) -> None:
-        """rubric의 {{retrieved_contexts}}가 실제 검색 조각으로 바뀌어 채점 모델에 간다."""
+        """rubric의 {{context}}가 실제 근거 문맥으로 바뀌어 채점 모델에 간다."""
         judge, client = _judge('{"pass": true, "score": 1, "reason": ""}')
 
-        judge.grade({"type": "llm-rubric", "value": "근거: {{retrieved_contexts}}"}, VARS)
+        judge.grade({"type": "llm-rubric", "value": "근거: {{context}}"}, VARS)
 
         user = client.calls[0]["messages"][1]["content"]
-        assert "근거: 검색된 조각" in user
+        assert "근거: 근거 문맥" in user
         assert "답변 본문" in user
+
+    def test_query_goes_to_the_prompt(self) -> None:
+        """전문가는 질의를 보고 판정한다. "질의에 없던 값" 같은 기준은 질의 없이는 확인할 수 없다."""
+        judge, client = _judge('{"pass": true, "score": 1, "reason": ""}')
+
+        judge.grade({"type": "llm-rubric", "value": "기준"}, VARS)
+
+        user = client.calls[0]["messages"][1]["content"]
+        assert "<Query>\n질문\n</Query>" in user
+        assert user.index("<Query>") < user.index("<Output>") < user.index("<Rubric>")
 
     def test_scenario_threshold_wins(self) -> None:
         judge, _ = _judge('{"pass": true, "score": 0.6, "reason": ""}')

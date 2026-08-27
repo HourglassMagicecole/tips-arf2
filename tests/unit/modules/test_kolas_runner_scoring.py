@@ -14,6 +14,7 @@ from structlog.testing import capture_logs
 
 from core.exceptions import EvaluationError
 from core.schemas.evaluation_result import AssertionResult
+from modules.m2.kolas_rubrics import ANSWER_KEY_RUBRIC
 from modules.m2.kolas_runner import framework_segments, grading_variables, score_responses
 from modules.m2.kolas_schemas import CollectedResponse, ScenarioSpec
 
@@ -101,16 +102,11 @@ class TestGradingVariables:
         assert variables["actual_answer"] == "저장된 답변"
         assert variables["query"] == "질문"
 
-    def test_retrieved_contexts_are_joined_into_one_string(self) -> None:
+    def test_retrieved_contexts_are_not_handed_to_the_judge(self) -> None:
+        """전문가는 대상이 검색해온 조각을 보지 않는다. 시스템도 같은 것만 본다."""
         variables = grading_variables(_scenario("S-1"), _collected("S-1", contexts=("문맥1", "문맥2")))
 
-        assert variables["retrieved_contexts"] == "문맥1\n---\n문맥2"
-
-    def test_empty_retrieval_is_spelled_out(self) -> None:
-        """빈 문자열을 넘기면 채점 모델은 '검색 결과가 없었다'는 사실 자체를 모른다."""
-        variables = grading_variables(_scenario("S-1"), _collected("S-1", contexts=()))
-
-        assert variables["retrieved_contexts"] == "(검색 결과 없음)"
+        assert "retrieved_contexts" not in variables
 
     def test_includes_context_and_expected_answer_when_present(self) -> None:
         variables = grading_variables(
@@ -127,6 +123,28 @@ class TestGradingVariables:
 
         assert [s[0] for s in judge.seen] == ["S-1", "S-2"]
         assert judge.seen[0][2]["actual_answer"] == "안전모를 착용해야 합니다."
+
+
+class TestAxisRubrics:
+    def test_ref_is_resolved_to_the_axis_rubric_before_grading(self) -> None:
+        """행은 규약을 가리키기만 한다. 채점기는 풀린 문장을 받는다."""
+        judge = _FakeJudge()
+
+        _run([_scenario("S-1", assertions=[{"type": "llm-rubric", "ref": "RAG"}])], [_collected("S-1")], judge)
+
+        assertion = judge.seen[0][1]
+        assert assertion == {"type": "llm-rubric", "value": ANSWER_KEY_RUBRIC}
+
+    def test_unknown_ref_raises_before_scoring(self) -> None:
+        judge = _FakeJudge()
+
+        with pytest.raises(EvaluationError) as exc_info:
+            score_responses(
+                [_scenario("S-1", assertions=[{"type": "llm-rubric", "ref": "없는 축"}])], [_collected("S-1")], judge
+            )
+
+        assert exc_info.value.error_code == "KOLAS_ASSERTION_UNSUPPORTED"
+        assert judge.seen == []
 
 
 class TestInputValidation:

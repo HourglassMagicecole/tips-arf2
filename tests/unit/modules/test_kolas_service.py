@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL
 from core.exceptions import EvaluationError
 from core.models.kolas import KolasDataset, KolasMeasurement, KolasMeasurementItem, KolasScenario
+from modules.m2.kolas_rubrics import AXIS_RUBRICS
 from modules.m2.kolas_schemas import CollectedResponse, RunOverhead, ScenarioOutcome
 from modules.m2.kolas_service import KolasService, parse_scenario_csv
 from tests.conftest import sqlite_create_all_safe
@@ -266,7 +267,12 @@ class TestScoreMeasurement:
         await service.score_measurement(measurement.id)
 
         refreshed = await session.get(KolasMeasurement, measurement.id)
-        assert refreshed.config_json["grader"] == {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT}
+        assert refreshed.config_json["grader"] == {
+            "model": KOLAS_GRADER_MODEL,
+            "reasoning_effort": KOLAS_GRADER_EFFORT,
+            # 행의 기준이 규약을 가리키면 문장은 행에 없다. 측정이 기억한다
+            "rubrics": AXIS_RUBRICS,
+        }
 
     async def test_each_scenario_is_logged_right_after_it_is_saved(self, session, dataset, monkeypatch) -> None:
         """끝에 몰아 찍으면 라이브로 보는 사람에게 건별 시간이 안 보인다."""

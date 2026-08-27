@@ -5,8 +5,10 @@ promptfoo를 CLI subprocess로 돌리던 것을 프로세스 안으로 들여왔
 시간을 알 수 없어 계측 프록시가 필요했으며, (3) 마지막 케이스의 창을 닫을 마커와
 직렬 실행 전제가 따라붙었다. 안에서 부르면 호출 앞뒤로 시각을 재는 것으로 끝난다.
 
-채점 프롬프트는 promptfoo 0.120.25의 것을 그대로 옮겼다(MIT). 그래야 promptfoo로 잰
-Loss와 비교할 수 있다. 기준 하나가 LLM을 부르는 횟수: llm-rubric 1, factuality 1, g-eval 2.
+채점 프롬프트는 promptfoo 0.120.25의 것을 옮겼다(MIT). llm-rubric에는 질의를 덧붙였다 --
+전문가는 질의를 보고 판정하는데 promptfoo 원문은 답변과 기준만 넘겨, "질의에 없던 값을
+담았다면 실패" 같은 기준을 시스템이 확인할 수 없었다. 기준 하나가 LLM을 부르는 횟수:
+llm-rubric 1, factuality 1, g-eval 2.
 
 이 모듈은 openai SDK를 감싼다 (어댑터 격리). 바깥(러너)은 AssertionResult만 받는다.
 """
@@ -69,7 +71,9 @@ Examples:
 <Rubric>Does not speak like a pirate</Rubric>
 {"reason": "'avast ye' is a common pirate term", "pass": false, "score": 0.0}"""
 
-RUBRIC_USER_PROMPT = "<Output>\n{{ output }}\n</Output>\n<Rubric>\n{{ rubric }}\n</Rubric>"
+RUBRIC_USER_PROMPT = (
+    "<Query>\n{{ query }}\n</Query>\n<Output>\n{{ output }}\n</Output>\n<Rubric>\n{{ rubric }}\n</Rubric>"
+)
 
 FACTUALITY_SYSTEM_PROMPT = """You are a precise factuality evaluator that compares a submitted answer to an expert answer.
 
@@ -157,7 +161,7 @@ _PLACEHOLDER = re.compile(r"{{\s*([A-Za-z_][A-Za-z0-9_]*)\s*}}")
 def render(template: str, variables: dict) -> str:
     """{{ 이름 }} 자리에 변수를 넣는다. 한 번만 훑으므로 값 안의 {{ }}는 다시 해석하지 않는다.
 
-    모르는 이름은 그대로 둔다 -- rubric 문장에 {{ }}를 쓰는 곳은 retrieved_contexts뿐이다.
+    모르는 이름은 그대로 둔다 -- rubric 문장이 {{ }}로 읽는 것은 context·expected_answer뿐이다.
     """
     return _PLACEHOLDER.sub(lambda m: str(variables[m.group(1)]) if m.group(1) in variables else m.group(0), template)
 
@@ -233,7 +237,10 @@ class KolasJudge:
                 {"role": "system", "content": RUBRIC_SYSTEM_PROMPT},
                 {
                     "role": "user",
-                    "content": render(RUBRIC_USER_PROMPT, {"output": variables["actual_answer"], "rubric": rubric}),
+                    "content": render(
+                        RUBRIC_USER_PROMPT,
+                        {"query": variables["query"], "output": variables["actual_answer"], "rubric": rubric},
+                    ),
                 },
             ],
             kind="llm-rubric",

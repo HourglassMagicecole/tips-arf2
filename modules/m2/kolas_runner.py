@@ -20,6 +20,7 @@ import structlog
 from core.adapters.kolas_judge import SUPPORTED_ASSERTIONS, KolasJudge
 from core.adapters.test_agent_client import TestAgentClient
 from core.exceptions import ARFBaseError, EvaluationError
+from modules.m2.kolas_rubrics import resolve
 from modules.m2.kolas_schemas import (
     KOLAS_LOSS_TARGET,
     KOLAS_SPEED_TARGET_MS,
@@ -258,6 +259,10 @@ def score_responses(
             details={"missing_scenario_ids": missing[:20], "missing_count": len(missing)},
         )
 
+    # 축 규약을 가리키는 기준({"ref": "RAG"})은 여기서 문장으로 푼다. 모르는 ref는 resolve가
+    # 시작 전에 세운다
+    scenarios = [s.model_copy(update={"assertions": [resolve(a) for a in s.assertions]}) for s in scenarios]
+
     # 기준이 없거나 모르는 타입이면 시작 전에 세운다. 조용히 통과·실패 처리하면 그 건이
     # Loss에 섞여 들어간다
     unsupported = sorted(
@@ -388,13 +393,15 @@ def _iso(epoch_seconds: float) -> str:
 
 
 def grading_variables(scenario: ScenarioSpec, response: CollectedResponse) -> dict:
-    """채점 프롬프트와 rubric 문장이 {{ }}로 읽는 변수."""
+    """채점 프롬프트와 rubric 문장이 {{ }}로 읽는 변수.
+
+    전문가가 판정 화면에서 보는 것과 같다 -- 질의·응답·근거 문맥·기대 답변. 대상이 검색해온
+    조각은 전문가가 보지 않으므로 여기에도 없다 (modules/m2/kolas_rubrics.py).
+    """
     variables: dict = {
         "scenario_id": scenario.scenario_id,
         "query": scenario.query,
         "actual_answer": response.answer,
-        # 대상이 실제로 검색해온 조각. RAG rubric이 {{retrieved_contexts}}로 읽는다
-        "retrieved_contexts": "\n---\n".join(response.retrieved_contexts) or "(검색 결과 없음)",
     }
     if scenario.context is not None:
         variables["context"] = scenario.context
