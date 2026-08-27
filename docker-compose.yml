@@ -68,6 +68,16 @@ services:
       - API_BASE_URL=http://api:8000
       - BACKEND_INTERNAL_URL=http://api:8000
       - TEST_AGENT_URL=http://test-agent:8100
+    # 소스를 마운트하고 dev 서버로 띄운다. 이미지에 구운 프로덕션 빌드로 서빙하면
+    # 프론트를 한 줄 고칠 때마다 --build로 다시 구워야 화면에 반영된다.
+    volumes:
+      - ./web:/app
+      # 아래 둘은 마운트에서 가린다. node_modules는 호스트(macOS)용 네이티브
+      # 바이너리라 컨테이너(alpine linux)에서 못 쓰고, .next는 이미지에 구워진
+      # 프로덕션 빌드가 dev 서버 산출물과 섞인다.
+      - /app/node_modules
+      - /app/.next
+    command: npm run dev
     depends_on:
       - api
 

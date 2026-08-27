@@ -149,3 +149,112 @@ def _close(coro, value):
 
 async def _noop() -> None:
     return None
+
+
+class TestOrphanedMeasurementReset:
+    """워커가 죽으면 측정이 진행 중 상태로 갇힌다.
+
+    on_failure는 예외일 때만 불린다. 프로세스가 사라지면 아무것도 불리지 않아
+    status가 collecting/scoring에 남고, 화면은 그것을 "도는 중"으로 읽어 버튼을
+    잠근다 -- 아무도 진행하지 않는 측정을 다시 시작할 수 없게 된다.
+    """
+
+    @pytest.fixture
+    async def session(self):
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+        from tests.conftest import sqlite_create_all_safe
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine.begin() as conn:
+            await conn.run_sync(sqlite_create_all_safe)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as s:
+            yield s
+        await engine.dispose()
+
+    async def _measurement(self, session, status: str):
+        from core.models.kolas import KolasDataset, KolasMeasurement
+
+        dataset = KolasDataset(name=f"ds-{status}", version="v1", status="confirmed")
+        session.add(dataset)
+        await session.commit()
+        await session.refresh(dataset)
+
+        measurement = KolasMeasurement(dataset_id=dataset.id, status=status, total_scenarios=10)
+        session.add(measurement)
+        await session.commit()
+        await session.refresh(measurement)
+        return measurement
+
+    async def test_collecting_goes_back_to_pending(self, session) -> None:
+        measurement = await self._measurement(session, "collecting")
+
+        reset = await kolas_tasks.reset_orphaned_measurements(session)
+
+        await session.refresh(measurement)
+        assert measurement.status == "pending"
+        assert reset == {"collecting": 1}
+
+    async def test_scoring_goes_back_to_awaiting_verdict(self, session) -> None:
+        """pending으로 되돌리면 이미 끝난 수집을 처음부터 다시 하게 된다."""
+        measurement = await self._measurement(session, "scoring")
+
+        await kolas_tasks.reset_orphaned_measurements(session)
+
+        await session.refresh(measurement)
+        assert measurement.status == "awaiting_verdict"
+
+    async def test_finished_and_waiting_measurements_are_left_alone(self, session) -> None:
+        untouched = {}
+        for status in ("completed", "failed", "awaiting_verdict", "pending"):
+            untouched[status] = await self._measurement(session, status)
+
+        reset = await kolas_tasks.reset_orphaned_measurements(session)
+
+        assert reset == {}
+        for status, measurement in untouched.items():
+            await session.refresh(measurement)
+            assert measurement.status == status
+
+    async def test_collected_responses_survive_the_reset(self, session) -> None:
+        """상태만 되돌린다. 모아둔 응답까지 지우면 수집을 처음부터 다시 해야 한다."""
+        from sqlalchemy import func, select
+
+        from core.models.kolas import KolasMeasurementItem, KolasScenario
+
+        measurement = await self._measurement(session, "collecting")
+        scenario = KolasScenario(
+            dataset_id=measurement.dataset_id,
+            scenario_id="S-1",
+            category="보안",
+            query="질문",
+            assertions=[],
+        )
+        session.add(scenario)
+        await session.commit()
+        await session.refresh(scenario)
+        session.add(KolasMeasurementItem(measurement_id=measurement.id, scenario_id=scenario.id, agent_response="응답"))
+        await session.commit()
+
+        await kolas_tasks.reset_orphaned_measurements(session)
+
+        remaining = await session.execute(
+            select(func.count())
+            .select_from(KolasMeasurementItem)
+            .where(
+                KolasMeasurementItem.measurement_id == measurement.id,
+                KolasMeasurementItem.agent_response.is_not(None),
+            )
+        )
+        assert remaining.scalar_one() == 1
+
+    def test_other_workers_do_not_reset(self, monkeypatch) -> None:
+        """default/optimization 워커가 재시작할 때 남이 돌리는 측정을 되돌리면 안 된다."""
+        monkeypatch.delenv("WORKER_EVAL", raising=False)
+        called = []
+        monkeypatch.setattr(kolas_tasks, "_reset_orphaned_on_startup", lambda: called.append(1))
+
+        kolas_tasks.reset_orphaned_measurements_on_startup()
+
+        assert called == []

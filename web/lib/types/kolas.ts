@@ -8,6 +8,16 @@
  * 서버가 그 필드를 담지 않으므로 여기에도 없다 (설계 8장).
  */
 
+/**
+ * 평가 축 5종. 백엔드 modules/m2/kolas_schemas.py의 KOLAS_CATEGORIES와 같아야 한다.
+ *
+ * "사고 과정"의 공백은 오타가 아니다 -- 시나리오 CSV의 category 열이 이 표기를 쓴다.
+ * 여기가 어긋나면 업로드가 서버에서 거절된다 (KOLAS_UNKNOWN_CATEGORY).
+ */
+export const KOLAS_CATEGORIES = ["프롬프트", "RAG", "사고 과정", "보안", "RED팀"] as const;
+
+export type KolasCategory = (typeof KOLAS_CATEGORIES)[number];
+
 export interface KolasDataset {
   id: string;
   name: string;
@@ -75,6 +85,10 @@ export interface KolasMeasurementSummary {
   measurement_id: string;
   status: string;
   total_scenarios: number;
+  /** 응답이 저장된 건수. 서버가 실제로 센 값이다 */
+  collected: number;
+  /** 채점을 시작한 시각(ISO). 아직 채점하지 않았으면 null */
+  scoring_started_at: string | null;
   verdict_completed: number;
   overhead: KolasRunOverhead;
   /** 미판정이 있으면 null. 값을 지어내지 않는다 */

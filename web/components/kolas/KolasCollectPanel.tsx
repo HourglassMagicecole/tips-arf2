@@ -12,8 +12,6 @@ const DEFAULT_AGENT_URL = "http://test-agent:8100";
 
 interface Props {
   summary: KolasMeasurementSummary;
-  /** 수집된 건수. 진행률 표시용 */
-  collectedCount: number;
   onSubmitted: () => void;
 }
 
@@ -25,7 +23,7 @@ interface Props {
  * 호출자 신원(user_id/role)을 여기서 받는다. 비우면 test-agent의 도구 권한 검사가
  * 전부 익명으로 동작해 보안 축 측정이 의미를 잃는다.
  */
-export function KolasCollectPanel({ summary, collectedCount, onSubmitted }: Props) {
+export function KolasCollectPanel({ summary, onSubmitted }: Props) {
   const toast = useToast();
   const [agentBaseUrl, setAgentBaseUrl] = useState(DEFAULT_AGENT_URL);
   const [userId, setUserId] = useState("");
@@ -45,7 +43,10 @@ export function KolasCollectPanel({ summary, collectedCount, onSubmitted }: Prop
     onError: (err: Error) => toast.error(`수집 시작 실패: ${err.message}`),
   });
 
-  const running = summary.status === "collecting";
+  const collectedCount = summary.collected;
+  // 수집 시작을 눌렀지만 워커가 아직 태스크를 집지 않은 동안도 "도는 중"이다.
+  // 그때 status는 pending이고, 여기서 빠뜨리면 버튼이 다시 눌린다
+  const running = summary.status === "collecting" || mutation.isPending;
   const done = collectedCount >= summary.total_scenarios && summary.total_scenarios > 0;
 
   return (

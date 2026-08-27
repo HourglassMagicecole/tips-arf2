@@ -1,7 +1,6 @@
 "use client";
 
 import { EmptyState } from "@/components/common/EmptyState";
-import { reportUrl } from "@/lib/api/kolas";
 import type { KolasMeasurementSummary } from "@/lib/types/kolas";
 
 const SPEED_TARGET_MS = 300;
@@ -9,6 +8,13 @@ const LOSS_TARGET = 0.1;
 
 interface Props {
   summary: KolasMeasurementSummary;
+  /**
+   * 증적 리포트 주소. 측정 1건이면 그 측정의 주소, 축을 합쳐 보는 중이면 합본 주소다.
+   *
+   * summary.measurement_id로 만들지 않는다. 합산일 때 그 값은 id 여러 개를 이어붙인
+   * 문자열이라, 단건 주소를 조립하면 없는 측정을 가리킨다.
+   */
+  reportUrls: { csv: string; md: string };
 }
 
 function Verdict({ ok }: { ok: boolean }) {
@@ -33,7 +39,7 @@ function Verdict({ ok }: { ok: boolean }) {
  * 건수가 적으면 1건당 몫이 커지는데, 이를 설명하지 않으면 "프레임워크가 느리다"로
  * 오해한다. 500건이면 1건당 2ms 수준이지만 5건이면 200ms를 넘는다.
  */
-export function KolasResultPanel({ summary }: Props) {
+export function KolasResultPanel({ summary, reportUrls }: Props) {
   const { loss, speed, overhead } = summary;
 
   return (
@@ -47,13 +53,13 @@ export function KolasResultPanel({ summary }: Props) {
         <div className="mt-3 flex gap-2">
           <a
             className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
-            href={reportUrl(summary.measurement_id, "csv")}
+            href={reportUrls.csv}
           >
             원자료 CSV
           </a>
           <a
             className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
-            href={reportUrl(summary.measurement_id, "md")}
+            href={reportUrls.md}
           >
             요약 리포트
           </a>

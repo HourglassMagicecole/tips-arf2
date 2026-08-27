@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db_session
+from core.exceptions import EvaluationError
 from core.schemas.response import APIResponse
 from core.tasks.kolas_tasks import kolas_collect, kolas_score
 from modules.m2.kolas_report import build_csv, build_markdown
@@ -58,15 +59,19 @@ async def import_dataset(
     name: str = Form(..., description="데이터셋 이름"),  # noqa: B008
     version: str = Form(..., description="버전"),  # noqa: B008
     file: UploadFile = File(..., description="시나리오 CSV"),  # noqa: B008
+    category: str | None = Form(default=None, description="평가 축. 주면 CSV 내용과 대조한다"),  # noqa: B008
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[DatasetItem]:
     """시나리오 CSV로 데이터셋을 등록한다. status는 draft다.
 
     500건을 화면 폼으로 넣지 않는다. 시나리오는 AI가 만들고 전문가가 검수하는
     산출물이라(설계 5.1) 파일로 들어오는 것이 자연스럽다.
+
+    축을 나눠 올릴 때는 category를 함께 보낸다. 화면에서 고른 축과 파일 내용이
+    어긋나면 서비스가 거절한다 -- 증적에 적히는 축 이름과 실제 내용이 달라진다.
     """
     raw = await file.read()
-    dataset = await KolasService(session).import_dataset(name, version, raw.decode("utf-8-sig"))
+    dataset = await KolasService(session).import_dataset(name, version, raw.decode("utf-8-sig"), category=category)
     count = await KolasService(session)._count_scenarios(dataset.id)
     return APIResponse(
         status="success",
@@ -130,6 +135,70 @@ async def list_measurements(
     """측정 목록."""
     items = await KolasService(session).list_measurements()
     return APIResponse(status="success", data=items, metadata=_now())
+
+
+def _parse_ids(ids: str) -> list[UUID]:
+    """쉼표로 이어진 측정 id를 읽는다.
+
+    잘못된 값을 조용히 버리지 않는다. 5개를 보냈는데 4개만 합산되면 화면의
+    분모가 400이 되고, 그것이 틀렸다는 사실은 아무 데도 드러나지 않는다.
+    """
+    parts = [part.strip() for part in ids.split(",") if part.strip()]
+    try:
+        return [UUID(part) for part in parts]
+    except ValueError as exc:
+        raise EvaluationError(
+            message=f"측정 id 형식이 올바르지 않습니다: {ids}",
+            error_code="KOLAS_COMBINE_BAD_ID",
+            details={"ids": ids},
+        ) from exc
+
+
+@router.get("/measurements/combined/summary")
+async def get_combined_summary(
+    ids: str = Query(..., description="측정 id를 쉼표로 이은 목록"),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[MeasurementSummary]:
+    """축별 측정을 묶은 전체 지표.
+
+    축을 나눠 측정하면 Loss가 축별로만 나온다. 규격이 요구하는 것은 500건 전체의
+    값이므로 여기서 합쳐 낸다. 저장은 하지 않는다 -- 어느 조합의 값인지 알 수 없는
+    숫자가 측정 행에 남는다.
+    """
+    summary = await KolasService(session).summarize_many(_parse_ids(ids))
+    return APIResponse(status="success", data=summary, metadata=_now())
+
+
+@router.get("/measurements/combined/report")
+async def download_combined_report(
+    ids: str = Query(..., description="측정 id를 쉼표로 이은 목록"),  # noqa: B008
+    format: str = Query(default="csv", pattern="^(csv|md)$", description="csv=원자료, md=요약"),  # noqa: A002, B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """축별 측정을 묶은 증적 리포트 한 벌."""
+    measurement_ids = _parse_ids(ids)
+    report = await KolasService(session).build_combined_report(measurement_ids)
+    short_id = str(measurement_ids[0])[:8]
+
+    if format == "csv":
+        body = build_csv(report)
+        media_type = "text/csv; charset=utf-8"
+        filename = f"kolas_{short_id}_combined_raw.csv"
+    else:
+        body = build_markdown(report)
+        media_type = "text/markdown; charset=utf-8"
+        filename = f"kolas_{short_id}_combined_report.md"
+
+    logger.info(
+        "kolas_combined_report_downloaded",
+        measurement_ids=[str(i) for i in measurement_ids],
+        format=format,
+    )
+    return Response(
+        content=body.encode("utf-8"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/measurements/{measurement_id}")

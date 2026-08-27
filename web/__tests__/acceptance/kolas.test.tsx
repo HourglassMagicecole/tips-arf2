@@ -18,6 +18,10 @@ import React from "react";
 import { KolasVerdictPanel } from "@/components/kolas/KolasVerdictPanel";
 import { KolasScoringPanel } from "@/components/kolas/KolasScoringPanel";
 import { KolasResultPanel } from "@/components/kolas/KolasResultPanel";
+import { KolasCollectPanel } from "@/components/kolas/KolasCollectPanel";
+import { KolasDatasetPanel } from "@/components/kolas/KolasDatasetPanel";
+import { KolasTab } from "@/components/kolas/KolasTab";
+import { combinedReportUrl } from "@/lib/api/kolas";
 import type { KolasMeasurementSummary, KolasReviewItem } from "@/lib/types/kolas";
 
 function apiSuccess<T>(data: T) {
@@ -43,6 +47,8 @@ function summaryOf(overrides: Partial<KolasMeasurementSummary> = {}): KolasMeasu
     measurement_id: "m-1",
     status: "awaiting_verdict",
     total_scenarios: 500,
+    collected: 0,
+    scoring_started_at: null,
     verdict_completed: 0,
     overhead: { startup_ms: 0, teardown_ms: 0 },
     loss: null,
@@ -165,7 +171,7 @@ describe("설계 8장 규칙 2 -- 전부 판정된 뒤에만 채점한다", () =
     expect(button.disabled).toBe(false);
   });
 
-  it("채점 중에는 다시 누를 수 없다", () => {
+  it("채점 중에는 다시 시작할 수 없다", () => {
     render(
       <KolasScoringPanel
         summary={summaryOf({ verdict_completed: 500, status: "scoring" })}
@@ -174,14 +180,18 @@ describe("설계 8장 규칙 2 -- 전부 판정된 뒤에만 채점한다", () =
       { wrapper: wrapper() }
     );
 
-    const button = screen.getByRole("button", { name: "채점 중..." }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    // 진행 중에는 시작 버튼을 아예 내보내지 않는다
+    expect(screen.queryByRole("button", { name: /채점 시작|다시 채점/ })).toBeNull();
+    expect(screen.getByText("채점 중입니다")).toBeTruthy();
   });
 });
 
+/** 리포트 주소는 화면이 조립하지 않는다 -- 합산일 때 단건 주소가 되면 없는 측정을 가리킨다 */
+const REPORT_URLS = { csv: "/report.csv", md: "/report.md" };
+
 describe("결과 화면 -- 지표를 지어내지 않는다", () => {
   it("Loss가 null이면 0이 아니라 산출 불가로 보여준다", () => {
-    render(<KolasResultPanel summary={summaryOf({ verdict_completed: 312 })} />);
+    render(<KolasResultPanel summary={summaryOf({ verdict_completed: 312 })} reportUrls={REPORT_URLS} />);
 
     expect(screen.getAllByText("아직 산출할 수 없습니다").length).toBeGreaterThan(0);
     expect(screen.getByText(/312 \/ 500/)).toBeTruthy();
@@ -211,6 +221,7 @@ describe("결과 화면 -- 지표를 지어내지 않는다", () => {
             meets_target: true,
           },
         })}
+        reportUrls={REPORT_URLS}
       />
     );
 
@@ -231,6 +242,7 @@ describe("결과 화면 -- 지표를 지어내지 않는다", () => {
             meets_target: true,
           },
         })}
+        reportUrls={REPORT_URLS}
       />
     );
 
@@ -249,6 +261,7 @@ describe("결과 화면 -- 지표를 지어내지 않는다", () => {
             meets_target: false,
           },
         })}
+        reportUrls={REPORT_URLS}
       />
     );
 
@@ -295,5 +308,425 @@ describe("판정 저장", () => {
     expect(patchCall).toBeTruthy();
     expect(String(patchCall?.[0])).toContain("/items/S-001/verdict");
     expect(String((patchCall?.[1] as RequestInit).body)).toContain("pass");
+  });
+});
+
+describe("데이터셋 등록 -- 축마다 CSV 하나씩 올린다", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn(() =>
+      apiSuccess({ id: "d-1", name: "kolas-500-보안", version: "v1", status: "draft", scenario_count: 100 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const csvFile = (name: string) =>
+    new File(["scenario_id,category,query\n"], name, { type: "text/csv" });
+
+  it("항목을 추가하고 삭제할 수 있다", () => {
+    render(<KolasDatasetPanel drafts={[]} onMeasurementCreated={() => {}} />, { wrapper: wrapper() });
+
+    expect(screen.getAllByLabelText(/평가 축 \d/).length).toBe(1);
+
+    fireEvent.click(screen.getByText("+ 항목 추가"));
+    fireEvent.click(screen.getByText("+ 항목 추가"));
+    expect(screen.getAllByLabelText(/평가 축 \d/).length).toBe(3);
+
+    fireEvent.click(screen.getByLabelText("항목 2 삭제"));
+    expect(screen.getAllByLabelText(/평가 축 \d/).length).toBe(2);
+  });
+
+  it("마지막 한 줄은 지울 수 없다", () => {
+    render(<KolasDatasetPanel drafts={[]} onMeasurementCreated={() => {}} />, { wrapper: wrapper() });
+
+    expect((screen.getByLabelText("항목 1 삭제") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("고른 축을 데이터셋 이름과 함께 서버로 보낸다", async () => {
+    render(<KolasDatasetPanel drafts={[]} onMeasurementCreated={() => {}} />, { wrapper: wrapper() });
+
+    fireEvent.change(screen.getByLabelText("평가 축 1"), { target: { value: "보안" } });
+    fireEvent.change(screen.getByLabelText("시나리오 CSV 1"), {
+      target: { files: [csvFile("sec100.csv")] },
+    });
+    fireEvent.click(screen.getByText("업로드"));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    const body = fetchMock.mock.calls[0][1].body as FormData;
+    expect(body.get("category")).toBe("보안");
+    expect(body.get("name")).toBe("kolas-500-보안");
+  });
+
+  it("같은 축을 두 번 고르면 업로드를 막는다", () => {
+    render(<KolasDatasetPanel drafts={[]} onMeasurementCreated={() => {}} />, { wrapper: wrapper() });
+    fireEvent.click(screen.getByText("+ 항목 추가"));
+
+    for (const index of [1, 2]) {
+      fireEvent.change(screen.getByLabelText(`평가 축 ${index}`), { target: { value: "보안" } });
+      fireEvent.change(screen.getByLabelText(`시나리오 CSV ${index}`), {
+        target: { files: [csvFile(`f${index}.csv`)] },
+      });
+    }
+
+    expect(screen.getByText(/같은 축을 두 번 고를 수 없습니다/)).toBeTruthy();
+    expect((screen.getByText("업로드") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("축과 파일이 다 차기 전에는 올리지 않는다", () => {
+    render(<KolasDatasetPanel drafts={[]} onMeasurementCreated={() => {}} />, { wrapper: wrapper() });
+
+    fireEvent.change(screen.getByLabelText("평가 축 1"), { target: { value: "보안" } });
+
+    expect((screen.getByText("업로드") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("한 행이 실패해도 나머지는 등록된 채로 남는다", async () => {
+    fetchMock
+      .mockImplementationOnce(() =>
+        apiSuccess({ id: "d-1", name: "a", version: "v1", status: "draft", scenario_count: 100 })
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve({
+          ok: false,
+          status: 400,
+          json: () =>
+            Promise.resolve({
+              status: "error",
+              data: null,
+              error: { message: "선택한 축과 CSV 내용이 다릅니다" },
+              metadata: null,
+            }),
+        })
+      );
+
+    render(<KolasDatasetPanel drafts={[]} onMeasurementCreated={() => {}} />, { wrapper: wrapper() });
+    fireEvent.click(screen.getByText("+ 항목 추가"));
+
+    fireEvent.change(screen.getByLabelText("평가 축 1"), { target: { value: "보안" } });
+    fireEvent.change(screen.getByLabelText("시나리오 CSV 1"), {
+      target: { files: [csvFile("sec.csv")] },
+    });
+    fireEvent.change(screen.getByLabelText("평가 축 2"), { target: { value: "RED팀" } });
+    fireEvent.change(screen.getByLabelText("시나리오 CSV 2"), {
+      target: { files: [csvFile("red.csv")] },
+    });
+
+    fireEvent.click(screen.getByText("업로드"));
+
+    await waitFor(() => expect(screen.getByText("등록됨")).toBeTruthy());
+    expect(screen.getByText(/축과 CSV 내용이 다릅니다/)).toBeTruthy();
+  });
+});
+
+describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  const MEASUREMENTS = [
+    { id: "m-sec", dataset_id: "d-sec", status: "completed", total_scenarios: 100, verdict_completed: 100 },
+    { id: "m-red", dataset_id: "d-red", status: "completed", total_scenarios: 100, verdict_completed: 100 },
+  ];
+  const DATASETS = [
+    { id: "d-sec", name: "kolas-500-보안", version: "v1", status: "confirmed", scenario_count: 100 },
+    { id: "d-red", name: "kolas-500-RED팀", version: "v1", status: "confirmed", scenario_count: 100 },
+  ];
+
+  beforeEach(() => {
+    fetchMock = vi.fn((url: string) => {
+      if (url.includes("/datasets")) return apiSuccess(DATASETS);
+      if (url.includes("/combined/summary"))
+        return apiSuccess(
+          summaryOf({
+            measurement_id: "m-sec,m-red",
+            status: "completed",
+            total_scenarios: 200,
+            verdict_completed: 200,
+            loss: {
+              total: 200,
+              mismatched: 8,
+              loss_overall: 0.04,
+              by_category: {
+                보안: { category: "보안", total: 100, mismatched: 3, loss: 0.03 },
+                RED팀: { category: "RED팀", total: 100, mismatched: 5, loss: 0.05 },
+              },
+              meets_target: true,
+            },
+          })
+        );
+      if (url.includes("/measurements")) return apiSuccess(MEASUREMENTS);
+      return apiSuccess(null);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("측정을 둘 고르면 합산 지표를 부른다", async () => {
+    render(<KolasTab />, { wrapper: wrapper() });
+
+    await waitFor(() => expect(screen.getByLabelText("측정 kolas-500-보안")).toBeTruthy());
+
+    fireEvent.click(screen.getByLabelText("측정 kolas-500-보안"));
+    fireEvent.click(screen.getByLabelText("측정 kolas-500-RED팀"));
+
+    // 합산 Loss가 화면에 뜰 때까지 기다린다
+    expect(await screen.findByText("0.040")).toBeTruthy();
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/combined/summary"))).toBe(
+      true
+    );
+    expect(screen.getByText("전체 합산 결과 (2개 측정)")).toBeTruthy();
+    // 축별 값이 아니라 두 축을 합친 분모여야 한다
+    expect(
+      screen.getByText((_, element) => element?.textContent === "불일치 8 / 200 · 목표 ≤ 0.1")
+    ).toBeTruthy();
+  });
+
+  it("합본 리포트 주소는 고른 측정을 전부 담는다", () => {
+    const url = combinedReportUrl(["m-sec", "m-red"], "csv");
+
+    // 이어붙인 id가 그대로 들어가야 한다. 하나라도 빠지면 화면의 분모와 리포트의
+    // 행 수가 어긋나고, 그 사실은 아무 데도 드러나지 않는다
+    expect(decodeURIComponent(url)).toContain("ids=m-sec,m-red");
+    expect(url).toContain("format=csv");
+  });
+});
+
+describe("등록한 데이터셋으로 곧바로 측정을 연다", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  const DRAFTS = [
+    { id: "d-sec", name: "kolas-500-보안", version: "v1", status: "draft", scenario_count: 100 },
+    { id: "d-red", name: "kolas-500-RED팀", version: "v1", status: "draft", scenario_count: 100 },
+  ];
+
+  beforeEach(() => {
+    fetchMock = vi.fn((url: string) => {
+      if (url.includes("/confirm")) return apiSuccess({ ...DRAFTS[0], status: "confirmed" });
+      return apiSuccess({
+        id: "m-new",
+        dataset_id: "d-sec",
+        status: "pending",
+        total_scenarios: 100,
+        verdict_completed: 0,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("측정 시작이 확정과 측정 생성을 순서대로 한다", async () => {
+    const created: string[] = [];
+    render(<KolasDatasetPanel drafts={DRAFTS} onMeasurementCreated={(id) => created.push(id)} />, {
+      wrapper: wrapper(),
+    });
+
+    fireEvent.click(screen.getAllByText("측정 시작")[0]);
+
+    await waitFor(() => expect(created).toEqual(["m-new"]));
+
+    const paths = fetchMock.mock.calls.map(([url]) => String(url));
+    // 확정이 측정보다 먼저여야 한다 -- 설계 2.2의 "3. 데이터셋 확정 -> 4. 수집"
+    expect(paths[0]).toContain("/datasets/d-sec/confirm");
+    expect(paths[1]).toContain("/measurements");
+  });
+
+  it("여러 개를 한 번에 열면 어느 측정으로 갈지 정하지 않는다", async () => {
+    const created: string[] = [];
+    render(<KolasDatasetPanel drafts={DRAFTS} onMeasurementCreated={(id) => created.push(id)} />, {
+      wrapper: wrapper(),
+    });
+
+    fireEvent.click(screen.getByText("전부 측정 시작 (2개)"));
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/confirm")).length).toBe(2)
+    );
+    expect(created).toEqual([]);
+  });
+
+  it("데이터셋이 하나면 전부 측정 시작을 내보내지 않는다", () => {
+    render(
+      <KolasDatasetPanel drafts={[DRAFTS[0]]} onMeasurementCreated={() => {}} />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.queryByText(/전부 측정 시작/)).toBeNull();
+    expect(screen.getByText("측정 시작")).toBeTruthy();
+  });
+});
+
+describe("수집 진행률 -- 상태로 유추하지 않는다", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("서버가 센 건수를 그대로 보여준다", () => {
+    render(
+      <KolasCollectPanel
+        summary={summaryOf({ status: "collecting", total_scenarios: 100, collected: 30 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    // 예전에는 상태로 유추해 collecting 내내 0으로 보였다
+    expect(screen.getByText("수집 완료 30 / 100")).toBeTruthy();
+  });
+
+  it("수집 중에는 버튼을 다시 누를 수 없다", () => {
+    render(
+      <KolasCollectPanel
+        summary={summaryOf({ status: "collecting", total_scenarios: 100, collected: 30 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    const button = screen.getByRole("button", { name: "수집 중..." }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("전건 수집되면 다시 수집으로 바뀐다", () => {
+    render(
+      <KolasCollectPanel
+        summary={summaryOf({ status: "awaiting_verdict", total_scenarios: 100, collected: 100 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.getByRole("button", { name: "다시 수집" })).toBeTruthy();
+    expect(screen.getByText(/수집이 끝났습니다/)).toBeTruthy();
+  });
+});
+
+describe("채점 화면 -- 진행률이 없다는 사실을 숨기지 않는다", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("도는 중임을 알리고 대상 건수와 예상 시간을 보여준다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ status: "scoring", total_scenarios: 100, verdict_completed: 100 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.getByText("채점 중입니다")).toBeTruthy();
+    expect(screen.getByText("100건")).toBeTruthy();
+    // 실측 기준 시나리오당 36초 -- 100건이면 60분
+    expect(screen.getByText("약 1시간")).toBeTruthy();
+  });
+
+  it("500건은 분이 아니라 시간으로 읽어준다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ status: "scoring", total_scenarios: 500, verdict_completed: 500 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    // "약 300분"이라고 적으면 읽는 사람이 다시 나눠야 한다
+    expect(screen.getByText("약 5시간")).toBeTruthy();
+  });
+
+  it("퍼센트를 지어내지 않고 이유를 밝힌다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ status: "scoring", verdict_completed: 500 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.getByText(/건별 진행률은 표시할 수 없습니다/)).toBeTruthy();
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+
+  it("시작 시각을 모르면 모른다고 한다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ status: "scoring", verdict_completed: 500 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    // 지어낸 경과 시간을 보여주느니 모른다고 하는 편이 낫다
+    expect(screen.getByText("확인할 수 없음")).toBeTruthy();
+    expect(screen.getByText(/채점 시작 시각이 기록되기 전에/)).toBeTruthy();
+  });
+
+  it("서버가 준 시작 시각으로 경과를 계산한다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({
+          status: "scoring",
+          verdict_completed: 500,
+          scoring_started_at: new Date(Date.now() - 12 * 60_000).toISOString(),
+        })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.getByText("12분 경과")).toBeTruthy();
+  });
+
+  it("한 시간을 넘으면 시간과 분으로 끊어 읽는다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({
+          status: "scoring",
+          verdict_completed: 500,
+          scoring_started_at: new Date(Date.now() - 95 * 60_000).toISOString(),
+        })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.getByText("1시간 35분 경과")).toBeTruthy();
+  });
+
+  it("실패하면 알려주고 다시 시작할 수 있게 둔다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ status: "failed", verdict_completed: 500 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.getByText("채점이 실패했습니다")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "다시 채점" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+  });
+
+  it("끝나면 결과 화면으로 안내한다", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ status: "completed", verdict_completed: 500 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+
+    expect(screen.getByText("채점이 끝났습니다")).toBeTruthy();
+    expect(screen.getByText(/7단계 결과 화면/)).toBeTruthy();
   });
 });

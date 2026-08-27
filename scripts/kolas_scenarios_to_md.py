@@ -67,7 +67,10 @@ def main() -> int:
         print(__doc__)
         return 1
     src = Path(sys.argv[1])
-    rows = list(csv.DictReader(src.read_text(encoding="utf-8-sig").splitlines()))
+    # splitlines()를 쓰면 안 된다. 따옴표 안의 개행까지 쪼개져, 여러 줄 질의가 한 줄로
+    # 뭉개진 채 검토본에 실린다. 지침을 목록으로 준 시나리오가 실제로 그렇게 깨졌다.
+    with src.open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
 
     if "--split" in sys.argv[2:]:
         out_dir = src.parent / "review"

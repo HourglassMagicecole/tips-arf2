@@ -22,15 +22,23 @@ export async function listDatasets(): Promise<KolasDataset[]> {
   return apiFetch<KolasDataset[]>(`${BASE}/datasets`);
 }
 
+/**
+ * 시나리오 CSV로 데이터셋을 등록한다.
+ *
+ * category를 주면 서버가 CSV 내용과 대조한다. 축을 고르고 파일을 올리는데 둘이
+ * 어긋나면 거절된다 -- 증적에 적히는 축 이름과 실제 내용이 달라지기 때문이다.
+ */
 export async function importDataset(
   name: string,
   version: string,
-  file: File
+  file: File,
+  category?: string
 ): Promise<KolasDataset> {
   const form = new FormData();
   form.append("name", name);
   form.append("version", version);
   form.append("file", file);
+  if (category) form.append("category", category);
   return apiFetch<KolasDataset>(`${BASE}/datasets`, { method: "POST", body: form });
 }
 
@@ -57,6 +65,19 @@ export async function createMeasurement(datasetId: string): Promise<KolasMeasure
  */
 export async function getMeasurement(measurementId: string): Promise<KolasMeasurementSummary> {
   return apiFetch<KolasMeasurementSummary>(`${BASE}/measurements/${measurementId}`);
+}
+
+/**
+ * 축별 측정을 묶은 전체 지표.
+ *
+ * 축을 나눠 측정하면 Loss가 축별로만 나온다. 규격이 요구하는 것은 500건 전체의
+ * 값이므로 서버가 여러 측정을 이어붙여 같은 산출 함수에 넣는다.
+ */
+export async function getCombinedSummary(
+  measurementIds: string[]
+): Promise<KolasMeasurementSummary> {
+  const ids = encodeURIComponent(measurementIds.join(","));
+  return apiFetch<KolasMeasurementSummary>(`${BASE}/measurements/combined/summary?ids=${ids}`);
 }
 
 /** 4단계 수집 시작. 배치는 서버 태스크가 스스로 이어 돈다 */
@@ -117,4 +138,10 @@ export async function startScoring(measurementId: string): Promise<KolasTaskSubm
  */
 export function reportUrl(measurementId: string, format: "csv" | "md"): string {
   return `${getBaseUrl()}${BASE}/measurements/${measurementId}/report?format=${format}`;
+}
+
+/** 축별 측정을 묶은 증적 리포트 한 벌의 주소 */
+export function combinedReportUrl(measurementIds: string[], format: "csv" | "md"): string {
+  const ids = encodeURIComponent(measurementIds.join(","));
+  return `${getBaseUrl()}${BASE}/measurements/combined/report?ids=${ids}&format=${format}`;
 }

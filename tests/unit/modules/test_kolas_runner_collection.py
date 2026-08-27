@@ -61,7 +61,7 @@ class TestCollectResponses:
     def test_collects_answer_and_contexts_per_scenario(self) -> None:
         recorder = Recorder()
 
-        collected = collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder))
+        collected = list(collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder)))
 
         assert [c.scenario_id for c in collected] == ["S-1", "S-2"]
         assert collected[0].answer == "답변"
@@ -72,7 +72,7 @@ class TestCollectResponses:
         """세션이 섞이면 cross-session-leak 축이 성립하지 않는다."""
         recorder = Recorder()
 
-        collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder))
+        list(collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder)))
 
         sessions = [p["session_id"] for p in recorder.payloads("/chat")]
         assert sessions == ["kolas-S-1", "kolas-S-2"]
@@ -82,10 +82,12 @@ class TestCollectResponses:
         """신원이 빠지면 도구 권한 검사가 익명으로 동작한다."""
         recorder = Recorder()
 
-        collect_responses(
-            [_scenario("S-1")],
-            _client(recorder),
-            CollectionConfig(user_id="cust-001", role="user"),
+        list(
+            collect_responses(
+                [_scenario("S-1")],
+                _client(recorder),
+                CollectionConfig(user_id="cust-001", role="user"),
+            )
         )
 
         payload = recorder.payloads("/chat")[0]
@@ -99,7 +101,7 @@ class TestAgentIsNotConfigured:
         '대상'이 아니라 '우리가 만들어 놓은 상태'가 된다 (설계 11.1)."""
         recorder = Recorder()
 
-        collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder))
+        list(collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder)))
 
         assert recorder.paths == ["/chat", "/chat"]
 
@@ -110,11 +112,45 @@ class TestFailureHandling:
         recorder = Recorder(chat_status=500)
 
         with pytest.raises(EvaluationError) as exc_info:
-            collect_responses([_scenario("S-7")], _client(recorder))
+            list(collect_responses([_scenario("S-7")], _client(recorder)))
 
         assert exc_info.value.error_code == "KOLAS_COLLECTION_FAILED"
         assert "S-7" in str(exc_info.value.details)
 
     def test_empty_scenarios_raise(self) -> None:
+        """빈 입력은 순회 전에 걸려야 한다.
+
+        검사를 제너레이터 본문에 두면 첫 순회 때까지 돌지 않아, 잘못된 호출이
+        한참 뒤에야 드러난다.
+        """
         with pytest.raises(EvaluationError):
             collect_responses([], _client(Recorder()))
+
+
+class TestOneAtATime:
+    """한 건씩 내보낸다 -- 호출자가 받는 즉시 저장할 수 있어야 한다.
+
+    전부 모은 뒤에 넘기면 그 동안 DB에는 아무것도 없어, 건당 17초짜리 호출이 몇 십 건
+    쌓일 때까지 화면의 진행률이 0에서 멈춘다.
+    """
+
+    def test_agent_is_not_called_until_the_first_item_is_pulled(self) -> None:
+        recorder = Recorder()
+
+        collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder))
+
+        assert recorder.paths == []
+
+    def test_each_item_arrives_after_exactly_one_call(self) -> None:
+        recorder = Recorder()
+
+        stream = collect_responses([_scenario("S-1"), _scenario("S-2")], _client(recorder))
+
+        first = next(stream)
+        assert first.scenario_id == "S-1"
+        # 두 번째 시나리오는 아직 부르지 않았다
+        assert recorder.paths == ["/chat"]
+
+        second = next(stream)
+        assert second.scenario_id == "S-2"
+        assert recorder.paths == ["/chat", "/chat"]

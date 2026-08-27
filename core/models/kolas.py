@@ -96,6 +96,13 @@ class KolasMeasurement(TimestampMixin, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # 채점을 시작한 시각. started_at은 측정을 연 시각이라 이것과 다르다.
+    #
+    # 설계 8장이 못박은 "전문가가 시스템 판정을 보기 전에 판정한다"를 심사관이 표로
+    # 검증하려면 이 시각이 필요하다. 지금까지는 서버로그에만 있어서, 판정 시각과
+    # 대조하려면 로그를 뒤져야 했다.
+    scoring_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     total_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     llm_api_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     framework_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
