@@ -32,7 +32,10 @@ logger = structlog.get_logger(__name__)
 # 채점 모델과 추론 강도. 환경변수로 바꿀 수 있되, 채점을 시작할 때 실제로 쓴 값을 시험
 # 조건 증적(config_json.grader)에 덮어 적으므로 "어떤 설정으로 판정했는가"는 늘 되짚을 수 있다.
 # 후보 대조(같은 응답·전문가 판정에 모델만 바꿔 Loss를 재는 것)도 이 두 값으로 한다.
-KOLAS_GRADER_MODEL = os.getenv("KOLAS_GRADER_MODEL", "gpt-5.6-luna")
+#
+# 측정 대상(test-agent)이 gpt-5.6-luna라 채점기는 같은 모델을 쓰지 않는다 -- 자기 문체에
+# 관대한 동일 모델 편향을 피한다. 같은 5.6 계열의 한 단계 위인 terra (2026-08-27).
+KOLAS_GRADER_MODEL = os.getenv("KOLAS_GRADER_MODEL", "gpt-5.6-terra")
 # reasoning_effort. 빈 문자열이면 인자를 보내지 않아 모델 기본값(medium)으로 돈다.
 # gpt-5.6 계열은 none·low·medium·high·xhigh·max, gpt-5는 minimal·low·medium·high를 받는다.
 KOLAS_GRADER_EFFORT = os.getenv("KOLAS_GRADER_EFFORT", "none")

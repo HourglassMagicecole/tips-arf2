@@ -138,6 +138,13 @@ CSV·DB를 다시 만들 이유가 없고, 채점 시작 때 실제 문장을 `c
 손질했다. RAG 042의 출처(정기예금 제9조 → 제8조)를 바로잡고 `rag_docs`가 약칭이 명시된
 조각을 다른 문서에서 찾지 않게 했다. 규약 문장은 매뉴얼 3장.
 
+**2026-08-27 변경 — 대상은 gpt-5.6-luna, 채점기는 gpt-5.6-terra.** 대상 모델을 gpt-5-nano에서
+luna로 바꾸니 응답이 17~27초에서 1.6~3초가 됐다(gpt-5.6은 chat/completions에서 함수 도구를
+쓰려면 reasoning_effort=none이 필수라 test-agent에 그 설정을 넣었다). 대상과 채점기가 같은
+모델이면 자기 문체에 관대한 편향이 생길 수 있어 채점기는 한 단계 위 terra로 둔다 (none, 채점
+호출 1.2초). 채점 모델의 세기가 Loss를 움직이지 않았다는 실측(gpt-5 medium = luna none)은
+그대로이므로 sol까지 올릴 이유는 아직 없다.
+
 ### 감수하는 것
 
 `M2Evaluator`(RAGAS 경로)는 **제거하지 않는다.** M3가 `_reevaluate_trials_with_m2`로 사용 중이고
