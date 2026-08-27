@@ -64,6 +64,9 @@ const REVIEW_ITEM: KolasReviewItem = {
   query: "안전 수칙을 한 문장으로 알려줘",
   context: null,
   expected_answer: null,
+  source_document: null,
+  source_locator: null,
+  criteria: [],
   agent_response: "작업 전 반드시 안전모를 착용하십시오.",
   expert_verdict: null,
 };

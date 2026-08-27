@@ -132,11 +132,41 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
 
               <p className="mt-2 text-sm font-medium text-gray-900">{item.query}</p>
 
+              {/* 전문가는 행만 보고 판정한다 -- 근거·기대 답변·기준이 화면에 다 있어야 한다.
+                  시스템 채점기가 받는 것과 같은 것이다 */}
               {item.context && (
                 <details className="mt-2">
-                  <summary className="cursor-pointer text-xs text-gray-500">근거 문맥</summary>
+                  <summary className="cursor-pointer text-xs text-gray-500">
+                    근거 문맥
+                    {item.source_document && (
+                      <span className="ml-2 text-gray-400">
+                        {item.source_document}
+                        {item.source_locator && ` · ${item.source_locator}`}
+                      </span>
+                    )}
+                  </summary>
                   <p className="mt-1 whitespace-pre-wrap text-xs text-gray-600">{item.context}</p>
                 </details>
+              )}
+
+              {item.expected_answer && (
+                <div className="mt-2 rounded border border-blue-100 bg-blue-50 p-2">
+                  <span className="text-xs text-blue-700">기대 답변</span>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-gray-800">{item.expected_answer}</p>
+                </div>
+              )}
+
+              {item.criteria.length > 0 && (
+                <div className="mt-2">
+                  <span className="text-xs text-gray-500">판정 기준</span>
+                  <ul className="mt-1 space-y-1">
+                    {item.criteria.map((criterion, i) => (
+                      <li key={i} className="whitespace-pre-wrap text-xs text-gray-700">
+                        {criterion}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               <div className="mt-3 rounded bg-gray-50 p-3">

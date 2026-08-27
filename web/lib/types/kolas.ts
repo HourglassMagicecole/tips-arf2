@@ -42,6 +42,10 @@ export interface KolasReviewItem {
   query: string;
   context: string | null;
   expected_answer: string | null;
+  source_document: string | null;
+  source_locator: string | null;
+  /** 판정 기준 문장. 조건형 축은 행의 조건, 정답형 축은 축 규약 -- 시스템이 받는 것과 같다 */
+  criteria: string[];
   agent_response: string | null;
   /** null이면 미판정. 기본값을 두지 않는다 */
   expert_verdict: "pass" | "fail" | null;
