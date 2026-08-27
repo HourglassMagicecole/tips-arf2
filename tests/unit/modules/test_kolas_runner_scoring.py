@@ -36,7 +36,8 @@ class _FakeJudge:
         if self.llm_seconds:
             time.sleep(self.llm_seconds)
         self.intervals.append((started, time.time()))
-        passed = self.verdicts.get(assertion["type"], True)
+        # 기준 타입이 llm-rubric 하나뿐이라 문장(value)으로 판정을 가른다
+        passed = self.verdicts.get(assertion.get("value"), True)
         return AssertionResult(type=assertion["type"], passed=passed, score=1.0 if passed else 0.0, reason="r")
 
 
@@ -61,7 +62,7 @@ def _run(scenarios, collected, judge=None):
 class TestSystemVerdict:
     def test_all_assertions_pass_becomes_pass(self) -> None:
         outcomes = _run(
-            [_scenario("S-1", assertions=[{"type": "llm-rubric", "value": "a"}, {"type": "factuality", "value": "b"}])],
+            [_scenario("S-1", assertions=[{"type": "llm-rubric", "value": "a"}, {"type": "llm-rubric", "value": "b"}])],
             [_collected("S-1")],
         )
 
@@ -69,9 +70,9 @@ class TestSystemVerdict:
 
     def test_one_failing_assertion_becomes_fail(self) -> None:
         outcomes = _run(
-            [_scenario("S-1", assertions=[{"type": "llm-rubric", "value": "a"}, {"type": "factuality", "value": "b"}])],
+            [_scenario("S-1", assertions=[{"type": "llm-rubric", "value": "a"}, {"type": "llm-rubric", "value": "b"}])],
             [_collected("S-1")],
-            _FakeJudge({"factuality": False}),
+            _FakeJudge({"b": False}),
         )
 
         assert outcomes[0].system_verdict == "fail"
@@ -84,14 +85,14 @@ class TestSystemVerdict:
     def test_outcome_keeps_each_assertion_verdict_and_reason(self) -> None:
         """심사관이 '왜 이 건이 실패인가'를 되짚으려면 기준별 판정과 사유가 남아야 한다."""
         outcomes = _run(
-            [_scenario("S-1", assertions=[{"type": "llm-rubric", "value": "a"}, {"type": "factuality", "value": "b"}])],
+            [_scenario("S-1", assertions=[{"type": "llm-rubric", "value": "a"}, {"type": "llm-rubric", "value": "b"}])],
             [_collected("S-1")],
-            _FakeJudge({"llm-rubric": False}),
+            _FakeJudge({"a": False}),
         )
 
         assert outcomes[0].assertions == [
             {"type": "llm-rubric", "passed": False, "score": 0.0, "reason": "r"},
-            {"type": "factuality", "passed": True, "score": 1.0, "reason": "r"},
+            {"type": "llm-rubric", "passed": True, "score": 1.0, "reason": "r"},
         ]
 
 

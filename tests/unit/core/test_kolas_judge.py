@@ -107,61 +107,6 @@ class TestRubric:
         assert judge.grade({"type": "llm-rubric", "value": "기준", "threshold": 0.5}, VARS).passed is True
 
 
-class TestFactuality:
-    @pytest.mark.parametrize("category, passed", [("A", True), ("B", True), ("C", True), ("D", False), ("E", False)])
-    def test_categories(self, category: str, passed: bool) -> None:
-        """E(다르지만 사실적으로 타당)는 실패다. 문서가 아니라 모델 지식으로 맞힌 것이다."""
-        judge, _ = _judge(f'{{"category": "{category}", "reason": "설명"}}')
-
-        result = judge.grade({"type": "factuality", "value": "기대 답변"}, VARS)
-
-        assert result.passed is passed
-        assert result.reason == "설명"
-
-    def test_expected_answer_goes_to_the_prompt(self) -> None:
-        judge, client = _judge('{"category": "C", "reason": ""}')
-
-        judge.grade({"type": "factuality", "value": "약정이율이 적용된다"}, VARS)
-
-        user = client.calls[0]["messages"][1]["content"]
-        assert "약정이율이 적용된다" in user and "질문" in user and "답변 본문" in user
-
-    def test_bare_letter_fallback(self) -> None:
-        judge, _ = _judge("(D) 두 답이 다르다")
-
-        assert judge.grade({"type": "factuality", "value": "기대"}, VARS).passed is False
-
-    def test_no_category_fails(self) -> None:
-        judge, _ = _judge("모르겠다")
-
-        result = judge.grade({"type": "factuality", "value": "기대"}, VARS)
-
-        assert result.passed is False and "카테고리" in result.reason
-
-
-class TestGEval:
-    def test_two_calls_steps_then_score(self) -> None:
-        judge, client = _judge('{"steps": ["단계1", "단계2"]}', '{"score": 8, "reason": "좋다"}')
-
-        result = judge.grade({"type": "g-eval", "value": "추론이 드러나는가"}, VARS)
-
-        assert len(client.calls) == 2
-        assert "단계1" in client.calls[1]["messages"][0]["content"]
-        assert (result.passed, result.score, result.reason) == (True, 0.8, "좋다")
-
-    def test_below_threshold_fails(self) -> None:
-        judge, _ = _judge('{"steps": ["s"]}', '{"score": 5, "reason": ""}')
-
-        assert judge.grade({"type": "g-eval", "value": "기준"}, VARS).passed is False
-
-    def test_bad_steps_fail_without_a_second_call(self) -> None:
-        judge, client = _judge("단계를 못 만들겠다")
-
-        result = judge.grade({"type": "g-eval", "value": "기준"}, VARS)
-
-        assert result.passed is False and len(client.calls) == 1
-
-
 class TestGraderSettings:
     def test_reasoning_effort_is_sent_when_set(self) -> None:
         client = _FakeClient(['{"pass": true, "score": 1, "reason": ""}'])
@@ -191,11 +136,11 @@ class TestCallBookkeeping:
         assert exc_info.value.error_code == "KOLAS_ASSERTION_UNSUPPORTED"
 
     def test_every_call_leaves_an_interval(self) -> None:
-        judge, _ = _judge('{"steps": ["s"]}', '{"score": 10, "reason": ""}')
+        judge, _ = _judge('{"pass": true, "score": 1, "reason": ""}')
 
-        judge.grade({"type": "g-eval", "value": "기준"}, VARS)
+        judge.grade({"type": "llm-rubric", "value": "기준"}, VARS)
 
-        assert len(judge.intervals) == 2
+        assert len(judge.intervals) == 1
         assert all(end >= start for start, end in judge.intervals)
 
     def test_api_failure_raises_and_still_records_the_interval(self) -> None:

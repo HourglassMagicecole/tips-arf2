@@ -48,7 +48,7 @@ class AssertionResult(BaseModel):
     뭉뚱그리지 않고 개별로 보존한다.
     """
 
-    type: str = Field(default="", description="assertion 타입 (llm-rubric, g-eval, factuality 등)")
+    type: str = Field(default="", description="assertion 타입 (llm-rubric)")
     passed: bool = Field(..., description="통과 여부")
     score: float = Field(default=0.0, description="점수")
     reason: str = Field(default="", description="채점 사유")

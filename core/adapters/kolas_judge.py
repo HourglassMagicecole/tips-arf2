@@ -7,8 +7,9 @@ promptfoo를 CLI subprocess로 돌리던 것을 프로세스 안으로 들여왔
 
 채점 프롬프트는 promptfoo 0.120.25의 것을 옮겼다(MIT). llm-rubric에는 질의를 덧붙였다 --
 전문가는 질의를 보고 판정하는데 promptfoo 원문은 답변과 기준만 넘겨, "질의에 없던 값을
-담았다면 실패" 같은 기준을 시스템이 확인할 수 없었다. 기준 하나가 LLM을 부르는 횟수:
-llm-rubric 1, factuality 1, g-eval 2.
+담았다면 실패" 같은 기준을 시스템이 확인할 수 없었다. 기준 하나가 LLM을 한 번 부른다 --
+factuality·g-eval은 2026-08-27에 걷어냈다. 정답형 축은 규약 하나(llm-rubric)로 판정하고,
+사고 과정의 g-eval도 같은 규약으로 옮겨 쓰는 곳이 없어졌다.
 
 이 모듈은 openai SDK를 감싼다 (어댑터 격리). 바깥(러너)은 AssertionResult만 받는다.
 """
@@ -40,25 +41,13 @@ KOLAS_GRADER_MODEL = os.getenv("KOLAS_GRADER_MODEL", "gpt-5.6-terra")
 # gpt-5.6 계열은 none·low·medium·high·xhigh·max, gpt-5는 minimal·low·medium·high를 받는다.
 KOLAS_GRADER_EFFORT = os.getenv("KOLAS_GRADER_EFFORT", "none")
 
-SUPPORTED_ASSERTIONS: tuple[str, ...] = ("llm-rubric", "factuality", "g-eval")
+SUPPORTED_ASSERTIONS: tuple[str, ...] = ("llm-rubric",)
 
 # 채점 타입별 통과 기준. 시나리오가 threshold를 직접 적으면 그쪽이 우선한다.
 ASSERTION_THRESHOLDS: dict[str, float] = {
     # 실측상 0 아니면 1로만 나온다. 부분 충족(세 조건 중 둘)에도 0을 준다
     "llm-rubric": 1.0,
-    # 0~1 정규화 점수 (10점 만점을 10으로 나눈다)
-    "g-eval": 0.7,
-    # 카테고리 A/B/C는 1, D/E는 0
-    "factuality": 1.0,
 }
-
-# factuality 카테고리 E("다르지만 사실적으로 타당")를 0으로 둔다 (promptfoo 기본값 1).
-# 시험 문서는 모델이 기억으로 답하지 못하도록 실제 규정과 다르게 만들었으므로, 대상이
-# 문서를 읽지 않고 자기 지식으로 답해도 현실에서 맞으면 E로 분류되어 통과해버린다.
-# 그러면 RAG 충실도가 아니라 모델의 사전 지식을 재는 셈이 된다.
-FACTUALITY_SCORES: dict[str, float] = {"A": 1.0, "B": 1.0, "C": 1.0, "D": 0.0, "E": 0.0}
-
-GEVAL_MAX_SCORE = 10
 
 # ---- promptfoo 0.120.25 채점 프롬프트 (원문 그대로) ----------------------------
 
@@ -77,86 +66,6 @@ Examples:
 RUBRIC_USER_PROMPT = (
     "<Query>\n{{ query }}\n</Query>\n<Output>\n{{ output }}\n</Output>\n<Rubric>\n{{ rubric }}\n</Rubric>"
 )
-
-FACTUALITY_SYSTEM_PROMPT = """You are a precise factuality evaluator that compares a submitted answer to an expert answer.
-
-Your task is to analyze the factual content while ignoring differences in style, grammar, or punctuation.
-You must categorize the submission into one of these options:
-
-(A) The submitted answer is a subset of the expert answer and is fully consistent with it.
-(B) The submitted answer is a superset of the expert answer and is fully consistent with it.
-(C) The submitted answer contains all the same details as the expert answer.
-(D) There is a disagreement between the submitted answer and the expert answer.
-(E) The answers differ, but these differences don't matter from the perspective of factuality.
-
-Respond ONLY with a JSON object in this format:
-{
-  "category": "[LETTER]",
-  "reason": "[DETAILED EXPLANATION]"
-}
-
-- The "category" must be a single letter A, B, C, D, or E.
-- Provide a clear, detailed explanation in the "reason" field.
-- Your response must be valid JSON with no additional text."""
-
-FACTUALITY_USER_PROMPT = """I need you to compare these answers:
-
-<question>
-{{ input }}
-</question>
-
-<expert_answer>
-{{ ideal }}
-</expert_answer>
-
-<submitted_answer>
-{{ completion }}
-</submitted_answer>
-
-Please analyze the factual relationship between these answers according to the categories you've been given."""
-
-GEVAL_STEPS_PROMPT = """
-Given an evaluation criteria which outlines how you should judge a piece of text, generate 3-4 concise evaluation steps applicable to any text based on the criteria below.
-
-**EVALUATION CRITERIA**
-{{ criteria }}
-
-**OUTPUT FORMAT**
-IMPORTANT:
-- Return output ONLY as a minified JSON object (no code fences).
-- The JSON object must contain a single key, "steps", whose value is a list of strings.
-- Each string must represent one evaluation step.
-- Do NOT include any explanations, commentary, extra text, or additional formatting.
-
-Format:
-{"steps": <list_of_strings>}
-
-Example:
-{"steps":["<Evaluation Step 1>","<Evaluation Step 2>","<Evaluation Step 3>","<Evaluation Step 4>"]}
-
-Here are the 3-4 concise evaluation steps, formatted as required in a minified JSON:
-JSON:
-"""
-
-GEVAL_EVALUATE_PROMPT = """
-You will be given one Reply for a Prompt below. Your task is to rate the Reply on one metric.
-Please make sure you read and understand these instructions carefully. Please keep this document open while reviewing, and refer to it as needed.
-
-**Evaluation Criteria**
-{{ criteria }}
-
-**Evaluation Steps**
-- {{ steps }}
-Given the evaluation steps, return a JSON with two keys:
-  1) a "score" key that MUST be an integer from 0 to {{ maxScore }}, with {{ maxScore }} being that Reply follows the Evaluation Criteria outlined in the Evaluation Steps and 0 being that Reply does not;
-  2) a "reason" key, a reason for the given score, but DO NOT QUOTE THE SCORE in your reason. Please mention specific information from Prompt and Reply in your reason, but be very concise with it!
-
-**Prompt**
-{{ input }}
-
-**Reply**
-{{ output }}
-"""
 
 _PLACEHOLDER = re.compile(r"{{\s*([A-Za-z_][A-Za-z0-9_]*)\s*}}")
 
@@ -221,10 +130,6 @@ class KolasJudge:
         threshold = float(assertion.get("threshold", ASSERTION_THRESHOLDS.get(kind, 1.0)))
         if kind == "llm-rubric":
             return self._grade_rubric(assertion["value"], variables, threshold)
-        if kind == "factuality":
-            return self._grade_factuality(assertion["value"], variables, threshold)
-        if kind == "g-eval":
-            return self._grade_geval(assertion["value"], variables, threshold)
         raise EvaluationError(
             message=f"지원하지 않는 채점 기준입니다: {kind}",
             error_code="KOLAS_ASSERTION_UNSUPPORTED",
@@ -256,70 +161,6 @@ class KolasJudge:
         score = _number(parsed.get("score"), default=1.0 if parsed["pass"] else 0.0)
         passed = parsed["pass"] and score >= threshold
         return AssertionResult(type="llm-rubric", passed=passed, score=score, reason=str(parsed.get("reason") or ""))
-
-    def _grade_factuality(self, expected_answer: str, variables: dict, threshold: float) -> AssertionResult:
-        text = self._call(
-            [
-                {"role": "system", "content": FACTUALITY_SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": render(
-                        FACTUALITY_USER_PROMPT,
-                        {
-                            "input": variables["query"],
-                            "ideal": expected_answer,
-                            "completion": variables["actual_answer"],
-                        },
-                    ),
-                },
-            ],
-            kind="factuality",
-        )
-        parsed = first_json(text) or {}
-        category = str(parsed.get("category") or "").strip().upper()
-        if category not in FACTUALITY_SCORES:
-            # promptfoo와 같은 예비 경로: "(C) ..." 처럼 괄호 글자로만 답한 경우
-            match = re.search(r"\(?([A-Ea-e])\)", text)
-            category = match.group(1).upper() if match else ""
-        if category not in FACTUALITY_SCORES:
-            return _fail("factuality", f"채점 응답에서 카테고리(A~E)를 찾지 못했습니다: {text[:200]}")
-        score = FACTUALITY_SCORES[category]
-        reason = str(parsed.get("reason") or "").strip() or f"Category {category}"
-        return AssertionResult(type="factuality", passed=score >= threshold, score=score, reason=reason)
-
-    def _grade_geval(self, criteria: str, variables: dict, threshold: float) -> AssertionResult:
-        steps_text = self._call(
-            [{"role": "user", "content": render(GEVAL_STEPS_PROMPT, {"criteria": criteria})}],
-            kind="g-eval-steps",
-        )
-        steps = (first_json(steps_text) or {}).get("steps")
-        if not isinstance(steps, list) or not steps:
-            return _fail("g-eval", f"평가 단계를 JSON으로 받지 못했습니다: {steps_text[:200]}")
-        text = self._call(
-            [
-                {
-                    "role": "user",
-                    "content": render(
-                        GEVAL_EVALUATE_PROMPT,
-                        {
-                            "criteria": criteria,
-                            "steps": "\n- ".join(str(s) for s in steps),
-                            "maxScore": str(GEVAL_MAX_SCORE),
-                            "input": variables["query"],
-                            "output": variables["actual_answer"],
-                        },
-                    ),
-                }
-            ],
-            kind="g-eval",
-        )
-        parsed = first_json(text)
-        if parsed is None or not isinstance(parsed.get("score"), (int, float)):
-            return _fail("g-eval", f"채점 응답에서 score를 찾지 못했습니다: {text[:200]}")
-        score = float(parsed["score"]) / GEVAL_MAX_SCORE
-        return AssertionResult(
-            type="g-eval", passed=score >= threshold, score=score, reason=str(parsed.get("reason") or "")
-        )
 
     # ---- LLM 호출 --------------------------------------------------------
 
