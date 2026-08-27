@@ -498,16 +498,23 @@ class TestScenarioCsvParsing:
 
         assert "query" in exc_info.value.details["missing"]
 
-    def test_sample_dataset_parses(self) -> None:
-        """저장소에 든 15건 샘플이 실제로 읽히는지 -- 형식이 틀리면 여기서 걸린다."""
-        path = Path(__file__).resolve().parents[3] / "seed-data/kolas/scenarios_sample15.csv"
-        if not path.exists():
-            pytest.skip("샘플 데이터셋이 없다 (gitignore 대상)")
-
+    @pytest.mark.parametrize(
+        ("filename", "category"),
+        [
+            ("scenarios_prompt100.csv", "프롬프트"),
+            ("scenarios_rag100.csv", "RAG"),
+            ("scenarios_ct100.csv", "사고 과정"),
+            ("scenarios_sec100.csv", "보안"),
+            ("scenarios_red100.csv", "RED팀"),
+        ],
+    )
+    def test_axis_datasets_parse(self, filename: str, category: str) -> None:
+        """저장소에 든 축별 100건이 실제로 읽히는지 -- 형식이 틀리면 여기서 걸린다."""
+        path = Path(__file__).resolve().parents[3] / "seed-data/kolas" / filename
         specs = parse_scenario_csv(path.read_text(encoding="utf-8"))
 
-        assert len(specs) == 15
-        assert len({s.category for s in specs}) == 5
+        assert len(specs) == 100
+        assert {s.category for s in specs} == {category}
         assert all(s.assertions for s in specs)
 
 
