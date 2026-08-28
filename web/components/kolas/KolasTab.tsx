@@ -5,11 +5,9 @@ import { useEffect, useState } from "react";
 import type { KolasMeasurement } from "@/lib/types/kolas";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  combinedReportUrl,
   createMeasurement,
   deleteDataset,
   deleteMeasurement,
-  getCombinedSummary,
   getMeasurement,
   listDatasets,
   listMeasurements,
@@ -60,7 +58,7 @@ export function pollInterval(running: boolean, kickedAt: number, now: number): n
   return false;
 }
 
-/** 고른 측정을 기억해 두는 자리. 수집이 30분씩 걸려 그 사이 새로고침이 잦다 */
+/** 연 측정을 기억해 두는 자리. 수집이 30분씩 걸려 그 사이 새로고침이 잦다 */
 const SELECTION_KEY = "kolas.selectedMeasurements";
 
 // 상태 코드는 화면에 그대로 내보내지 않는다. 표의 채점 열에 쓴다
@@ -85,18 +83,14 @@ function stepOf(status: string): StepKey {
  * 지표의 전제이기 때문이다 -- 전문가가 시스템 판정을 보기 전에 판정해야 Loss가
  * 두 판정의 독립적인 비교가 된다.
  *
- * 측정은 평가 축마다 하나씩 연다. 축을 나누면 축 하나만 먼저 돌려볼 수 있고,
- * 500건 전부 판정되기를 기다리지 않아도 채점이 시작된다. 대신 규격이 요구하는
- * 500건 전체 지표가 축별로 흩어지므로, 측정을 여러 개 고르면 합산해서 보여준다.
+ * 측정은 평가 축마다 하나씩 연다. 규격의 평가 단위가 "축별 100건"이므로 지표도
+ * 축별로 낸다 -- 축을 합친 값은 따로 만들지 않는다.
  */
 export function KolasTab() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<StepKey>("collect");
-  // 열기(진행할 측정 하나)와 합산(지표를 합칠 측정들)은 다른 선택이다. 한 체크박스에
-  // 두 뜻을 실으면 하나를 고르면 진행, 둘을 고르면 합산이 되어 진행하려다 탭이 사라진다
   const [openId, setOpenId] = useState<string | null>(null);
-  const [combineIds, setCombineIds] = useState<string[]>([]);
   // 삭제는 두 번 눌러야 한다. 브라우저 confirm 대신 화면 안에서 확인받는다
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [kickedAt, setKickedAt] = useState(0);
@@ -125,8 +119,6 @@ export function KolasTab() {
   const loaded = measurementsQuery.data !== undefined;
   const exists = (id: string) => measurements.some((item) => item.id === id);
   const singleId = openId !== null && (!loaded || exists(openId)) ? openId : null;
-  const activeIds = loaded ? combineIds.filter(exists) : combineIds;
-  const combining = activeIds.length >= 2;
 
   const summaryQuery = useQuery({
     queryKey: ["kolas", "summary", singleId],
@@ -135,12 +127,6 @@ export function KolasTab() {
     // 서버에서 도는 동안만 폴링한다. 끝난 측정을 계속 부르면 summarize가 매번 훑는다
     refetchInterval: (query) =>
       pollInterval(RUNNING_STATUSES.has(query.state.data?.status ?? ""), kickedAt, Date.now()),
-  });
-
-  const combinedQuery = useQuery({
-    queryKey: ["kolas", "combined", ...activeIds],
-    queryFn: () => getCombinedSummary(activeIds),
-    enabled: combining,
   });
 
   const createMutation = useMutation({
@@ -167,41 +153,33 @@ export function KolasTab() {
     } catch {
       return; // 저장값이 깨졌으면 빈 선택으로 시작한다
     }
-    // 옛 저장 형식은 id 배열이었다 -- 하나면 열기, 둘 이상이면 합산으로 읽는다
-    const ids = (value: unknown) =>
-      Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+    // 옛 저장 형식은 id 배열이었다(하나면 열기) -- 그 다음은 { open, combine }이었다
     let open: string | null = null;
-    let combine: string[] = [];
     if (Array.isArray(saved)) {
-      const usable = ids(saved);
-      if (usable.length === 1) open = usable[0];
-      else combine = usable;
+      if (saved.length === 1 && typeof saved[0] === "string") open = saved[0];
     } else if (saved && typeof saved === "object") {
-      const record = saved as { open?: unknown; combine?: unknown };
+      const record = saved as { open?: unknown };
       open = typeof record.open === "string" ? record.open : null;
-      combine = ids(record.combine);
     }
-    if (open === null && combine.length === 0) return;
+    if (open === null) return;
     // 저장된 선택은 마운트 후에만 알 수 있다. 서버에는 localStorage가 없어 렌더 중에는
     // 읽을 수 없고, 마운트 직후 1회뿐이라 규칙이 막으려는 연쇄 렌더가 되지 않는다
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOpenId(open);
-    setCombineIds(combine);
   }, []);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(SELECTION_KEY, JSON.stringify({ open: openId, combine: combineIds }));
+      window.localStorage.setItem(SELECTION_KEY, JSON.stringify({ open: openId }));
     } catch {
       // 저장에 실패해도 화면은 그대로 돌아간다. 다음 새로고침에 선택이 사라질 뿐이다
     }
-  }, [openId, combineIds]);
+  }, [openId]);
 
   const deleteMeasurementMutation = useMutation({
     mutationFn: (id: string) => deleteMeasurement(id),
     onSuccess: (_, id) => {
       if (openId === id) setOpenId(null);
-      setCombineIds((current) => current.filter((value) => value !== id));
       queryClient.invalidateQueries({ queryKey: ["kolas", "measurements"] });
       toast.success("측정을 지웠습니다");
     },
@@ -226,15 +204,10 @@ export function KolasTab() {
     queryClient.invalidateQueries({ queryKey: ["kolas", "measurements"] });
   };
 
-  const toggleCombine = (id: string) =>
-    setCombineIds((current) =>
-      current.includes(id) ? current.filter((value) => value !== id) : [...current, id]
-    );
   const openMeasurement = (measurement: KolasMeasurement) => {
     setOpenId(measurement.id);
     setStep(stepOf(measurement.status));
   };
-  const completedIds = measurements.filter((m) => m.status === "completed").map((m) => m.id);
 
   const allDatasets = datasetsQuery.data ?? [];
   const confirmedDatasets = allDatasets.filter((d) => d.status === "confirmed");
@@ -345,8 +318,7 @@ export function KolasTab() {
           <div className="space-y-2">
             <p className="text-xs text-gray-500">
               측정은 축(데이터셋)마다 하나씩이고, 수집 → 전문가 판정 → 채점 → 결과를 따로 밟습니다.
-              <strong>열기</strong>는 그 측정을 진행하고, <strong>합산</strong>은 끝난 측정들을 합쳐 500건
-              전체 지표를 냅니다.
+              <strong>열기</strong>는 그 측정을 진행합니다.
             </p>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -358,7 +330,6 @@ export function KolasTab() {
                     <th className="py-1 pr-3 font-medium">채점</th>
                     <th className="py-1 pr-3 font-medium">Loss</th>
                     <th className="py-1 pr-3 font-medium" />
-                    <th className="py-1 pr-3 font-medium">합산</th>
                     <th className="py-1 font-medium" />
                   </tr>
                 </thead>
@@ -406,16 +377,6 @@ export function KolasTab() {
                             {isOpen ? "열림" : "열기"}
                           </button>
                         </td>
-                        <td className="py-1.5 pr-3">
-                          {/* 끝나지 않은 측정은 합산에 넣을 수 없다 -- Loss가 아직 없다 */}
-                          <input
-                            type="checkbox"
-                            checked={activeIds.includes(measurement.id)}
-                            disabled={!done}
-                            onChange={() => toggleCombine(measurement.id)}
-                            aria-label={`합산 ${name}`}
-                          />
-                        </td>
                         <td className="py-1.5 text-xs">
                           {/* 수집·채점이 도는 중에는 서버도 거절한다. 버튼부터 막는다 */}
                           {pendingDelete === measurement.id ? (
@@ -455,64 +416,15 @@ export function KolasTab() {
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="rounded border border-gray-300 px-3 py-1 text-xs text-gray-700 disabled:opacity-40"
-                disabled={completedIds.length < 2}
-                onClick={() => setCombineIds(completedIds)}
-              >
-                완료된 측정 전부 합산 ({completedIds.length}개)
-              </button>
-              {activeIds.length > 0 && (
-                <button
-                  type="button"
-                  className="rounded border border-gray-300 px-3 py-1 text-xs text-gray-500"
-                  onClick={() => setCombineIds([])}
-                >
-                  합산 해제
-                </button>
-              )}
-            </div>
           </div>
         )}
       </section>
 
-      {singleId === null && !combining && (
+      {singleId === null && (
         <EmptyState
           title="측정을 열어 주세요"
-          description="CSV를 올려 측정을 시작하거나, 표에서 측정을 열어 이어서 하세요. 끝난 측정을 둘 이상 합산하면 전체 지표가 나옵니다."
+          description="CSV를 올려 측정을 시작하거나, 표에서 측정을 열어 이어서 하세요."
         />
-      )}
-
-      {combining && (
-        <section className="space-y-3 rounded-lg border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-900">
-            전체 합산 결과 ({activeIds.length}개 측정)
-          </h3>
-          <p className="text-xs text-gray-500">
-            축별 측정을 이어붙여 낸 값입니다. 축별 화면과 같은 산출 함수를 씁니다. 실행
-            오버헤드는 채점 도구를 띄운 횟수만큼 그대로 더합니다 — 축을 나눠 돌리면 실제로
-            여러 번 발생했기 때문입니다.
-          </p>
-
-          {combinedQuery.isLoading && <LoadingSpinner label="합산하는 중" />}
-          {combinedQuery.isError && (
-            <ErrorAlert
-              message={(combinedQuery.error as Error).message}
-              onRetry={() => combinedQuery.refetch()}
-            />
-          )}
-          {combinedQuery.data && (
-            <KolasResultPanel
-              summary={combinedQuery.data}
-              reportUrls={{
-                csv: combinedReportUrl(activeIds, "csv"),
-                md: combinedReportUrl(activeIds, "md"),
-              }}
-            />
-          )}
-        </section>
       )}
 
       {singleId !== null && (

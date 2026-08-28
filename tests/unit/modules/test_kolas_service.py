@@ -734,8 +734,8 @@ async def _axis_measurement(
 ) -> KolasMeasurement:
     """축 하나를 측정해 끝낸 상태를 만든다.
 
-    수집·채점 흐름을 태우지 않고 결과만 심는다. 여기서 보려는 것은 합산이지
-    수집이 아니다.
+    수집·채점 흐름을 태우지 않고 결과만 심는다. 여기서 보려는 것은 끝난 측정을
+    읽는 경로이지 수집이 아니다.
     """
     record = dataset_record
     if record is None:
@@ -885,98 +885,6 @@ class TestDelete:
 
         assert (await session.execute(select(KolasDataset))).scalars().all() == []
         assert (await session.execute(select(KolasScenario))).scalars().all() == []
-
-
-class TestCombinedSummary:
-    """축을 나눠 측정한 뒤 500건 전체 지표를 되찾는 경로.
-
-    축별로 나누면 Loss가 축별로만 나온다. 규격이 요구하는 것은 전체 값이므로,
-    합산이 축별 화면과 같은 식으로 계산되는지가 이 클래스의 관심사다.
-    """
-
-    async def test_loss_spans_every_axis(self, session) -> None:
-        security = await _axis_measurement(session, "보안", "S-SEC")
-        redteam = await _axis_measurement(session, "RED팀", "S-RED", verdicts=(("pass", "fail"), ("fail", "fail")))
-
-        summary = await KolasService(session).summarize_many([security.id, redteam.id])
-
-        assert summary.total_scenarios == 4
-        assert summary.loss.total == 4
-        # 불일치는 RED팀의 1건뿐이다
-        assert summary.loss.mismatched == 1
-        assert summary.loss.loss_overall == pytest.approx(0.25)
-        assert set(summary.loss.by_category) == {"보안", "RED팀"}
-        assert summary.loss.by_category["보안"].mismatched == 0
-        assert summary.loss.by_category["RED팀"].mismatched == 1
-
-    async def test_overhead_counts_every_run(self, session) -> None:
-        """축을 나눠 돌리면 채점 도구도 그만큼 여러 번 뜬다.
-
-        한 번만 세면 실제로 쓴 시간이 지표에서 사라진다 -- 심사관이 실행 전체
-        시간과 건별 합을 대조했을 때 설명할 수 없는 차이가 남는다.
-        """
-        first = await _axis_measurement(session, "보안", "S-SEC")
-        second = await _axis_measurement(session, "RED팀", "S-RED")
-
-        summary = await KolasService(session).summarize_many([first.id, second.id])
-
-        assert summary.overhead.startup_ms == pytest.approx(200.0)
-        assert summary.overhead.teardown_ms == pytest.approx(20.0)
-        assert summary.speed.run_overhead_ms == pytest.approx(220.0)
-        # (건별 합 40 + 오버헤드 220) / 4건
-        assert summary.speed.average_framework_ms == pytest.approx(65.0)
-
-    async def test_status_shows_the_least_advanced_measurement(self, session) -> None:
-        """4개가 끝나고 1개가 도는 중인데 '완료'로 보이면 없는 지표를 읽게 된다."""
-        done = await _axis_measurement(session, "보안", "S-SEC")
-        running = await _axis_measurement(session, "RED팀", "S-RED")
-        running.status = "collecting"
-        await session.commit()
-
-        summary = await KolasService(session).summarize_many([done.id, running.id])
-
-        assert summary.status == "collecting"
-
-    async def test_condition_mismatch_is_rejected(self, session) -> None:
-        """대상의 방어 강도 하나만 달라도 Loss의 의미가 바뀐다."""
-        strict = await _axis_measurement(session, "보안", "S-SEC", config={"security_mode": "strict"})
-        lenient = await _axis_measurement(session, "RED팀", "S-RED", config={"security_mode": "lenient"})
-
-        with pytest.raises(EvaluationError) as exc_info:
-            await KolasService(session).summarize_many([strict.id, lenient.id])
-
-        assert exc_info.value.error_code == "KOLAS_COMBINE_CONDITION_MISMATCH"
-
-    async def test_scenario_overlap_is_rejected(self, session) -> None:
-        """같은 시나리오가 두 번 들어오면 분모가 부풀어 Loss가 실제보다 낮아진다."""
-        first = await _axis_measurement(session, "보안", "S-SEC")
-        shared = await session.get(KolasDataset, first.dataset_id)
-        second = await _axis_measurement(session, "보안", "S-SEC", dataset_record=shared)
-
-        with pytest.raises(EvaluationError) as exc_info:
-            await KolasService(session).summarize_many([first.id, second.id])
-
-        assert exc_info.value.error_code == "KOLAS_COMBINE_SCENARIO_OVERLAP"
-
-    async def test_same_measurement_twice_is_rejected(self, session) -> None:
-        measurement = await _axis_measurement(session, "보안", "S-SEC")
-
-        with pytest.raises(EvaluationError) as exc_info:
-            await KolasService(session).summarize_many([measurement.id, measurement.id])
-
-        assert exc_info.value.error_code == "KOLAS_COMBINE_DUPLICATE_MEASUREMENT"
-
-    async def test_combined_report_orders_rows_by_axis(self, session) -> None:
-        """행 순서가 화면에서 체크박스를 누른 순서에 따라 달라지면 대조가 어렵다."""
-        security = await _axis_measurement(session, "보안", "S-SEC")
-        prompt = await _axis_measurement(session, "프롬프트", "S-PR")
-
-        # 일부러 보안을 먼저 골라 넘긴다 -- 축 순서상 프롬프트가 앞이다
-        report = await KolasService(session).build_combined_report([security.id, prompt.id])
-
-        assert [row.category for row in report.rows] == ["프롬프트", "프롬프트", "보안", "보안"]
-        assert report.total_scenarios == 4
-        assert report.loss.total == 4
 
 
 class TestDatasetAxisImport:

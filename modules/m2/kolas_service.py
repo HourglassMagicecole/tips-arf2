@@ -33,7 +33,6 @@ from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL, K
 from core.adapters.test_agent_client import TestAgentClient
 from core.exceptions import EvaluationError
 from core.models.kolas import (
-    KOLAS_MEASUREMENT_STATUSES,
     KOLAS_VERDICTS,
     KolasDataset,
     KolasMeasurement,
@@ -167,19 +166,6 @@ def parse_scenario_csv(csv_text: str) -> list[ScenarioSpec]:
             details={"duplicates": sorted(duplicates)[:20]},
         )
     return specs
-
-
-def _combined_status(measurements: list) -> str:
-    """합산 대상의 상태를 하나로 줄인다.
-
-    가장 덜 진행된 상태를 쓴다. 4개가 끝나고 1개가 수집 중인데 "완료"로 보이면,
-    아직 없는 지표를 기다리지 않고 결과를 읽게 된다.
-    """
-    statuses = {m.status for m in measurements}
-    if "failed" in statuses:
-        return "failed"
-    order = [s for s in KOLAS_MEASUREMENT_STATUSES if s != "failed"]
-    return min(statuses, key=lambda s: order.index(s) if s in order else -1)
 
 
 def _require_known_category(category: str) -> None:
@@ -813,11 +799,7 @@ class KolasService:
         )
 
     async def _outcomes_of(self, measurement: KolasMeasurement) -> tuple[list[ScenarioOutcome], RunOverhead]:
-        """측정 1건의 판정·시간을 러너 스키마로 옮긴다.
-
-        summarize()와 합산이 같은 것을 봐야 한다. 각자 조립하면 한쪽만 고쳤을 때
-        축별 화면과 합산 화면이 다른 숫자를 낸다.
-        """
+        """측정 1건의 판정·시간을 러너 스키마로 옮긴다."""
         rows = await self._load_scenario_rows(measurement.dataset_id)
         by_row_id = {row.id: row for row in rows}
         items = await self._load_items(measurement.id)
@@ -845,110 +827,6 @@ class KolasService:
             llm_api_ms=measurement.overhead_llm_api_ms or 0.0,
         )
         return outcomes, overhead
-
-    # ------------------------------------------------------------------
-    # 축별 측정의 합산
-    #
-    # 축을 나눠 측정하면 Loss와 속도가 축별로만 나온다. 규격이 요구하는 것은 500건
-    # 전체의 값이므로, 여러 측정의 결과를 이어붙여 같은 산출 함수에 넣는다.
-    # 집계를 새로 짜지 않는 것이 중요하다 -- 축별 화면과 다른 식으로 계산하면
-    # 어느 쪽이 맞는지 심사관이 물어보게 된다.
-    # ------------------------------------------------------------------
-
-    async def _collect_for_combine(
-        self, measurement_ids: list[UUID]
-    ) -> tuple[list[KolasMeasurement], list[ScenarioOutcome], RunOverhead]:
-        """합산 대상 측정을 모으고, 합쳐도 되는지 확인한다."""
-        if not measurement_ids:
-            raise EvaluationError(
-                message="합산할 측정을 하나 이상 지정해야 합니다",
-                error_code="KOLAS_COMBINE_EMPTY",
-                details={},
-            )
-
-        duplicated = sorted({str(i) for i in measurement_ids if measurement_ids.count(i) > 1})
-        if duplicated:
-            raise EvaluationError(
-                message=f"같은 측정이 두 번 지정됐습니다: {', '.join(duplicated)}",
-                error_code="KOLAS_COMBINE_DUPLICATE_MEASUREMENT",
-                details={"measurement_ids": duplicated},
-            )
-
-        measurements = [await self._get_measurement(mid) for mid in measurement_ids]
-
-        # 시험 조건이 다른 측정을 합치면 지표가 무엇에 대한 값인지 알 수 없다.
-        # 대상 Agent의 방어 강도 하나만 달라도 Loss의 의미가 바뀐다.
-        conditions = {json.dumps(m.config_json or {}, sort_keys=True, ensure_ascii=False) for m in measurements}
-        if len(conditions) > 1:
-            raise EvaluationError(
-                message="시험 조건이 서로 다른 측정은 합산할 수 없습니다",
-                error_code="KOLAS_COMBINE_CONDITION_MISMATCH",
-                details={"conditions": sorted(conditions)},
-            )
-
-        outcomes: list[ScenarioOutcome] = []
-        startup = teardown = overhead_llm = 0.0
-        for measurement in measurements:
-            part, part_overhead = await self._outcomes_of(measurement)
-            outcomes.extend(part)
-            # 오버헤드는 채점 실행 1회당 붙는다. 축을 나눠 돌리면 그만큼 실제로
-            # 여러 번 발생했으므로 전부 더한다. 하나만 세면 없던 시간이 사라진다.
-            startup += part_overhead.startup_ms
-            teardown += part_overhead.teardown_ms
-            overhead_llm += part_overhead.llm_api_ms
-
-        # 같은 시나리오가 두 번 들어오면 분모가 부풀어 Loss가 실제보다 낮아진다
-        seen = [o.scenario_id for o in outcomes]
-        overlapping = sorted({sid for sid in seen if seen.count(sid) > 1})
-        if overlapping:
-            raise EvaluationError(
-                message=f"같은 시나리오가 여러 측정에 걸쳐 있습니다: {len(overlapping)}건",
-                error_code="KOLAS_COMBINE_SCENARIO_OVERLAP",
-                details={"scenario_ids": overlapping[:20], "count": len(overlapping)},
-            )
-
-        overhead = RunOverhead(startup_ms=startup, teardown_ms=teardown, llm_api_ms=overhead_llm)
-        return measurements, outcomes, overhead
-
-    async def summarize_many(self, measurement_ids: list[UUID]) -> MeasurementSummary:
-        """여러 측정을 합쳐 하나의 지표로 낸다.
-
-        측정별 loss_overall은 저장하지 않는다. 합산은 화면에서 고른 조합일 뿐이고,
-        저장하면 어느 조합의 값인지 알 수 없는 숫자가 측정 행에 남는다.
-        """
-        measurements, outcomes, overhead = await self._collect_for_combine(measurement_ids)
-
-        loss = None
-        speed = None
-        if outcomes:
-            try:
-                loss = compute_loss(outcomes)
-            except EvaluationError:
-                loss = None
-            try:
-                speed = summarize_speed(outcomes, overhead)
-            except EvaluationError:
-                speed = None
-
-        collected = 0
-        for measurement in measurements:
-            collected += await self._count_collected(measurement.id)
-
-        return MeasurementSummary(
-            measurement_id=",".join(str(m.id) for m in measurements),
-            status=_combined_status(measurements),
-            total_scenarios=sum(m.total_scenarios for m in measurements),
-            collected=collected,
-            # 여러 축을 합칠 때는 가장 먼저 시작한 채점의 시각을 쓴다
-            scoring_started_at=min(
-                (_iso_or_none(m.scoring_started_at) for m in measurements if m.scoring_started_at),
-                default=None,
-            ),
-            verdict_completed=sum(m.verdict_completed for m in measurements),
-            overhead=overhead,
-            loss=loss,
-            speed=speed,
-        )
 
     # ------------------------------------------------------------------
     # 증적 리포트
@@ -1056,48 +934,6 @@ class KolasService:
             speed=summary.speed,
             rows=rows,
         )
-
-    async def build_combined_report(self, measurement_ids: list[UUID]) -> MeasurementReport:
-        """축별 측정을 묶어 증적 리포트 한 벌로 만든다.
-
-        지표는 summarize_many()를 그대로 쓰고, 행은 각 측정의 리포트를 이어붙인다.
-        합칠 수 있는지의 판단(시험 조건 동일·시나리오 중복 없음)도 거기서 이미 끝난다.
-        """
-        summary = await self.summarize_many(measurement_ids)
-        parts = [await self.build_report(mid) for mid in measurement_ids]
-
-        versions = sorted({part.dataset_version for part in parts})
-        starts = sorted(part.started_at for part in parts if part.started_at)
-        ends = [part.completed_at for part in parts]
-
-        rows = [row for part in parts for row in part.rows]
-        # 고른 순서가 아니라 축 순서로 정렬한다. 심사관이 받는 표의 행 순서가
-        # 화면에서 체크박스를 누른 순서에 따라 달라지면 대조가 어려워진다.
-        order = {name: index for index, name in enumerate(KOLAS_CATEGORIES)}
-        rows.sort(key=lambda row: order.get(row.category, len(order)))
-
-        return MeasurementReport(
-            measurement_id=summary.measurement_id,
-            dataset_name=", ".join(part.dataset_name for part in parts),
-            dataset_version=", ".join(versions),
-            status=summary.status,
-            total_scenarios=summary.total_scenarios,
-            verdict_completed=summary.verdict_completed,
-            started_at=starts[0] if starts else None,
-            # 하나라도 안 끝났으면 완료 시각이 없다. 끝난 것들 중 마지막을 적으면
-            # 아직 도는 측정이 있는데도 끝난 것처럼 보인다.
-            completed_at=max(ends) if all(ends) else None,
-            conditions=parts[0].conditions if parts else None,
-            scoring_started_at=summary.scoring_started_at,
-            overhead=summary.overhead,
-            loss=summary.loss,
-            speed=summary.speed,
-            rows=rows,
-        )
-
-    # ------------------------------------------------------------------
-    # 증적 로그
-    # ------------------------------------------------------------------
 
     def _log_scenario(
         self, measurement_id: UUID, outcome: ScenarioOutcome, *, expert_verdict: str | None = None

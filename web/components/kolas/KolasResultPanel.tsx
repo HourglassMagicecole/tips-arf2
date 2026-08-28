@@ -13,12 +13,7 @@ const LOSS_TARGET = 0.1;
 
 interface Props {
   summary: KolasMeasurementSummary;
-  /**
-   * 증적 리포트 주소. 측정 1건이면 그 측정의 주소, 축을 합쳐 보는 중이면 합본 주소다.
-   *
-   * summary.measurement_id로 만들지 않는다. 합산일 때 그 값은 id 여러 개를 이어붙인
-   * 문자열이라, 단건 주소를 조립하면 없는 측정을 가리킨다.
-   */
+  /** 증적 리포트 주소 */
   reportUrls: { csv: string; md: string };
 }
 
@@ -46,14 +41,12 @@ function Verdict({ ok }: { ok: boolean }) {
  */
 export function KolasResultPanel({ summary, reportUrls }: Props) {
   const { loss, speed, overhead } = summary;
-  // 합산 화면(measurement_id가 여러 id를 이어붙인 값)에서는 건별 대조를 내지 않는다
-  const single = !summary.measurement_id.includes(",");
   const [mismatchOnly, setMismatchOnly] = useState(true);
   const resultsQuery = useQuery({
     queryKey: ["kolas", "results", summary.measurement_id, mismatchOnly],
     queryFn: () => listResults(summary.measurement_id, mismatchOnly),
     // 채점이 끝나기 전에는 서버가 거절한다 -- 전문가가 시스템 판정을 보면 안 된다
-    enabled: single && summary.status === "completed",
+    enabled: summary.status === "completed",
   });
 
   return (
@@ -123,7 +116,7 @@ export function KolasResultPanel({ summary, reportUrls }: Props) {
         )}
       </section>
 
-      {single && summary.status === "completed" && (
+      {summary.status === "completed" && (
         <section>
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-gray-900">건별 대조 — 전문가 vs 시스템</h3>

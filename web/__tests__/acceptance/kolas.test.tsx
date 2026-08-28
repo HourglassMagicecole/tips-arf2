@@ -21,7 +21,6 @@ import { KolasResultPanel } from "@/components/kolas/KolasResultPanel";
 import { KolasCollectPanel } from "@/components/kolas/KolasCollectPanel";
 import { KolasDatasetPanel } from "@/components/kolas/KolasDatasetPanel";
 import { pollInterval, KolasTab } from "@/components/kolas/KolasTab";
-import { combinedReportUrl } from "@/lib/api/kolas";
 import type { KolasMeasurementSummary, KolasReviewItem } from "@/lib/types/kolas";
 
 function apiSuccess<T>(data: T) {
@@ -189,7 +188,6 @@ describe("설계 8장 규칙 2 -- 전부 판정된 뒤에만 채점한다", () =
   });
 });
 
-/** 리포트 주소는 화면이 조립하지 않는다 -- 합산일 때 단건 주소가 되면 없는 측정을 가리킨다 */
 const REPORT_URLS = { csv: "/report.csv", md: "/report.md" };
 
 describe("결과 화면 -- 지표를 지어내지 않는다", () => {
@@ -427,7 +425,7 @@ describe("데이터셋 등록 -- 축마다 CSV 하나씩 올린다", () => {
   });
 });
 
-describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
+describe("측정 표", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   const MEASUREMENTS = [
@@ -442,25 +440,6 @@ describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
   beforeEach(() => {
     fetchMock = vi.fn((url: string) => {
       if (url.includes("/datasets")) return apiSuccess(DATASETS);
-      if (url.includes("/combined/summary"))
-        return apiSuccess(
-          summaryOf({
-            measurement_id: "m-sec,m-red",
-            status: "completed",
-            total_scenarios: 200,
-            verdict_completed: 200,
-            loss: {
-              total: 200,
-              mismatched: 8,
-              loss_overall: 0.04,
-              by_category: {
-                보안: { category: "보안", total: 100, mismatched: 3, loss: 0.03 },
-                RED팀: { category: "RED팀", total: 100, mismatched: 5, loss: 0.05 },
-              },
-              meets_target: true,
-            },
-          })
-        );
       if (url.includes("/measurements")) return apiSuccess(MEASUREMENTS);
       return apiSuccess(null);
     });
@@ -469,27 +448,6 @@ describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it("측정을 둘 고르면 합산 지표를 부른다", async () => {
-    render(<KolasTab />, { wrapper: wrapper() });
-
-    await waitFor(() => expect(screen.getByLabelText("합산 kolas-500-보안")).toBeTruthy());
-
-    fireEvent.click(screen.getByLabelText("합산 kolas-500-보안"));
-    fireEvent.click(screen.getByLabelText("합산 kolas-500-RED팀"));
-
-    // 합산 Loss가 화면에 뜰 때까지 기다린다
-    expect(await screen.findByText("0.040")).toBeTruthy();
-
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/combined/summary"))).toBe(
-      true
-    );
-    expect(screen.getByText("전체 합산 결과 (2개 측정)")).toBeTruthy();
-    // 축별 값이 아니라 두 축을 합친 분모여야 한다
-    expect(
-      screen.getByText((_, element) => element?.textContent === "불일치 8 / 200 · 목표 ≤ 0.1")
-    ).toBeTruthy();
   });
 
   it("측정 삭제는 두 번 눌러야 하고 DELETE로 보낸다", async () => {
@@ -511,15 +469,6 @@ describe("축을 나눠 측정한 뒤 500건 전체 지표", () => {
         )
       ).toBe(true)
     );
-  });
-
-  it("합본 리포트 주소는 고른 측정을 전부 담는다", () => {
-    const url = combinedReportUrl(["m-sec", "m-red"], "csv");
-
-    // 이어붙인 id가 그대로 들어가야 한다. 하나라도 빠지면 화면의 분모와 리포트의
-    // 행 수가 어긋나고, 그 사실은 아무 데도 드러나지 않는다
-    expect(decodeURIComponent(url)).toContain("ids=m-sec,m-red");
-    expect(url).toContain("format=csv");
   });
 });
 
