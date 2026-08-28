@@ -574,6 +574,7 @@ class _StatusAgentClient(_FakeAgentClient):
         super().__init__()
         self._status = status or {
             "configured": True,
+            "system_prompt": "당신은 은행 상담원입니다.",
             "model": "gpt-5-nano",
             "embedding_model": "text-embedding-3-small",
             "top_k": 5,
@@ -625,7 +626,12 @@ class TestMeasurementConditions:
             "document_count",
             "chunk_count",
             "security_mode",
+            "persona_sha256",
         }
+        # 페르소나가 바뀐 측정을 구분할 수 있어야 한다 -- 원문 대신 해시
+        import hashlib
+
+        assert agent["persona_sha256"] == hashlib.sha256("당신은 은행 상담원입니다.".encode()).hexdigest()
 
     async def test_caller_identity_is_recorded(self, session, dataset) -> None:
         from modules.m2.kolas_schemas import CollectionConfig

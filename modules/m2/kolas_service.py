@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import time
@@ -180,6 +181,10 @@ def _require_known_category(category: str) -> None:
             error_code="KOLAS_UNKNOWN_CATEGORY",
             details={"category": category, "known": list(KOLAS_CATEGORIES)},
         )
+
+
+def _sha256_or_none(text: str | None) -> str | None:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
 
 
 def _or_none(value: str | None) -> str | None:
@@ -639,6 +644,9 @@ class KolasService:
                 "document_count": agent.get("document_count"),
                 "chunk_count": agent.get("chunk_count"),
                 "security_mode": agent.get("security_mode"),
+                # 시스템 프롬프트(페르소나)는 응답 성격을 바꾸는 시험 조건인데 원문은 길어
+                # 해시만 적는다. seed-data/kolas/agent_persona.md의 sha256과 맞춰 확인한다
+                "persona_sha256": _sha256_or_none(agent.get("system_prompt")),
             },
             "note": "평가 대상의 설정은 측정 시작 시점에 조회한 값이며, 프레임워크가 변경하지 않는다",
             "caller": {"user_id": config.user_id, "role": config.role},

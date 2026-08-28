@@ -164,6 +164,7 @@ def _conditions_section(report: MeasurementReport) -> list[str]:
         ("호출자 식별자", caller.get("user_id")),
         ("호출자 역할", caller.get("role")),
         ("기본 방어 강도", agent.get("security_mode")),
+        ("시스템 프롬프트 SHA-256", agent.get("persona_sha256")),
         ("채점 모델", grader.get("model") or grader.get("provider")),
         ("채점 추론 강도", grader.get("reasoning_effort")),
     ):
