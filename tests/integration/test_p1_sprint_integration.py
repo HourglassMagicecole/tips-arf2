@@ -892,11 +892,15 @@ class TestFeedbackTransferToCeleryTaskIntegration:
             seed_data_path="datasets/test/corpus.json",
         )
 
-        result = await m3_service.transfer_feedback(request)
+        # delay()를 막지 않으면 공유 브로커에 진짜 메시지가 가고 워커가 없는 S3 키를 찾다 실패한다
+        with patch("core.tasks.m1_tasks.run_feedback_generation.delay") as delay:
+            delay.return_value.id = "task-1"
+            result = await m3_service.transfer_feedback(request)
 
         assert isinstance(result, TransferFeedbackResponse)
         mock_storage.upload.assert_called_once()
         assert result.total_weak_points == 1
+        assert result.generation_task_id == "task-1"
 
 
 # ==============================================================================
