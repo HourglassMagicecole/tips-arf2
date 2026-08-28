@@ -351,15 +351,18 @@ class TestM3ServiceTaskTriggerIsolation:
             seed_data_path="datasets/test/corpus.json",
         )
 
-        # Celery import 실패를 시뮬레이션
+        # Celery 태스크 발행 실패를 시뮬레이션. 실제 delay()를 막지 않으면 이 테스트가
+        # 공유 브로커(REDIS_URL)에 진짜 메시지를 보내고, 워커가 S3에 없는 feedback/<uuid>.json을
+        # 찾다 실패한다 -- 2026-08-28 worker-eval 로그의 FEEDBACK_DATA_NOT_FOUND가 이것이었다
         with patch(
-            "modules.m3.service.M3Service.transfer_feedback",
-            wraps=m3_service.transfer_feedback,
+            "core.tasks.m1_tasks.run_feedback_generation.delay",
+            side_effect=RuntimeError("broker down"),
         ):
             result = await m3_service.transfer_feedback(request)
 
-        # 피드백 저장은 성공
+        # 피드백 저장은 성공하고, 태스크 id만 비어 있다
         assert isinstance(result, TransferFeedbackResponse)
+        assert result.generation_task_id is None
         mock_storage.upload.assert_called_once()
 
     @pytest.mark.asyncio
