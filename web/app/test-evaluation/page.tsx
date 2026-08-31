@@ -68,7 +68,8 @@ export default function TestEvaluationPage() {
   const setExpertResults = m2Store((s) => s.setExpertResults);
   const setExpertCollectionStatus = m2Store((s) => s.setExpertCollectionStatus);
 
-  const [pageTab, setPageTab] = useState<"evaluation" | "performance" | "kolas">("evaluation");
+  // 2026-08-31: KOLAS 인증 측정만 노출. Agent 테스트·성능 평가 탭은 UI에서만 숨김 — 되살리려면 setPageTab과 상위 탭 버튼(git 이력 참조)을 복원한다.
+  const [pageTab] = useState<"evaluation" | "performance" | "kolas">("kolas");
   const [activeTab, setActiveTab] = useState<EvalTabKey>("expert");
   const [runCompletion, setRunCompletion] = useState<RunCompletionState>({
     status: "idle",
@@ -286,40 +287,6 @@ export default function TestEvaluationPage() {
         title="테스트 자동화 프레임워크 (M2)"
         description="테스트 실행 결과를 평가하고 분석합니다."
       />
-
-      {/* 상위 탭 버튼 */}
-      <div className="flex border-b border-gray-200">
-        <button
-          className={`px-4 py-2 text-sm font-medium ${
-            pageTab === "evaluation"
-              ? "border-b-2 border-blue-600 text-blue-600"
-              : "text-gray-500 hover:text-gray-700"
-          }`}
-          onClick={() => setPageTab("evaluation")}
-        >
-          Agent 테스트
-        </button>
-        <button
-          className={`px-4 py-2 text-sm font-medium ${
-            pageTab === "performance"
-              ? "border-b-2 border-blue-600 text-blue-600"
-              : "text-gray-500 hover:text-gray-700"
-          }`}
-          onClick={() => setPageTab("performance")}
-        >
-          성능 평가
-        </button>
-        <button
-          className={`px-4 py-2 text-sm font-medium ${
-            pageTab === "kolas"
-              ? "border-b-2 border-blue-600 text-blue-600"
-              : "text-gray-500 hover:text-gray-700"
-          }`}
-          onClick={() => setPageTab("kolas")}
-        >
-          KOLAS 인증 측정
-        </button>
-      </div>
 
       {pageTab === "evaluation" ? (
       <>
