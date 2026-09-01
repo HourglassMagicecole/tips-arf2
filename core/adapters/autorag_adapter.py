@@ -1753,3 +1753,51 @@ class AutoRAGAdapter:
             )
 
         return qa_pairs
+
+    # ------------------------------------------------------------------
+    # KOLAS RAG 판 데이터 업로드 (PLAN_m3-kolas-stage4.md Task A)
+    # ------------------------------------------------------------------
+
+    def upload_kolas_rag_data(
+        self,
+        qa_rows: list[dict],
+        corpus_rows: list[dict],
+        *,
+        prefix: str,
+    ) -> tuple[str, str]:
+        """qa/corpus 행을 parquet로 직렬화해 S3에 올린다. 반환: (qa_key, corpus_key).
+
+        행 구성은 modules/m3/rag_track_data.py가 만든다 (pandas는 여기서만).
+        corpus에는 AutoRAG가 요구하는 metadata(last_modified_datetime)를 채운다.
+        """
+        import io
+        from datetime import datetime
+
+        try:
+            now = datetime.now()
+            corpus_df = pd.DataFrame(
+                [{**row, "metadata": {"last_modified_datetime": now}} for row in corpus_rows]
+            )
+            qa_df = pd.DataFrame(qa_rows)
+
+            keys: list[str] = []
+            for name, df in (("qa.parquet", qa_df), ("corpus.parquet", corpus_df)):
+                buffer = io.BytesIO()
+                df.to_parquet(buffer)
+                key = f"{prefix.rstrip('/')}/{name}"
+                self._storage_adapter.upload(self._default_bucket, key, buffer.getvalue())
+                keys.append(key)
+
+            self._logger.info(
+                "kolas_rag_data_uploaded",
+                qa_rows=len(qa_rows),
+                corpus_rows=len(corpus_rows),
+                prefix=prefix,
+            )
+            return keys[0], keys[1]
+        except OptimizationError:
+            raise
+        except Exception as e:
+            self._handle_optimization_error("KOLAS_RAG_DATA_UPLOAD_FAILED", e)
+            return "", ""  # unreachable
+

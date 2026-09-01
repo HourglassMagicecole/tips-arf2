@@ -117,3 +117,12 @@ def test_empty_scenarios_rejected():
             resolve_assertion=lambda a: a,
         )
     assert exc.value.error_code == "KOLAS_LLM_NO_SCENARIOS"
+
+
+def test_judge_answers_length_mismatch_raises():
+    """시나리오와 응답 수가 다르면 판정이 어긋나므로 시작 전에 세운다."""
+    from modules.m3.llm_track_runner import judge_answers
+
+    with pytest.raises(OptimizationError) as exc:
+        judge_answers(_scenarios(3), ["a", "b"], judge_factory=FakeJudge, resolve_assertion=lambda a: a)
+    assert exc.value.error_code == "KOLAS_JUDGE_LENGTH_MISMATCH"

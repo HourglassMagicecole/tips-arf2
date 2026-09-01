@@ -77,7 +77,44 @@ def run_candidate(
             details={"combo_index": candidate.combo_index, "error": str(e)},
         ) from e
 
-    # 3. 병렬 채점 — judge는 인스턴스 상태(intervals·scenario_id)가 있어 스레드마다 하나씩
+    # 3. 병렬 채점 (RAG 판과 공용 — judge_answers)
+    pass_count, fail_count, verdicts = judge_answers(
+        scenarios,
+        answers,
+        judge_factory=judge_factory,
+        resolve_assertion=resolve_assertion,
+        judge_concurrency=judge_concurrency,
+    )
+    return CandidateResult(
+        combo_index=candidate.combo_index,
+        pass_count=pass_count,
+        fail_count=fail_count,
+        verdicts=verdicts,
+    )
+
+
+def judge_answers(
+    scenarios: list[dict],
+    answers: list[str],
+    *,
+    judge_factory: Callable[[], object],
+    resolve_assertion: Callable[[dict], dict],
+    judge_concurrency: int = 10,
+) -> tuple[int, int, list[dict]]:
+    """응답들을 시나리오 기준으로 병렬 채점한다. 반환: (통과, 실패, 건별 판정).
+
+    LLM 트랙(run_candidate)과 RAG 판(AutoRAG 실행 결과 채점)이 공용한다.
+    scenarios와 answers는 같은 순서·같은 길이여야 한다 — 어긋나면 판정이 다른
+    시나리오에 붙으므로 시작 전에 세운다.
+    """
+    if len(scenarios) != len(answers):
+        raise OptimizationError(
+            message=f"시나리오({len(scenarios)})와 응답({len(answers)}) 수가 다릅니다",
+            error_code="KOLAS_JUDGE_LENGTH_MISMATCH",
+            details={"scenarios": len(scenarios), "answers": len(answers)},
+        )
+
+    # judge는 인스턴스 상태(intervals·scenario_id)가 있어 스레드마다 하나씩
     thread_judges = threading.local()
 
     def _judge_one(item: tuple[dict, str]) -> dict:
@@ -114,15 +151,10 @@ def run_candidate(
         raise
     except Exception as e:
         raise OptimizationError(
-            message=f"채점에 실패해 조합 시험을 중단합니다: {e}",
+            message=f"채점에 실패해 시험을 중단합니다: {e}",
             error_code="KOLAS_LLM_JUDGE_FAILED",
-            details={"combo_index": candidate.combo_index, "error": str(e)},
+            details={"error": str(e)},
         ) from e
 
     pass_count = sum(1 for v in verdicts if v["passed"])
-    return CandidateResult(
-        combo_index=candidate.combo_index,
-        pass_count=pass_count,
-        fail_count=len(verdicts) - pass_count,
-        verdicts=verdicts,
-    )
+    return pass_count, len(verdicts) - pass_count, verdicts

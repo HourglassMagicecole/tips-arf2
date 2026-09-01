@@ -269,10 +269,12 @@ async def load_kolas_scenarios_flat(session_factory, dataset_id: str) -> list[di
         rows = (await session.execute(stmt)).scalars().all()
         return [
             {
+                "row_id": str(r.id),
                 "scenario_id": r.scenario_id,
                 "query": r.query,
                 "context": r.context,
                 "expected_answer": r.expected_answer,
+                "source_document": r.source_document,
                 "assertions": list(r.assertions or []),
             }
             for r in rows
