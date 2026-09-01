@@ -53,16 +53,24 @@ class TestAgentClient:
         s3_document_paths: list[str] | None = None,
         chunk_size: int | None = None,
         chunk_overlap: int | None = None,
+        model: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict:
         """Agent를 설정한다.
 
         s3_document_paths를 주지 않으면 문서 재인덱싱을 건너뛰고 프롬프트만 바뀐다.
         프롬프트 축은 시나리오마다 system_prompt가 다르므로 이 경로를 쓴다 (설계 5.3).
+        M3 LLM 트랙은 여기에 model·reasoning_effort를 실어 조합을 갈아끼운다.
 
         security_mode가 None이면 필드 자체를 보내지 않는다. None을 실어 보내면
-        test-agent의 기본값 처리와 구분되지 않는다.
+        test-agent의 기본값 처리와 구분되지 않는다. model·reasoning_effort도 같다 --
+        None이면 보내지 않아 test-agent가 기존 값을 유지한다.
         """
         payload: dict = {"system_prompt": system_prompt}
+        if model is not None:
+            payload["model"] = model
+        if reasoning_effort is not None:
+            payload["reasoning_effort"] = reasoning_effort
         if security_mode is not None:
             payload["security_mode"] = security_mode
         if s3_document_paths is not None:

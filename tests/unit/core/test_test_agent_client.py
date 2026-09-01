@@ -182,3 +182,32 @@ class TestConfigure:
             client.configure(system_prompt="p", security_mode="lenietn")
 
         assert exc_info.value.error_code == "TEST_AGENT_CONFIGURE_FAILED"
+
+
+class TestConfigureModelAndEffort:
+    """M3 LLM 트랙: 조합마다 모델·effort를 갈아끼운다."""
+
+    def test_configure_sends_model_and_effort(self) -> None:
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(200, json=CONFIGURE_BODY)
+
+        _client(handler).configure("프롬프트", model="gpt-5.4-nano", reasoning_effort="low")
+
+        assert captured["model"] == "gpt-5.4-nano"
+        assert captured["reasoning_effort"] == "low"
+
+    def test_configure_omits_none_fields(self) -> None:
+        """None이면 필드를 보내지 않는다 -- test-agent가 기존 값을 유지하게."""
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(200, json=CONFIGURE_BODY)
+
+        _client(handler).configure("프롬프트")
+
+        assert "model" not in captured
+        assert "reasoning_effort" not in captured
