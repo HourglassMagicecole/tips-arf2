@@ -1,0 +1,63 @@
+"""llm_track — 탐색 공간 검증·전개 (PLAN_m3-kolas-redesign.md §10-4)."""
+
+import pytest
+
+from core.exceptions import OptimizationError
+from modules.m3.llm_track import LLMTrackConfig, PromptVariant, expand_combinations, validate_config
+
+
+def _config(**over):
+    base = {
+        "dataset_id": "d1",
+        "category": "보안",
+        "source_measurement_id": "m1",
+        "models": ["gpt-5.6-luna"],
+        "efforts": ["none", "high"],
+        "prompt_variants": [
+            PromptVariant(name="v2", system_prompt="기본"),
+            PromptVariant(name="v2+D9", system_prompt="기본+도구금지"),
+        ],
+    }
+    base.update(over)
+    return LLMTrackConfig(**base)
+
+
+class TestValidateConfig:
+    def test_valid_config_passes(self):
+        validate_config(_config(), grader_model="gpt-5.6-terra")
+
+    def test_grader_model_rejected(self):
+        """자기 채점 금지: 채점기 모델은 후보가 될 수 없다."""
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(_config(models=["gpt-5.6-terra"]), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_SELF_GRADING"
+
+    def test_invalid_effort_for_family(self):
+        """gpt-5 계열은 minimal~high — 'none'은 gpt-5.6 전용이다."""
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(_config(models=["gpt-5-nano"], efforts=["none"]), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
+
+    def test_unknown_model_family_rejected(self):
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(_config(models=["claude-3-haiku"]), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
+
+    def test_combo_count_limit(self):
+        variants = [PromptVariant(name=f"v{i}", system_prompt=str(i)) for i in range(101)]
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(_config(prompt_variants=variants), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_COMBO_COUNT"
+
+
+class TestExpandCombinations:
+    def test_cartesian_order_and_index(self):
+        combos = expand_combinations(_config())
+        assert len(combos) == 1 * 2 * 2
+        assert [c.combo_index for c in combos] == [0, 1, 2, 3]
+        assert combos[0].model == "gpt-5.6-luna"
+        assert combos[0].reasoning_effort == "none"
+        assert combos[0].variant_name == "v2"
+        assert combos[1].variant_name == "v2+D9"  # 변형이 가장 안쪽 축
+        assert combos[2].reasoning_effort == "high"
+        assert combos[0].system_prompt == "기본"
