@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { PipelineConfigForm } from "@/components/m3/PipelineConfigForm";
 import { ActiveRunPanel } from "@/components/m3/ActiveRunPanel";
+import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
@@ -249,6 +250,9 @@ export default function RagOptimizationPage() {
                     optimizationRunId={String(pollResult.optimization_run_id)}
                     bestComboIndex={Number(pollResult.best_combo_index)}
                   />
+                </div>
+                <div className="mt-3">
+                  <FlipReviewPanel optimizationRunId={String(pollResult.optimization_run_id)} />
                 </div>
               </div>
             )}
