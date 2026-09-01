@@ -64,10 +64,51 @@ class RAGTrackStartRequest(BaseModel):
     dataset_id: str = Field(..., description="RAG 축 KOLAS 데이터셋 id")
     pipeline: PipelineConfigRequest
     experiment_id: str
+    source_measurement_id: str | None = Field(
+        default=None,
+        description="개선도 기준선이 될 M2 측정 id (뒤집힘 재검토의 이전 판정 출처)",
+    )
     documents_dir: str = Field(
         default="/app/seed-data/kolas/documents",
         description="corpus 원본 문서 디렉토리 (컨테이너 경로)",
     )
+
+
+class ReviewItem(BaseModel):
+    """뒤집힘 재검토 항목 하나 (PLAN_m3-kolas-redesign.md §5 [4])."""
+
+    scenario_id: str
+    direction: str  # fail_to_pass | pass_to_fail
+    system_verdict: str  # 이후(시스템) 판정
+    expert_verdict: str | None = None  # 재검토 결과 (미결이면 None)
+    decided_at: str | None = None
+    # 화면 재료 (GET에서만 채움)
+    query: str | None = None
+    criteria: str | None = None
+    answer: str | None = None
+    system_reason: str | None = None
+
+
+class ReviewStatusResponse(BaseModel):
+    """재검토 상태. 개선도 필드는 complete 후에만 값이 있다."""
+
+    optimization_run_id: str
+    status: str  # in_review | completed
+    source_measurement_id: str | None = None
+    flip_count: int = 0
+    decided_count: int = 0
+    items: list[ReviewItem] = Field(default_factory=list)
+    baseline_fail_count: int | None = None
+    final_fail_count: int | None = None
+    improvement_rate: float | None = None
+    meets_improvement_target: bool | None = None
+
+
+class ReviewVerdictRequest(BaseModel):
+    """뒤집힌 건 하나에 대한 전문가 판정."""
+
+    scenario_id: str
+    expert_verdict: str = Field(..., pattern="^(pass|fail)$")
 
 
 class VariantSuggestion(BaseModel):

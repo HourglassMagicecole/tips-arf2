@@ -1287,6 +1287,7 @@ def rag_optimize(self, config_json: dict, experiment_id: str) -> dict:
         frozen_config = {
             "track": "rag",
             "dataset_id": dataset_id,
+            "source_measurement_id": config_json.get("source_measurement_id"),
             "documents_dir": documents_dir,
             "pipeline": prepared.model_dump(mode="json"),
             "data": {"qa": qa_key, "corpus": corpus_key},

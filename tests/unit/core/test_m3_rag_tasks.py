@@ -42,3 +42,12 @@ class TestCreateRunTrack:
         from core.tasks.task_db_helpers import create_llm_optimization_run
 
         assert "track" in inspect.signature(create_llm_optimization_run).parameters
+
+
+class TestReviewRoutesRegistered:
+    def test_review_routes_exist(self) -> None:
+        from app.api.v1.m3 import router
+
+        paths = {route.path for route in router.routes if hasattr(route, "path")}
+        for suffix in ("review/start", "review", "review/verdict", "review/complete"):
+            assert any(p.endswith(f"/optimization/{{optimization_run_id}}/{suffix}") for p in paths), suffix

@@ -52,6 +52,9 @@ from modules.m3.schemas import (
     PipelineConfigRequest,
     PipelineRegistryResponse,
     RAGTrackStartRequest,
+    ReviewItem,
+    ReviewStatusResponse,
+    ReviewVerdictRequest,
     SuggestVariantsRequest,
     SuggestVariantsResponse,
     VariantSuggestion,
@@ -164,6 +167,7 @@ def start_rag_optimization(
     task = rag_optimize.delay(
         config_json={
             "dataset_id": request.dataset_id,
+            "source_measurement_id": request.source_measurement_id,
             "documents_dir": request.documents_dir,
             "pipeline": request.pipeline.model_dump(mode="json"),
         },
@@ -177,6 +181,198 @@ def start_rag_optimization(
         ),
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )
+
+
+# ==============================================================================
+# 뒤집힘 재검토 — 개선도 확정 (PLAN_m3-kolas-stage5.md)
+# ==============================================================================
+
+
+async def _load_review_sources(session: AsyncSession, optimization_run_id: str):
+    """run·best trial 판정(이후)·근거 측정의 전문가 판정(이전)을 모아 온다.
+
+    예선=결승이 같은 judge(terra)이므로 best 조합의 예선 verdicts가 곧 이후 판정이다.
+    """
+    from uuid import UUID
+
+    from core.models.kolas import KolasMeasurementItem, KolasScenario
+    from core.models.m3_llm_trial import M3LlmTrialRecord
+    from core.models.optimization_run import OptimizationRunRecord
+
+    try:
+        run_uuid = UUID(optimization_run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    run = (
+        await session.execute(select(OptimizationRunRecord).where(OptimizationRunRecord.id == run_uuid))
+    ).scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status_code=404, detail="최적화 실행을 찾을 수 없습니다")
+    if run.status != "completed" or run.best_trial_id is None:
+        raise HTTPException(status_code=400, detail="완료된 판(best 조합 확정)에서만 재검토할 수 있습니다")
+
+    source_measurement_id = (run.config_json or {}).get("source_measurement_id")
+    if not source_measurement_id:
+        raise HTTPException(
+            status_code=400,
+            detail="근거 M2 측정(source_measurement_id)이 시험 조건에 없습니다 — 이전 판정을 연결할 수 없습니다",
+        )
+
+    trial = (
+        await session.execute(
+            select(M3LlmTrialRecord).where(
+                M3LlmTrialRecord.optimization_run_id == run_uuid,
+                M3LlmTrialRecord.combo_index == run.best_trial_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if trial is None or not trial.verdicts:
+        raise HTTPException(status_code=400, detail="best 조합의 판정(verdicts)이 없습니다")
+    system_after = {v["scenario_id"]: bool(v["passed"]) for v in trial.verdicts}
+    verdict_detail = {v["scenario_id"]: v for v in trial.verdicts}
+
+    rows = (
+        await session.execute(
+            select(KolasMeasurementItem, KolasScenario)
+            .join(KolasScenario, KolasMeasurementItem.scenario_id == KolasScenario.id)
+            .where(
+                KolasMeasurementItem.measurement_id == UUID(str(source_measurement_id)),
+                KolasMeasurementItem.expert_verdict.is_not(None),
+            )
+        )
+    ).all()
+    expert_before = {scenario.scenario_id: item.expert_verdict for item, scenario in rows}
+    scenario_by_id = {scenario.scenario_id: scenario for _, scenario in rows}
+
+    return run, source_measurement_id, expert_before, system_after, verdict_detail, scenario_by_id
+
+
+def _review_response(run, extras: dict | None = None) -> ReviewStatusResponse:
+    review = dict(run.flip_review or {})
+    items = [ReviewItem(**{**item, **(extras or {}).get(item["scenario_id"], {})}) for item in review.get("items", [])]
+    return ReviewStatusResponse(
+        optimization_run_id=str(run.id),
+        status=review.get("status", "not_started"),
+        source_measurement_id=review.get("source_measurement_id"),
+        flip_count=len(items),
+        decided_count=sum(1 for i in items if i.expert_verdict),
+        items=items,
+        baseline_fail_count=run.baseline_fail_count,
+        final_fail_count=run.final_fail_count,
+        improvement_rate=run.improvement_rate,
+        meets_improvement_target=run.meets_improvement_target,
+    )
+
+
+async def _finalize_review(session: AsyncSession, run, expert_before, system_after, review_verdicts) -> None:
+    """최종 실패 확정 → 개선도 계산 → run 갱신. flip_review.status='completed'."""
+    from modules.m3.flip_review import finalize_fail_counts
+    from modules.m3.kolas_metrics import calculate_improvement
+
+    counts = finalize_fail_counts(expert_before, system_after, review_verdicts)
+    improvement = calculate_improvement(counts["baseline_fail_count"], counts["final_fail_count"])
+
+    review = dict(run.flip_review or {})
+    review["status"] = "completed"
+    review["completed_at"] = datetime.now(UTC).isoformat()
+    run.flip_review = review
+    run.baseline_fail_count = improvement["baseline_fail_count"]
+    run.final_fail_count = improvement["final_fail_count"]
+    run.improvement_rate = improvement["improvement_rate"]
+    run.improvement_basis = improvement["improvement_basis"]
+    run.meets_improvement_target = improvement["meets_improvement_target"]
+    await session.commit()
+
+
+@router.post("/optimization/{optimization_run_id}/review/start")
+async def start_flip_review(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ReviewStatusResponse]:
+    """뒤집힘을 검출해 재검토를 연다. 뒤집힘 0건이면 즉시 개선도까지 확정한다."""
+    from modules.m3.flip_review import detect_flips
+
+    run, source_measurement_id, expert_before, system_after, _, _ = await _load_review_sources(
+        session, optimization_run_id
+    )
+    flips = detect_flips(expert_before, system_after)
+    run.flip_review = {
+        "status": "in_review",
+        "source_measurement_id": str(source_measurement_id),
+        "started_at": datetime.now(UTC).isoformat(),
+        "items": [{**flip, "decided_at": None} for flip in flips],
+    }
+    if not flips:
+        await _finalize_review(session, run, expert_before, system_after, {})
+    else:
+        await session.commit()
+    return APIResponse(status="success", data=_review_response(run))
+
+
+@router.get("/optimization/{optimization_run_id}/review")
+async def get_flip_review(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ReviewStatusResponse]:
+    """재검토 상태와 화면 재료(질의·기준·이후 응답)를 돌려준다."""
+    from modules.m2.kolas_rubrics import criteria_text
+
+    run, _, _, _, verdict_detail, scenario_by_id = await _load_review_sources(session, optimization_run_id)
+    extras: dict[str, dict] = {}
+    for item in (run.flip_review or {}).get("items", []):
+        sid = item["scenario_id"]
+        scenario = scenario_by_id.get(sid)
+        detail = verdict_detail.get(sid, {})
+        assertions = list(scenario.assertions or []) if scenario else []
+        extras[sid] = {
+            "query": scenario.query if scenario else None,
+            "criteria": criteria_text(assertions[0]) if assertions else None,
+            "answer": detail.get("answer"),
+            "system_reason": detail.get("reason"),
+        }
+    return APIResponse(status="success", data=_review_response(run, extras))
+
+
+@router.post("/optimization/{optimization_run_id}/review/verdict")
+async def record_flip_verdict(
+    optimization_run_id: str,
+    request: ReviewVerdictRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ReviewStatusResponse]:
+    """뒤집힌 건 하나의 전문가 판정을 즉시 저장한다 (건별 저장 — 중간에 죽어도 남는다)."""
+    run, _, _, _, _, _ = await _load_review_sources(session, optimization_run_id)
+    review = dict(run.flip_review or {})
+    if review.get("status") != "in_review":
+        raise HTTPException(status_code=400, detail="재검토가 열려 있지 않습니다 — review/start를 먼저 호출하세요")
+
+    items = [dict(item) for item in review.get("items", [])]
+    target = next((item for item in items if item["scenario_id"] == request.scenario_id), None)
+    if target is None:
+        raise HTTPException(status_code=400, detail="뒤집힌 건이 아닙니다 — 판정 대상은 뒤집힌 건뿐입니다")
+    target["expert_verdict"] = request.expert_verdict
+    target["decided_at"] = datetime.now(UTC).isoformat()
+    review["items"] = items
+    run.flip_review = review
+    await session.commit()
+    return APIResponse(status="success", data=_review_response(run))
+
+
+@router.post("/optimization/{optimization_run_id}/review/complete")
+async def complete_flip_review(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ReviewStatusResponse]:
+    """전 건 판정 후 최종 실패 건수로 개선도를 확정한다 (expert_baseline)."""
+    run, _, expert_before, system_after, _, _ = await _load_review_sources(session, optimization_run_id)
+    review = dict(run.flip_review or {})
+    if review.get("status") not in ("in_review", "completed"):
+        raise HTTPException(status_code=400, detail="재검토가 열려 있지 않습니다 — review/start를 먼저 호출하세요")
+    review_verdicts = {
+        item["scenario_id"]: item["expert_verdict"] for item in review.get("items", []) if item.get("expert_verdict")
+    }
+    await _finalize_review(session, run, expert_before, system_after, review_verdicts)
+    return APIResponse(status="success", data=_review_response(run))
 
 
 @router.post("/llm-track/suggest-variants")
