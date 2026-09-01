@@ -95,6 +95,17 @@ class TestExpandCombinations:
         assert combos[0].system_prompt == "기본"
         assert combos[0].verbosity is None  # 축 미사용이면 후보에도 없음 — 요청에 싣지 않는다
 
+    def test_verbosity_default_value_maps_to_none(self):
+        """축 값 ""(기본/미지정)은 후보에서 None — 요청에 verbosity를 싣지 않는다."""
+        combos = expand_combinations(_config(efforts=["none"], verbosities=["", "high"]))
+        assert [(c.verbosity, c.variant_name) for c in combos] == [
+            (None, "v2"),
+            (None, "v2+D9"),
+            ("high", "v2"),
+            ("high", "v2+D9"),
+        ]
+        validate_config(_config(verbosities=["", "low"]), grader_model="gpt-5.6-terra")
+
     def test_verbosity_axis_expansion(self):
         """verbosity 축은 effort와 변형 사이 — 변형이 가장 안쪽 축인 건 그대로다."""
         combos = expand_combinations(_config(efforts=["none"], verbosities=["low", "high"]))

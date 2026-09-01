@@ -27,7 +27,13 @@ const KNOWN_MODELS = ["gpt-5.6-luna", "gpt-5.4-nano", "gpt-5-nano"];
 /** 채점기 모델 — 자기 채점 금지라 후보로 고를 수 없다 (서버도 거부한다) */
 const GRADER_MODEL = "gpt-5.6-terra";
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-const VERBOSITIES = ["low", "medium", "high"];
+/** value "" = 기본(미지정) — verbosity를 요청에 싣지 않아 운영과 같은 모델 기본 동작 */
+const VERBOSITIES = [
+  { value: "", label: "기본(미지정)" },
+  { value: "low", label: "low" },
+  { value: "medium", label: "medium" },
+  { value: "high", label: "high" },
+];
 /** 기준 구성 = test-agent 운영 그 자체 (재설계 §4) — 화면 초기값이자 초기화 대상 */
 const BASELINE_MODELS = ["gpt-5.6-luna"];
 const BASELINE_EFFORTS = ["none"];
@@ -426,13 +432,13 @@ export default function LlmOptimizationPage() {
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-gray-600">verbosity (생성 분량 축):</span>
           {VERBOSITIES.map((v) => (
-            <label key={v} className="flex items-center gap-1">
+            <label key={v.label} className="flex items-center gap-1">
               <input
                 type="checkbox"
-                checked={verbosities.includes(v)}
-                onChange={() => toggle(verbosities, setVerbosities, v)}
+                checked={verbosities.includes(v.value)}
+                onChange={() => toggle(verbosities, setVerbosities, v.value)}
               />
-              {v}
+              {v.label}
             </label>
           ))}
           <span className="text-xs text-gray-500">(미선택 = 축 미사용 · 도구 장착에서도 유효 — 실측 2026-09-01)</span>

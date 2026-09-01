@@ -63,7 +63,8 @@ class LLMCandidate(BaseModel):
     system_prompt: str
 
 
-_VERBOSITY_VALUES = frozenset({"low", "medium", "high"})
+# ""(빈 값) = 기본(미지정) — 요청에 verbosity를 싣지 않아 모델 기본 동작(운영과 동일)
+_VERBOSITY_VALUES = frozenset({"", "low", "medium", "high"})
 
 
 def _effort_values_for(model: str) -> frozenset[str]:
@@ -112,7 +113,7 @@ def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
         invalid = [v for v in config.verbosities if v not in _VERBOSITY_VALUES]
         if not config.verbosities or invalid:
             raise OptimizationError(
-                message=f"verbosity 유효값은 low/medium/high입니다: {invalid or '(빈 목록)'}",
+                message=f"verbosity 유효값은 기본(빈 값)/low/medium/high입니다: {invalid or '(빈 목록)'}",
                 error_code="KOLAS_LLM_VERBOSITY_INVALID",
                 details={"invalid": invalid, "valid": sorted(_VERBOSITY_VALUES)},
             )
@@ -135,7 +136,7 @@ def expand_combinations(config: LLMTrackConfig) -> list[LLMCandidate]:
             combo_index=index,
             model=model,
             reasoning_effort=effort,
-            verbosity=verbosity,
+            verbosity=verbosity or None,  # ""(기본) → None: 요청에 싣지 않음
             variant_name=variant.name,
             system_prompt=variant.system_prompt,
         )
