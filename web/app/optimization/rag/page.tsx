@@ -155,7 +155,6 @@ export default function RagOptimizationPage() {
         </p>
       </div>
 
-      {!taskId && <ActiveRunPanel track="rag" />}
 
       {/* 1. 실험·측정 선택 */}
       <section className="space-y-3 rounded border p-4">
@@ -257,6 +256,8 @@ export default function RagOptimizationPage() {
           </div>
         )}
       </section>
+
+      {!taskId && <ActiveRunPanel track="rag" />}
     </div>
   );
 }

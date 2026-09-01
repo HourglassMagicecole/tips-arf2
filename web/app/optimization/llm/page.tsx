@@ -224,7 +224,6 @@ export default function LlmOptimizationPage() {
         </p>
       </div>
 
-      {!taskId && <ActiveRunPanel track="llm" />}
 
       {/* 1. 실험·측정 선택 */}
       <section className="space-y-3 rounded border p-4">
@@ -542,6 +541,8 @@ export default function LlmOptimizationPage() {
           </div>
         )}
       </section>
+
+      {!taskId && <ActiveRunPanel track="llm" />}
     </div>
   );
 }
