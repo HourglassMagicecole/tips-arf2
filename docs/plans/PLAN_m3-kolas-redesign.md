@@ -392,5 +392,16 @@ OpenAI는 함수 도구와 `reasoning_effort≠none` 병용을 400으로 거부�
 | max_completion_tokens·seed | ✓ | 고정값·재현성용, 축 아님 |
 
 **LLM 트랙 100조합 공식: 변형 ~34개(지시 조합 전개) × verbosity 3 × luna × none.**
-후속 구현 2건: ①지시 조합 → 변형 자동 전개기 ②test-agent·LLMTrackConfig에 verbosity 축
-(effort 축과 같은 패턴).
+
+### 구현 완료 (2026-09-01 오후)
+
+- **verbosity 축**: test-agent(`/configure`·`update_runtime_config`·`_generation_kwargs`·`/status`,
+  빈 값=미전송) → `TestAgentClient.configure` → `LLMTrackConfig.verbosities`(None=축 미사용,
+  기존 config_json 하위호환) → `expand_combinations` 4축 전개(모델→effort→verbosity→변형,
+  변형이 가장 안쪽) → UI 체크박스. Celery 실증(run e3523193): v2 × none × [low, high] 완주,
+  combo_config에 verbosity 박제, low 47.3초/high 55.2초(분량 축이 시간에 실제 반영).
+- **지시 조합 전개기**: `web/lib/utils/variantExpansion.ts` `expandInstructionCombos` —
+  공집합(기본) 포함 부분집합을 크기 오름차순으로 전개, cap 200, 지시 최대 10개.
+  UI "제안 지시를 조합으로 전개 (2^n개)" 버튼이 확정 변형 목록을 대체.
+- 100조합 실행 절차: 제안기로 지시 5~6개 확보 → 조합 전개(32~64 변형) → verbosity 3
+  체크 → 조합 96~192개 중 100 근처로 조정.
