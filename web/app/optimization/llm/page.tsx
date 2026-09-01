@@ -18,12 +18,14 @@ import {
   startLlmOptimization,
   suggestVariants,
 } from "@/lib/api/m3";
+import { expandInstructionCombos } from "@/lib/utils/variantExpansion";
 import type { LlmPromptVariant, VariantSuggestion } from "@/lib/types/m3";
 
 const KNOWN_MODELS = ["gpt-5.6-luna", "gpt-5.4-nano", "gpt-5-nano"];
 /** 채점기 모델 — 자기 채점 금지라 후보로 고를 수 없다 (서버도 거부한다) */
 const GRADER_MODEL = "gpt-5.6-terra";
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const VERBOSITIES = ["low", "medium", "high"];
 const EFFORTS_NON_56 = new Set(["minimal", "low", "medium", "high"]);
 const MAX_COMBINATIONS = 200;
 const RECOMMENDED_COMBINATIONS = 100;
@@ -37,6 +39,8 @@ export default function LlmOptimizationPage() {
   const [variants, setVariants] = useState<LlmPromptVariant[]>([]);
   const [models, setModels] = useState<string[]>(["gpt-5.6-luna"]);
   const [efforts, setEfforts] = useState<string[]>(["none"]);
+  // 빈 배열 = verbosity 축 미사용 (요청에 싣지 않음)
+  const [verbosities, setVerbosities] = useState<string[]>([]);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +65,7 @@ export default function LlmOptimizationPage() {
   const selectedDataset = selectedMeasurement ? datasetById.get(selectedMeasurement.dataset_id) : null;
   const effectiveCategory = category || selectedDataset?.category || "";
 
-  const comboCount = models.length * efforts.length * variants.length;
+  const comboCount = models.length * efforts.length * (verbosities.length || 1) * variants.length;
   const has56Model = models.some((m) => m.startsWith("gpt-5.6"));
   const hasNon56Model = models.some((m) => !m.startsWith("gpt-5.6"));
   const effortWarning =
@@ -122,6 +126,23 @@ export default function LlmOptimizationPage() {
     ]);
   };
 
+  const expandAllSuggestions = () => {
+    if (!basePrompt.trim()) {
+      setError("먼저 기본 시스템 프롬프트를 입력하세요 — 변형은 기본 프롬프트에 지시를 더한 것입니다.");
+      return;
+    }
+    try {
+      setVariants(
+        expandInstructionCombos(
+          basePrompt,
+          suggestions.map((s) => ({ name: s.name, instruction: s.instruction }))
+        )
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "전개 실패");
+    }
+  };
+
   const updateVariant = (index: number, patch: Partial<LlmPromptVariant>) => {
     setVariants((prev) => prev.map((v, i) => (i === index ? { ...v, ...patch } : v)));
   };
@@ -138,6 +159,7 @@ export default function LlmOptimizationPage() {
           source_measurement_id: measurementId,
           models,
           efforts,
+          verbosities: verbosities.length > 0 ? verbosities : null,
           prompt_variants: variants,
         },
         experimentId
@@ -222,6 +244,15 @@ export default function LlmOptimizationPage() {
             onClick={addBaseVariant}
           >
             기본 프롬프트를 변형으로 추가
+          </button>
+          <button
+            type="button"
+            className="rounded border px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50"
+            disabled={!basePrompt.trim() || suggestions.length === 0}
+            onClick={expandAllSuggestions}
+            title="제안 지시들의 부분집합 전체를 변형으로 전개합니다 (기본 포함 2^n개) — 기존 확정 목록은 대체됩니다"
+          >
+            제안 지시를 조합으로 전개 ({suggestions.length ? 2 ** suggestions.length : 0}개)
           </button>
         </div>
 
@@ -312,6 +343,20 @@ export default function LlmOptimizationPage() {
             </label>
           ))}
         </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-gray-600">verbosity (생성 분량 축):</span>
+          {VERBOSITIES.map((v) => (
+            <label key={v} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={verbosities.includes(v)}
+                onChange={() => toggle(verbosities, setVerbosities, v)}
+              />
+              {v}
+            </label>
+          ))}
+          <span className="text-xs text-gray-500">(미선택 = 축 미사용 · 도구 장착에서도 유효 — 실측 2026-09-01)</span>
+        </div>
         {has56Model && efforts.includes("minimal") && (
           <p className="text-xs text-amber-600">gpt-5.6 계열은 minimal을 받지 않습니다.</p>
         )}
@@ -323,7 +368,7 @@ export default function LlmOptimizationPage() {
       <section className="space-y-3 rounded border p-4">
         <h2 className="font-semibold">4. 조합 미리보기</h2>
         <p className="text-sm">
-          모델 {models.length} × effort {efforts.length} × 변형 {variants.length} ={" "}
+          모델 {models.length} × effort {efforts.length} × verbosity {verbosities.length || 1} × 변형 {variants.length} ={" "}
           <span className={comboCount > MAX_COMBINATIONS ? "font-bold text-red-600" : "font-bold"}>
             조합 {comboCount}개
           </span>
