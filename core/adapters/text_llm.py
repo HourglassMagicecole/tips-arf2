@@ -1,0 +1,44 @@
+"""단문 생성용 LLM 어댑터 — system+user를 넣고 텍스트를 받는다.
+
+M3 변형 제안기가 쓴다 (판정이 아니라 생성이므로 KolasJudge와 분리).
+openai SDK는 이 어댑터에만 가둔다 (ADR-005). modules/에서는 주입받아 쓴다.
+"""
+
+from __future__ import annotations
+
+import os
+
+from openai import OpenAI
+
+# 제안 생성 모델. 판정이 아니라서 자기 채점 제약과 무관하다 — 품질 좋은 모델을 쓴다.
+M3_SUGGESTER_MODEL = os.getenv("M3_SUGGESTER_MODEL", "gpt-5.6-terra")
+M3_SUGGESTER_EFFORT = os.getenv("M3_SUGGESTER_EFFORT", "medium")
+
+
+class TextLLMClient:
+    """chat.completions 한 번 호출의 얇은 래퍼."""
+
+    def __init__(
+        self,
+        model: str = M3_SUGGESTER_MODEL,
+        reasoning_effort: str = M3_SUGGESTER_EFFORT,
+        *,
+        timeout: float = 120.0,
+        client: OpenAI | None = None,
+    ) -> None:
+        self.model = model
+        self.reasoning_effort = reasoning_effort
+        self._timeout = timeout
+        self._client = client
+
+    def complete(self, system: str, user: str) -> str:
+        if self._client is None:
+            self._client = OpenAI(timeout=self._timeout, max_retries=2)
+        request: dict = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+        if self.reasoning_effort:
+            request["reasoning_effort"] = self.reasoning_effort
+        response = self._client.chat.completions.create(**request)
+        return response.choices[0].message.content or ""

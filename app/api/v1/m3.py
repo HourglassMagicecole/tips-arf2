@@ -51,6 +51,9 @@ from modules.m3.schemas import (
     OptimizationStartResponse,
     PipelineConfigRequest,
     PipelineRegistryResponse,
+    SuggestVariantsRequest,
+    SuggestVariantsResponse,
+    VariantSuggestion,
 )
 
 logger = structlog.get_logger(__name__)
@@ -143,6 +146,79 @@ def start_llm_optimization(
         data=OptimizationStartResponse(
             task_id=task.id,
             optimization_status="queued",
+        ),
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.post("/llm-track/suggest-variants")
+async def suggest_llm_variants(
+    request: SuggestVariantsRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[SuggestVariantsResponse]:
+    """M2 측정의 전문가 실패 건을 역산해 프롬프트 지시 후보를 제안한다.
+
+    PLAN_m3-kolas-redesign.md §10-4 — "실패 사례에서 제안 받기" 버튼의 백엔드.
+    제안은 증적이 아니며, 사용자가 편집·확정한 목록이 실행 시 박제된다.
+    ponytail: 동기 LLM 호출 1번을 to_thread로 기다린다(수십 초) — 요청이 길어져
+    문제가 되면 Celery task + 폴링으로 옮긴다.
+    """
+    import asyncio
+    from uuid import UUID
+
+    from core.adapters.text_llm import TextLLMClient
+    from core.models.kolas import KolasMeasurement, KolasMeasurementItem, KolasScenario
+    from modules.m2.kolas_rubrics import criteria_text
+    from modules.m3.variant_suggester import suggest_variants
+
+    try:
+        measurement_uuid = UUID(request.measurement_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    measurement = (
+        await session.execute(select(KolasMeasurement).where(KolasMeasurement.id == measurement_uuid))
+    ).scalar_one_or_none()
+    if measurement is None:
+        raise HTTPException(status_code=404, detail="측정을 찾을 수 없습니다")
+
+    rows = (
+        await session.execute(
+            select(KolasMeasurementItem, KolasScenario)
+            .join(KolasScenario, KolasMeasurementItem.scenario_id == KolasScenario.id)
+            .where(
+                KolasMeasurementItem.measurement_id == measurement_uuid,
+                KolasMeasurementItem.expert_verdict == "fail",
+            )
+            .order_by(KolasScenario.scenario_id)
+        )
+    ).all()
+
+    failures = []
+    category = None
+    for item, scenario in rows:
+        category = scenario.category
+        assertions = list(scenario.assertions or [])
+        raw = item.raw_result_json or {}
+        failures.append(
+            {
+                "scenario_id": scenario.scenario_id,
+                "query": scenario.query,
+                "criteria": criteria_text(assertions[0]) if assertions else (scenario.expected_answer or ""),
+                "answer": item.agent_response or "",
+                "reason": str(raw.get("reason") or ""),
+            }
+        )
+
+    client = TextLLMClient()
+    suggestions = await asyncio.to_thread(suggest_variants, category or "", failures, llm_call=client.complete)
+    return APIResponse(
+        status="success",
+        data=SuggestVariantsResponse(
+            measurement_id=request.measurement_id,
+            category=category or "",
+            failure_count=len(failures),
+            suggestions=[VariantSuggestion(**s) for s in suggestions],
         ),
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )

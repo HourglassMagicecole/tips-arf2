@@ -54,6 +54,30 @@ class PipelineRegistryResponse(BaseModel):
     baseline_metrics: list[str] = Field(default_factory=list)
 
 
+class VariantSuggestion(BaseModel):
+    """제안기 출력 한 건 — 사용자가 UI에서 편집·선택하는 지시 후보."""
+
+    name: str
+    instruction: str
+    based_on: list[str] = Field(default_factory=list, description="근거 실패 시나리오 ID")
+    rationale: str = ""
+
+
+class SuggestVariantsRequest(BaseModel):
+    """M2 측정의 전문가 실패 건으로 프롬프트 지시 후보를 제안받는다 (FR-M3-002의 KOLAS 버전)."""
+
+    measurement_id: str
+
+
+class SuggestVariantsResponse(BaseModel):
+    """제안 결과. 제안 자체는 증적이 아니다 — 확정본이 실행 시 config_json에 박제된다."""
+
+    measurement_id: str
+    category: str
+    failure_count: int
+    suggestions: list[VariantSuggestion] = Field(default_factory=list)
+
+
 class LLMOptimizationStartRequest(BaseModel):
     """LLM 트랙 최적화 시작 요청 (PLAN_m3-kolas-stage3.md Task E).
 
