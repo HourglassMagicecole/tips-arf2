@@ -22,6 +22,7 @@ import type {
   SuggestVariantsResponse,
   RagTrackStartRequest,
   M3TrialItem,
+  ReviewStatus,
 } from "../types/m3";
 
 /** GET /api/v1/m3/pipeline/registry */
@@ -216,4 +217,31 @@ export async function getOptimizationTrials(
     `/api/v1/m3/optimization/${optimizationRunId}/trials`,
     { method: "GET" }
   );
+}
+
+/** POST /optimization/{id}/review/start — 뒤집힘 감지·재검토 열기 */
+export async function startFlipReview(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/start`, { method: "POST" });
+}
+
+/** GET /optimization/{id}/review — 재검토 상태·항목(화면 재료 포함) */
+export async function getFlipReview(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review`, { method: "GET" });
+}
+
+/** POST /optimization/{id}/review/verdict — 뒤집힌 건 하나의 전문가 판정 (건별 즉시 저장) */
+export async function postFlipVerdict(
+  runId: string,
+  scenarioId: string,
+  verdict: "pass" | "fail"
+): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/verdict`, {
+    method: "POST",
+    body: JSON.stringify({ scenario_id: scenarioId, expert_verdict: verdict }),
+  });
+}
+
+/** POST /optimization/{id}/review/complete — 개선도 확정 */
+export async function completeFlipReview(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/complete`, { method: "POST" });
 }

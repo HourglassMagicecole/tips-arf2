@@ -294,3 +294,30 @@ export interface M3TrialItem {
   duration_seconds: number | null;
   error_message: string | null;
 }
+
+// ---------- 뒤집힘 재검토 (개선도 확정) ----------
+
+export interface ReviewItem {
+  scenario_id: string;
+  direction: "fail_to_pass" | "pass_to_fail";
+  system_verdict: string;
+  expert_verdict: string | null;
+  decided_at: string | null;
+  query: string | null;
+  criteria: string | null;
+  answer: string | null;
+  system_reason: string | null;
+}
+
+export interface ReviewStatus {
+  optimization_run_id: string;
+  status: "not_started" | "in_review" | "completed";
+  source_measurement_id: string | null;
+  flip_count: number;
+  decided_count: number;
+  items: ReviewItem[];
+  baseline_fail_count: number | null;
+  final_fail_count: number | null;
+  improvement_rate: number | null;
+  meets_improvement_target: boolean | null;
+}

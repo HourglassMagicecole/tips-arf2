@@ -7,6 +7,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
+import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { getOptimizationTrials, listOptimizationRuns } from "@/lib/api/m3";
 
@@ -61,6 +62,7 @@ export function ActiveRunPanel({ track }: { track: "llm" | "rag" }) {
         <div className="mt-2 space-y-2">
           {run.best_trial_id != null && <p>best 조합 #{run.best_trial_id}</p>}
           <TrialResultsTable optimizationRunId={run.id} bestComboIndex={run.best_trial_id ?? null} />
+          <FlipReviewPanel optimizationRunId={run.id} />
         </div>
       )}
     </div>
