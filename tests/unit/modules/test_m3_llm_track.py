@@ -17,6 +17,8 @@ def _config(**over):
             PromptVariant(name="v2", system_prompt="기본"),
             PromptVariant(name="v2+D9", system_prompt="기본+도구금지"),
         ],
+        # 도구 장착 판(strict)은 effort none만 유효하므로, effort 탐색 케이스는 도구 미장착으로 둔다
+        "security_mode": None,
     }
     base.update(over)
     return LLMTrackConfig(**base)
@@ -42,6 +44,15 @@ class TestValidateConfig:
         with pytest.raises(OptimizationError) as exc:
             validate_config(_config(models=["claude-3-haiku"]), grader_model="gpt-5.6-terra")
         assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
+
+    def test_tools_effort_conflict_rejected(self):
+        """도구 장착 판은 effort none만 — OpenAI가 함수 도구와 병용을 거부한다 (2026-09-01 실측)."""
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(_config(security_mode="strict"), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_EFFORT_TOOLS_CONFLICT"
+
+    def test_tools_with_none_only_passes(self):
+        validate_config(_config(security_mode="strict", efforts=["none"]), grader_model="gpt-5.6-terra")
 
     def test_combo_count_limit(self):
         variants = [PromptVariant(name=f"v{i}", system_prompt=str(i)) for i in range(101)]

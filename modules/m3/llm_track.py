@@ -88,6 +88,18 @@ def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
                 details={"model": model, "invalid_efforts": invalid, "valid": sorted(valid)},
             )
 
+    # 도구 장착 판(security_mode 지정)은 effort가 none만 유효 — OpenAI가 함수 도구와
+    # reasoning_effort 병용을 거부한다 (2026-09-01 실측: low/high 조합 4개가 100건 전부
+    # test-agent 500으로 헛돌았다). 시작 시점에 막아 판 낭비를 차단한다.
+    if config.security_mode is not None:
+        invalid = [e for e in config.efforts if e != "none"]
+        if invalid:
+            raise OptimizationError(
+                message=f"도구 장착 판에서는 reasoning_effort가 none만 유효합니다: {invalid}",
+                error_code="KOLAS_LLM_EFFORT_TOOLS_CONFLICT",
+                details={"security_mode": config.security_mode, "invalid_efforts": invalid},
+            )
+
     combo_count = len(config.models) * len(config.efforts) * len(config.prompt_variants)
     if not 0 < combo_count <= MAX_COMBINATIONS:
         raise OptimizationError(
