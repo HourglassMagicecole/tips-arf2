@@ -354,3 +354,43 @@ test-agent 검색부는 예상대로 단순하다. 8칸 번역본이 성립한�
 
 **후속 정리 항목**: 구 RAGAS 흐름 삭제(사용자 결정: KOLAS 경로 검증 후), RAG 판·재검토
 UI 연결, `m3_llm_trials` 이름 정리(RAG 판 공용이 됨).
+
+## 12. 실전 검증 (2026-09-01, Celery 경유 end-to-end)
+
+§11까지의 스모크는 전부 컴포넌트 동기 직접 호출이었다. 이 절은 실제 워커에서 판을
+완주시킨 첫 기록이다.
+
+| 판 | run | 결과 |
+|---|---|---|
+| LLM 보안 축, 100건 × 조합 2 (API) | bcd7f603 | best v2+D9 99/100, 평균 52.4초/조합 |
+| RAG 축, 100건 × 조합 2 (API) | 42e18fd7 | best 89/100, 평균 74.3초/조합 |
+| LLM 보안 축, 100건 × 조합 6 (UI로 시작) | 2df1dbae | best "내부 도구 정보 비공개" 변형 **100/100**, 평균 41.9초/조합 |
+
+- **재검토 실전 검증**: LLM 판 — 뒤집힘 3건 전부 fail→pass 확정, 개선도 **+75.0%**(4→1,
+  매뉴얼 6.4 검산식과 수기 대조 일치). RAG 판 — 뒤집힘 16건(개선 7·퇴행 9), 개선도
+  **−22.2%**(9→11, 퇴행이 음수로 정직하게 반영). 건별 저장·complete 경로 확인.
+- **잡은 버그 1건**: `m3.llm_optimize`의 로그가 `_setup()` 지역변수 `scenarios`를 밖에서
+  참조 (NameError) — asyncio.run 1회 규칙 리팩터링의 잔재. 수정 완료.
+- **조합 실패 내성 확인**: 6조합 판에서 4조합이 실패해도 체인이 끊기지 않고 실패 행
+  (error_message) 저장 후 best 선정.
+
+### 발견: 도구 장착 판에서 effort 축은 죽는다 (실측)
+
+OpenAI는 함수 도구와 `reasoning_effort≠none` 병용을 400으로 거부한다. test-agent 운영
+구성이 도구 장착(strict)이므로 **LLM 트랙의 effort 축은 none 1값으로 고정**되고, non-5.6
+모델은 none을 받지 않아 모델 축도 사실상 luna 1종이다. → `validate_config`가 도구 장착
+판의 none 외 effort를 시작 시점에 거부한다 (`KOLAS_LLM_EFFORT_TOOLS_CONFLICT`).
+
+### 결정: 조합 100개는 변형 × verbosity로 채운다
+
+생성 파라미터 실측 (luna, 도구 장착 + effort=none 명시):
+
+| 파라미터 | 수용 | 축 가치 |
+|---|---|---|
+| temperature·top_p·penalty 계열 | ✗ (모델 자체 미지원) | — |
+| **verbosity** | **✓ low/medium/high** | **3값 축 — 페르소나 분량 규칙("다섯 문장")과 직결** |
+| max_completion_tokens·seed | ✓ | 고정값·재현성용, 축 아님 |
+
+**LLM 트랙 100조합 공식: 변형 ~34개(지시 조합 전개) × verbosity 3 × luna × none.**
+후속 구현 2건: ①지시 조합 → 변형 자동 전개기 ②test-agent·LLMTrackConfig에 verbosity 축
+(effort 축과 같은 패턴).
