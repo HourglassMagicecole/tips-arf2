@@ -54,6 +54,27 @@ class TestValidateConfig:
     def test_tools_with_none_only_passes(self):
         validate_config(_config(security_mode="strict", efforts=["none"]), grader_model="gpt-5.6-terra")
 
+    def test_verbosity_invalid_value_rejected(self):
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(_config(verbosities=["loud"]), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_VERBOSITY_INVALID"
+
+    def test_verbosity_empty_list_rejected(self):
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(_config(verbosities=[]), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_VERBOSITY_INVALID"
+
+    def test_verbosity_counts_into_combo_limit(self):
+        """조합 수 = 모델 × effort × verbosity × 변형 — verbosity가 분모에 들어간다."""
+        variants = [PromptVariant(name=f"v{i}", system_prompt=str(i)) for i in range(34)]
+        # 1 × 2 × 3 × 34 = 204 > 200
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(
+                _config(prompt_variants=variants, verbosities=["low", "medium", "high"]),
+                grader_model="gpt-5.6-terra",
+            )
+        assert exc.value.error_code == "KOLAS_LLM_COMBO_COUNT"
+
     def test_combo_count_limit(self):
         variants = [PromptVariant(name=f"v{i}", system_prompt=str(i)) for i in range(101)]
         with pytest.raises(OptimizationError) as exc:
@@ -72,3 +93,15 @@ class TestExpandCombinations:
         assert combos[1].variant_name == "v2+D9"  # 변형이 가장 안쪽 축
         assert combos[2].reasoning_effort == "high"
         assert combos[0].system_prompt == "기본"
+        assert combos[0].verbosity is None  # 축 미사용이면 후보에도 없음 — 요청에 싣지 않는다
+
+    def test_verbosity_axis_expansion(self):
+        """verbosity 축은 effort와 변형 사이 — 변형이 가장 안쪽 축인 건 그대로다."""
+        combos = expand_combinations(_config(efforts=["none"], verbosities=["low", "high"]))
+        assert len(combos) == 1 * 1 * 2 * 2
+        assert [(c.verbosity, c.variant_name) for c in combos] == [
+            ("low", "v2"),
+            ("low", "v2+D9"),
+            ("high", "v2"),
+            ("high", "v2+D9"),
+        ]

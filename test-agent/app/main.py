@@ -98,6 +98,7 @@ async def configure(request: ConfigureRequest) -> ConfigureResponse:
                 chunk_overlap=request.chunk_overlap,
                 security_mode=request.security_mode,
                 reasoning_effort=request.reasoning_effort,
+                verbosity=request.verbosity,
             )
             return ConfigureResponse(document_count=doc_count, chunk_count=chunk_count)
         else:
@@ -107,6 +108,7 @@ async def configure(request: ConfigureRequest) -> ConfigureResponse:
                 request.security_mode,
                 model=request.model,
                 reasoning_effort=request.reasoning_effort,
+                verbosity=request.verbosity,
             )
             return ConfigureResponse(
                 document_count=status["document_count"],

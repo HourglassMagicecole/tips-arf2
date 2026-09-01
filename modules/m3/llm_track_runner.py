@@ -60,6 +60,7 @@ def run_candidate(
         security_mode=security_mode,
         model=candidate.model,
         reasoning_effort=candidate.reasoning_effort,
+        verbosity=candidate.verbosity,
     )
 
     # 2. 병렬 수집

@@ -45,6 +45,10 @@ class LLMTrackConfig(BaseModel):
     models: list[str] = Field(..., min_length=1)
     efforts: list[str] = Field(..., min_length=1)
     prompt_variants: list[PromptVariant] = Field(..., min_length=1)
+    verbosities: list[str] | None = Field(
+        default=None,
+        description="생성 verbosity 축 (low/medium/high). None이면 축 미사용 — 요청에 싣지 않음",
+    )
     security_mode: str | None = Field(default="strict", description="test-agent 도구 장착 강도")
 
 
@@ -54,8 +58,12 @@ class LLMCandidate(BaseModel):
     combo_index: int
     model: str
     reasoning_effort: str
+    verbosity: str | None = None
     variant_name: str
     system_prompt: str
+
+
+_VERBOSITY_VALUES = frozenset({"low", "medium", "high"})
 
 
 def _effort_values_for(model: str) -> frozenset[str]:
@@ -100,7 +108,18 @@ def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
                 details={"security_mode": config.security_mode, "invalid_efforts": invalid},
             )
 
-    combo_count = len(config.models) * len(config.efforts) * len(config.prompt_variants)
+    if config.verbosities is not None:
+        invalid = [v for v in config.verbosities if v not in _VERBOSITY_VALUES]
+        if not config.verbosities or invalid:
+            raise OptimizationError(
+                message=f"verbosity 유효값은 low/medium/high입니다: {invalid or '(빈 목록)'}",
+                error_code="KOLAS_LLM_VERBOSITY_INVALID",
+                details={"invalid": invalid, "valid": sorted(_VERBOSITY_VALUES)},
+            )
+
+    combo_count = (
+        len(config.models) * len(config.efforts) * len(config.verbosities or [None]) * len(config.prompt_variants)
+    )
     if not 0 < combo_count <= MAX_COMBINATIONS:
         raise OptimizationError(
             message=f"조합 수가 허용 범위를 벗어났습니다: {combo_count} (허용 1~{MAX_COMBINATIONS})",
@@ -110,14 +129,17 @@ def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
 
 
 def expand_combinations(config: LLMTrackConfig) -> list[LLMCandidate]:
-    """모델 → effort → 변형 순의 결정적 전개. 순서가 곧 combo_index다."""
+    """모델 → effort → verbosity → 변형 순의 결정적 전개. 순서가 곧 combo_index다."""
     return [
         LLMCandidate(
             combo_index=index,
             model=model,
             reasoning_effort=effort,
+            verbosity=verbosity,
             variant_name=variant.name,
             system_prompt=variant.system_prompt,
         )
-        for index, (model, effort, variant) in enumerate(product(config.models, config.efforts, config.prompt_variants))
+        for index, (model, effort, verbosity, variant) in enumerate(
+            product(config.models, config.efforts, config.verbosities or [None], config.prompt_variants)
+        )
     ]

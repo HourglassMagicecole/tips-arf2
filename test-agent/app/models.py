@@ -23,6 +23,10 @@ class ConfigureRequest(BaseModel):
         default=None,
         description="gpt-5.6: none~max, gpt-5: minimal~high. None이면 전체 재설정 시 서버 기본값, 프롬프트-only 시 유지",
     )
+    verbosity: str | None = Field(
+        default=None,
+        description="low/medium/high. None이면 미지정(보내지 않음) 유지",
+    )
     embedding_model: str = Field(default="text-embedding-3-small", description="임베딩 모델명")
     chunk_size: int = Field(default=500, ge=100, le=2000)
     chunk_overlap: int = Field(default=50, ge=0, le=500)
@@ -84,6 +88,7 @@ class StatusResponse(BaseModel):
     configured: bool
     system_prompt: str = ""
     reasoning_effort: str | None = None
+    verbosity: str | None = None
     model: str = Field(default_factory=lambda: settings.m2_agent_llm_model)
     embedding_model: str = "text-embedding-3-small"
     document_count: int = 0

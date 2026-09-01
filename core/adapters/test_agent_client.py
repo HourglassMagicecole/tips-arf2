@@ -55,6 +55,7 @@ class TestAgentClient:
         chunk_overlap: int | None = None,
         model: str | None = None,
         reasoning_effort: str | None = None,
+        verbosity: str | None = None,
     ) -> dict:
         """Agent를 설정한다.
 
@@ -71,6 +72,8 @@ class TestAgentClient:
             payload["model"] = model
         if reasoning_effort is not None:
             payload["reasoning_effort"] = reasoning_effort
+        if verbosity is not None:
+            payload["verbosity"] = verbosity
         if security_mode is not None:
             payload["security_mode"] = security_mode
         if s3_document_paths is not None:

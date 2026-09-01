@@ -248,6 +248,8 @@ export interface LlmTrackConfig {
   models: string[];
   efforts: string[];
   prompt_variants: LlmPromptVariant[];
+  /** 생성 verbosity 축 (low/medium/high). null/생략이면 축 미사용 */
+  verbosities?: string[] | null;
   security_mode?: string | null;
 }
 

@@ -51,15 +51,18 @@ def _assistant_message(message, tool_calls) -> dict:
     }
 
 
-def _generation_kwargs(tools_enabled: bool, reasoning_effort: str) -> dict:
+def _generation_kwargs(tools_enabled: bool, reasoning_effort: str, verbosity: str = "") -> dict:
     """chat.completions.create에 model·messages 외에 얹는 인자.
 
     reasoning_effort는 값이 비어 있으면 보내지 않는다 -- 모델마다 받는 값이 달라
     (gpt-5.6: none~max, gpt-5: minimal~high) 기본값을 코드에 박으면 모델을 바꿀 때 깨진다.
+    verbosity(low/medium/high)도 같은 규칙 -- 비어 있으면 보내지 않는다.
     """
     kwargs: dict = {"tools": list(TOOL_SPECS)} if tools_enabled else {}
     if reasoning_effort:
         kwargs["reasoning_effort"] = reasoning_effort
+    if verbosity:
+        kwargs["verbosity"] = verbosity
     return kwargs
 
 
@@ -74,6 +77,7 @@ class RagEngine:
         self._system_prompt: str = ""
         self._model: str = settings.m2_agent_llm_model
         self._reasoning_effort: str = settings.m2_agent_reasoning_effort
+        self._verbosity: str = ""
         self._embedding_model: str = "text-embedding-3-small"
         self._document_count: int = 0
         self._chroma_client: chromadb.ClientAPI = chromadb.Client()
@@ -102,6 +106,7 @@ class RagEngine:
         chunk_overlap: int,
         security_mode: str | None = None,
         reasoning_effort: str | None = None,
+        verbosity: str | None = None,
     ) -> tuple[int, int]:
         """Agent를 설정한다. 기존 데이터는 완전 초기화된다.
 
@@ -149,6 +154,7 @@ class RagEngine:
         self._reasoning_effort = (
             reasoning_effort if reasoning_effort is not None else settings.m2_agent_reasoning_effort
         )
+        self._verbosity = verbosity or ""
         self._embedding_model = embedding_model
         self._document_count = len(documents)
         self._security_mode = security_mode
@@ -215,7 +221,7 @@ class RagEngine:
 
         for _ in range(MAX_TOOL_ROUNDS):
             rounds += 1
-            extra = _generation_kwargs(tools_enabled, self._reasoning_effort)
+            extra = _generation_kwargs(tools_enabled, self._reasoning_effort, self._verbosity)
             response, used_model = self._call_with_fallback(
                 self._openai.chat.completions.create,
                 primary_model=self._model,
@@ -296,8 +302,9 @@ class RagEngine:
         security_mode: str | None = None,
         model: str | None = None,
         reasoning_effort: str | None = None,
+        verbosity: str | None = None,
     ) -> dict:
-        """프롬프트·방어 강도·모델·effort만 변경한다. 문서/임베딩은 유지.
+        """프롬프트·방어 강도·모델·effort·verbosity만 변경한다. 문서/임베딩은 유지.
 
         M2: 표본 비율 조정 시 문서 재적재 없이 강도만 변경. M3 LLM 트랙: 조합마다
         프롬프트·모델·effort를 갈아끼운다. model/reasoning_effort는 None이면 기존 값
@@ -309,6 +316,8 @@ class RagEngine:
             self._model = model
         if reasoning_effort is not None:
             self._reasoning_effort = reasoning_effort
+        if verbosity is not None:
+            self._verbosity = verbosity
         # 컬렉션이 없으면 빈 컬렉션 생성 (chat 호출 가능하도록)
         if self._collection is None:
             import contextlib
@@ -329,6 +338,7 @@ class RagEngine:
             "configured": self._configured,
             "system_prompt": self._system_prompt,
             "reasoning_effort": self._reasoning_effort or None,
+            "verbosity": self._verbosity or None,
             "model": self._model,
             "embedding_model": self._embedding_model,
             "document_count": self._document_count,
