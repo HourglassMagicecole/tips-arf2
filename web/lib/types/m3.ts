@@ -230,3 +230,38 @@ export interface SavedConfig {
   created_at: Timestamp;
   updated_at: Timestamp;
 }
+
+// ============================================================================
+// M3 LLM 트랙 (PLAN_m3-kolas-stage3.md 3b)
+// ============================================================================
+
+export interface LlmPromptVariant {
+  name: string;
+  system_prompt: string;
+}
+
+export interface LlmTrackConfig {
+  dataset_id: string;
+  /** 평가 축 — 판 식별용 */
+  category: string;
+  source_measurement_id: string | null;
+  models: string[];
+  efforts: string[];
+  prompt_variants: LlmPromptVariant[];
+  security_mode?: string | null;
+}
+
+export interface VariantSuggestion {
+  name: string;
+  instruction: string;
+  /** 근거 실패 시나리오 ID */
+  based_on: string[];
+  rationale: string;
+}
+
+export interface SuggestVariantsResponse {
+  measurement_id: string;
+  category: string;
+  failure_count: number;
+  suggestions: VariantSuggestion[];
+}

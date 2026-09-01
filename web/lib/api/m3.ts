@@ -18,6 +18,8 @@ import type {
   SavedConfig,
   DataHints,
   ExperimentSuite,
+  LlmTrackConfig,
+  SuggestVariantsResponse,
 } from "../types/m3";
 
 /** GET /api/v1/m3/pipeline/registry */
@@ -161,5 +163,32 @@ export async function getDataHints(experimentId: string): Promise<DataHints> {
   return apiFetch<DataHints>(
     `/api/v1/m3/experiments/${experimentId}/data-hints`,
     { method: "GET" }
+  );
+}
+
+/** POST /api/v1/m3/llm-track/suggest-variants — 실패 사례에서 지시 후보 제안 */
+export async function suggestVariants(
+  measurementId: string
+): Promise<SuggestVariantsResponse> {
+  return apiFetch<SuggestVariantsResponse>(
+    "/api/v1/m3/llm-track/suggest-variants",
+    {
+      method: "POST",
+      body: JSON.stringify({ measurement_id: measurementId }),
+    }
+  );
+}
+
+/** POST /api/v1/m3/optimization/llm/start — LLM 트랙 판 시작 */
+export async function startLlmOptimization(
+  config: LlmTrackConfig,
+  experimentId: string
+): Promise<OptimizationStartResponse> {
+  return apiFetch<OptimizationStartResponse>(
+    "/api/v1/m3/optimization/llm/start",
+    {
+      method: "POST",
+      body: JSON.stringify({ config, experiment_id: experimentId }),
+    }
   );
 }

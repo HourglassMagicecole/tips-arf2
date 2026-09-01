@@ -364,6 +364,15 @@ export default function OptimizationPage() {
         description="RAG 파이프라인을 자동으로 최적화합니다."
       />
 
+      <div className="px-1">
+        <a
+          href="/optimization/llm"
+          className="inline-block rounded border border-blue-600 px-3 py-1.5 text-sm text-blue-700 hover:bg-blue-50"
+        >
+          LLM 트랙 최적화 (프롬프트·모델·effort 탐색) →
+        </a>
+      </div>
+
       <div className="space-y-6 px-1">
         {/* ===== 실험 선택 ===== */}
         <section className="space-y-3">

@@ -1,0 +1,367 @@
+"use client";
+
+/**
+ * M3 LLM 트랙 설정 화면 (PLAN_m3-kolas-redesign.md §10-4, stage3 3b)
+ *
+ * 탐색 공간(모델 × effort × 프롬프트 변형)을 동적으로 구성한다.
+ * - 변형은 "실패 사례에서 제안 받기"(LLM 제안) + 사람 편집·확정
+ * - 확정된 config는 실행 시작 시 시험 조건(config_json)으로 박제된다
+ */
+
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { listExperiments } from "@/lib/api/experiments";
+import { listDatasets, listMeasurements } from "@/lib/api/kolas";
+import {
+  getOptimizationStatus,
+  startLlmOptimization,
+  suggestVariants,
+} from "@/lib/api/m3";
+import type { LlmPromptVariant, VariantSuggestion } from "@/lib/types/m3";
+
+const KNOWN_MODELS = ["gpt-5.6-luna", "gpt-5.4-nano", "gpt-5-nano"];
+/** 채점기 모델 — 자기 채점 금지라 후보로 고를 수 없다 (서버도 거부한다) */
+const GRADER_MODEL = "gpt-5.6-terra";
+const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const EFFORTS_NON_56 = new Set(["minimal", "low", "medium", "high"]);
+const MAX_COMBINATIONS = 200;
+const RECOMMENDED_COMBINATIONS = 100;
+
+export default function LlmOptimizationPage() {
+  const [experimentId, setExperimentId] = useState("");
+  const [measurementId, setMeasurementId] = useState("");
+  const [basePrompt, setBasePrompt] = useState("");
+  const [category, setCategory] = useState("");
+  const [suggestions, setSuggestions] = useState<VariantSuggestion[]>([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [variants, setVariants] = useState<LlmPromptVariant[]>([]);
+  const [models, setModels] = useState<string[]>(["gpt-5.6-luna"]);
+  const [efforts, setEfforts] = useState<string[]>(["none"]);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const experimentsQuery = useQuery({ queryKey: ["experiments"], queryFn: listExperiments });
+  const measurementsQuery = useQuery({ queryKey: ["kolas", "measurements"], queryFn: listMeasurements });
+  const datasetsQuery = useQuery({ queryKey: ["kolas", "datasets"], queryFn: listDatasets });
+
+  const datasetById = useMemo(() => {
+    const map = new Map<string, { name: string; category: string | null }>();
+    for (const d of datasetsQuery.data ?? []) map.set(d.id, { name: d.name, category: d.category });
+    return map;
+  }, [datasetsQuery.data]);
+
+  const measurements = (measurementsQuery.data ?? []).filter((m) => m.status === "completed");
+  const selectedMeasurement = measurements.find((m) => m.id === measurementId) ?? null;
+  const selectedDataset = selectedMeasurement ? datasetById.get(selectedMeasurement.dataset_id) : null;
+  const effectiveCategory = category || selectedDataset?.category || "";
+
+  const comboCount = models.length * efforts.length * variants.length;
+  const has56Model = models.some((m) => m.startsWith("gpt-5.6"));
+  const hasNon56Model = models.some((m) => !m.startsWith("gpt-5.6"));
+  const effortWarning =
+    hasNon56Model && efforts.some((e) => !EFFORTS_NON_56.has(e))
+      ? "gpt-5.6 계열이 아닌 모델은 minimal·low·medium·high만 받습니다 — 시작 시 서버가 거부합니다."
+      : null;
+
+  const pollQuery = useQuery({
+    queryKey: ["llm-optimization-status", taskId],
+    queryFn: () => getOptimizationStatus(taskId!),
+    enabled: !!taskId,
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      if (state === "SUCCESS" || state === "FAILURE") return false;
+      return 3000;
+    },
+    retry: false,
+  });
+  const pollState = pollQuery.data?.state ?? null;
+  const pollResult = (pollQuery.data?.result ?? null) as Record<string, unknown> | null;
+
+  const toggle = (list: string[], setList: (v: string[]) => void, value: string) => {
+    setList(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  };
+
+  const handleSuggest = async () => {
+    if (!measurementId) return;
+    setSuggestLoading(true);
+    setError(null);
+    try {
+      const res = await suggestVariants(measurementId);
+      setSuggestions(res.suggestions);
+      setCategory(res.category);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "제안 요청 실패");
+    } finally {
+      setSuggestLoading(false);
+    }
+  };
+
+  const addBaseVariant = () => {
+    if (!basePrompt.trim()) return;
+    setVariants((prev) => [...prev, { name: `기본-${prev.length}`, system_prompt: basePrompt }]);
+  };
+
+  const addSuggestionVariant = (s: VariantSuggestion) => {
+    if (!basePrompt.trim()) {
+      setError("먼저 기본 시스템 프롬프트를 입력하세요 — 변형은 기본 프롬프트에 지시를 더한 것입니다.");
+      return;
+    }
+    setVariants((prev) => [
+      ...prev,
+      { name: s.name, system_prompt: `${basePrompt}\n\n${s.instruction}` },
+    ]);
+  };
+
+  const updateVariant = (index: number, patch: Partial<LlmPromptVariant>) => {
+    setVariants((prev) => prev.map((v, i) => (i === index ? { ...v, ...patch } : v)));
+  };
+
+  const handleStart = async () => {
+    if (!selectedMeasurement || !experimentId || variants.length === 0) return;
+    setStarting(true);
+    setError(null);
+    try {
+      const res = await startLlmOptimization(
+        {
+          dataset_id: selectedMeasurement.dataset_id,
+          category: effectiveCategory,
+          source_measurement_id: measurementId,
+          models,
+          efforts,
+          prompt_variants: variants,
+        },
+        experimentId
+      );
+      setTaskId(res.task_id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "시작 실패");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const canStart =
+    !!experimentId && !!selectedMeasurement && variants.length > 0 && models.length > 0 &&
+    efforts.length > 0 && comboCount <= MAX_COMBINATIONS && !taskId;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 p-6">
+      <div>
+        <h1 className="text-2xl font-bold">LLM 트랙 최적화</h1>
+        <p className="mt-1 text-sm text-gray-600">
+          모델 × reasoning effort × 시스템 프롬프트 변형을 탐색해 축 통과율을 올립니다. 채점은 전
+          과정 KOLAS 채점기({GRADER_MODEL})가 맡습니다.
+        </p>
+      </div>
+
+      {/* 1. 실험·측정 선택 */}
+      <section className="space-y-3 rounded border p-4">
+        <h2 className="font-semibold">1. 근거 M2 측정</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-sm">
+            실험
+            <select
+              aria-label="실험 선택"
+              className="mt-1 w-full rounded border px-3 py-2 text-sm"
+              value={experimentId}
+              onChange={(e) => setExperimentId(e.target.value)}
+            >
+              <option value="">선택하세요</option>
+              {(experimentsQuery.data ?? []).map((exp) => (
+                <option key={exp.id} value={exp.id}>{exp.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm">
+            M2 측정 (완료된 것만)
+            <select
+              aria-label="측정 선택"
+              className="mt-1 w-full rounded border px-3 py-2 text-sm"
+              value={measurementId}
+              onChange={(e) => { setMeasurementId(e.target.value); setSuggestions([]); setCategory(""); }}
+            >
+              <option value="">선택하세요</option>
+              {measurements.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {datasetById.get(m.dataset_id)?.name ?? m.dataset_id} · {m.id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {effectiveCategory && (
+          <p className="text-sm text-gray-600">평가 축: <span className="font-medium">{effectiveCategory}</span></p>
+        )}
+      </section>
+
+      {/* 2. 기본 프롬프트 + 제안 */}
+      <section className="space-y-3 rounded border p-4">
+        <h2 className="font-semibold">2. 프롬프트 변형</h2>
+        <label className="block text-sm">
+          기본 시스템 프롬프트 (현재 운영 페르소나 원문)
+          <textarea
+            aria-label="기본 시스템 프롬프트"
+            className="mt-1 h-32 w-full rounded border px-3 py-2 font-mono text-xs"
+            value={basePrompt}
+            onChange={(e) => setBasePrompt(e.target.value)}
+            placeholder="test-agent에 적용된 페르소나 원문을 붙여넣으세요. 변형들은 이 위에 지시를 더해 만들어집니다."
+          />
+        </label>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            disabled={!measurementId || suggestLoading}
+            onClick={handleSuggest}
+          >
+            {suggestLoading ? "제안 생성 중… (수십 초)" : "실패 사례에서 제안 받기"}
+          </button>
+          <button
+            type="button"
+            className="rounded border px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50"
+            disabled={!basePrompt.trim()}
+            onClick={addBaseVariant}
+          >
+            기본 프롬프트를 변형으로 추가
+          </button>
+        </div>
+
+        {suggestions.length > 0 && (
+          <ul className="space-y-2">
+            {suggestions.map((s) => (
+              <li key={s.name} className="rounded border bg-gray-50 p-3 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-medium">{s.name}</p>
+                    <p className="mt-1 whitespace-pre-wrap">{s.instruction}</p>
+                    <p className="mt-1 text-xs text-gray-500">
+                      근거: {s.based_on.join(", ")} — {s.rationale}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded border px-2 py-1 text-xs hover:bg-white"
+                    onClick={() => addSuggestionVariant(s)}
+                  >
+                    변형으로 추가
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {variants.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-sm font-medium">확정 변형 목록 ({variants.length}개)</h3>
+            {variants.map((v, i) => (
+              <div key={i} className="rounded border p-3">
+                <div className="flex items-center gap-2">
+                  <input
+                    aria-label={`변형 ${i} 이름`}
+                    className="w-56 rounded border px-2 py-1 text-sm"
+                    value={v.name}
+                    onChange={(e) => updateVariant(i, { name: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                    onClick={() => setVariants((prev) => prev.filter((_, j) => j !== i))}
+                  >
+                    삭제
+                  </button>
+                </div>
+                <textarea
+                  aria-label={`변형 ${i} 프롬프트`}
+                  className="mt-2 h-24 w-full rounded border px-2 py-1 font-mono text-xs"
+                  value={v.system_prompt}
+                  onChange={(e) => updateVariant(i, { system_prompt: e.target.value })}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 3. 모델·effort */}
+      <section className="space-y-3 rounded border p-4">
+        <h2 className="font-semibold">3. 모델 · reasoning effort</h2>
+        <div className="flex flex-wrap gap-3 text-sm">
+          {KNOWN_MODELS.map((m) => (
+            <label key={m} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={models.includes(m)}
+                onChange={() => toggle(models, setModels, m)}
+              />
+              {m}
+            </label>
+          ))}
+          <span className="text-xs text-gray-500">
+            ({GRADER_MODEL}은 채점기라 후보 불가 — 자기 채점 금지)
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-3 text-sm">
+          {EFFORTS.map((e) => (
+            <label key={e} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={efforts.includes(e)}
+                onChange={() => toggle(efforts, setEfforts, e)}
+              />
+              {e}
+            </label>
+          ))}
+        </div>
+        {has56Model && efforts.includes("minimal") && (
+          <p className="text-xs text-amber-600">gpt-5.6 계열은 minimal을 받지 않습니다.</p>
+        )}
+        {effortWarning && <p className="text-xs text-amber-600">{effortWarning}</p>}
+      </section>
+
+      {/* 4. 조합 미리보기 + 시작 */}
+      <section className="space-y-3 rounded border p-4">
+        <h2 className="font-semibold">4. 조합 미리보기</h2>
+        <p className="text-sm">
+          모델 {models.length} × effort {efforts.length} × 변형 {variants.length} ={" "}
+          <span className={comboCount > MAX_COMBINATIONS ? "font-bold text-red-600" : "font-bold"}>
+            조합 {comboCount}개
+          </span>
+          <span className="ml-2 text-xs text-gray-500">
+            (권장 ~{RECOMMENDED_COMBINATIONS} — 인증 해석 &quot;100회차 = 조합 100개&quot;, 상한 {MAX_COMBINATIONS})
+          </span>
+        </p>
+        <button
+          type="button"
+          className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          disabled={!canStart || starting}
+          onClick={handleStart}
+        >
+          {starting ? "시작 중…" : "LLM 트랙 최적화 시작"}
+        </button>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        {taskId && (
+          <div className="rounded border bg-gray-50 p-3 text-sm">
+            <p>작업: {taskId}</p>
+            <p>상태: {pollState ?? "확인 중…"}</p>
+            {pollState === "SUCCESS" && pollResult && (
+              <div className="mt-2 space-y-1">
+                <p className="font-medium">완료 — best 조합 #{String(pollResult.best_combo_index)}</p>
+                <p>통과: {String(pollResult.best_pass_count)}건</p>
+                <p>
+                  조합당 평균 {Number(pollResult.avg_trial_seconds ?? 0).toFixed(1)}초 · 3분 목표:{" "}
+                  {pollResult.meets_speed_target ? "충족" : "미충족"}
+                </p>
+                <p className="text-xs text-gray-500">run: {String(pollResult.optimization_run_id)}</p>
+              </div>
+            )}
+            {pollState === "FAILURE" && <p className="text-red-600">실행 실패 — 워커 로그를 확인하세요.</p>}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
