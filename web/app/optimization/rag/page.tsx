@@ -17,7 +17,9 @@ import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
 import {
+  getOptimizationRun,
   getOptimizationStatus,
+  getOptimizationTrials,
   getPipelineRegistry,
   startRagOptimization,
 } from "@/lib/api/m3";
@@ -97,6 +99,21 @@ export default function RagOptimizationPage() {
   });
   const pollState = pollQuery.data?.state ?? null;
   const pollResult = (pollQuery.data?.result ?? null) as Record<string, unknown> | null;
+  const progressRunId = pollState === "PROGRESS" ? (pollQuery.data?.optimization_run_id ?? null) : null;
+  const progressRunQuery = useQuery({
+    queryKey: ["m3-run", progressRunId],
+    queryFn: () => getOptimizationRun(progressRunId!),
+    enabled: !!progressRunId,
+    staleTime: Infinity,
+  });
+  const progressTrialsQuery = useQuery({
+    queryKey: ["m3-trials", progressRunId],
+    queryFn: () => getOptimizationTrials(progressRunId!),
+    enabled: !!progressRunId,
+    refetchInterval: 5000,
+  });
+  const doneCount = progressTrialsQuery.data?.length ?? 0;
+  const totalCount = progressRunQuery.data?.total_trials ?? null;
 
   const serializedNodes = serializeNodeSelections(nodeSelections);
   const canStart =
@@ -201,6 +218,20 @@ export default function RagOptimizationPage() {
           <div className="rounded border bg-gray-50 p-3 text-sm">
             <p>작업: {taskId}</p>
             <p>상태: {pollState ?? "확인 중…"}</p>
+            {pollState === "PROGRESS" && progressRunId && (
+              <div className="mt-2 space-y-2">
+                <p>조합 {doneCount}{totalCount != null ? ` / ${totalCount}` : ""} 완료</p>
+                {totalCount != null && (
+                  <div className="h-2 w-full overflow-hidden rounded bg-gray-200">
+                    <div
+                      className="h-2 rounded bg-blue-500 transition-all"
+                      style={{ width: `${totalCount ? Math.round((doneCount / totalCount) * 100) : 0}%` }}
+                    />
+                  </div>
+                )}
+                <TrialResultsTable optimizationRunId={progressRunId} bestComboIndex={null} live />
+              </div>
+            )}
             {pollState === "SUCCESS" && pollResult && (
               <div className="mt-2 space-y-1">
                 <p className="font-medium">완료 — best 조합 #{String(pollResult.best_combo_index)}</p>

@@ -15,7 +15,9 @@ import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
 import {
+  getOptimizationRun,
   getOptimizationStatus,
+  getOptimizationTrials,
   startLlmOptimization,
   suggestVariants,
 } from "@/lib/api/m3";
@@ -103,6 +105,22 @@ export default function LlmOptimizationPage() {
   });
   const pollState = pollQuery.data?.state ?? null;
   const pollResult = (pollQuery.data?.result ?? null) as Record<string, unknown> | null;
+  // 진행 중 run id — 체인 dispatch 후 PROGRESS meta로 내려온다. 완료된 조합 수는 trials로 센다
+  const progressRunId = pollState === "PROGRESS" ? (pollQuery.data?.optimization_run_id ?? null) : null;
+  const progressRunQuery = useQuery({
+    queryKey: ["m3-run", progressRunId],
+    queryFn: () => getOptimizationRun(progressRunId!),
+    enabled: !!progressRunId,
+    staleTime: Infinity, // total_trials는 불변
+  });
+  const progressTrialsQuery = useQuery({
+    queryKey: ["m3-trials", progressRunId],
+    queryFn: () => getOptimizationTrials(progressRunId!),
+    enabled: !!progressRunId,
+    refetchInterval: 5000,
+  });
+  const doneCount = progressTrialsQuery.data?.length ?? 0;
+  const totalCount = progressRunQuery.data?.total_trials ?? null;
 
   const toggle = (list: string[], setList: (v: string[]) => void, value: string) => {
     setList(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
@@ -477,6 +495,28 @@ export default function LlmOptimizationPage() {
           <div className="rounded border bg-gray-50 p-3 text-sm">
             <p>작업: {taskId}</p>
             <p>상태: {pollState ?? "확인 중…"}</p>
+            {pollState === "PROGRESS" && progressRunId && (
+              <div className="mt-2 space-y-2">
+                <p>
+                  조합 {doneCount}
+                  {totalCount != null ? ` / ${totalCount}` : ""} 완료
+                  {totalCount != null && doneCount > 0 && doneCount < totalCount && (
+                    <span className="ml-2 text-xs text-gray-500">
+                      (남은 예상 ~{Math.ceil(((totalCount - doneCount) * 50) / 60)}분 · 조합당 ~50초 기준)
+                    </span>
+                  )}
+                </p>
+                {totalCount != null && (
+                  <div className="h-2 w-full overflow-hidden rounded bg-gray-200">
+                    <div
+                      className="h-2 rounded bg-blue-500 transition-all"
+                      style={{ width: `${totalCount ? Math.round((doneCount / totalCount) * 100) : 0}%` }}
+                    />
+                  </div>
+                )}
+                <TrialResultsTable optimizationRunId={progressRunId} bestComboIndex={null} live />
+              </div>
+            )}
             {pollState === "SUCCESS" && pollResult && (
               <div className="mt-2 space-y-1">
                 <p className="font-medium">완료 — best 조합 #{String(pollResult.best_combo_index)}</p>

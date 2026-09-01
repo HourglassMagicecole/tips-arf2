@@ -16,17 +16,22 @@ const CONFIG_COLUMNS: { key: string; label: string }[] = [
 export function TrialResultsTable({
   optimizationRunId,
   bestComboIndex,
+  live = false,
 }: {
   optimizationRunId: string;
   bestComboIndex: number | null;
+  /** 판 진행 중 — 완료된 조합이 쌓이는 대로 5초마다 갱신 */
+  live?: boolean;
 }) {
   const trialsQuery = useQuery({
     queryKey: ["m3-trials", optimizationRunId],
     queryFn: () => getOptimizationTrials(optimizationRunId),
+    refetchInterval: live ? 5000 : false,
   });
 
   if (trialsQuery.isLoading) return <p className="text-sm text-gray-500">결과 로딩 중…</p>;
-  if (!trialsQuery.data?.length) return <p className="text-sm text-gray-500">조합 결과가 없습니다.</p>;
+  if (!trialsQuery.data?.length)
+    return <p className="text-sm text-gray-500">{live ? "첫 조합 완료 대기 중…" : "조합 결과가 없습니다."}</p>;
 
   // RAG 판은 파이프라인 조합이라 위 칸이 비어 있을 수 있다 — 값이 있는 칸만 보여준다
   const columns = CONFIG_COLUMNS.filter((c) => trialsQuery.data.some((t) => t.combo_config[c.key] != null));
