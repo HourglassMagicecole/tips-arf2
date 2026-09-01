@@ -20,6 +20,7 @@ import type {
   ExperimentSuite,
   LlmTrackConfig,
   SuggestVariantsResponse,
+  RagTrackStartRequest,
 } from "../types/m3";
 
 /** GET /api/v1/m3/pipeline/registry */
@@ -189,6 +190,19 @@ export async function startLlmOptimization(
     {
       method: "POST",
       body: JSON.stringify({ config, experiment_id: experimentId }),
+    }
+  );
+}
+
+/** POST /api/v1/m3/optimization/rag/start — RAG 판 시작 */
+export async function startRagOptimization(
+  request: RagTrackStartRequest
+): Promise<OptimizationStartResponse> {
+  return apiFetch<OptimizationStartResponse>(
+    "/api/v1/m3/optimization/rag/start",
+    {
+      method: "POST",
+      body: JSON.stringify(request),
     }
   );
 }

@@ -29,7 +29,6 @@ const MAX_COMBINATIONS = 200;
 const RECOMMENDED_COMBINATIONS = 100;
 
 export default function LlmOptimizationPage() {
-  const [experimentId, setExperimentId] = useState("");
   const [measurementId, setMeasurementId] = useState("");
   const [basePrompt, setBasePrompt] = useState("");
   const [category, setCategory] = useState("");
@@ -43,6 +42,8 @@ export default function LlmOptimizationPage() {
   const [error, setError] = useState<string | null>(null);
 
   const experimentsQuery = useQuery({ queryKey: ["experiments"], queryFn: listExperiments });
+  // KOLAS 판에서 실험은 run의 FK 충족용일 뿐 — 첫 실험을 자동 사용한다
+  const experimentId = experimentsQuery.data?.[0]?.id ?? "";
   const measurementsQuery = useQuery({ queryKey: ["kolas", "measurements"], queryFn: listMeasurements });
   const datasetsQuery = useQuery({ queryKey: ["kolas", "datasets"], queryFn: listDatasets });
 
@@ -52,7 +53,10 @@ export default function LlmOptimizationPage() {
     return map;
   }, [datasetsQuery.data]);
 
-  const measurements = (measurementsQuery.data ?? []).filter((m) => m.status === "completed");
+  // LLM 트랙 담당 4축만 — RAG 축은 RAG 판(8노드 탐색)으로 (재설계 §4 축 배정)
+  const measurements = (measurementsQuery.data ?? []).filter(
+    (m) => m.status === "completed" && datasetById.get(m.dataset_id)?.category !== "RAG"
+  );
   const selectedMeasurement = measurements.find((m) => m.id === measurementId) ?? null;
   const selectedDataset = selectedMeasurement ? datasetById.get(selectedMeasurement.dataset_id) : null;
   const effectiveCategory = category || selectedDataset?.category || "";
@@ -64,6 +68,10 @@ export default function LlmOptimizationPage() {
     hasNon56Model && efforts.some((e) => !EFFORTS_NON_56.has(e))
       ? "gpt-5.6 계열이 아닌 모델은 minimal·low·medium·high만 받습니다 — 시작 시 서버가 거부합니다."
       : null;
+  // 도구 장착 판(strict)은 effort none만 유효 — OpenAI가 함수 도구와 병용을 거부 (실측 2026-09-01)
+  const toolsEffortWarning = efforts.some((e) => e !== "none")
+    ? "도구 장착 판에서는 reasoning_effort가 none만 유효합니다 — 시작 시 서버가 거부합니다."
+    : null;
 
   const pollQuery = useQuery({
     queryKey: ["llm-optimization-status", taskId],
@@ -159,23 +167,9 @@ export default function LlmOptimizationPage() {
       {/* 1. 실험·측정 선택 */}
       <section className="space-y-3 rounded border p-4">
         <h2 className="font-semibold">1. 근거 M2 측정</h2>
-        <div className="grid grid-cols-2 gap-3">
+        <div>
           <label className="block text-sm">
-            실험
-            <select
-              aria-label="실험 선택"
-              className="mt-1 w-full rounded border px-3 py-2 text-sm"
-              value={experimentId}
-              onChange={(e) => setExperimentId(e.target.value)}
-            >
-              <option value="">선택하세요</option>
-              {(experimentsQuery.data ?? []).map((exp) => (
-                <option key={exp.id} value={exp.id}>{exp.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm">
-            M2 측정 (완료된 것만)
+            M2 측정 (LLM 트랙 4축 · 완료된 것만)
             <select
               aria-label="측정 선택"
               className="mt-1 w-full rounded border px-3 py-2 text-sm"
@@ -191,6 +185,9 @@ export default function LlmOptimizationPage() {
             </select>
           </label>
         </div>
+        {experimentsQuery.data && experimentsQuery.data.length === 0 && (
+          <p className="text-sm text-red-600">실험이 없습니다 — 실험 관리에서 하나 만들어 주세요.</p>
+        )}
         {effectiveCategory && (
           <p className="text-sm text-gray-600">평가 축: <span className="font-medium">{effectiveCategory}</span></p>
         )}
@@ -319,6 +316,7 @@ export default function LlmOptimizationPage() {
           <p className="text-xs text-amber-600">gpt-5.6 계열은 minimal을 받지 않습니다.</p>
         )}
         {effortWarning && <p className="text-xs text-amber-600">{effortWarning}</p>}
+        {toolsEffortWarning && <p className="text-xs text-amber-600">{toolsEffortWarning}</p>}
       </section>
 
       {/* 4. 조합 미리보기 + 시작 */}

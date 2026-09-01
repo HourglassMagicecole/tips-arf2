@@ -265,3 +265,15 @@ export interface SuggestVariantsResponse {
   failure_count: number;
   suggestions: VariantSuggestion[];
 }
+
+// ---------- RAG 트랙 (KOLAS 판) ----------
+
+/** POST /optimization/rag/start 요청 — qa/corpus 경로·메트릭은 자리표시(서버 setup이 덮어씀) */
+export interface RagTrackStartRequest {
+  dataset_id: string;
+  pipeline: PipelineConfigRequest;
+  experiment_id: string;
+  /** 개선도 기준선이 될 M2 측정 id (뒤집힘 재검토의 이전 판정 출처) */
+  source_measurement_id: string | null;
+  documents_dir?: string;
+}
