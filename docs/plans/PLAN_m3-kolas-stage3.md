@@ -8,7 +8,10 @@
 
 **Tech Stack:** FastAPI, Celery(chain), httpx, ThreadPoolExecutor, SQLAlchemy/Alembic, KolasJudge 재사용.
 
-**Out of scope (3b/4단계로):** 변형 제안기 API, UI 화면, RAG 트랙 정비, 뒤집힘 재검토.
+**Out of scope (3b/4단계로):** ~~변형 제안기 API, UI 화면~~ **3b 완료 (2026-09-01)** —
+제안기(`modules/m3/variant_suggester.py` + `POST /llm-track/suggest-variants`, 보안 축 실물
+검증: 실패 4건 → 제안 2개 근거 정확) 및 설정 화면(`web/app/optimization/llm/page.tsx`).
+남은 것: RAG 트랙 정비(4단계), 뒤집힘 재검토(5단계).
 
 ## Global Constraints
 
