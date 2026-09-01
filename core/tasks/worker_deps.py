@@ -164,12 +164,36 @@ def init_m3_worker_deps() -> dict:
             cost_tracker=common["cost_tracker"],
         )
 
+    # ---- LLM 트랙 의존 (PLAN_m3-kolas-stage3.md Task E) ----
+
+    def test_agent_client_factory():
+        """test-agent 클라이언트. base_url은 settings에서 (kolas 측정과 같은 대상)."""
+        from core.adapters.test_agent_client import TestAgentClient
+        from core.config import get_settings
+
+        return TestAgentClient(base_url=get_settings().test_agent_url)
+
+    def kolas_judge_factory():
+        """채점기. 스레드마다 하나씩 만들어 쓴다 (인스턴스 상태가 있어 공유 불가)."""
+        from core.adapters.kolas_judge import KolasJudge
+
+        return KolasJudge()
+
+    def resolve_assertion(assertion: dict) -> dict:
+        """축 규약 ref를 문장으로 푼다. modules/m2 import는 core(여기)에서만."""
+        from modules.m2.kolas_rubrics import resolve
+
+        return resolve(assertion)
+
     return {
         **common,
         "autorag_adapter": autorag_adapter,
         "ragas_adapter": ragas_adapter,
         "service": service,
         "m2_evaluator_factory": m2_evaluator_factory,
+        "test_agent_client_factory": test_agent_client_factory,
+        "kolas_judge_factory": kolas_judge_factory,
+        "resolve_assertion": resolve_assertion,
     }
 
 

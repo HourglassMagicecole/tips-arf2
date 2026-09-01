@@ -34,8 +34,9 @@ from app.dependencies import get_db_session, get_m3_report_service, get_m3_servi
 from core.exceptions import OptimizationError
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
-from core.tasks.m3_tasks import run_optimization
+from core.tasks.m3_tasks import llm_optimize, run_optimization
 from modules.m3.schemas import (
+    LLMOptimizationStartRequest,
     OptConfigExportRequest,
     OptConfigExportResponse,
     OptConfigImportRequest,
@@ -109,6 +110,33 @@ def start_optimization(
         evaluation_run_id=request.evaluation_run_id,
         experiment_id=request.experiment_id,
         objective_metrics=request.objective_metrics,
+    )
+    return APIResponse(
+        status="success",
+        data=OptimizationStartResponse(
+            task_id=task.id,
+            optimization_status="queued",
+        ),
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.post("/optimization/llm/start", status_code=202)
+def start_llm_optimization(
+    request: LLMOptimizationStartRequest,
+) -> APIResponse[OptimizationStartResponse]:
+    """M3 LLM 트랙 최적화를 비동기로 시작한다 (PLAN_m3-kolas-stage3.md Task E).
+
+    탐색 공간을 검증(채점기 모델 금지·effort 유효값·조합 수)한 뒤 조합 직렬 체인을
+    큐에 제출한다. 검증 실패는 전역 핸들러가 400으로 변환한다.
+    """
+    from core.adapters.kolas_judge import KOLAS_GRADER_MODEL
+    from modules.m3.llm_track import validate_config
+
+    validate_config(request.config, grader_model=KOLAS_GRADER_MODEL)
+    task = llm_optimize.delay(
+        config_json=request.config.model_dump(mode="json"),
+        experiment_id=request.experiment_id,
     )
     return APIResponse(
         status="success",

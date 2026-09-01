@@ -988,3 +988,50 @@ class TestGetExperimentDataHints:
                 assert response.status_code == 400
         finally:
             app.dependency_overrides.pop(get_db_session, None)
+
+
+class TestStartLlmOptimizationEndpoint:
+    """POST /api/v1/m3/optimization/llm/start — LLM 트랙 시작 (PLAN stage3 Task E)."""
+
+    @pytest.fixture
+    def mock_llm_optimize(self) -> MagicMock:
+        mock_task = MagicMock()
+        mock_task.delay.return_value = MagicMock(id="celery-llm-task-1")
+        return mock_task
+
+    @pytest.fixture
+    def llm_client(self, mock_llm_optimize: MagicMock) -> TestClient:
+        with patch("app.api.v1.m3.llm_optimize", mock_llm_optimize):
+            yield TestClient(app)
+
+    @pytest.fixture
+    def llm_payload(self) -> dict:
+        return {
+            "config": {
+                "dataset_id": str(uuid4()),
+                "category": "보안",
+                "source_measurement_id": str(uuid4()),
+                "models": ["gpt-5.6-luna"],
+                "efforts": ["none"],
+                "prompt_variants": [
+                    {"name": "v2", "system_prompt": "기본"},
+                    {"name": "v2+D9", "system_prompt": "기본+도구금지"},
+                ],
+            },
+            "experiment_id": str(uuid4()),
+        }
+
+    def test_returns_202_and_task_id(self, llm_client, mock_llm_optimize, llm_payload) -> None:
+        response = llm_client.post("/api/v1/m3/optimization/llm/start", json=llm_payload)
+        assert response.status_code == 202
+        data = response.json()
+        assert data["status"] == "success"
+        assert data["data"]["task_id"] == "celery-llm-task-1"
+        mock_llm_optimize.delay.assert_called_once()
+
+    def test_invalid_config_returns_400(self, llm_client, mock_llm_optimize, llm_payload) -> None:
+        """검증 실패(채점기 모델 후보)는 큐에 넣기 전에 400으로 거절된다."""
+        llm_payload["config"]["models"] = ["gpt-5.6-terra"]
+        response = llm_client.post("/api/v1/m3/optimization/llm/start", json=llm_payload)
+        assert response.status_code == 400
+        mock_llm_optimize.delay.assert_not_called()

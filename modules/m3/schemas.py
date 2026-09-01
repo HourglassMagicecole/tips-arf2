@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
+from modules.m3.llm_track import LLMTrackConfig
 from modules.m3.pipeline_registry import ModuleInfo
 
 
@@ -51,6 +52,17 @@ class PipelineRegistryResponse(BaseModel):
     nodes: dict[str, list[ModuleInfo]]
     metrics: dict[str, list[str]]
     baseline_metrics: list[str] = Field(default_factory=list)
+
+
+class LLMOptimizationStartRequest(BaseModel):
+    """LLM 트랙 최적화 시작 요청 (PLAN_m3-kolas-stage3.md Task E).
+
+    config는 UI가 동적으로 구성한 탐색 공간이며, 시작 시 OptimizationRun.config_json에
+    박제된다.
+    """
+
+    config: LLMTrackConfig
+    experiment_id: str
 
 
 class OptimizationStartRequest(BaseModel):

@@ -14,6 +14,7 @@ from core.models.kolas import (
     KolasMeasurementItem,
     KolasScenario,
 )
+from core.models.m3_llm_trial import M3LlmTrialRecord
 from core.models.optimization_run import OptimizationRunRecord
 from core.models.perf_evaluation_state import PerfEvaluationState
 from core.models.pipeline_run import PipelineRunRecord
@@ -29,6 +30,7 @@ __all__ = [
     "KolasMeasurement",
     "KolasMeasurementItem",
     "KolasScenario",
+    "M3LlmTrialRecord",
     "LLMCostRecord",
     "OptimizationRunRecord",
     "PerfEvaluationState",
