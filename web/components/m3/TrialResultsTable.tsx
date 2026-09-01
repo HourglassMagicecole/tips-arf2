@@ -33,8 +33,9 @@ export function TrialResultsTable({
   if (!trialsQuery.data?.length)
     return <p className="text-sm text-gray-500">{live ? "첫 조합 완료 대기 중…" : "조합 결과가 없습니다."}</p>;
 
-  // RAG 판은 파이프라인 조합이라 위 칸이 비어 있을 수 있다 — 값이 있는 칸만 보여준다
-  const columns = CONFIG_COLUMNS.filter((c) => trialsQuery.data.some((t) => t.combo_config[c.key] != null));
+  // RAG 판의 파이프라인 조합엔 이 key들이 아예 없다 — key가 있는 칸만 보여준다.
+  // 값이 null이어도 key가 있으면 축은 켜진 것 (verbosity 기본(미지정) = null)
+  const columns = CONFIG_COLUMNS.filter((c) => trialsQuery.data.some((t) => c.key in t.combo_config));
 
   return (
     <div className="overflow-x-auto">
@@ -58,7 +59,11 @@ export function TrialResultsTable({
               <tr key={t.combo_index} className={`border-b ${best ? "bg-blue-50 font-medium" : ""}`}>
                 <td className="py-1 pr-3">{t.combo_index}{best ? " ★" : ""}</td>
                 {columns.map((c) => (
-                  <td key={c.key} className="py-1 pr-3">{String(t.combo_config[c.key] ?? "—")}</td>
+                  <td key={c.key} className="py-1 pr-3">
+                    {t.combo_config[c.key] == null
+                      ? c.key === "verbosity" ? "기본" : "—"
+                      : String(t.combo_config[c.key])}
+                  </td>
                 ))}
                 <td className="py-1 pr-3">{t.pass_count ?? "—"}</td>
                 <td className="py-1 pr-3">{t.fail_count ?? "—"}</td>
