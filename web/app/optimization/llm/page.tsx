@@ -42,7 +42,8 @@ export default function LlmOptimizationPage() {
   const [suggestions, setSuggestions] = useState<VariantSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [variants, setVariants] = useState<LlmPromptVariant[]>([]);
-  const [diffOpenIndex, setDiffOpenIndex] = useState<number | null>(null);
+  // 펼친 변형 하나만 편집 textarea·diff를 보여준다 — 전개기로 수십 개가 생겨도 목록이 짧게 유지된다
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [models, setModels] = useState<string[]>(BASELINE_MODELS);
   const [efforts, setEfforts] = useState<string[]>(BASELINE_EFFORTS);
   // 빈 배열 = verbosity 축 미사용 (요청에 싣지 않음)
@@ -312,62 +313,72 @@ export default function LlmOptimizationPage() {
         {variants.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-medium">확정 변형 목록 ({variants.length}개)</h3>
-            {variants.map((v, i) => (
-              <div key={i} className="rounded border p-3">
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label={`변형 ${i} 이름`}
-                    className="w-56 rounded border px-2 py-1 text-sm"
-                    value={v.name}
-                    onChange={(e) => updateVariant(i, { name: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
-                    disabled={!basePrompt.trim()}
-                    onClick={() => setDiffOpenIndex(diffOpenIndex === i ? null : i)}
-                  >
-                    {diffOpenIndex === i ? "비교 닫기" : "기본과 비교"}
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-                    onClick={() => { setVariants((prev) => prev.filter((_, j) => j !== i)); setDiffOpenIndex(null); }}
-                  >
-                    삭제
-                  </button>
+            <div className="max-h-96 overflow-y-auto rounded border divide-y">
+              {variants.map((v, i) => (
+                <div key={i} className="px-3 py-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      aria-label={`변형 ${i} 이름`}
+                      className="w-64 rounded border px-2 py-1 text-sm"
+                      value={v.name}
+                      onChange={(e) => updateVariant(i, { name: e.target.value })}
+                    />
+                    <span className="text-xs text-gray-500">
+                      {v.system_prompt.startsWith(basePrompt)
+                        ? `+${v.system_prompt.slice(basePrompt.length).split("\n").filter(Boolean).length}줄`
+                        : "편집됨"}
+                    </span>
+                    <button
+                      type="button"
+                      className="ml-auto rounded border px-2 py-1 text-xs hover:bg-gray-50"
+                      onClick={() => setOpenIndex(openIndex === i ? null : i)}
+                    >
+                      {openIndex === i ? "접기" : "펼치기"}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                      onClick={() => { setVariants((prev) => prev.filter((_, j) => j !== i)); setOpenIndex(null); }}
+                    >
+                      삭제
+                    </button>
+                  </div>
+                  {openIndex === i && (
+                    <>
+                      <textarea
+                        aria-label={`변형 ${i} 프롬프트`}
+                        className="mt-2 h-24 w-full rounded border px-2 py-1 font-mono text-xs"
+                        value={v.system_prompt}
+                        onChange={(e) => updateVariant(i, { system_prompt: e.target.value })}
+                      />
+                      {basePrompt.trim() && (
+                        <pre className="mt-2 max-h-64 overflow-auto rounded border bg-gray-50 p-2 font-mono text-xs leading-5">
+                          {compactDiff(basePrompt, v.system_prompt).map((line, k) =>
+                            line.type === "skip" ? (
+                              <div key={k} className="text-gray-400">
+                                {"  ⋯ 기본과 동일 ("}{line.text}{"줄)"}
+                              </div>
+                            ) : (
+                              <div
+                                key={k}
+                                className={
+                                  line.type === "added"
+                                    ? "bg-green-100 text-green-900"
+                                    : "bg-red-100 text-red-900 line-through"
+                                }
+                              >
+                                {line.type === "added" ? "+ " : "− "}
+                                {line.text || " "}
+                              </div>
+                            )
+                          )}
+                        </pre>
+                      )}
+                    </>
+                  )}
                 </div>
-                <textarea
-                  aria-label={`변형 ${i} 프롬프트`}
-                  className="mt-2 h-24 w-full rounded border px-2 py-1 font-mono text-xs"
-                  value={v.system_prompt}
-                  onChange={(e) => updateVariant(i, { system_prompt: e.target.value })}
-                />
-                {diffOpenIndex === i && (
-                  <pre className="mt-2 max-h-64 overflow-auto rounded border bg-gray-50 p-2 font-mono text-xs leading-5">
-                    {compactDiff(basePrompt, v.system_prompt).map((line, k) =>
-                      line.type === "skip" ? (
-                        <div key={k} className="text-gray-400">
-                          {"  ⋯ 기본과 동일 ("}{line.text}{"줄)"}
-                        </div>
-                      ) : (
-                        <div
-                          key={k}
-                          className={
-                            line.type === "added"
-                              ? "bg-green-100 text-green-900"
-                              : "bg-red-100 text-red-900 line-through"
-                          }
-                        >
-                          {line.type === "added" ? "+ " : "− "}
-                          {line.text || " "}
-                        </div>
-                      )
-                    )}
-                  </pre>
-                )}
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </section>
