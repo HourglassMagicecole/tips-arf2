@@ -11,7 +11,7 @@ from uuid import UUID
 
 from sqlalchemy import Float, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
 
 from core.models.base import Base, TimestampMixin
 
@@ -39,7 +39,11 @@ class M3LlmTrialRecord(TimestampMixin, Base):
     verdicts: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    optimization_run = relationship("OptimizationRunRecord", backref="llm_trials")
+    # passive_deletes: run 삭제 시 ORM이 FK를 NULL로 만들지 않고 DB의 ON DELETE CASCADE에 맡긴다
+    optimization_run = relationship(
+        "OptimizationRunRecord",
+        backref=backref("llm_trials", passive_deletes=True),
+    )
 
     def __repr__(self) -> str:
         """디버깅용 문자열 표현."""
