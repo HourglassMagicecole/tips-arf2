@@ -5,24 +5,14 @@
  * task id가 없어도 run id만으로 진척(trials 폴링)과 결과를 표시할 수 있다.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
+import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
-import { deleteOptimizationRun, getOptimizationTrials, listOptimizationRuns } from "@/lib/api/m3";
+import { getOptimizationTrials, listOptimizationRuns } from "@/lib/api/m3";
 
 export function ActiveRunPanel({ track }: { track: "llm" | "rag" }) {
-  const queryClient = useQueryClient();
-  // 삭제는 2단계 확인 — 한 번 누르면 확인 문구로 바뀌고, 다시 눌러야 지운다
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const deleteMutation = useMutation({
-    mutationFn: (runId: string) => deleteOptimizationRun(runId),
-    onSuccess: () => {
-      setConfirmingDelete(false);
-      queryClient.invalidateQueries({ queryKey: ["m3-runs-active", track] });
-    },
-  });
   const runsQuery = useQuery({
     queryKey: ["m3-runs-active", track],
     queryFn: () => listOptimizationRuns(),
@@ -53,23 +43,9 @@ export function ActiveRunPanel({ track }: { track: "llm" | "rag" }) {
           <span className="ml-2 text-xs font-normal text-gray-500">run: {run.id.slice(0, 8)}</span>
         </p>
         {!running && (
-          <button
-            type="button"
-            className={`ml-auto rounded border px-2 py-1 text-xs ${
-              confirmingDelete ? "border-red-600 bg-red-600 text-white" : "text-red-600 hover:bg-red-50"
-            }`}
-            disabled={deleteMutation.isPending}
-            onClick={() =>
-              confirmingDelete ? deleteMutation.mutate(run.id) : setConfirmingDelete(true)
-            }
-            onBlur={() => setConfirmingDelete(false)}
-          >
-            {deleteMutation.isPending
-              ? "삭제 중…"
-              : confirmingDelete
-                ? "정말 삭제? (조합 결과·재검토 기록 포함)"
-                : "기록 삭제"}
-          </button>
+          <div className="ml-auto">
+            <DeleteRunButton optimizationRunId={run.id} />
+          </div>
         )}
       </div>
       {running ? (

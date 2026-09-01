@@ -12,6 +12,7 @@ import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { ActiveRunPanel } from "@/components/m3/ActiveRunPanel";
+import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
@@ -551,6 +552,12 @@ export default function LlmOptimizationPage() {
                 </div>
                 <div className="mt-3">
                   <FlipReviewPanel optimizationRunId={String(pollResult.optimization_run_id)} />
+                </div>
+                <div className="mt-3">
+                  <DeleteRunButton
+                    optimizationRunId={String(pollResult.optimization_run_id)}
+                    onDeleted={() => setTaskId(null)}
+                  />
                 </div>
               </div>
             )}
