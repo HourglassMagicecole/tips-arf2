@@ -52,8 +52,8 @@ export default function LlmOptimizationPage() {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [models, setModels] = useState<string[]>(BASELINE_MODELS);
   const [efforts, setEfforts] = useState<string[]>(BASELINE_EFFORTS);
-  // 빈 배열 = verbosity 축 미사용 (요청에 싣지 않음)
-  const [verbosities, setVerbosities] = useState<string[]>([]);
+  // "기본(미지정)"은 항상 포함 — 운영과 같은 조건이 모든 판의 대조군이 된다
+  const [verbosities, setVerbosities] = useState<string[]>([""]);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +78,7 @@ export default function LlmOptimizationPage() {
   const selectedDataset = selectedMeasurement ? datasetById.get(selectedMeasurement.dataset_id) : null;
   const effectiveCategory = category || selectedDataset?.category || "";
 
-  const comboCount = models.length * efforts.length * (verbosities.length || 1) * variants.length;
+  const comboCount = models.length * efforts.length * verbosities.length * variants.length;
   const has56Model = models.some((m) => m.startsWith("gpt-5.6"));
   const hasNon56Model = models.some((m) => !m.startsWith("gpt-5.6"));
   const effortWarning =
@@ -178,7 +178,7 @@ export default function LlmOptimizationPage() {
           source_measurement_id: measurementId,
           models,
           efforts,
-          verbosities: verbosities.length > 0 ? verbosities : null,
+          verbosities,
           prompt_variants: variants,
         },
         experimentId
@@ -397,7 +397,7 @@ export default function LlmOptimizationPage() {
           <button
             type="button"
             className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
-            onClick={() => { setModels(BASELINE_MODELS); setEfforts(BASELINE_EFFORTS); setVerbosities([]); }}
+            onClick={() => { setModels(BASELINE_MODELS); setEfforts(BASELINE_EFFORTS); setVerbosities([""]); }}
           >
             기준 구성으로 초기화
           </button>
@@ -435,13 +435,14 @@ export default function LlmOptimizationPage() {
             <label key={v.label} className="flex items-center gap-1">
               <input
                 type="checkbox"
-                checked={verbosities.includes(v.value)}
+                checked={v.value === "" || verbosities.includes(v.value)}
+                disabled={v.value === ""}
                 onChange={() => toggle(verbosities, setVerbosities, v.value)}
               />
               {v.label}
             </label>
           ))}
-          <span className="text-xs text-gray-500">(미선택 = 축 미사용 · 도구 장착에서도 유효 — 실측 2026-09-01)</span>
+          <span className="text-xs text-gray-500">(기본은 항상 포함 — 운영과 같은 미지정 조건이 대조군)</span>
         </div>
         {has56Model && efforts.includes("minimal") && (
           <p className="text-xs text-amber-600">gpt-5.6 계열은 minimal을 받지 않습니다.</p>
@@ -454,7 +455,7 @@ export default function LlmOptimizationPage() {
       <section className="space-y-3 rounded border p-4">
         <h2 className="font-semibold">4. 조합 미리보기</h2>
         <p className="text-sm">
-          모델 {models.length} × effort {efforts.length} × verbosity {verbosities.length || 1} × 변형 {variants.length} ={" "}
+          모델 {models.length} × effort {efforts.length} × verbosity {verbosities.length} × 변형 {variants.length} ={" "}
           <span className={comboCount > MAX_COMBINATIONS ? "font-bold text-red-600" : "font-bold"}>
             조합 {comboCount}개
           </span>
