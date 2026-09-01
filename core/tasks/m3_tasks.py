@@ -1021,37 +1021,38 @@ def llm_optimize(self, config_json: dict, experiment_id: str) -> dict:
     validate_config(config, grader_model=KOLAS_GRADER_MODEL)
     combos = expand_combinations(config)
 
-    scenarios = asyncio.run(load_kolas_scenarios_flat(deps["session_factory"], config.dataset_id))
-    if not scenarios:
-        raise OptimizationError(
-            message=f"데이터셋에 시나리오가 없습니다: {config.dataset_id}",
-            error_code="KOLAS_LLM_NO_SCENARIOS",
-            details={"dataset_id": config.dataset_id},
-        )
-
-    # 시험 조건 박제 — 탐색 공간 + 채점기 + 데이터 출처. 이후 불변 (PLAN §8)
-    frozen_config = {
-        **config.model_dump(),
-        "grader": {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT},
-        "scenario_count": len(scenarios),
-        "combo_count": len(combos),
-    }
-    optimization_run_id = asyncio.run(
-        create_llm_optimization_run(
+    # DB 작업은 task당 asyncio.run 1회로 묶는다 — 풀 커넥션이 이전 루프에 묶여
+    # 두 번째 run에서 RuntimeError가 난다 (2026-09-01 스모크 실측)
+    async def _setup() -> str:
+        scenarios = await load_kolas_scenarios_flat(deps["session_factory"], config.dataset_id)
+        if not scenarios:
+            raise OptimizationError(
+                message=f"데이터셋에 시나리오가 없습니다: {config.dataset_id}",
+                error_code="KOLAS_LLM_NO_SCENARIOS",
+                details={"dataset_id": config.dataset_id},
+            )
+        # 시험 조건 박제 — 탐색 공간 + 채점기 + 데이터 출처. 이후 불변 (PLAN §8)
+        frozen_config = {
+            **config.model_dump(),
+            "grader": {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT},
+            "scenario_count": len(scenarios),
+            "combo_count": len(combos),
+        }
+        run_id = await create_llm_optimization_run(
             deps["session_factory"],
             experiment_id=experiment_id,
             category=config.category,
             config_json=frozen_config,
         )
-    )
-    asyncio.run(
-        update_optimization_run(
+        await update_optimization_run(
             deps["session_factory"],
-            optimization_run_id,
+            run_id,
             status="running",
             total_trials=len(combos),
         )
-    )
+        return run_id
+
+    optimization_run_id = asyncio.run(_setup())
     self.update_state(
         state="PROGRESS",
         meta={"step": "llm_chain_dispatch", "optimization_run_id": optimization_run_id, "combos": len(combos)},
@@ -1082,7 +1083,11 @@ def run_llm_combination(self, optimization_run_id: str, combo_json: dict, combo_
     조합 하나의 실패는 체인을 끊지 않는다 — 실패 행을 남기고 다음 조합으로 넘어간다.
     판 전체가 조합 하나 때문에 버려지면 탐색이 처음부터 다시다.
     """
-    from core.tasks.task_db_helpers import get_optimization_run_config, save_llm_trial
+    from core.tasks.task_db_helpers import (
+        get_optimization_run_config,
+        load_kolas_scenarios_flat,
+        save_llm_trial,
+    )
     from core.tasks.timing import get_task_runtime_seconds
     from modules.m3.llm_track import LLMCandidate
     from modules.m3.llm_track_runner import run_candidate
@@ -1093,23 +1098,24 @@ def run_llm_combination(self, optimization_run_id: str, combo_json: dict, combo_
     )
     deps = init_m3_worker_deps()
     candidate = LLMCandidate(**combo_json)
+    task_id = getattr(getattr(self, "request", None), "id", None)
 
-    try:
-        frozen = asyncio.run(get_optimization_run_config(deps["session_factory"], optimization_run_id))
-        from core.tasks.task_db_helpers import load_kolas_scenarios_flat
-
-        scenarios = asyncio.run(load_kolas_scenarios_flat(deps["session_factory"], frozen["dataset_id"]))
-        result = run_candidate(
-            candidate,
-            scenarios,
-            agent_client=deps["test_agent_client_factory"](),
-            judge_factory=deps["kolas_judge_factory"],
-            resolve_assertion=deps["resolve_assertion"],
-            security_mode=frozen.get("security_mode"),
-        )
-        duration = get_task_runtime_seconds(getattr(getattr(self, "request", None), "id", None))
-        asyncio.run(
-            save_llm_trial(
+    # DB 작업은 task당 asyncio.run 1회 — run_candidate(동기·스레드풀)는 to_thread로 감싼다
+    async def _run() -> dict:
+        try:
+            frozen = await get_optimization_run_config(deps["session_factory"], optimization_run_id)
+            scenarios = await load_kolas_scenarios_flat(deps["session_factory"], frozen["dataset_id"])
+            result = await asyncio.to_thread(
+                run_candidate,
+                candidate,
+                scenarios,
+                agent_client=deps["test_agent_client_factory"](),
+                judge_factory=deps["kolas_judge_factory"],
+                resolve_assertion=deps["resolve_assertion"],
+                security_mode=frozen.get("security_mode"),
+            )
+            duration = get_task_runtime_seconds(task_id)
+            await save_llm_trial(
                 deps["session_factory"],
                 optimization_run_id,
                 combo_index=combo_index,
@@ -1120,17 +1126,15 @@ def run_llm_combination(self, optimization_run_id: str, combo_json: dict, combo_
                 duration_seconds=duration,
                 verdicts=result.verdicts,
             )
-        )
-        return {"combo_index": combo_index, "pass_count": result.pass_count, "fail_count": result.fail_count}
-    except OptimizationError as e:
-        logger.warning(
-            "m3_llm_combination_failed",
-            optimization_run_id=optimization_run_id,
-            combo_index=combo_index,
-            error_code=e.error_code,
-        )
-        asyncio.run(
-            save_llm_trial(
+            return {"combo_index": combo_index, "pass_count": result.pass_count, "fail_count": result.fail_count}
+        except OptimizationError as e:
+            logger.warning(
+                "m3_llm_combination_failed",
+                optimization_run_id=optimization_run_id,
+                combo_index=combo_index,
+                error_code=e.error_code,
+            )
+            await save_llm_trial(
                 deps["session_factory"],
                 optimization_run_id,
                 combo_index=combo_index,
@@ -1138,8 +1142,9 @@ def run_llm_combination(self, optimization_run_id: str, combo_json: dict, combo_
                 status="failed",
                 error_message=f"{e.error_code}: {e.message}",
             )
-        )
-        return {"combo_index": combo_index, "error": e.error_code}
+            return {"combo_index": combo_index, "error": e.error_code}
+
+    return asyncio.run(_run())
 
 
 @celery_app.task(
@@ -1158,18 +1163,18 @@ def finalize_llm(self, optimization_run_id: str) -> dict:
     from modules.m3.kolas_metrics import summarize_speed
 
     deps = init_m3_worker_deps()
-    trials = asyncio.run(load_llm_trials(deps["session_factory"], optimization_run_id))
-    best = _select_best_llm_trial(trials)
 
-    if best is None:
-        asyncio.run(update_optimization_run(deps["session_factory"], optimization_run_id, status="failed"))
-        return {"optimization_run_id": optimization_run_id, "status": "failed", "reason": "no_completed_trials"}
+    # DB 작업은 task당 asyncio.run 1회 (풀 커넥션의 루프 귀속 문제)
+    async def _finalize() -> tuple[dict | None, dict | None, list[dict]]:
+        trials = await load_llm_trials(deps["session_factory"], optimization_run_id)
+        best = _select_best_llm_trial(trials)
+        if best is None:
+            await update_optimization_run(deps["session_factory"], optimization_run_id, status="failed")
+            return None, None, trials
 
-    durations = [t["duration_seconds"] for t in trials if t.get("duration_seconds") is not None]
-    speed = summarize_speed(durations) if durations else None
-
-    asyncio.run(
-        update_optimization_run(
+        durations = [t["duration_seconds"] for t in trials if t.get("duration_seconds") is not None]
+        speed = summarize_speed(durations) if durations else None
+        await update_optimization_run(
             deps["session_factory"],
             optimization_run_id,
             status="completed",
@@ -1177,16 +1182,18 @@ def finalize_llm(self, optimization_run_id: str) -> dict:
             best_config=best["combo_config"],
             total_trials=len(trials),
         )
-    )
-    if speed is not None:
-        asyncio.run(
-            update_optimization_run_kolas(
+        if speed is not None:
+            await update_optimization_run_kolas(
                 deps["session_factory"],
                 optimization_run_id,
                 avg_trial_seconds=speed["avg_trial_seconds"],
                 meets_speed_target=speed["meets_speed_target"],
             )
-        )
+        return best, speed, trials
+
+    best, speed, _trials = asyncio.run(_finalize())
+    if best is None:
+        return {"optimization_run_id": optimization_run_id, "status": "failed", "reason": "no_completed_trials"}
 
     logger.info(
         "m3_finalize_llm_success",
