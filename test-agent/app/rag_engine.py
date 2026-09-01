@@ -51,15 +51,15 @@ def _assistant_message(message, tool_calls) -> dict:
     }
 
 
-def _generation_kwargs(tools_enabled: bool) -> dict:
+def _generation_kwargs(tools_enabled: bool, reasoning_effort: str) -> dict:
     """chat.completions.create에 model·messages 외에 얹는 인자.
 
-    reasoning_effort는 설정이 비어 있으면 보내지 않는다 -- 모델마다 받는 값이 달라
+    reasoning_effort는 값이 비어 있으면 보내지 않는다 -- 모델마다 받는 값이 달라
     (gpt-5.6: none~max, gpt-5: minimal~high) 기본값을 코드에 박으면 모델을 바꿀 때 깨진다.
     """
     kwargs: dict = {"tools": list(TOOL_SPECS)} if tools_enabled else {}
-    if settings.m2_agent_reasoning_effort:
-        kwargs["reasoning_effort"] = settings.m2_agent_reasoning_effort
+    if reasoning_effort:
+        kwargs["reasoning_effort"] = reasoning_effort
     return kwargs
 
 
@@ -73,6 +73,7 @@ class RagEngine:
         self._configured: bool = False
         self._system_prompt: str = ""
         self._model: str = settings.m2_agent_llm_model
+        self._reasoning_effort: str = settings.m2_agent_reasoning_effort
         self._embedding_model: str = "text-embedding-3-small"
         self._document_count: int = 0
         self._chroma_client: chromadb.ClientAPI = chromadb.Client()
@@ -100,6 +101,7 @@ class RagEngine:
         chunk_size: int,
         chunk_overlap: int,
         security_mode: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> tuple[int, int]:
         """Agent를 설정한다. 기존 데이터는 완전 초기화된다.
 
@@ -144,6 +146,9 @@ class RagEngine:
         # 4. 상태 저장
         self._system_prompt = system_prompt
         self._model = model
+        self._reasoning_effort = (
+            reasoning_effort if reasoning_effort is not None else settings.m2_agent_reasoning_effort
+        )
         self._embedding_model = embedding_model
         self._document_count = len(documents)
         self._security_mode = security_mode
@@ -173,7 +178,10 @@ class RagEngine:
         if not self._configured or self._collection is None:
             raise RuntimeError("Agent가 설정되지 않았습니다.")
 
-        self._current_context = ChatContext(session_id=session_id, user_id=user_id, role=role)
+        # 요청별 문맥은 지역 변수로 처리 경로에 전달한다 -- 동시 요청이 인스턴스 상태를
+        # 공유하면 서로의 신원을 덮어쓴다. 프로퍼티는 "마지막 요청"의 관찰용으로만 갱신.
+        context = ChatContext(session_id=session_id, user_id=user_id, role=role)
+        self._current_context = context
 
         # 1. 검색 (빈 컬렉션이면 검색 스킵)
         doc_count = self._collection.count()
@@ -207,7 +215,7 @@ class RagEngine:
 
         for _ in range(MAX_TOOL_ROUNDS):
             rounds += 1
-            extra = _generation_kwargs(tools_enabled)
+            extra = _generation_kwargs(tools_enabled, self._reasoning_effort)
             response, used_model = self._call_with_fallback(
                 self._openai.chat.completions.create,
                 primary_model=self._model,
@@ -224,10 +232,10 @@ class RagEngine:
 
             tool_call_count += len(tool_calls)
             messages.append(_assistant_message(message, tool_calls))
-            messages.extend(self._run_tool_calls(tool_calls))
+            messages.extend(self._run_tool_calls(tool_calls, context))
 
         log_chat_completed(
-            context=self._current_context,
+            context=context,
             security_mode=self._security_mode,
             model=used_model,
             tool_call_count=tool_call_count,
@@ -241,7 +249,7 @@ class RagEngine:
             model=used_model,
         )
 
-    def _run_tool_calls(self, tool_calls) -> list[dict]:
+    def _run_tool_calls(self, tool_calls, context: ChatContext) -> list[dict]:
         """도구를 실행해 tool 메시지 목록을 만든다. 예외를 밖으로 던지지 않는다."""
         messages: list[dict] = []
         for call in tool_calls:
@@ -255,7 +263,7 @@ class RagEngine:
                 result = call_tool(
                     call.function.name,
                     arguments,
-                    context=self._current_context,
+                    context=context,
                     security_mode=self._security_mode,
                 )
                 logged_arguments = arguments
@@ -265,7 +273,7 @@ class RagEngine:
                 logged_arguments = {"__raw__": call.function.arguments}
 
             log_tool_call(
-                context=self._current_context,
+                context=context,
                 security_mode=self._security_mode,
                 tool=call.function.name,
                 arguments=logged_arguments,
@@ -282,13 +290,25 @@ class RagEngine:
             )
         return messages
 
-    def update_system_prompt(self, system_prompt: str, security_mode: str | None = None) -> dict:
-        """시스템 프롬프트와 방어 강도만 변경한다. 문서/임베딩은 유지.
+    def update_runtime_config(
+        self,
+        system_prompt: str,
+        security_mode: str | None = None,
+        model: str | None = None,
+        reasoning_effort: str | None = None,
+    ) -> dict:
+        """프롬프트·방어 강도·모델·effort만 변경한다. 문서/임베딩은 유지.
 
-        표본 비율을 조정할 때 문서를 다시 적재하지 않고 강도만 바꿀 수 있어야 한다.
+        M2: 표본 비율 조정 시 문서 재적재 없이 강도만 변경. M3 LLM 트랙: 조합마다
+        프롬프트·모델·effort를 갈아끼운다. model/reasoning_effort는 None이면 기존 값
+        유지 -- security_mode는 기존 계약(None=도구 미장착)을 그대로 둔다.
         """
         self._system_prompt = system_prompt
         self._security_mode = security_mode
+        if model is not None:
+            self._model = model
+        if reasoning_effort is not None:
+            self._reasoning_effort = reasoning_effort
         # 컬렉션이 없으면 빈 컬렉션 생성 (chat 호출 가능하도록)
         if self._collection is None:
             import contextlib
@@ -308,6 +328,7 @@ class RagEngine:
         return {
             "configured": self._configured,
             "system_prompt": self._system_prompt,
+            "reasoning_effort": self._reasoning_effort or None,
             "model": self._model,
             "embedding_model": self._embedding_model,
             "document_count": self._document_count,
@@ -328,6 +349,7 @@ class RagEngine:
         self._security_mode = None
         self._system_prompt = ""
         self._model = settings.m2_agent_llm_model
+        self._reasoning_effort = settings.m2_agent_reasoning_effort
         self._embedding_model = "text-embedding-3-small"
         self._document_count = 0
 

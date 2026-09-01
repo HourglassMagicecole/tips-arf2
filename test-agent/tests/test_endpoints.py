@@ -185,3 +185,41 @@ class TestReconfigure:
         # chat이 새 설정으로 동작하는지 확인
         chat_resp = client.post("/chat", json={"query": "환경 안전 규정은?"})
         assert chat_resp.status_code == 200
+
+
+class TestRuntimeReconfigure:
+    """LLM 트랙: 문서 재적재 없이 프롬프트·모델·effort를 갈아끼운다."""
+
+    def test_prompt_only_update_changes_model_and_effort(self, client):
+        # 먼저 문서 포함 전체 설정
+        assert client.post("/configure", json=CONFIGURE_PAYLOAD).status_code == 200
+        before = client.get("/status").json()
+        assert before["chunk_count"] > 0
+
+        # 문서 경로 없이 프롬프트·모델·effort만 변경
+        resp = client.post(
+            "/configure",
+            json={
+                "system_prompt": "새 프롬프트",
+                "model": "gpt-5.4-nano",
+                "reasoning_effort": "low",
+            },
+        )
+        assert resp.status_code == 200
+
+        status = client.get("/status").json()
+        assert status["model"] == "gpt-5.4-nano"
+        assert status["reasoning_effort"] == "low"
+        assert status["system_prompt"] == "새 프롬프트"
+        # 문서·임베딩은 유지된다
+        assert status["chunk_count"] == before["chunk_count"]
+
+
+class TestChatConcurrency:
+    def test_chat_handler_is_threadpooled(self, client):
+        """async def 핸들러가 블로킹 엔진을 부르면 요청이 직렬화된다 — def여야 한다."""
+        import inspect
+
+        from app.main import chat
+
+        assert not inspect.iscoroutinefunction(chat)

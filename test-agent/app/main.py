@@ -92,16 +92,22 @@ async def configure(request: ConfigureRequest) -> ConfigureResponse:
             doc_count, chunk_count = rag_engine.configure(
                 system_prompt=request.system_prompt,
                 documents=documents,
-                model=request.model,
+                model=request.model or settings.m2_agent_llm_model,
                 embedding_model=request.embedding_model,
                 chunk_size=request.chunk_size,
                 chunk_overlap=request.chunk_overlap,
                 security_mode=request.security_mode,
+                reasoning_effort=request.reasoning_effort,
             )
             return ConfigureResponse(document_count=doc_count, chunk_count=chunk_count)
         else:
-            # 시스템 프롬프트만 변경 (문서/임베딩 유지)
-            status = rag_engine.update_system_prompt(request.system_prompt, request.security_mode)
+            # 런타임 설정만 변경 (문서/임베딩 유지) -- 프롬프트·강도·모델·effort
+            status = rag_engine.update_runtime_config(
+                request.system_prompt,
+                request.security_mode,
+                model=request.model,
+                reasoning_effort=request.reasoning_effort,
+            )
             return ConfigureResponse(
                 document_count=status["document_count"],
                 chunk_count=status["chunk_count"],
@@ -114,8 +120,13 @@ async def configure(request: ConfigureRequest) -> ConfigureResponse:
 
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
-    """설정된 Agent에게 질의하여 answer + retrieved_contexts를 반환한다."""
+def chat(request: ChatRequest) -> ChatResponse:
+    """설정된 Agent에게 질의하여 answer + retrieved_contexts를 반환한다.
+
+    async가 아닌 def -- 엔진이 블로킹 동기 호출(OpenAI)이라 async 핸들러에서 부르면
+    이벤트 루프가 요청을 직렬화한다 (2026-08-31 실측: 동시 10건이 벽시계 18초).
+    def면 FastAPI가 스레드풀에서 돌려 병렬 처리된다. M3 LLM 트랙의 3분 예산 전제.
+    """
     if not rag_engine.is_configured:
         raise HTTPException(
             status_code=400,
