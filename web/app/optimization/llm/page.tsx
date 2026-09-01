@@ -19,7 +19,7 @@ import {
   startLlmOptimization,
   suggestVariants,
 } from "@/lib/api/m3";
-import { diffLines } from "@/lib/utils/promptDiff";
+import { compactDiff } from "@/lib/utils/promptDiff";
 import { expandInstructionCombos } from "@/lib/utils/variantExpansion";
 import type { LlmPromptVariant, VariantSuggestion } from "@/lib/types/m3";
 
@@ -345,21 +345,25 @@ export default function LlmOptimizationPage() {
                 />
                 {diffOpenIndex === i && (
                   <pre className="mt-2 max-h-64 overflow-auto rounded border bg-gray-50 p-2 font-mono text-xs leading-5">
-                    {diffLines(basePrompt, v.system_prompt).map((line, k) => (
-                      <div
-                        key={k}
-                        className={
-                          line.type === "added"
-                            ? "bg-green-100 text-green-900"
-                            : line.type === "removed"
-                              ? "bg-red-100 text-red-900 line-through"
-                              : "text-gray-500"
-                        }
-                      >
-                        {line.type === "added" ? "+ " : line.type === "removed" ? "− " : "  "}
-                        {line.text || " "}
-                      </div>
-                    ))}
+                    {compactDiff(basePrompt, v.system_prompt).map((line, k) =>
+                      line.type === "skip" ? (
+                        <div key={k} className="text-gray-400">
+                          {"  ⋯ 기본과 동일 ("}{line.text}{"줄)"}
+                        </div>
+                      ) : (
+                        <div
+                          key={k}
+                          className={
+                            line.type === "added"
+                              ? "bg-green-100 text-green-900"
+                              : "bg-red-100 text-red-900 line-through"
+                          }
+                        >
+                          {line.type === "added" ? "+ " : "− "}
+                          {line.text || " "}
+                        </div>
+                      )
+                    )}
                   </pre>
                 )}
               </div>
