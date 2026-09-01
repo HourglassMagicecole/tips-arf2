@@ -157,6 +157,12 @@ class OptimizationReportResponse(BaseModel):
     improvement_reference: str | None = None
     meets_improvement_target: bool
     improvement_target_pct: float = 5.0  # NFR-P06
+    # KOLAS 기술목표 3 판정 (docs/plans/PLAN_m3-kolas-redesign.md §5·§6)
+    baseline_fail_count: int | None = None
+    final_fail_count: int | None = None
+    avg_trial_seconds: float | None = None
+    meets_speed_target: bool | None = None
+    speed_target_seconds: float = 180.0  # NFR-P05
     node_configs: list[NodeConfigDetail] = Field(default_factory=list)
     candidate_comparisons: list[CandidateComparisonDetail] = Field(default_factory=list)
     trial_comparisons: list[TrialComparisonDetail] = Field(default_factory=list)

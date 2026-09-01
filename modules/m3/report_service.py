@@ -15,14 +15,19 @@ import yaml
 
 from core.exceptions import OptimizationError
 from core.schemas.optimization_result import TrialResult
+from modules.m3.kolas_metrics import (
+    NFR_P05_SPEED_TARGET_SECONDS,
+    summarize_speed,
+)
+from modules.m3.kolas_metrics import (
+    NFR_P06_IMPROVEMENT_TARGET_PCT as NFR_P06_IMPROVEMENT_TARGET,
+)
 from modules.m3.schemas import (
     CandidateComparisonDetail,
     NodeConfigDetail,
     OptimizationReportResponse,
     TrialComparisonDetail,
 )
-
-NFR_P06_IMPROVEMENT_TARGET = 5.0  # %
 
 
 class M3ReportService:
@@ -44,6 +49,8 @@ class M3ReportService:
         best_trial_id: int | None,
         improvement_rate: float | None,
         improvement_basis: str | None = None,
+        baseline_fail_count: int | None = None,
+        final_fail_count: int | None = None,
         baseline_score: float | None = None,
         optimized_score: float | None = None,
         improvement_metric_names: list[str] | None = None,
@@ -101,11 +108,19 @@ class M3ReportService:
             score_metric_names=score_metric_names,
         )
         meets_target = (improvement_rate or 0.0) >= NFR_P06_IMPROVEMENT_TARGET
+        durations = [
+            row["duration_seconds"]
+            for row in (trial_results or [])
+            if isinstance(row, dict) and isinstance(row.get("duration_seconds"), (int, float))
+        ]
+        speed = summarize_speed(durations) if durations else None
         improvement_reference = self._build_improvement_reference(
             improvement_basis=improvement_basis,
             baseline_score=baseline_score,
             optimized_score=optimized_score,
             metric_names=response_metric_names,
+            baseline_fail_count=baseline_fail_count,
+            final_fail_count=final_fail_count,
         )
 
         self._logger.info(
@@ -133,6 +148,11 @@ class M3ReportService:
             improvement_reference=improvement_reference,
             meets_improvement_target=meets_target,
             improvement_target_pct=NFR_P06_IMPROVEMENT_TARGET,
+            baseline_fail_count=baseline_fail_count,
+            final_fail_count=final_fail_count,
+            avg_trial_seconds=speed["avg_trial_seconds"] if speed else None,
+            meets_speed_target=speed["meets_speed_target"] if speed else None,
+            speed_target_seconds=NFR_P05_SPEED_TARGET_SECONDS,
             node_configs=node_configs,
             candidate_comparisons=parsed_candidate_comparisons,
             trial_comparisons=parsed_trial_comparisons,
@@ -150,8 +170,18 @@ class M3ReportService:
         baseline_score: float | None,
         optimized_score: float | None,
         metric_names: list[str],
+        baseline_fail_count: int | None = None,
+        final_fail_count: int | None = None,
     ) -> str | None:
         """개선율 기준 설명 문구를 생성한다."""
+        if improvement_basis == "expert_baseline":
+            if baseline_fail_count is not None and final_fail_count is not None:
+                return (
+                    f"기준: M2 전문가 판정 실패 {baseline_fail_count}건 → "
+                    f"최적화 후 {final_fail_count}건 (뒤집힌 판정은 전문가 재검토로 확정)"
+                )
+            return "기준: M2 전문가 판정 (expert_baseline)"
+
         metrics_part = f"사용 메트릭: {', '.join(metric_names)}" if metric_names else "사용 메트릭: -"
         if improvement_basis == "m2_baseline":
             if baseline_score is not None and optimized_score is not None:
