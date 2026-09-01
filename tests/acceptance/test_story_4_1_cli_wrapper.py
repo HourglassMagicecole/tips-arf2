@@ -18,6 +18,7 @@ from __future__ import annotations
 import csv
 import json
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -157,7 +158,9 @@ class TestRunOptimization:
         mock_run.assert_called_once()
         call_args = mock_run.call_args
         cmd = call_args[0][0] if call_args[0] else call_args[1].get("args")
-        assert cmd[0] == "autorag"
+        # 'autorag' 스크립트가 아니라 토큰 등록 래퍼(core/autorag_cli.py)를 실행한다
+        assert cmd[0] == sys.executable
+        assert cmd[1:3] == ["-m", "core.autorag_cli"]
         assert "evaluate" in cmd
         assert "--config" in cmd
 
