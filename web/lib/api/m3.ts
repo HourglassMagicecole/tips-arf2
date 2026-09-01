@@ -21,6 +21,7 @@ import type {
   LlmTrackConfig,
   SuggestVariantsResponse,
   RagTrackStartRequest,
+  M3TrialItem,
 } from "../types/m3";
 
 /** GET /api/v1/m3/pipeline/registry */
@@ -204,5 +205,15 @@ export async function startRagOptimization(
       method: "POST",
       body: JSON.stringify(request),
     }
+  );
+}
+
+/** GET /api/v1/m3/optimization/{id}/trials — 조합별 결과 목록 */
+export async function getOptimizationTrials(
+  optimizationRunId: string
+): Promise<M3TrialItem[]> {
+  return apiFetch<M3TrialItem[]>(
+    `/api/v1/m3/optimization/${optimizationRunId}/trials`,
+    { method: "GET" }
   );
 }

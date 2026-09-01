@@ -104,6 +104,18 @@ class ReviewStatusResponse(BaseModel):
     meets_improvement_target: bool | None = None
 
 
+class TrialItem(BaseModel):
+    """판의 조합 1건 결과 (LLM·RAG 공용 — m3_llm_trials 행). verdicts 전문은 무거워 제외."""
+
+    combo_index: int
+    combo_config: dict
+    status: str
+    pass_count: int | None = None
+    fail_count: int | None = None
+    duration_seconds: float | None = None
+    error_message: str | None = None
+
+
 class ReviewVerdictRequest(BaseModel):
     """뒤집힌 건 하나에 대한 전문가 판정."""
 

@@ -8,9 +8,10 @@
  * - 확정된 config는 실행 시작 시 시험 조건(config_json)으로 박제된다
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
 import {
@@ -26,6 +27,9 @@ const KNOWN_MODELS = ["gpt-5.6-luna", "gpt-5.4-nano", "gpt-5-nano"];
 const GRADER_MODEL = "gpt-5.6-terra";
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 const VERBOSITIES = ["low", "medium", "high"];
+/** 기준 구성 = test-agent 운영 그 자체 (재설계 §4) — 화면 초기값이자 초기화 대상 */
+const BASELINE_MODELS = ["gpt-5.6-luna"];
+const BASELINE_EFFORTS = ["none"];
 const EFFORTS_NON_56 = new Set(["minimal", "low", "medium", "high"]);
 const MAX_COMBINATIONS = 200;
 const RECOMMENDED_COMBINATIONS = 100;
@@ -37,8 +41,8 @@ export default function LlmOptimizationPage() {
   const [suggestions, setSuggestions] = useState<VariantSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [variants, setVariants] = useState<LlmPromptVariant[]>([]);
-  const [models, setModels] = useState<string[]>(["gpt-5.6-luna"]);
-  const [efforts, setEfforts] = useState<string[]>(["none"]);
+  const [models, setModels] = useState<string[]>(BASELINE_MODELS);
+  const [efforts, setEfforts] = useState<string[]>(BASELINE_EFFORTS);
   // 빈 배열 = verbosity 축 미사용 (요청에 싣지 않음)
   const [verbosities, setVerbosities] = useState<string[]>([]);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -124,6 +128,12 @@ export default function LlmOptimizationPage() {
       ...prev,
       { name: s.name, system_prompt: `${basePrompt}\n\n${s.instruction}` },
     ]);
+  };
+
+  const mdInputRef = useRef<HTMLInputElement>(null);
+  const handleMdUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setBasePrompt(await file.text());
   };
 
   const expandAllSuggestions = () => {
@@ -218,8 +228,24 @@ export default function LlmOptimizationPage() {
       {/* 2. 기본 프롬프트 + 제안 */}
       <section className="space-y-3 rounded border p-4">
         <h2 className="font-semibold">2. 프롬프트 변형</h2>
+        <div className="flex items-center gap-2 text-sm">
+          <span>기본 시스템 프롬프트 (현재 운영 페르소나 원문)</span>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
+            onClick={() => mdInputRef.current?.click()}
+          >
+            MD 파일 업로드
+          </button>
+          <input
+            ref={mdInputRef}
+            type="file"
+            accept=".md,.txt"
+            className="hidden"
+            onChange={(e) => { void handleMdUpload(e.target.files?.[0]); e.target.value = ""; }}
+          />
+        </div>
         <label className="block text-sm">
-          기본 시스템 프롬프트 (현재 운영 페르소나 원문)
           <textarea
             aria-label="기본 시스템 프롬프트"
             className="mt-1 h-32 w-full rounded border px-3 py-2 font-mono text-xs"
@@ -315,7 +341,17 @@ export default function LlmOptimizationPage() {
 
       {/* 3. 모델·effort */}
       <section className="space-y-3 rounded border p-4">
-        <h2 className="font-semibold">3. 모델 · reasoning effort</h2>
+        <div className="flex items-center gap-3">
+          <h2 className="font-semibold">3. 모델 · reasoning effort</h2>
+          <span className="text-xs text-gray-500">기준 구성: gpt-5.6-luna × none (test-agent 운영 그 자체)</span>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
+            onClick={() => { setModels(BASELINE_MODELS); setEfforts(BASELINE_EFFORTS); setVerbosities([]); }}
+          >
+            기준 구성으로 초기화
+          </button>
+        </div>
         <div className="flex flex-wrap gap-3 text-sm">
           {KNOWN_MODELS.map((m) => (
             <label key={m} className="flex items-center gap-1">
@@ -399,6 +435,13 @@ export default function LlmOptimizationPage() {
                   {pollResult.meets_speed_target ? "충족" : "미충족"}
                 </p>
                 <p className="text-xs text-gray-500">run: {String(pollResult.optimization_run_id)}</p>
+                <div className="mt-3">
+                  <h3 className="mb-1 text-sm font-medium">조합별 결과</h3>
+                  <TrialResultsTable
+                    optimizationRunId={String(pollResult.optimization_run_id)}
+                    bestComboIndex={Number(pollResult.best_combo_index)}
+                  />
+                </div>
               </div>
             )}
             {pollState === "FAILURE" && <p className="text-red-600">실행 실패 — 워커 로그를 확인하세요.</p>}

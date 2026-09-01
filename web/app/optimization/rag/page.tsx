@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { PipelineConfigForm } from "@/components/m3/PipelineConfigForm";
+import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
 import {
@@ -209,6 +210,13 @@ export default function RagOptimizationPage() {
                   {pollResult.meets_speed_target ? "충족" : "미충족"}
                 </p>
                 <p className="text-xs text-gray-500">run: {String(pollResult.optimization_run_id)}</p>
+                <div className="mt-3">
+                  <h3 className="mb-1 text-sm font-medium">조합별 결과</h3>
+                  <TrialResultsTable
+                    optimizationRunId={String(pollResult.optimization_run_id)}
+                    bestComboIndex={Number(pollResult.best_combo_index)}
+                  />
+                </div>
               </div>
             )}
             {pollState === "FAILURE" && <p className="text-red-600">실행 실패 — 워커 로그를 확인하세요.</p>}

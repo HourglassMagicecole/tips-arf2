@@ -57,6 +57,7 @@ from modules.m3.schemas import (
     ReviewVerdictRequest,
     SuggestVariantsRequest,
     SuggestVariantsResponse,
+    TrialItem,
     VariantSuggestion,
 )
 
@@ -585,6 +586,41 @@ async def get_optimization_run(
         ),
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )
+
+
+@router.get("/optimization/{optimization_run_id}/trials")
+async def list_optimization_trials(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[TrialItem]]:
+    """판의 조합별 결과 목록 (LLM·RAG 공용). combo_index 순, verdicts 전문 제외."""
+    from uuid import UUID
+
+    from core.models.m3_llm_trial import M3LlmTrialRecord
+
+    try:
+        run_uuid = UUID(optimization_run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+
+    result = await session.execute(
+        select(M3LlmTrialRecord)
+        .where(M3LlmTrialRecord.optimization_run_id == run_uuid)
+        .order_by(M3LlmTrialRecord.combo_index)
+    )
+    items = [
+        TrialItem(
+            combo_index=r.combo_index,
+            combo_config={k: v for k, v in r.combo_config.items() if k != "system_prompt"},
+            status=r.status,
+            pass_count=r.pass_count,
+            fail_count=r.fail_count,
+            duration_seconds=r.duration_seconds,
+            error_message=(r.error_message or None) and r.error_message[:300],
+        )
+        for r in result.scalars().all()
+    ]
+    return APIResponse(status="success", data=items, metadata={"requested_at": datetime.now(UTC).isoformat()})
 
 
 @router.get("/optimization/task/{task_id}/status")

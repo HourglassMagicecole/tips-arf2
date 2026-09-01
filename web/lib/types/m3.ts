@@ -279,3 +279,14 @@ export interface RagTrackStartRequest {
   source_measurement_id: string | null;
   documents_dir?: string;
 }
+
+/** GET /optimization/{id}/trials 항목 — 조합별 결과 (LLM·RAG 공용, 프롬프트 원문 제외) */
+export interface M3TrialItem {
+  combo_index: number;
+  combo_config: Record<string, unknown>;
+  status: string;
+  pass_count: number | null;
+  fail_count: number | null;
+  duration_seconds: number | null;
+  error_message: string | null;
+}
