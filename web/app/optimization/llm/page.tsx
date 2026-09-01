@@ -51,6 +51,8 @@ export default function LlmOptimizationPage() {
   const [suggestions, setSuggestions] = useState<VariantSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [variants, setVariants] = useState<LlmPromptVariant[]>([]);
+  // 채택한 지시 — 이 목록이 바뀔 때마다 변형이 자동 재전개된다 (기본 포함 2^n)
+  const [adopted, setAdopted] = useState<{ name: string; instruction: string }[]>([]);
   // 펼친 변형 하나만 편집 textarea·diff를 보여준다 — 전개기로 수십 개가 생겨도 목록이 짧게 유지된다
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [models, setModels] = useState<string[]>(BASELINE_MODELS);
@@ -147,38 +149,36 @@ export default function LlmOptimizationPage() {
     setVariants((prev) => [...prev, { name: `기본-${prev.length}`, system_prompt: basePrompt }]);
   };
 
-  const addSuggestionVariant = (s: VariantSuggestion) => {
+  const regenerateVariants = (list: { name: string; instruction: string }[]) => {
+    try {
+      setVariants(list.length > 0 ? expandInstructionCombos(basePrompt, list) : []);
+      setOpenIndex(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "전개 실패");
+    }
+  };
+
+  const adoptSuggestion = (s: VariantSuggestion) => {
     if (!basePrompt.trim()) {
       setError("먼저 기본 시스템 프롬프트를 입력하세요 — 변형은 기본 프롬프트에 지시를 더한 것입니다.");
       return;
     }
-    setVariants((prev) => [
-      ...prev,
-      { name: s.name, system_prompt: `${basePrompt}\n\n${s.instruction}` },
-    ]);
+    if (adopted.some((a) => a.name === s.name)) return; // 중복 채택 방지
+    const next = [...adopted, { name: s.name, instruction: s.instruction }];
+    setAdopted(next);
+    regenerateVariants(next);
+  };
+
+  const removeAdopted = (name: string) => {
+    const next = adopted.filter((a) => a.name !== name);
+    setAdopted(next);
+    regenerateVariants(next);
   };
 
   const mdInputRef = useRef<HTMLInputElement>(null);
   const handleMdUpload = async (file: File | undefined) => {
     if (!file) return;
     setBasePrompt(await file.text());
-  };
-
-  const expandAllSuggestions = () => {
-    if (!basePrompt.trim()) {
-      setError("먼저 기본 시스템 프롬프트를 입력하세요 — 변형은 기본 프롬프트에 지시를 더한 것입니다.");
-      return;
-    }
-    try {
-      setVariants(
-        expandInstructionCombos(
-          basePrompt,
-          suggestions.map((s) => ({ name: s.name, instruction: s.instruction }))
-        )
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "전개 실패");
-    }
   };
 
   const updateVariant = (index: number, patch: Partial<LlmPromptVariant>) => {
@@ -295,19 +295,10 @@ export default function LlmOptimizationPage() {
           <button
             type="button"
             className="rounded border px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50"
-            disabled={!basePrompt.trim()}
+            disabled={!basePrompt.trim() || variants.some((v) => v.system_prompt === basePrompt)}
             onClick={addBaseVariant}
           >
             기본 프롬프트를 변형으로 추가
-          </button>
-          <button
-            type="button"
-            className="rounded border px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50"
-            disabled={!basePrompt.trim() || suggestions.length === 0}
-            onClick={expandAllSuggestions}
-            title="제안 지시들의 부분집합 전체를 변형으로 전개합니다 (기본 포함 2^n개) — 기존 확정 목록은 대체됩니다"
-          >
-            제안 지시를 조합으로 전개 ({suggestions.length ? 2 ** suggestions.length : 0}개)
           </button>
         </div>
 
@@ -325,15 +316,37 @@ export default function LlmOptimizationPage() {
                   </div>
                   <button
                     type="button"
-                    className="shrink-0 rounded border px-2 py-1 text-xs hover:bg-white"
-                    onClick={() => addSuggestionVariant(s)}
+                    className="shrink-0 rounded border px-2 py-1 text-xs hover:bg-white disabled:opacity-50"
+                    disabled={adopted.some((a) => a.name === s.name)}
+                    onClick={() => adoptSuggestion(s)}
                   >
-                    변형으로 추가
+                    {adopted.some((a) => a.name === s.name) ? "채택됨" : "지시 채택"}
                   </button>
                 </div>
               </li>
             ))}
           </ul>
+        )}
+
+        {adopted.length > 0 && (
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">채택한 지시 ({adopted.length}개 → 변형 {2 ** adopted.length}개로 자동 전개)</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {adopted.map((a) => (
+                <span key={a.name} className="flex items-center gap-1 rounded-full border bg-gray-50 px-2 py-0.5 text-xs">
+                  {a.name}
+                  <button
+                    type="button"
+                    aria-label={`지시 ${a.name} 삭제`}
+                    className="text-gray-400 hover:text-red-600"
+                    onClick={() => removeAdopted(a.name)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
         )}
 
         {variants.length > 0 && (
