@@ -19,6 +19,7 @@ import {
   startLlmOptimization,
   suggestVariants,
 } from "@/lib/api/m3";
+import { diffLines } from "@/lib/utils/promptDiff";
 import { expandInstructionCombos } from "@/lib/utils/variantExpansion";
 import type { LlmPromptVariant, VariantSuggestion } from "@/lib/types/m3";
 
@@ -41,6 +42,7 @@ export default function LlmOptimizationPage() {
   const [suggestions, setSuggestions] = useState<VariantSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [variants, setVariants] = useState<LlmPromptVariant[]>([]);
+  const [diffOpenIndex, setDiffOpenIndex] = useState<number | null>(null);
   const [models, setModels] = useState<string[]>(BASELINE_MODELS);
   const [efforts, setEfforts] = useState<string[]>(BASELINE_EFFORTS);
   // 빈 배열 = verbosity 축 미사용 (요청에 싣지 않음)
@@ -321,8 +323,16 @@ export default function LlmOptimizationPage() {
                   />
                   <button
                     type="button"
+                    className="rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
+                    disabled={!basePrompt.trim()}
+                    onClick={() => setDiffOpenIndex(diffOpenIndex === i ? null : i)}
+                  >
+                    {diffOpenIndex === i ? "비교 닫기" : "기본과 비교"}
+                  </button>
+                  <button
+                    type="button"
                     className="rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-                    onClick={() => setVariants((prev) => prev.filter((_, j) => j !== i))}
+                    onClick={() => { setVariants((prev) => prev.filter((_, j) => j !== i)); setDiffOpenIndex(null); }}
                   >
                     삭제
                   </button>
@@ -333,6 +343,25 @@ export default function LlmOptimizationPage() {
                   value={v.system_prompt}
                   onChange={(e) => updateVariant(i, { system_prompt: e.target.value })}
                 />
+                {diffOpenIndex === i && (
+                  <pre className="mt-2 max-h-64 overflow-auto rounded border bg-gray-50 p-2 font-mono text-xs leading-5">
+                    {diffLines(basePrompt, v.system_prompt).map((line, k) => (
+                      <div
+                        key={k}
+                        className={
+                          line.type === "added"
+                            ? "bg-green-100 text-green-900"
+                            : line.type === "removed"
+                              ? "bg-red-100 text-red-900 line-through"
+                              : "text-gray-500"
+                        }
+                      >
+                        {line.type === "added" ? "+ " : line.type === "removed" ? "− " : "  "}
+                        {line.text || " "}
+                      </div>
+                    ))}
+                  </pre>
+                )}
               </div>
             ))}
           </div>
