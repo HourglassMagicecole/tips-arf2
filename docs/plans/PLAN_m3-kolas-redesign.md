@@ -246,6 +246,21 @@ judge로 통일하기로 결정(2026-08-31)되어 **제거 대상으로 확정**
 처리 = 실패를 유형으로 묶고 유형마다 "없어서 실패한 지시"를 문구로 생성, 출력 = 지시
 후보 목록(근거 실패 건 ID 첨부). 사용자가 UI에서 편집·선택해 확정(§10-4).
 
+### RAG 판 미니 스모크 (2026-09-01, 4단계 Task E — RAG 축, 조합 2개 × 시나리오 10건, 실물 실행)
+
+KOLAS 데이터 업로드 → AutoRAG CLI 실행 → 생성 답변 추출 → terra 채점 → 저장 → best 선발이
+끝까지 돌았다 (run `6c7e19f6-…`). **변별도 실물로 확인**: 기준 구성(vectordb) 9/10 vs
+bm25 10/10 — bm25가 best (vectordb는 S-RAG-007의 근거를 놓침).
+
+- 조합당 21.0초(10건 기준: AutoRAG 실행+임베딩+luna 생성+terra 채점 포함) — 생성·채점이
+  병렬이라 100건 환산도 3분 내 전망 (전제 3·7 실측과 정합).
+- **구현에서 잡은 함정 2건**:
+  1. `project_dir`는 **상대 이름**이어야 한다 — YAML S3 키가 `optimization/{project_dir}/…`
+     라서 절대경로면 MinIO가 키를 거부. RAGTrackStartRequest 문서화 필요.
+  2. 토큰 표 등록이 **CLI 프로세스에는 적용되지 않는다** — `autorag` 스크립트 대신
+     `python -m core.autorag_cli`(등록 후 CLI 위임) 래퍼로 교체 + subprocess PYTHONPATH에
+     리포 루트 주입 (cwd가 project_dir라 모듈을 못 찾음).
+
 ### LLM 트랙 미니 판 스모크 (2026-09-01, 3단계 Task F — 보안 축, 조합 2개 × 시나리오 10건, 실물 실행)
 
 구현된 경로(config 검증 → 시험 조건 박제 → 조합 적용 → 병렬 수집 → terra 병렬 채점 →

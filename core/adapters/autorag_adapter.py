@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from glob import glob as glob_files
 from pathlib import Path
@@ -1038,8 +1039,12 @@ class AutoRAGAdapter:
                 yaml.dump(yaml_dict, tmp, default_flow_style=False)
                 yaml_path = tmp.name
 
+            # 'autorag' 스크립트 대신 래퍼 모듈 — CLI 프로세스에도 gpt-5.6 토큰 등록이
+            # 적용되어야 한다 (core/autorag_cli.py). sys.executable로 같은 인터프리터 보장.
             cmd = [
-                "autorag",
+                sys.executable,
+                "-m",
+                "core.autorag_cli",
                 "evaluate",
                 "--config",
                 yaml_path,
@@ -1058,6 +1063,11 @@ class AutoRAGAdapter:
                 stderr_path = stderr_tmp.name
 
             try:
+                # cwd가 project_dir이라 `-m core.autorag_cli`가 리포 루트를 못 본다 —
+                # PYTHONPATH에 리포 루트(이 파일 기준 두 단계 위)를 얹어 래퍼를 찾게 한다
+                repo_root = str(Path(__file__).resolve().parents[2])
+                subprocess_env = dict(os.environ)
+                subprocess_env["PYTHONPATH"] = repo_root + os.pathsep + subprocess_env.get("PYTHONPATH", "")
                 with open(stderr_path, "w") as stderr_f:
                     result = subprocess.run(
                         cmd,
@@ -1065,6 +1075,7 @@ class AutoRAGAdapter:
                         stderr=stderr_f,
                         timeout=timeout,
                         cwd=abs_project_dir,
+                        env=subprocess_env,
                     )
 
                 if result.returncode != 0:
