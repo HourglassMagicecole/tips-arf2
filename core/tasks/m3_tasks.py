@@ -1023,7 +1023,7 @@ def llm_optimize(self, config_json: dict, experiment_id: str) -> dict:
 
     # DB 작업은 task당 asyncio.run 1회로 묶는다 — 풀 커넥션이 이전 루프에 묶여
     # 두 번째 run에서 RuntimeError가 난다 (2026-09-01 스모크 실측)
-    async def _setup() -> str:
+    async def _setup() -> tuple[str, int]:
         scenarios = await load_kolas_scenarios_flat(deps["session_factory"], config.dataset_id)
         if not scenarios:
             raise OptimizationError(
@@ -1050,9 +1050,9 @@ def llm_optimize(self, config_json: dict, experiment_id: str) -> dict:
             status="running",
             total_trials=len(combos),
         )
-        return run_id
+        return run_id, len(scenarios)
 
-    optimization_run_id = asyncio.run(_setup())
+    optimization_run_id, scenario_count = asyncio.run(_setup())
     self.update_state(
         state="PROGRESS",
         meta={"step": "llm_chain_dispatch", "optimization_run_id": optimization_run_id, "combos": len(combos)},
@@ -1063,7 +1063,7 @@ def llm_optimize(self, config_json: dict, experiment_id: str) -> dict:
         optimization_run_id=optimization_run_id,
         category=config.category,
         combos=len(combos),
-        scenarios=len(scenarios),
+        scenarios=scenario_count,
     )
     raise self.replace(_build_llm_chain(optimization_run_id, [c.model_dump() for c in combos]))
 
