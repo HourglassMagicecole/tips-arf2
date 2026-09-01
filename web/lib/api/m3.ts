@@ -245,3 +245,8 @@ export async function postFlipVerdict(
 export async function completeFlipReview(runId: string): Promise<ReviewStatus> {
   return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/complete`, { method: "POST" });
 }
+
+/** POST /optimization/{id}/review/recommend — 미판정 뒤집힘에 LLM 추천 판정 채우기 (수십 초) */
+export async function recommendFlipVerdicts(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/recommend`, { method: "POST" });
+}

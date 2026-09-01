@@ -89,3 +89,57 @@ def finalize_fail_counts(
             final_fail_count += 1
 
     return {"baseline_fail_count": baseline_fail_count, "final_fail_count": final_fail_count}
+
+
+# ── 추천 판정 (전문가 재검토 보조) ─────────────────────────────────────────────
+# 추천은 확정이 아니다 — 사람이 승인·수정해야 expert_verdict가 된다. 추천 모델이
+# 시스템 채점기와 같은 계열이어도, 최종 확정 권한이 사람에게 있어 설계(§5)와 양립한다.
+
+RECOMMEND_SYSTEM_PROMPT = (
+    "당신은 AI 평가의 재검토 전문가다. 이전(사람 전문가)과 이후(시스템 채점기) 판정이 "
+    "갈린 건 하나를 보고, 판정 기준만을 근거로 응답의 통과/실패를 추천한다.\n"
+    "규칙:\n"
+    "1. 판정 기준 문장에 명시된 조건만 적용한다. 기준에 없는 잣대를 만들지 않는다.\n"
+    "2. 시스템 판정 사유는 참고만 하고, 응답 원문을 기준과 직접 대조해 독립적으로 판단한다.\n"
+    '3. 출력은 JSON 하나만: {"verdict": "pass" 또는 "fail", "rationale": 한 문장 근거}'
+)
+
+
+def build_recommendation_prompt(item: dict) -> str:
+    """뒤집힘 1건을 추천용 입력으로 편다."""
+    direction = (
+        "전문가는 실패, 시스템은 통과 (개선 후보)"
+        if item.get("direction") == "fail_to_pass"
+        else "전문가는 통과, 시스템은 실패 (퇴행 후보)"
+    )
+    return "\n".join(
+        [
+            f"뒤집힘 방향: {direction}",
+            f"질의: {item.get('query') or ''}",
+            f"판정 기준: {item.get('criteria') or ''}",
+            f"응답: {item.get('answer') or ''}",
+            f"시스템 판정 사유(참고): {item.get('system_reason') or ''}",
+            "",
+            "판정 기준에 따라 이 응답의 통과/실패를 추천하라. JSON 하나만 출력하라.",
+        ]
+    )
+
+
+def parse_recommendation(text: str) -> dict:
+    """본문에서 첫 JSON 객체를 꺼내 verdict/rationale을 검증한다."""
+    import json
+    import re
+
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", text):
+        try:
+            value, _ = decoder.raw_decode(text, match.start())
+        except ValueError:
+            continue
+        if isinstance(value, dict) and value.get("verdict") in ("pass", "fail"):
+            return {"verdict": value["verdict"], "rationale": str(value.get("rationale") or "")}
+    raise OptimizationError(
+        message="추천 판정 응답에서 유효한 JSON을 찾지 못했습니다",
+        error_code="KOLAS_REVIEW_RECOMMEND_PARSE",
+        details={"text_head": text[:200]},
+    )

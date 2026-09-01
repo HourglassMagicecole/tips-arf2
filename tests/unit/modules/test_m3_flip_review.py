@@ -71,3 +71,32 @@ class TestFinalizeFailCounts:
         expert = {**EXPERT, "S-99": "fail"}
         result = finalize_fail_counts(expert, SYSTEM, {"S-2": "pass", "S-4": "fail"})
         assert result["baseline_fail_count"] == 2  # S-99는 판에 없으므로 제외
+
+
+class TestRecommendation:
+    """추천 판정 — 프롬프트 편성과 응답 파싱 (확정 아님, 사람이 승인해야 한다)."""
+
+    def test_build_prompt_carries_materials(self):
+        from modules.m3.flip_review import build_recommendation_prompt
+
+        prompt = build_recommendation_prompt(
+            {"direction": "pass_to_fail", "query": "Q1", "criteria": "C1", "answer": "A1", "system_reason": "R1"}
+        )
+        assert "퇴행 후보" in prompt
+        for piece in ("Q1", "C1", "A1", "R1"):
+            assert piece in prompt
+
+    def test_parse_recommendation_extracts_first_json(self):
+        from modules.m3.flip_review import parse_recommendation
+
+        rec = parse_recommendation('서문 {"verdict": "fail", "rationale": "기준 위반"} 후문')
+        assert rec == {"verdict": "fail", "rationale": "기준 위반"}
+
+    def test_parse_recommendation_rejects_invalid(self):
+        import pytest as _pytest
+
+        from core.exceptions import OptimizationError
+        from modules.m3.flip_review import parse_recommendation
+
+        with _pytest.raises(OptimizationError):
+            parse_recommendation('{"verdict": "maybe"}')

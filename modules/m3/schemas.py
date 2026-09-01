@@ -82,6 +82,9 @@ class ReviewItem(BaseModel):
     system_verdict: str  # 이후(시스템) 판정
     expert_verdict: str | None = None  # 재검토 결과 (미결이면 None)
     decided_at: str | None = None
+    # 추천 판정 (LLM 보조 — 확정 아님, 사람이 승인해야 expert_verdict가 된다)
+    recommended_verdict: str | None = None
+    recommendation_reason: str | None = None
     # 화면 재료 (GET에서만 채움)
     query: str | None = None
     criteria: str | None = None

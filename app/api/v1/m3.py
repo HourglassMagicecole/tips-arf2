@@ -359,6 +359,71 @@ async def record_flip_verdict(
     return APIResponse(status="success", data=_review_response(run))
 
 
+@router.post("/optimization/{optimization_run_id}/review/recommend")
+async def recommend_flip_verdicts(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ReviewStatusResponse]:
+    """미판정 뒤집힘 건에 LLM 추천 판정을 채운다 (전문가 재검토 보조 — 확정 아님).
+
+    ponytail: 항목별 동기 LLM 호출을 to_thread로 병렬(5) 실행 — 수십 초. 문제가
+    되면 Celery task + 폴링으로 옮긴다 (suggest-variants와 같은 결정).
+    """
+    import asyncio
+
+    from core.adapters.text_llm import TextLLMClient
+    from modules.m2.kolas_rubrics import criteria_text
+    from modules.m3.flip_review import (
+        RECOMMEND_SYSTEM_PROMPT,
+        build_recommendation_prompt,
+        parse_recommendation,
+    )
+
+    run, _, _, _, verdict_detail, scenario_by_id = await _load_review_sources(session, optimization_run_id)
+    review = dict(run.flip_review or {})
+    if review.get("status") != "in_review":
+        raise HTTPException(status_code=400, detail="재검토가 열려 있지 않습니다 — review/start를 먼저 호출하세요")
+
+    items = [dict(item) for item in review.get("items", [])]
+    targets = [i for i in items if not i.get("expert_verdict") and not i.get("recommended_verdict")]
+
+    client = TextLLMClient()
+    semaphore = asyncio.Semaphore(5)
+
+    async def _recommend(item: dict) -> None:
+        sid = item["scenario_id"]
+        scenario = scenario_by_id.get(sid)
+        detail = verdict_detail.get(sid, {})
+        assertions = list(scenario.assertions or []) if scenario else []
+        prompt = build_recommendation_prompt(
+            {
+                **item,
+                "query": scenario.query if scenario else None,
+                "criteria": criteria_text(assertions[0]) if assertions else None,
+                "answer": detail.get("answer"),
+                "system_reason": detail.get("reason"),
+            }
+        )
+        async with semaphore:
+            text = await asyncio.to_thread(client.complete, RECOMMEND_SYSTEM_PROMPT, prompt)
+        rec = parse_recommendation(text)
+        item["recommended_verdict"] = rec["verdict"]
+        item["recommendation_reason"] = rec["rationale"]
+
+    await asyncio.gather(*[_recommend(i) for i in targets])
+    review["items"] = items
+    run.flip_review = review
+    await session.commit()
+
+    extras = {
+        i["scenario_id"]: {
+            "query": (scenario_by_id.get(i["scenario_id"]).query if scenario_by_id.get(i["scenario_id"]) else None),
+        }
+        for i in items
+    }
+    return APIResponse(status="success", data=_review_response(run, extras))
+
+
 @router.post("/optimization/{optimization_run_id}/review/complete")
 async def complete_flip_review(
     optimization_run_id: str,

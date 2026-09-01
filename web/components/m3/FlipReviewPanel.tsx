@@ -14,6 +14,7 @@ import {
   completeFlipReview,
   getFlipReview,
   postFlipVerdict,
+  recommendFlipVerdicts,
   startFlipReview,
 } from "@/lib/api/m3";
 import type { ReviewItem } from "@/lib/types/m3";
@@ -45,6 +46,23 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
     onSuccess: refresh,
     onError: (e) => setError(e instanceof Error ? e.message : "판정 저장 실패"),
   });
+  const recommendMutation = useMutation({
+    mutationFn: () => recommendFlipVerdicts(optimizationRunId),
+    onSuccess: refresh,
+    onError: (e) => setError(e instanceof Error ? e.message : "추천 요청 실패"),
+  });
+  const approveAllMutation = useMutation({
+    mutationFn: async () => {
+      const current = await getFlipReview(optimizationRunId);
+      for (const item of current.items) {
+        if (!item.expert_verdict && item.recommended_verdict) {
+          await postFlipVerdict(optimizationRunId, item.scenario_id, item.recommended_verdict as "pass" | "fail");
+        }
+      }
+    },
+    onSuccess: refresh,
+    onError: (e) => setError(e instanceof Error ? e.message : "일괄 승인 실패"),
+  });
   const completeMutation = useMutation({
     mutationFn: () => completeFlipReview(optimizationRunId),
     onSuccess: refresh,
@@ -70,7 +88,29 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
           </button>
         )}
         {review.status === "in_review" && (
-          <span className="text-xs text-gray-600">판정 {review.decided_count} / {review.flip_count}</span>
+          <>
+            <span className="text-xs text-gray-600">판정 {review.decided_count} / {review.flip_count}</span>
+            {review.items.some((i) => !i.expert_verdict && !i.recommended_verdict) && (
+              <button
+                type="button"
+                className="rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
+                disabled={recommendMutation.isPending}
+                onClick={() => recommendMutation.mutate()}
+              >
+                {recommendMutation.isPending ? "추천 생성 중… (수십 초)" : "추천 판정 받기"}
+              </button>
+            )}
+            {review.items.some((i) => !i.expert_verdict && i.recommended_verdict) && (
+              <button
+                type="button"
+                className="rounded border border-blue-600 px-2 py-1 text-xs text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                disabled={approveAllMutation.isPending}
+                onClick={() => approveAllMutation.mutate()}
+              >
+                {approveAllMutation.isPending ? "승인 중…" : "추천대로 전건 승인"}
+              </button>
+            )}
+          </>
         )}
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
@@ -108,6 +148,14 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
                     {item.scenario_id}
                   </button>
                   <span className={`rounded px-1.5 py-0.5 text-xs ${d.cls}`}>{d.text}</span>
+                  {item.recommended_verdict && !item.expert_verdict && (
+                    <span
+                      className="rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700"
+                      title={item.recommendation_reason ?? undefined}
+                    >
+                      추천: {item.recommended_verdict === "pass" ? "통과" : "실패"}
+                    </span>
+                  )}
                   <div className="ml-auto flex items-center gap-1">
                     {(["pass", "fail"] as const).map((v) => (
                       <button
@@ -132,6 +180,9 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
                     <div><dt className="inline font-medium">기준: </dt><dd className="inline whitespace-pre-wrap">{item.criteria}</dd></div>
                     <div><dt className="inline font-medium">답변: </dt><dd className="inline whitespace-pre-wrap">{item.answer}</dd></div>
                     <div><dt className="inline font-medium">시스템 판정 사유: </dt><dd className="inline whitespace-pre-wrap">{item.system_reason}</dd></div>
+                    {item.recommendation_reason && (
+                      <div><dt className="inline font-medium">추천 근거: </dt><dd className="inline whitespace-pre-wrap">{item.recommendation_reason}</dd></div>
+                    )}
                   </dl>
                 )}
               </div>

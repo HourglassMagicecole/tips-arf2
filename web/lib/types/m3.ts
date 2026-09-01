@@ -303,6 +303,9 @@ export interface ReviewItem {
   system_verdict: string;
   expert_verdict: string | null;
   decided_at: string | null;
+  /** LLM 추천 판정 — 확정 아님, 사람이 승인해야 expert_verdict가 된다 */
+  recommended_verdict: string | null;
+  recommendation_reason: string | null;
   query: string | null;
   criteria: string | null;
   answer: string | null;
