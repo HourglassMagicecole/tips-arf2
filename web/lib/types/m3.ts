@@ -90,7 +90,11 @@ export interface OptimizationRun {
   experiment_id?: UUID;
   evaluation_run_id?: string | null;
   status: string;
+  /** "llm" | "rag" | null(구 RAGAS) */
+  track?: string | null;
   total_trials?: number;
+  /** best 조합의 combo_index (KOLAS 판) */
+  best_trial_id?: number | null;
   improvement_rate?: number | null;
   best_config?: Record<string, unknown> | null;
   artifact_path?: string | null;

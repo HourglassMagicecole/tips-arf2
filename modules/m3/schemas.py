@@ -183,6 +183,7 @@ class OptimizationRunResponse(BaseModel):
     experiment_id: str
     evaluation_run_id: str | None = None
     status: str
+    track: str | None = None
     total_trials: int
     best_trial_id: int | None = None
     improvement_rate: float | None = None

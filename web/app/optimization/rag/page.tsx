@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { PipelineConfigForm } from "@/components/m3/PipelineConfigForm";
+import { ActiveRunPanel } from "@/components/m3/ActiveRunPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
@@ -153,6 +154,8 @@ export default function RagOptimizationPage() {
           시나리오로 만들고, 채점은 전 과정 KOLAS 채점기(gpt-5.6-terra)가 맡습니다.
         </p>
       </div>
+
+      {!taskId && <ActiveRunPanel track="rag" />}
 
       {/* 1. 실험·측정 선택 */}
       <section className="space-y-3 rounded border p-4">

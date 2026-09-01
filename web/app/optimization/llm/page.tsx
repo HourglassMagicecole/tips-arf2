@@ -11,6 +11,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { ActiveRunPanel } from "@/components/m3/ActiveRunPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
@@ -222,6 +223,8 @@ export default function LlmOptimizationPage() {
           과정 KOLAS 채점기({GRADER_MODEL})가 맡습니다.
         </p>
       </div>
+
+      {!taskId && <ActiveRunPanel track="llm" />}
 
       {/* 1. 실험·측정 선택 */}
       <section className="space-y-3 rounded border p-4">
