@@ -1035,3 +1035,42 @@ class TestStartLlmOptimizationEndpoint:
         response = llm_client.post("/api/v1/m3/optimization/llm/start", json=llm_payload)
         assert response.status_code == 400
         mock_llm_optimize.delay.assert_not_called()
+
+
+class TestStartRagOptimizationEndpoint:
+    """POST /api/v1/m3/optimization/rag/start — RAG 판 시작 (PLAN stage4 Task C)."""
+
+    @pytest.fixture
+    def mock_rag_optimize(self) -> MagicMock:
+        mock_task = MagicMock()
+        mock_task.delay.return_value = MagicMock(id="celery-rag-task-1")
+        return mock_task
+
+    @pytest.fixture
+    def rag_client(self, mock_rag_optimize: MagicMock) -> TestClient:
+        with patch("app.api.v1.m3.rag_optimize", mock_rag_optimize):
+            yield TestClient(app)
+
+    def test_returns_202_and_task_id(self, rag_client, mock_rag_optimize) -> None:
+        payload = {
+            "dataset_id": str(uuid4()),
+            "experiment_id": str(uuid4()),
+            "pipeline": {
+                "nodes": [
+                    {"node_type": "retrieval", "modules": [{"module_type": "vectordb", "parameters": {"top_k": 5}}]},
+                    {"node_type": "prompt_maker", "modules": [{"module_type": "fstring", "parameters": {}}]},
+                    {
+                        "node_type": "generator",
+                        "modules": [{"module_type": "openai_llm", "parameters": {"llm": "gpt-5.6-luna"}}],
+                    },
+                ],
+                "metrics": ["retrieval_f1"],
+                "project_dir": "/tmp/kolas-rag",
+                "qa_data_path": "placeholder",
+                "corpus_data_path": "placeholder",
+            },
+        }
+        response = rag_client.post("/api/v1/m3/optimization/rag/start", json=payload)
+        assert response.status_code == 202
+        assert response.json()["data"]["task_id"] == "celery-rag-task-1"
+        mock_rag_optimize.delay.assert_called_once()

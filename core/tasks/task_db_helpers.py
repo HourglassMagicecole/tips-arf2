@@ -127,8 +127,9 @@ async def create_llm_optimization_run(
     experiment_id: str,
     category: str,
     config_json: dict,
+    track: str = "llm",
 ) -> str:
-    """LLM 트랙 판(OptimizationRunRecord, track='llm')을 생성한다.
+    """KOLAS 판(OptimizationRunRecord)을 생성한다. track='llm'|'rag'.
 
     config_json은 시험 조건 박제 — 이후 불변 (PLAN_m3-kolas-redesign.md §8).
     """
@@ -141,7 +142,7 @@ async def create_llm_optimization_run(
             id=uuid4(),
             experiment_id=UUID(experiment_id),
             status="pending",
-            track="llm",
+            track=track,
             category=category,
             config_json=config_json,
         )

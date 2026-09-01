@@ -54,6 +54,22 @@ class PipelineRegistryResponse(BaseModel):
     baseline_metrics: list[str] = Field(default_factory=list)
 
 
+class RAGTrackStartRequest(BaseModel):
+    """RAG 판 시작 요청 (PLAN_m3-kolas-stage4.md Task C).
+
+    pipeline은 탐색 공간(8노드 조합)이며, qa/corpus 경로는 setup이 KOLAS
+    데이터셋으로부터 만들어 덮어쓴다 — 요청의 값은 자리표시로 무시된다.
+    """
+
+    dataset_id: str = Field(..., description="RAG 축 KOLAS 데이터셋 id")
+    pipeline: PipelineConfigRequest
+    experiment_id: str
+    documents_dir: str = Field(
+        default="/app/seed-data/kolas/documents",
+        description="corpus 원본 문서 디렉토리 (컨테이너 경로)",
+    )
+
+
 class VariantSuggestion(BaseModel):
     """제안기 출력 한 건 — 사용자가 UI에서 편집·선택하는 지시 후보."""
 

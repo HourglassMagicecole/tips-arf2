@@ -34,7 +34,7 @@ from app.dependencies import get_db_session, get_m3_report_service, get_m3_servi
 from core.exceptions import OptimizationError
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
-from core.tasks.m3_tasks import llm_optimize, run_optimization
+from core.tasks.m3_tasks import llm_optimize, rag_optimize, run_optimization
 from modules.m3.schemas import (
     LLMOptimizationStartRequest,
     OptConfigExportRequest,
@@ -51,6 +51,7 @@ from modules.m3.schemas import (
     OptimizationStartResponse,
     PipelineConfigRequest,
     PipelineRegistryResponse,
+    RAGTrackStartRequest,
     SuggestVariantsRequest,
     SuggestVariantsResponse,
     VariantSuggestion,
@@ -139,6 +140,33 @@ def start_llm_optimization(
     validate_config(request.config, grader_model=KOLAS_GRADER_MODEL)
     task = llm_optimize.delay(
         config_json=request.config.model_dump(mode="json"),
+        experiment_id=request.experiment_id,
+    )
+    return APIResponse(
+        status="success",
+        data=OptimizationStartResponse(
+            task_id=task.id,
+            optimization_status="queued",
+        ),
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.post("/optimization/rag/start", status_code=202)
+def start_rag_optimization(
+    request: RAGTrackStartRequest,
+) -> APIResponse[OptimizationStartResponse]:
+    """M3 RAG 판을 비동기로 시작한다 (PLAN_m3-kolas-stage4.md Task C).
+
+    KOLAS 데이터셋으로 qa/corpus를 만들어 올리고, 조합 직렬 체인으로 AutoRAG 실행
+    + terra 채점을 돈다. qa/corpus 경로는 setup이 덮어쓴다.
+    """
+    task = rag_optimize.delay(
+        config_json={
+            "dataset_id": request.dataset_id,
+            "documents_dir": request.documents_dir,
+            "pipeline": request.pipeline.model_dump(mode="json"),
+        },
         experiment_id=request.experiment_id,
     )
     return APIResponse(

@@ -1210,3 +1210,202 @@ def finalize_llm(self, optimization_run_id: str) -> dict:
         "avg_trial_seconds": (speed or {}).get("avg_trial_seconds"),
         "meets_speed_target": (speed or {}).get("meets_speed_target"),
     }
+
+
+# ==============================================================================
+# RAG 판 (PLAN_m3-kolas-stage4.md Task C)
+#
+# 조합마다 AutoRAG를 실행해 생성 답변을 뽑고 terra(judge_answers)로 채점한다.
+# 조합은 chain 직렬 — 같은 project_dir(run 스코프)을 공유하므로 병렬이면 충돌한다.
+# 마감은 m3.finalize_llm 재사용 (트랙 무관: trials→best(pass_count)→속도 판정).
+# ==============================================================================
+
+
+def _build_rag_chain(optimization_run_id: str, combos_json: list[dict]):
+    """RAG 조합 직렬 체인 + finalize. 전부 si(불변 서명)."""
+    from celery import chain
+
+    signatures = [
+        run_rag_combination.si(optimization_run_id, combo_json, index) for index, combo_json in enumerate(combos_json)
+    ]
+    return chain(*signatures, finalize_llm.si(optimization_run_id))
+
+
+@celery_app.task(
+    bind=True,
+    name="m3.rag_optimize",
+    base=_M3TaskBase,
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def rag_optimize(self, config_json: dict, experiment_id: str) -> dict:
+    """RAG 판 시작 — KOLAS 데이터 준비·업로드, 시험 조건 박제, 조합 직렬 체인 발행."""
+    from uuid import uuid4 as _uuid4
+
+    from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL
+    from core.tasks.task_db_helpers import (
+        create_llm_optimization_run,
+        load_kolas_scenarios_flat,
+    )
+    from modules.m3.rag_track_data import build_corpus_rows, build_qa_rows
+    from modules.m3.schemas import PipelineConfigRequest
+
+    deps = init_m3_worker_deps()
+    pipeline = PipelineConfigRequest(**config_json["pipeline"])
+    dataset_id = str(config_json["dataset_id"])
+    documents_dir = str(config_json.get("documents_dir") or "/app/seed-data/kolas/documents")
+
+    async def _setup() -> tuple[str, list[dict]]:
+        scenarios = await load_kolas_scenarios_flat(deps["session_factory"], dataset_id)
+        if not scenarios:
+            raise OptimizationError(
+                message=f"데이터셋에 시나리오가 없습니다: {dataset_id}",
+                error_code="KOLAS_RAG_NO_SCENARIOS",
+                details={"dataset_id": dataset_id},
+            )
+
+        documents = {path.name: path.read_text(encoding="utf-8") for path in sorted(Path(documents_dir).glob("*.md"))}
+        if not documents:
+            raise OptimizationError(
+                message=f"corpus 문서가 없습니다: {documents_dir}",
+                error_code="KOLAS_RAG_NO_CORPUS",
+                details={"documents_dir": documents_dir},
+            )
+        corpus_rows = build_corpus_rows(documents)
+        qa_rows = build_qa_rows(scenarios, corpus_rows)
+
+        prefix = f"kolas/m3-rag/{_uuid4().hex}"
+        qa_key, corpus_key = await asyncio.to_thread(
+            deps["autorag_adapter"].upload_kolas_rag_data, qa_rows, corpus_rows, prefix=prefix
+        )
+        prepared = pipeline.model_copy(update={"qa_data_path": qa_key, "corpus_data_path": corpus_key})
+        combos = deps["service"].build_combination_requests(prepared)
+
+        frozen_config = {
+            "track": "rag",
+            "dataset_id": dataset_id,
+            "documents_dir": documents_dir,
+            "pipeline": prepared.model_dump(mode="json"),
+            "data": {"qa": qa_key, "corpus": corpus_key},
+            "grader": {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT},
+            "scenario_count": len(scenarios),
+            "combo_count": len(combos),
+        }
+        run_id = await create_llm_optimization_run(
+            deps["session_factory"],
+            experiment_id=experiment_id,
+            category="RAG",
+            config_json=frozen_config,
+            track="rag",
+        )
+        await update_optimization_run(deps["session_factory"], run_id, status="running", total_trials=len(combos))
+
+        # project_dir을 run 스코프로 — 다른 run과 산출물이 섞이지 않게
+        scoped = [combo.model_copy(update={"project_dir": str(Path(combo.project_dir) / run_id)}) for combo in combos]
+        return run_id, [combo.model_dump(mode="json") for combo in scoped]
+
+    optimization_run_id, combos_json = asyncio.run(_setup())
+    self.update_state(
+        state="PROGRESS",
+        meta={"step": "rag_chain_dispatch", "optimization_run_id": optimization_run_id, "combos": len(combos_json)},
+    )
+    logger.info(
+        "m3_rag_optimize_dispatch",
+        optimization_run_id=optimization_run_id,
+        combos=len(combos_json),
+    )
+    raise self.replace(_build_rag_chain(optimization_run_id, combos_json))
+
+
+@celery_app.task(
+    bind=True,
+    name="m3.run_rag_combination",
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def run_rag_combination(self, optimization_run_id: str, combo_json: dict, combo_index: int) -> dict:
+    """RAG 조합 1건 시험 — AutoRAG 실행→답변 추출→terra 채점→저장. 이 task가 3분 시계.
+
+    조합 하나의 실패는 체인을 끊지 않는다 (LLM 트랙과 동일).
+    """
+    from core.tasks.task_db_helpers import (
+        get_optimization_run_config,
+        load_kolas_scenarios_flat,
+        save_llm_trial,
+    )
+    from core.tasks.timing import get_task_runtime_seconds
+    from modules.m3.llm_track_runner import judge_answers
+    from modules.m3.schemas import PipelineConfigRequest
+
+    self.update_state(
+        state="PROGRESS",
+        meta={"step": "rag_combination", "optimization_run_id": optimization_run_id, "combo_index": combo_index},
+    )
+    deps = init_m3_worker_deps()
+    task_id = getattr(getattr(self, "request", None), "id", None)
+
+    async def _run() -> dict:
+        try:
+            frozen = await get_optimization_run_config(deps["session_factory"], optimization_run_id)
+            # 시나리오는 scenario_id 정렬 = qa 행 순서 (rag_track_data 규칙) — 답변과 순서로 잇는다
+            scenarios = await load_kolas_scenarios_flat(deps["session_factory"], frozen["dataset_id"])
+            combo = PipelineConfigRequest(**combo_json)
+
+            combo_result = await asyncio.to_thread(deps["service"].run_single_combination, combo)
+            trials = list(combo_result.trials or [])
+            if not trials:
+                raise OptimizationError(
+                    message="AutoRAG 실행이 Trial을 만들지 못했습니다",
+                    error_code="KOLAS_RAG_NO_TRIAL",
+                    details={"combo_index": combo_index},
+                )
+            trial = trials[0]
+            batch = await asyncio.to_thread(
+                deps["autorag_adapter"].extract_trial_evaluation_batch,
+                trial.project_dir,
+                trial.local_trial_id,
+            )
+            pass_count, fail_count, verdicts = await asyncio.to_thread(
+                judge_answers,
+                scenarios,
+                batch.actual_outputs,
+                judge_factory=deps["kolas_judge_factory"],
+                resolve_assertion=deps["resolve_assertion"],
+            )
+            duration = get_task_runtime_seconds(task_id)
+            await save_llm_trial(
+                deps["session_factory"],
+                optimization_run_id,
+                combo_index=combo_index,
+                combo_config=combo_json,
+                status="completed",
+                pass_count=pass_count,
+                fail_count=fail_count,
+                duration_seconds=duration,
+                verdicts=verdicts,
+            )
+            return {"combo_index": combo_index, "pass_count": pass_count, "fail_count": fail_count}
+        except OptimizationError as e:
+            logger.warning(
+                "m3_rag_combination_failed",
+                optimization_run_id=optimization_run_id,
+                combo_index=combo_index,
+                error_code=e.error_code,
+            )
+            await save_llm_trial(
+                deps["session_factory"],
+                optimization_run_id,
+                combo_index=combo_index,
+                combo_config=combo_json,
+                status="failed",
+                error_message=f"{e.error_code}: {e.message}",
+            )
+            return {"combo_index": combo_index, "error": e.error_code}
+
+    return asyncio.run(_run())

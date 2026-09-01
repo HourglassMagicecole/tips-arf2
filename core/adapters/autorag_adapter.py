@@ -41,6 +41,18 @@ from core.schemas.optimization_result import (
     TrialResult,
     WeakPoint,
 )
+
+# AutoRAG 0.3.21의 openai_llm은 모델별 토큰 한도 표(MAX_TOKEN_DICT)에 없는 모델이면
+# 생성 단계에서 실패한다 (2026-08-31 전제 7 실측: gpt-5.6 계열 미등록). autorag import는
+# 이 파일에서만 하므로(fatal_implications #1) 등록 책임도 여기다.
+try:
+    from autorag.nodes.generator import openai_llm as _autorag_openai_llm
+
+    for _model_name in ("gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.4-nano", "gpt-5-nano"):
+        _autorag_openai_llm.MAX_TOKEN_DICT.setdefault(_model_name, 128000)
+except Exception:  # pragma: no cover — autorag 미설치 환경(경량 단위 테스트)
+    pass
+
 from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
@@ -1775,9 +1787,7 @@ class AutoRAGAdapter:
 
         try:
             now = datetime.now()
-            corpus_df = pd.DataFrame(
-                [{**row, "metadata": {"last_modified_datetime": now}} for row in corpus_rows]
-            )
+            corpus_df = pd.DataFrame([{**row, "metadata": {"last_modified_datetime": now}} for row in corpus_rows])
             qa_df = pd.DataFrame(qa_rows)
 
             keys: list[str] = []
@@ -1800,4 +1810,3 @@ class AutoRAGAdapter:
         except Exception as e:
             self._handle_optimization_error("KOLAS_RAG_DATA_UPLOAD_FAILED", e)
             return "", ""  # unreachable
-
