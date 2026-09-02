@@ -206,6 +206,20 @@ export default function LlmOptimizationPage() {
     regenerateVariants(next);
   };
 
+  /** 폼을 기준 구성으로 되돌린다. 축(측정)이 바뀌거나 새 판을 열 때 이전 판의 지시·변형이 남지 않게. */
+  const resetForm = (opts: { keepMeasurement?: boolean } = {}) => {
+    if (!opts.keepMeasurement) setMeasurementId("");
+    setCategory("");
+    setSuggestions([]);
+    setAdopted([]);
+    setVariants([]);
+    setOpenIndex(null);
+    setPairs(BASELINE_PAIRS);
+    setVerbosities([""]);
+    setError(null);
+    setBasePrompt(personaQuery.data?.system_prompt ?? "");
+  };
+
   const mdInputRef = useRef<HTMLInputElement>(null);
   const handleMdUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -267,7 +281,7 @@ export default function LlmOptimizationPage() {
               aria-label="측정 선택"
               className="mt-1 w-full rounded border px-3 py-2 text-sm"
               value={measurementId}
-              onChange={(e) => { setMeasurementId(e.target.value); setSuggestions([]); setCategory(""); }}
+              onChange={(e) => { resetForm({ keepMeasurement: true }); setMeasurementId(e.target.value); }}
             >
               <option value="">선택하세요</option>
               {measurements.map((m) => (
@@ -611,8 +625,8 @@ export default function LlmOptimizationPage() {
                   <button
                     type="button"
                     className="rounded border border-blue-600 px-3 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
-                    onClick={() => setTaskId(null)}
-                    title="완료 화면을 닫고 새 판을 시작합니다 — 이 판은 아래 판 기록에서 계속 볼 수 있습니다"
+                    onClick={() => { setTaskId(null); resetForm(); }}
+                    title="완료 화면을 닫고 폼을 기준 구성으로 초기화합니다 — 이 판은 아래 판 기록에서 계속 볼 수 있습니다"
                   >
                     새 판 시작
                   </button>
