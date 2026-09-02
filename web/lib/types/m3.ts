@@ -256,6 +256,8 @@ export interface LlmTrackConfig {
   source_measurement_id: string | null;
   models: string[];
   efforts: string[];
+  /** 모델별 effort 명시 (행렬 셀 단위) — 있으면 models×efforts 곱 대신 이 쌍만 전개 */
+  model_efforts?: Record<string, string[]> | null;
   prompt_variants: LlmPromptVariant[];
   /** 생성 verbosity 축 (low/medium/high). null/생략이면 축 미사용 */
   verbosities?: string[] | null;

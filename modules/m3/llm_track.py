@@ -58,6 +58,9 @@ class LLMTrackConfig(BaseModel):
     source_measurement_id: str | None = Field(default=None, description="변형 제안의 근거가 된 M2 측정 id (증적 연결)")
     models: list[str] = Field(..., min_length=1)
     efforts: list[str] = Field(..., min_length=1)
+    # 모델별 effort 명시 (UI 행렬 셀 단위). 있으면 models×efforts 곱 대신 이 쌍만 전개한다 —
+    # 합집합 방식은 low/high를 같이 받는 모델이 둘 이상이면 셀이 연동되는 문제가 있었다 (2026-09-02)
+    model_efforts: dict[str, list[str]] | None = Field(default=None)
     prompt_variants: list[PromptVariant] = Field(..., min_length=1)
     verbosities: list[str] | None = Field(
         default=None,
@@ -112,7 +115,8 @@ def valid_effort_pairs(config: LLMTrackConfig) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
     for model in config.models:
         valid = _effort_values_for(model, tools=tools)
-        pairs.extend((model, effort) for effort in config.efforts if effort in valid)
+        selected = config.model_efforts.get(model, []) if config.model_efforts is not None else config.efforts
+        pairs.extend((model, effort) for effort in selected if effort in valid)
     return pairs
 
 

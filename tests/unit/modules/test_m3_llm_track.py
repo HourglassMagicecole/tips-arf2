@@ -88,6 +88,31 @@ class TestValidateConfig:
             )
         assert exc.value.error_code == "KOLAS_LLM_COMBO_COUNT"
 
+    def test_model_efforts_are_per_model_not_union(self):
+        """행렬 셀 단위: 5.2×low만 고르고 5-nano×low는 안 고른 상태가 표현돼야 한다."""
+        config = _config(
+            security_mode="strict",
+            models=["gpt-5.2", "gpt-5-nano"],
+            efforts=["none", "low", "high"],  # 합집합(참고용) — 전개엔 쓰이지 않는다
+            model_efforts={"gpt-5.2": ["none", "low"], "gpt-5-nano": ["high"]},
+        )
+        validate_config(config, grader_model="gpt-5.6-terra")
+        pairs = [(c.model, c.reasoning_effort) for c in expand_combinations(config)][::2]
+        assert pairs == [("gpt-5.2", "none"), ("gpt-5.2", "low"), ("gpt-5-nano", "high")]
+
+    def test_model_efforts_model_without_valid_effort_rejected(self):
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(
+                _config(
+                    security_mode="strict",
+                    models=["gpt-5.6-luna"],
+                    efforts=["none"],
+                    model_efforts={"gpt-5.6-luna": ["high"]},
+                ),
+                grader_model="gpt-5.6-terra",
+            )
+        assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
+
     def test_combo_count_limit(self):
         variants = [PromptVariant(name=f"v{i}", system_prompt=str(i)) for i in range(101)]
         with pytest.raises(OptimizationError) as exc:

@@ -64,8 +64,7 @@ const VERBOSITIES = [
   { value: "high", label: "high" },
 ];
 /** 기준 구성 = test-agent 운영 그 자체 (재설계 §4) — 화면 초기값이자 초기화 대상 */
-const BASELINE_MODELS = ["gpt-5.6-luna"];
-const BASELINE_EFFORTS = ["none"];
+const BASELINE_PAIRS = ["gpt-5.6-luna|none"];
 const MAX_COMBINATIONS = 200;
 const RECOMMENDED_COMBINATIONS = 100;
 
@@ -80,8 +79,13 @@ export default function LlmOptimizationPage() {
   const [adopted, setAdopted] = useState<{ name: string; instruction: string }[]>([]);
   // 펼친 변형 하나만 편집 textarea·diff를 보여준다 — 전개기로 수십 개가 생겨도 목록이 짧게 유지된다
   const [openIndex, setOpenIndex] = useState<number | null>(null);
-  const [models, setModels] = useState<string[]>(BASELINE_MODELS);
-  const [efforts, setEfforts] = useState<string[]>(BASELINE_EFFORTS);
+  // 행렬 셀 단위 선택 — "model|effort". 합집합 방식은 low/high를 같이 받는 모델끼리 연동되는 문제가 있었다
+  const [pairs, setPairs] = useState<string[]>(BASELINE_PAIRS);
+  const models = Array.from(new Set(pairs.map((p) => p.split("|")[0])));
+  const efforts = Array.from(new Set(pairs.map((p) => p.split("|")[1])));
+  const modelEfforts = Object.fromEntries(
+    models.map((m) => [m, pairs.filter((p) => p.startsWith(`${m}|`)).map((p) => p.split("|")[1])])
+  );
   // "기본(미지정)"은 항상 포함 — 운영과 같은 조건이 모든 판의 대조군이 된다
   const [verbosities, setVerbosities] = useState<string[]>([""]);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -114,24 +118,12 @@ export default function LlmOptimizationPage() {
   const selectedDataset = selectedMeasurement ? datasetById.get(selectedMeasurement.dataset_id) : null;
   const effectiveCategory = category || selectedDataset?.category || "";
 
-  // 유효 (모델, effort) 쌍 — 서버 전개와 같은 규칙: 모델별 유효 effort ∩ 선택 effort
-  const pairCount = models.reduce(
-    (n, m) => n + (MODEL_EFFORTS[m] ?? []).filter((e) => efforts.includes(e)).length,
-    0
-  );
+  const pairCount = pairs.length; // 셀은 유효한 칸에만 있으므로 전부 유효 쌍
   const comboCount = pairCount * verbosities.length * variants.length;
-  const isCellChecked = (m: string, e: string) =>
-    models.includes(m) && efforts.includes(e) && (MODEL_EFFORTS[m] ?? []).includes(e);
+  const isCellChecked = (m: string, e: string) => pairs.includes(`${m}|${e}`);
   const toggleCell = (m: string, e: string) => {
-    if (isCellChecked(m, e)) {
-      const nextEfforts = efforts.filter((x) => x !== e);
-      setEfforts(nextEfforts);
-      // 이 모델에 남은 유효 쌍이 없으면 모델도 내린다
-      if (!(MODEL_EFFORTS[m] ?? []).some((x) => nextEfforts.includes(x))) setModels(models.filter((x) => x !== m));
-    } else {
-      if (!models.includes(m)) setModels([...models, m]);
-      if (!efforts.includes(e)) setEfforts([...efforts, e]);
-    }
+    const key = `${m}|${e}`;
+    setPairs(pairs.includes(key) ? pairs.filter((p) => p !== key) : [...pairs, key]);
   };
 
   const pollQuery = useQuery({
@@ -236,6 +228,7 @@ export default function LlmOptimizationPage() {
           source_measurement_id: measurementId,
           models,
           efforts,
+          model_efforts: modelEfforts,
           verbosities,
           prompt_variants: variants,
         },
@@ -485,7 +478,7 @@ export default function LlmOptimizationPage() {
           <button
             type="button"
             className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
-            onClick={() => { setModels(BASELINE_MODELS); setEfforts(BASELINE_EFFORTS); setVerbosities([""]); }}
+            onClick={() => { setPairs(BASELINE_PAIRS); setVerbosities([""]); }}
           >
             기준 구성으로 초기화
           </button>
