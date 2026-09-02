@@ -1168,6 +1168,7 @@ def run_llm_combination(self, optimization_run_id: str, combo_json: dict, combo_
                 combo_config=combo_json,
                 status="failed",
                 error_message=f"{e.error_code}: {e.message}",
+                duration_seconds=get_task_runtime_seconds(task_id),
             )
             return {"combo_index": combo_index, "error": e.error_code}
 
@@ -1449,6 +1450,7 @@ def run_rag_combination(self, optimization_run_id: str, combo_json: dict, combo_
                 combo_config=combo_json,
                 status="failed",
                 error_message=f"{e.error_code}: {e.message}",
+                duration_seconds=get_task_runtime_seconds(task_id),
             )
             return {"combo_index": combo_index, "error": e.error_code}
 
