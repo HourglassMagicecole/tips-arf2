@@ -73,7 +73,8 @@ class LLMCandidate(BaseModel):
     system_prompt: str
 
 
-# ""(빈 값) = 기본(미지정) — 요청에 verbosity를 싣지 않아 모델 기본 동작(운영과 동일)
+# ""(빈 값) = 기본(미지정) — 요청에 verbosity를 싣지 않아 모델 기본 동작(운영과 동일).
+# low/medium/high는 표의 4모델 모두 도구 장착에서 수용 (2026-09-02 실측) — effort와 달리 모델 무관 축.
 _VERBOSITY_VALUES = frozenset({"", "low", "medium", "high"})
 
 
