@@ -263,3 +263,55 @@ class TestM3TaskUsesTimingHelper:
         assert 'update={"duration_seconds": round(_task_runtime_s' in src
         # 교체 전(system overhead) 코드가 남아있지 않아야 함
         assert 'update={"duration_seconds": round(_system_time_s' not in src
+
+
+class TestReceivedOverwritesStaleStart:
+    """같은 task id가 다시 received되면(chain replace로 id 재사용) 새 시각으로 잰다."""
+
+    def test_first_delivery_overwrites_stale_start(self) -> None:
+        from unittest.mock import MagicMock
+
+        request = MagicMock()
+        request.id = "reused-id"
+        request.request_dict = {"retries": 0}
+        with patch("core.tasks.timing.time.monotonic", return_value=100.0):
+            timing._on_task_received(sender=None, request=request)
+        with patch("core.tasks.timing.time.monotonic", return_value=1800.0):
+            timing._on_task_received(sender=None, request=request)
+        with patch("core.tasks.timing.time.monotonic", return_value=1804.0):
+            assert timing.get_task_runtime_seconds("reused-id") == pytest.approx(4.0)
+        timing._task_starts.pop("reused-id", None)
+
+    def test_retry_keeps_first_received(self) -> None:
+        from unittest.mock import MagicMock
+
+        request = MagicMock()
+        request.id = "retried-id"
+        request.request_dict = {"retries": 0}
+        with patch("core.tasks.timing.time.monotonic", return_value=100.0):
+            timing._on_task_received(sender=None, request=request)
+        request.request_dict = {"retries": 1}
+        with patch("core.tasks.timing.time.monotonic", return_value=160.0):
+            timing._on_task_received(sender=None, request=request)
+        with patch("core.tasks.timing.time.monotonic", return_value=170.0):
+            assert timing.get_task_runtime_seconds("retried-id") == pytest.approx(70.0)
+        timing._task_starts.pop("retried-id", None)
+
+
+class TestRuntimePrefersRequestReceivedAt:
+    """자식 프로세스의 _task_starts가 낡아도 request_dict의 received 시각으로 잰다."""
+
+    def test_stale_local_start_is_ignored_when_request_carries_received_at(self) -> None:
+        from unittest.mock import MagicMock
+
+        timing._task_starts["fresh-id"] = 100.0  # fork 전 스냅샷에 남은 옛 기록
+        request = MagicMock()
+        request.id = "fresh-id"
+        request.get.side_effect = lambda k, d=None: 1800.0 if k == timing.RECEIVED_AT_KEY else d
+        current = MagicMock(request=request)
+        with (
+            patch("celery.current_task", current),
+            patch("core.tasks.timing.time.monotonic", return_value=1803.0),
+        ):
+            assert timing.get_task_runtime_seconds("fresh-id") == pytest.approx(3.0)
+        timing._task_starts.pop("fresh-id", None)

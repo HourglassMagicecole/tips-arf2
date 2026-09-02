@@ -26,6 +26,9 @@ task_prerun은 task_received가 발화하지 않는 환경(동기 Task.apply(), 
     --max-tasks-per-child=1(예: M3용 worker)은 매 task마다 fork되므로 부모의
     dict가 복사되어 task_received가 시작점이 된다.
     실측상 task_received ~ task_prerun 간격은 약 1ms 수준이다.
+    단, 풀이 교체용 자식을 미리 fork해 두면 다음 task의 received가 fork 뒤에 와서
+    dict 복사에 안 실린다. 그래서 get_task_runtime_seconds는 request_dict에 실어
+    보낸 received 시각(RECEIVED_AT_KEY)을 먼저 본다 (2026-09-02).
 
 hotfix_20260811_system_time_finalize: task 본문에서 get_task_runtime_seconds()로
 측정하면 Celery가 결과를 backend에 저장하는 시간(mark_as_done)이 빠져
@@ -94,17 +97,25 @@ def _on_task_received(sender=None, request=None, **_kwargs) -> None:
     time.monotonic()은 CLOCK_MONOTONIC(시스템 전역)이라 부모/자식 프로세스에서
     같은 기준으로 비교할 수 있다.
 
-    이미 기록되어 있으면 유지(setdefault) — retry 시에도 최초 received 시점이 보존된다.
+    retry(request_dict['retries'] > 0)면 유지(setdefault) — 최초 received 시점이 보존된다.
+    첫 전달이면 덮어쓴다 — Celery의 self.replace(chain)은 체인 마지막 task에 원래
+    request id를 물려주는데, 부모 프로세스의 _task_starts에는 원래 task의 received
+    기록이 남아 있어(postrun은 자식에서만 발화) setdefault로는 그 옛 시각을 물려받는다.
+    실측: m3.finalize_llm이 'succeeded in 1709s'로 찍힘 (판 시작 시각 기준).
     """
     task_id = getattr(request, "id", None) if request is not None else None
     if not task_id:
         return
     now = time.monotonic()
+    request_dict = getattr(request, "request_dict", None)
+    is_retry = isinstance(request_dict, dict) and bool(request_dict.get("retries"))
     with _lock:
-        _task_starts.setdefault(task_id, now)
+        if is_retry:
+            _task_starts.setdefault(task_id, now)
+        else:
+            _task_starts[task_id] = now
 
     # prefork 자식 프로세스로 전달 (실패해도 _task_starts fallback이 동작)
-    request_dict = getattr(request, "request_dict", None)
     if isinstance(request_dict, dict):
         request_dict.setdefault(RECEIVED_AT_KEY, now)
 
@@ -174,11 +185,34 @@ def get_task_runtime_seconds(task_id: str | None) -> float | None:
     """
     if not task_id:
         return None
-    with _lock:
-        start = _task_starts.get(task_id)
+    start = _received_at_from_current_request(task_id)
+    if start is None:
+        with _lock:
+            start = _task_starts.get(task_id)
     if start is None:
         return None
     return time.monotonic() - start
+
+
+def _received_at_from_current_request(task_id: str) -> float | None:
+    """현재 실행 중인 task의 request에 실린 received 시각을 읽는다.
+
+    _task_starts는 프로세스 로컬이라 자식 프로세스에서는 fork 시점의 스냅샷이다.
+    prefork 풀은 교체용 자식을 이전 task 직후에 미리 fork하므로, 다음 task의
+    received가 그 뒤에 오면 자식은 그 기록을 못 보고(같은 id가 재사용되면 옛 기록을
+    본다 — chain replace). request_dict는 메시지마다 새로 만들어져 dispatch 때 자식으로
+    전달되므로 이쪽이 항상 이번 전달의 received 시각이다.
+    """
+    try:
+        from celery import current_task
+
+        request = getattr(current_task, "request", None) if current_task else None
+        if request is None or getattr(request, "id", None) != task_id:
+            return None
+        received_at = request.get(RECEIVED_AT_KEY)
+    except Exception:
+        return None
+    return float(received_at) if isinstance(received_at, (int, float)) else None
 
 
 def get_finalized_runtime_seconds(task_id: str) -> float | None:
