@@ -43,7 +43,7 @@ export function TrialResultsTable({
     <div className="overflow-x-auto">
       {hasDelta && (
         <p className="mb-1 text-xs text-gray-500">
-          기준: M2 전문가 판정 실패 {baselineFail}건 · 개선 = 실패→통과, 퇴행 = 통과→실패 (재검토 전 잠정치)
+          기준: M2 전문가 판정 실패 {baselineFail}건 · 뒤집힘은 재검토에서 전문가가 확정 (아래는 잠정치)
         </p>
       )}
       <table className="w-full text-sm">
@@ -57,9 +57,9 @@ export function TrialResultsTable({
             <th className="py-1 pr-3">실패</th>
             {hasDelta && (
               <>
-                <th className="py-1 pr-3 text-green-700">개선</th>
-                <th className="py-1 pr-3 text-red-700">퇴행</th>
-                <th className="py-1 pr-3">순변화</th>
+                <th className="py-1 pr-3 text-green-700" title="개선 후보 — 재검토에서 확정">실패→통과</th>
+                <th className="py-1 pr-3 text-red-700" title="퇴행 후보 — 재검토에서 확정">통과→실패</th>
+                <th className="py-1 pr-3" title="= 이전 실패 − 이후 실패 (개선도 공식의 분자)">실패 감소(순)</th>
               </>
             )}
             <th className="py-1 pr-3">소요(초)</th>
