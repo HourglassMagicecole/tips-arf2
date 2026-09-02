@@ -34,7 +34,11 @@ _EFFORT_BY_FAMILY: tuple[tuple[str, frozenset[str]], ...] = (
 _TOOL_EFFORTS_BY_MODEL: dict[str, frozenset[str]] = {
     "gpt-5.6-luna": frozenset({"none"}),
     "gpt-5.6-sol": frozenset({"none"}),
+    "gpt-5.5": frozenset({"none"}),
+    "gpt-5.4": frozenset({"none"}),
+    "gpt-5.4-mini": frozenset({"none"}),
     "gpt-5.4-nano": frozenset({"none"}),
+    "gpt-5.2": frozenset({"none", "low", "medium", "high"}),  # 구세대지만 도구 장착에서 effort 축이 산다
     "gpt-5-nano": frozenset({"minimal", "low", "medium", "high"}),
 }
 

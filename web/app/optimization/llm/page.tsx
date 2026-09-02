@@ -38,8 +38,22 @@ const GRADER_MODEL = "gpt-5.6-terra";
  */
 const MODEL_EFFORTS: Record<string, string[]> = {
   "gpt-5.6-luna": ["none"],
+  "gpt-5.5": ["none"],
+  "gpt-5.4": ["none"],
+  "gpt-5.4-mini": ["none"],
   "gpt-5.4-nano": ["none"],
+  "gpt-5.2": ["none", "low", "medium", "high"],
   "gpt-5-nano": ["minimal", "low", "medium", "high"],
+};
+/** 행렬 옆 한 줄 설명 — 왜 후보인지 */
+const MODEL_NOTE: Record<string, string> = {
+  "gpt-5.6-luna": "운영 모델 (기준)",
+  "gpt-5.5": "같은 급 최신 대안",
+  "gpt-5.4": "같은 급 대안",
+  "gpt-5.4-mini": "저가 대안",
+  "gpt-5.4-nano": "저가 대안",
+  "gpt-5.2": "구세대 — 도구 장착에서 effort 축이 살아 있음",
+  "gpt-5-nano": "저가 대안 — effort 축 있음",
 };
 const EFFORT_COLUMNS = ["none", "minimal", "low", "medium", "high"];
 /** value "" = 기본(미지정) — verbosity를 요청에 싣지 않아 운영과 같은 모델 기본 동작 */
@@ -488,7 +502,10 @@ export default function LlmOptimizationPage() {
           <tbody>
             {Object.keys(MODEL_EFFORTS).map((m) => (
               <tr key={m}>
-                <td className="py-0.5 pr-4">{m}</td>
+                <td className="py-0.5 pr-4">
+                  {m}
+                  <span className="ml-2 text-xs text-gray-400">{MODEL_NOTE[m]}</span>
+                </td>
                 {EFFORT_COLUMNS.map((e) => {
                   const valid = MODEL_EFFORTS[m].includes(e);
                   return (

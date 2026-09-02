@@ -54,7 +54,7 @@ class TestValidateConfig:
     def test_tools_unknown_model_rejected(self):
         with pytest.raises(OptimizationError) as exc:
             validate_config(
-                _config(security_mode="strict", models=["gpt-5.4-mini"], efforts=["none"]),
+                _config(security_mode="strict", models=["gpt-5.1-codex"], efforts=["none"]),
                 grader_model="gpt-5.6-terra",
             )
         assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
