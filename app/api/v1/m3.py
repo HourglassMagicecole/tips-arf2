@@ -371,7 +371,11 @@ async def recommend_flip_verdicts(
     """
     import asyncio
 
-    from core.adapters.text_llm import TextLLMClient
+    from core.adapters.text_llm import (
+        M3_REVIEW_RECOMMENDER_EFFORT,
+        M3_REVIEW_RECOMMENDER_MODEL,
+        TextLLMClient,
+    )
     from modules.m2.kolas_rubrics import criteria_text
     from modules.m3.flip_review import (
         RECOMMEND_SYSTEM_PROMPT,
@@ -387,7 +391,7 @@ async def recommend_flip_verdicts(
     items = [dict(item) for item in review.get("items", [])]
     targets = [i for i in items if not i.get("expert_verdict") and not i.get("recommended_verdict")]
 
-    client = TextLLMClient()
+    client = TextLLMClient(model=M3_REVIEW_RECOMMENDER_MODEL, reasoning_effort=M3_REVIEW_RECOMMENDER_EFFORT)
     semaphore = asyncio.Semaphore(5)
 
     async def _recommend(item: dict) -> None:
@@ -409,6 +413,7 @@ async def recommend_flip_verdicts(
         rec = parse_recommendation(text)
         item["recommended_verdict"] = rec["verdict"]
         item["recommendation_reason"] = rec["rationale"]
+        item["recommended_by"] = f"{M3_REVIEW_RECOMMENDER_MODEL}/{M3_REVIEW_RECOMMENDER_EFFORT}"
 
     await asyncio.gather(*[_recommend(i) for i in targets])
     review["items"] = items

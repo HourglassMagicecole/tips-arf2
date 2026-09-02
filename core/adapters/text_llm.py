@@ -13,6 +13,9 @@ from openai import OpenAI
 # 제안 생성 모델. 판정이 아니라서 자기 채점 제약과 무관하다 — 품질 좋은 모델을 쓴다.
 M3_SUGGESTER_MODEL = os.getenv("M3_SUGGESTER_MODEL", "gpt-5.6-terra")
 M3_SUGGESTER_EFFORT = os.getenv("M3_SUGGESTER_EFFORT", "medium")
+# 재검토 추천기 — 평가 대상(luna)·채점기(terra)와 다른 제3의 모델로 두어 성향 공유를 끊는다
+M3_REVIEW_RECOMMENDER_MODEL = os.getenv("M3_REVIEW_RECOMMENDER_MODEL", "gpt-5.6-sol")
+M3_REVIEW_RECOMMENDER_EFFORT = os.getenv("M3_REVIEW_RECOMMENDER_EFFORT", "medium")
 
 
 class TextLLMClient:

@@ -85,6 +85,7 @@ class ReviewItem(BaseModel):
     # 추천 판정 (LLM 보조 — 확정 아님, 사람이 승인해야 expert_verdict가 된다)
     recommended_verdict: str | None = None
     recommendation_reason: str | None = None
+    recommended_by: str | None = None  # "모델/effort" — 증적
     # 화면 재료 (GET에서만 채움)
     query: str | None = None
     criteria: str | None = None
