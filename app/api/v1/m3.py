@@ -30,7 +30,8 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db_session, get_m3_report_service, get_m3_service, get_storage_adapter
+from app.dependencies import get_db_session, get_m3_report_service, get_m3_service, get_settings, get_storage_adapter
+from core.config import Settings
 from core.exceptions import OptimizationError
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
@@ -125,6 +126,37 @@ def start_optimization(
             task_id=task.id,
             optimization_status="queued",
         ),
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.get("/optimization/llm/agent-persona")
+async def get_agent_persona(
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> APIResponse[dict]:
+    """test-agent의 현재 운영 구성(페르소나 원문·모델·effort·verbosity)을 돌려준다.
+
+    LLM 트랙의 기본 프롬프트는 정의상 운영 페르소나 그 자체라(재설계 §4 기준 구성),
+    화면이 매번 파일을 올리지 않고 여기서 자동으로 채운다. 증적용 sha256을 함께 준다.
+    """
+    import asyncio
+    import hashlib
+
+    from core.adapters.test_agent_client import TestAgentClient
+
+    status = await asyncio.to_thread(TestAgentClient(settings.test_agent_url).status)
+    prompt = status.get("system_prompt") or ""
+    return APIResponse(
+        status="success",
+        data={
+            "system_prompt": prompt,
+            "persona_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else None,
+            "model": status.get("model"),
+            "reasoning_effort": status.get("reasoning_effort"),
+            "verbosity": status.get("verbosity"),
+            "security_mode": status.get("security_mode"),
+            "configured": status.get("configured"),
+        },
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )
 

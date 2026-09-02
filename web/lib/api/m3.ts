@@ -250,3 +250,16 @@ export async function completeFlipReview(runId: string): Promise<ReviewStatus> {
 export async function recommendFlipVerdicts(runId: string): Promise<ReviewStatus> {
   return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/recommend`, { method: "POST" });
 }
+
+/** GET /optimization/llm/agent-persona — test-agent 운영 구성(페르소나 원문 등) */
+export async function getAgentPersona(): Promise<{
+  system_prompt: string;
+  persona_sha256: string | null;
+  model: string | null;
+  reasoning_effort: string | null;
+  verbosity: string | null;
+  security_mode: string | null;
+  configured: boolean | null;
+}> {
+  return apiFetch("/api/v1/m3/optimization/llm/agent-persona", { method: "GET" });
+}

@@ -8,7 +8,7 @@
  * - 확정된 config는 실행 시작 시 시험 조건(config_json)으로 박제된다
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { RunHistoryPanel } from "@/components/m3/RunHistoryPanel";
@@ -18,6 +18,7 @@ import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
 import {
+  getAgentPersona,
   getOptimizationRun,
   getOptimizationStatus,
   getOptimizationTrials,
@@ -74,6 +75,12 @@ export default function LlmOptimizationPage() {
   const [error, setError] = useState<string | null>(null);
 
   const experimentsQuery = useQuery({ queryKey: ["experiments"], queryFn: listExperiments });
+  // 기본 프롬프트 = test-agent 운영 페르소나 그 자체 — 화면을 열면 자동으로 채운다
+  const personaQuery = useQuery({ queryKey: ["agent-persona"], queryFn: getAgentPersona, staleTime: 60_000 });
+  useEffect(() => {
+    if (!basePrompt && personaQuery.data?.system_prompt) setBasePrompt(personaQuery.data.system_prompt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personaQuery.data]);
   // KOLAS 판에서 실험은 run의 FK 충족용일 뿐 — 첫 실험을 자동 사용한다
   const experimentId = experimentsQuery.data?.[0]?.id ?? "";
   const measurementsQuery = useQuery({ queryKey: ["kolas", "measurements"], queryFn: listMeasurements });
@@ -279,11 +286,27 @@ export default function LlmOptimizationPage() {
           <span>기본 시스템 프롬프트 (현재 운영 페르소나 원문)</span>
           <button
             type="button"
+            className="rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
+            disabled={!personaQuery.data?.system_prompt}
+            onClick={() => personaQuery.data && setBasePrompt(personaQuery.data.system_prompt)}
+            title="test-agent /status의 현재 페르소나 원문으로 되돌립니다"
+          >
+            운영 페르소나 불러오기
+          </button>
+          <button
+            type="button"
             className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
             onClick={() => mdInputRef.current?.click()}
+            title="운영 페르소나 대신 다른 원문으로 시험할 때만"
           >
             MD 파일 업로드
           </button>
+          {personaQuery.data?.persona_sha256 && (
+            <span className="text-xs text-gray-500">
+              운영 sha256 {personaQuery.data.persona_sha256.slice(0, 12)}
+              {basePrompt && basePrompt !== personaQuery.data.system_prompt && " · 현재 입력은 운영과 다름"}
+            </span>
+          )}
           <input
             ref={mdInputRef}
             type="file"
@@ -298,7 +321,7 @@ export default function LlmOptimizationPage() {
             className="mt-1 h-32 w-full rounded border px-3 py-2 font-mono text-xs"
             value={basePrompt}
             onChange={(e) => setBasePrompt(e.target.value)}
-            placeholder="test-agent에 적용된 페르소나 원문을 붙여넣으세요. 변형들은 이 위에 지시를 더해 만들어집니다."
+            placeholder="test-agent 운영 페르소나를 자동으로 불러옵니다. 변형들은 이 위에 지시를 더해 만들어집니다."
           />
         </label>
         <div className="flex gap-2">
