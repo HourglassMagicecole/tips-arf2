@@ -84,3 +84,59 @@ class TestWorkerDeps:
         assert callable(deps["test_agent_client_factory"])
         assert callable(deps["kolas_judge_factory"])
         assert callable(deps["resolve_assertion"])
+
+
+class TestAgentBaselineRestore:
+    """판 전후로 test-agent 운영 구성이 보존된다 — 판이 조합마다 갈아끼운 변형이 남지 않는다."""
+
+    def test_snapshot_picks_baseline_keys(self) -> None:
+        from unittest.mock import MagicMock
+
+        from core.tasks.m3_tasks import snapshot_agent_baseline
+
+        client = MagicMock()
+        client.status.return_value = {
+            "system_prompt": "페르소나",
+            "model": "gpt-5.6-luna",
+            "reasoning_effort": "none",
+            "verbosity": None,
+            "security_mode": "strict",
+            "document_count": 10,  # 박제 대상 아님
+        }
+        assert snapshot_agent_baseline(client) == {
+            "system_prompt": "페르소나",
+            "model": "gpt-5.6-luna",
+            "reasoning_effort": "none",
+            "verbosity": None,
+            "security_mode": "strict",
+        }
+
+    def test_restore_configures_agent_with_baseline(self) -> None:
+        from unittest.mock import MagicMock
+
+        from core.tasks.m3_tasks import restore_agent_baseline
+
+        client = MagicMock()
+        ok = restore_agent_baseline(
+            client,
+            {
+                "system_prompt": "페르소나",
+                "model": "gpt-5.6-luna",
+                "reasoning_effort": "none",
+                "verbosity": None,
+                "security_mode": "strict",
+            },
+        )
+        assert ok is True
+        client.configure.assert_called_once_with(
+            "페르소나", security_mode="strict", model="gpt-5.6-luna", reasoning_effort="none", verbosity=""
+        )
+
+    def test_restore_skips_without_baseline(self) -> None:
+        from unittest.mock import MagicMock
+
+        from core.tasks.m3_tasks import restore_agent_baseline
+
+        client = MagicMock()
+        assert restore_agent_baseline(client, None) is False
+        client.configure.assert_not_called()

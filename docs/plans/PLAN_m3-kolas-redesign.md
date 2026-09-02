@@ -374,6 +374,13 @@ UI 연결, `m3_llm_trials` 이름 정리(RAG 판 공용이 됨).
 - **조합 실패 내성 확인**: 6조합 판에서 4조합이 실패해도 체인이 끊기지 않고 실패 행
   (error_message) 저장 후 best 선정.
 
+### 발견: 판이 끝나도 test-agent에 변형이 남는다 (2026-09-02)
+
+조합마다 test-agent를 갈아끼우는데 finalize가 되돌리지 않아, 마지막 조합의 변형
+프롬프트가 운영 구성으로 남았다(UI 자동 채움이 그걸 읽어 발견). → `llm_optimize`가
+시작 전 `/status`를 `config_json.agent_baseline`으로 박제하고 `finalize_llm`이 그 값으로
+복원한다 (best 유무·복원 실패와 무관하게 시도, 실패는 error 로그).
+
 ### 발견: 도구 장착 판에서 effort 축은 죽는다 (실측)
 
 OpenAI는 함수 도구와 `reasoning_effort≠none` 병용을 400으로 거부한다. test-agent 운영

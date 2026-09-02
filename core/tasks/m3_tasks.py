@@ -987,6 +987,30 @@ def _select_best_llm_trial(trials: list[dict]) -> dict | None:
     return max(completed, key=lambda t: (t["pass_count"], -t["combo_index"]))
 
 
+_AGENT_BASELINE_KEYS = ("system_prompt", "model", "reasoning_effort", "verbosity", "security_mode")
+
+
+def snapshot_agent_baseline(agent_client) -> dict:
+    """판 시작 전 test-agent 운영 구성(/status)을 박제한다 — 판이 조합마다 갈아끼우므로
+    끝난 뒤 이 값으로 되돌려야 평가 대상이 오염된 채 남지 않는다."""
+    status = agent_client.status()
+    return {k: status.get(k) for k in _AGENT_BASELINE_KEYS}
+
+
+def restore_agent_baseline(agent_client, baseline: dict | None) -> bool:
+    """finalize에서 호출 — 박제된 기준 구성으로 test-agent를 되돌린다. 없으면 건너뛴다."""
+    if not baseline or not baseline.get("system_prompt"):
+        return False
+    agent_client.configure(
+        baseline["system_prompt"],
+        security_mode=baseline.get("security_mode"),
+        model=baseline.get("model"),
+        reasoning_effort=baseline.get("reasoning_effort") or "",
+        verbosity=baseline.get("verbosity") or "",
+    )
+    return True
+
+
 def _build_llm_chain(optimization_run_id: str, combos_json: list[dict]):
     """조합 직렬 체인 + finalize. 전부 si(불변 서명) — 이전 결과가 인자로 흘러들지 않게."""
     from celery import chain
@@ -1020,6 +1044,8 @@ def llm_optimize(self, config_json: dict, experiment_id: str) -> dict:
     config = LLMTrackConfig(**config_json)
     validate_config(config, grader_model=KOLAS_GRADER_MODEL)
     combos = expand_combinations(config)
+    # 판이 test-agent를 갈아끼우기 전에 운영 구성을 박제 — finalize가 이 값으로 복원한다
+    agent_baseline = snapshot_agent_baseline(deps["test_agent_client_factory"]())
 
     # DB 작업은 task당 asyncio.run 1회로 묶는다 — 풀 커넥션이 이전 루프에 묶여
     # 두 번째 run에서 RuntimeError가 난다 (2026-09-01 스모크 실측)
@@ -1037,6 +1063,7 @@ def llm_optimize(self, config_json: dict, experiment_id: str) -> dict:
             "grader": {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT},
             "scenario_count": len(scenarios),
             "combo_count": len(combos),
+            "agent_baseline": agent_baseline,
         }
         run_id = await create_llm_optimization_run(
             deps["session_factory"],
@@ -1165,12 +1192,20 @@ def finalize_llm(self, optimization_run_id: str) -> dict:
     deps = init_m3_worker_deps()
 
     # DB 작업은 task당 asyncio.run 1회 (풀 커넥션의 루프 귀속 문제)
-    async def _finalize() -> tuple[dict | None, dict | None, list[dict]]:
+    async def _finalize() -> tuple[dict | None, dict | None, list[dict], dict | None]:
+        from uuid import UUID
+
+        from core.models.optimization_run import OptimizationRunRecord
+
+        async with deps["session_factory"]() as session:
+            run = await session.get(OptimizationRunRecord, UUID(optimization_run_id))
+            baseline = ((run.config_json or {}) if run else {}).get("agent_baseline")
+
         trials = await load_llm_trials(deps["session_factory"], optimization_run_id)
         best = _select_best_llm_trial(trials)
         if best is None:
             await update_optimization_run(deps["session_factory"], optimization_run_id, status="failed")
-            return None, None, trials
+            return None, None, trials, baseline
 
         durations = [t["duration_seconds"] for t in trials if t.get("duration_seconds") is not None]
         speed = summarize_speed(durations) if durations else None
@@ -1189,9 +1224,17 @@ def finalize_llm(self, optimization_run_id: str) -> dict:
                 avg_trial_seconds=speed["avg_trial_seconds"],
                 meets_speed_target=speed["meets_speed_target"],
             )
-        return best, speed, trials
+        return best, speed, trials, baseline
 
-    best, speed, _trials = asyncio.run(_finalize())
+    best, speed, _trials, baseline = asyncio.run(_finalize())
+
+    # 평가 대상 복원 — 마지막 조합의 변형이 test-agent에 남지 않도록. 실패해도 판 결과는 유지하되 크게 남긴다
+    try:
+        restored = restore_agent_baseline(deps["test_agent_client_factory"](), baseline)
+        logger.info("m3_agent_baseline_restored", optimization_run_id=optimization_run_id, restored=restored)
+    except Exception as e:  # noqa: BLE001
+        logger.error("m3_agent_baseline_restore_failed", optimization_run_id=optimization_run_id, error=str(e))
+
     if best is None:
         return {"optimization_run_id": optimization_run_id, "status": "failed", "reason": "no_completed_trials"}
 
