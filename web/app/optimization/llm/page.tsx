@@ -28,10 +28,19 @@ import { compactDiff } from "@/lib/utils/promptDiff";
 import { expandInstructionCombos } from "@/lib/utils/variantExpansion";
 import type { LlmPromptVariant, VariantSuggestion } from "@/lib/types/m3";
 
-const KNOWN_MODELS = ["gpt-5.6-luna", "gpt-5.4-nano", "gpt-5-nano"];
 /** 채점기 모델 — 자기 채점 금지라 후보로 고를 수 없다 (서버도 거부한다) */
 const GRADER_MODEL = "gpt-5.6-terra";
-const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+/**
+ * 도구 장착 판(LLM 트랙 전부)에서 모델별 유효 reasoning_effort — 백엔드
+ * modules/m3/llm_track.py _TOOL_EFFORTS_BY_MODEL과 같은 표 (2026-09-02 실측).
+ * sol은 운영 교체 후보가 아니라 기본 목록에서 뺐다 (백엔드는 허용).
+ */
+const MODEL_EFFORTS: Record<string, string[]> = {
+  "gpt-5.6-luna": ["none"],
+  "gpt-5.4-nano": ["none"],
+  "gpt-5-nano": ["minimal", "low", "medium", "high"],
+};
+const EFFORT_COLUMNS = ["none", "minimal", "low", "medium", "high"];
 /** value "" = 기본(미지정) — verbosity를 요청에 싣지 않아 운영과 같은 모델 기본 동작 */
 const VERBOSITIES = [
   { value: "", label: "기본(미지정)" },
@@ -42,7 +51,6 @@ const VERBOSITIES = [
 /** 기준 구성 = test-agent 운영 그 자체 (재설계 §4) — 화면 초기값이자 초기화 대상 */
 const BASELINE_MODELS = ["gpt-5.6-luna"];
 const BASELINE_EFFORTS = ["none"];
-const EFFORTS_NON_56 = new Set(["minimal", "low", "medium", "high"]);
 const MAX_COMBINATIONS = 200;
 const RECOMMENDED_COMBINATIONS = 100;
 
@@ -85,17 +93,25 @@ export default function LlmOptimizationPage() {
   const selectedDataset = selectedMeasurement ? datasetById.get(selectedMeasurement.dataset_id) : null;
   const effectiveCategory = category || selectedDataset?.category || "";
 
-  const comboCount = models.length * efforts.length * verbosities.length * variants.length;
-  const has56Model = models.some((m) => m.startsWith("gpt-5.6"));
-  const hasNon56Model = models.some((m) => !m.startsWith("gpt-5.6"));
-  const effortWarning =
-    hasNon56Model && efforts.some((e) => !EFFORTS_NON_56.has(e))
-      ? "gpt-5.6 계열이 아닌 모델은 minimal·low·medium·high만 받습니다 — 시작 시 서버가 거부합니다."
-      : null;
-  // 도구 장착 판(strict)은 effort none만 유효 — OpenAI가 함수 도구와 병용을 거부 (실측 2026-09-01)
-  const toolsEffortWarning = efforts.some((e) => e !== "none")
-    ? "도구 장착 판에서는 reasoning_effort가 none만 유효합니다 — 시작 시 서버가 거부합니다."
-    : null;
+  // 유효 (모델, effort) 쌍 — 서버 전개와 같은 규칙: 모델별 유효 effort ∩ 선택 effort
+  const pairCount = models.reduce(
+    (n, m) => n + (MODEL_EFFORTS[m] ?? []).filter((e) => efforts.includes(e)).length,
+    0
+  );
+  const comboCount = pairCount * verbosities.length * variants.length;
+  const isCellChecked = (m: string, e: string) =>
+    models.includes(m) && efforts.includes(e) && (MODEL_EFFORTS[m] ?? []).includes(e);
+  const toggleCell = (m: string, e: string) => {
+    if (isCellChecked(m, e)) {
+      const nextEfforts = efforts.filter((x) => x !== e);
+      setEfforts(nextEfforts);
+      // 이 모델에 남은 유효 쌍이 없으면 모델도 내린다
+      if (!(MODEL_EFFORTS[m] ?? []).some((x) => nextEfforts.includes(x))) setModels(models.filter((x) => x !== m));
+    } else {
+      if (!models.includes(m)) setModels([...models, m]);
+      if (!efforts.includes(e)) setEfforts([...efforts, e]);
+    }
+  };
 
   const pollQuery = useQuery({
     queryKey: ["llm-optimization-status", taskId],
@@ -427,8 +443,8 @@ export default function LlmOptimizationPage() {
       {/* 3. 모델·effort */}
       <section className="space-y-3 rounded border p-4">
         <div className="flex items-center gap-3">
-          <h2 className="font-semibold">3. 모델 · reasoning effort</h2>
-          <span className="text-xs text-gray-500">기준 구성: gpt-5.6-luna × none (test-agent 운영 그 자체)</span>
+          <h2 className="font-semibold">3. 모델 · reasoning effort · verbosity</h2>
+          <span className="text-xs text-gray-500">기준 구성: gpt-5.6-luna × none × verbosity 기본 (test-agent 운영 그 자체)</span>
           <button
             type="button"
             className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
@@ -437,33 +453,43 @@ export default function LlmOptimizationPage() {
             기준 구성으로 초기화
           </button>
         </div>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {KNOWN_MODELS.map((m) => (
-            <label key={m} className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={models.includes(m)}
-                onChange={() => toggle(models, setModels, m)}
-              />
-              {m}
-            </label>
-          ))}
-          <span className="text-xs text-gray-500">
-            ({GRADER_MODEL}은 채점기라 후보 불가 — 자기 채점 금지)
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {EFFORTS.map((e) => (
-            <label key={e} className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={efforts.includes(e)}
-                onChange={() => toggle(efforts, setEfforts, e)}
-              />
-              {e}
-            </label>
-          ))}
-        </div>
+        <table className="text-sm">
+          <thead>
+            <tr className="text-xs text-gray-600">
+              <th className="pr-4 text-left font-normal">모델 ＼ reasoning effort</th>
+              {EFFORT_COLUMNS.map((e) => (
+                <th key={e} className="px-2 font-normal">{e}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {Object.keys(MODEL_EFFORTS).map((m) => (
+              <tr key={m}>
+                <td className="py-0.5 pr-4">{m}</td>
+                {EFFORT_COLUMNS.map((e) => {
+                  const valid = MODEL_EFFORTS[m].includes(e);
+                  return (
+                    <td key={e} className="px-2 text-center">
+                      {valid ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`${m} × ${e}`}
+                          checked={isCellChecked(m, e)}
+                          onChange={() => toggleCell(m, e)}
+                        />
+                      ) : (
+                        <span className="text-gray-300" title={`${m}은(는) 도구 장착 판에서 ${e}를 받지 않습니다`}>·</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="text-xs text-gray-500">
+          회색 · = 그 모델이 도구 장착 판에서 받지 않는 값 (실측). {GRADER_MODEL}은 채점기라 후보 불가.
+        </p>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-gray-600">verbosity (생성 분량 축):</span>
           {VERBOSITIES.map((v) => (
@@ -479,18 +505,13 @@ export default function LlmOptimizationPage() {
           ))}
           <span className="text-xs text-gray-500">(기본은 항상 포함 — 운영과 같은 미지정 조건이 대조군)</span>
         </div>
-        {has56Model && efforts.includes("minimal") && (
-          <p className="text-xs text-amber-600">gpt-5.6 계열은 minimal을 받지 않습니다.</p>
-        )}
-        {effortWarning && <p className="text-xs text-amber-600">{effortWarning}</p>}
-        {toolsEffortWarning && <p className="text-xs text-amber-600">{toolsEffortWarning}</p>}
       </section>
 
       {/* 4. 조합 미리보기 + 시작 */}
       <section className="space-y-3 rounded border p-4">
         <h2 className="font-semibold">4. 조합 미리보기</h2>
         <p className="text-sm">
-          모델 {models.length} × effort {efforts.length} × verbosity {verbosities.length} × 변형 {variants.length} ={" "}
+          모델×effort 유효 쌍 {pairCount} × verbosity {verbosities.length} × 변형 {variants.length} ={" "}
           <span className={comboCount > MAX_COMBINATIONS ? "font-bold text-red-600" : "font-bold"}>
             조합 {comboCount}개
           </span>

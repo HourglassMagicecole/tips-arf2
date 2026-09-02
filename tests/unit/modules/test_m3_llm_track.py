@@ -45,14 +45,27 @@ class TestValidateConfig:
             validate_config(_config(models=["claude-3-haiku"]), grader_model="gpt-5.6-terra")
         assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
 
-    def test_tools_effort_conflict_rejected(self):
-        """도구 장착 판은 effort none만 — OpenAI가 함수 도구와 병용을 거부한다 (2026-09-01 실측)."""
+    def test_tools_model_without_any_valid_effort_rejected(self):
+        """도구 장착 판: luna는 none만 받는다 — high만 고르면 유효 쌍이 없어 거부."""
         with pytest.raises(OptimizationError) as exc:
-            validate_config(_config(security_mode="strict"), grader_model="gpt-5.6-terra")
-        assert exc.value.error_code == "KOLAS_LLM_EFFORT_TOOLS_CONFLICT"
+            validate_config(_config(security_mode="strict", efforts=["high"]), grader_model="gpt-5.6-terra")
+        assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
 
-    def test_tools_with_none_only_passes(self):
-        validate_config(_config(security_mode="strict", efforts=["none"]), grader_model="gpt-5.6-terra")
+    def test_tools_unknown_model_rejected(self):
+        with pytest.raises(OptimizationError) as exc:
+            validate_config(
+                _config(security_mode="strict", models=["gpt-5.4-mini"], efforts=["none"]),
+                grader_model="gpt-5.6-terra",
+            )
+        assert exc.value.error_code == "KOLAS_LLM_EFFORT_INVALID"
+
+    def test_tools_invalid_pairs_are_skipped_not_rejected(self):
+        """effort는 모델 공통 합집합 — 교차 무효 쌍(luna×low, nano×none)은 건너뛴다 (2026-09-02 실측 표)."""
+        config = _config(security_mode="strict", models=["gpt-5.6-luna", "gpt-5-nano"], efforts=["none", "low"])
+        validate_config(config, grader_model="gpt-5.6-terra")
+        combos = expand_combinations(config)
+        assert [(c.model, c.reasoning_effort) for c in combos[::2]] == [("gpt-5.6-luna", "none"), ("gpt-5-nano", "low")]
+        assert len(combos) == 2 * 2  # 유효 쌍 2 × 변형 2
 
     def test_verbosity_invalid_value_rejected(self):
         with pytest.raises(OptimizationError) as exc:

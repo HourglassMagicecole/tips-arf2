@@ -28,6 +28,16 @@ _EFFORT_BY_FAMILY: tuple[tuple[str, frozenset[str]], ...] = (
     ("gpt-5", frozenset({"minimal", "low", "medium", "high"})),
 )
 
+# 도구 장착 판(chat.completions + function tools)에서 모델별 유효 effort — 2026-09-02 실호출 실측.
+# OpenAI가 도구와 reasoning_effort 병용을 모델마다 다르게 거부한다. LLM 트랙은 test-agent
+# 운영 구성(도구 장착)을 그대로 쓰므로 사실상 이 표가 탐색 공간이다. 표에 없는 모델은 거부.
+_TOOL_EFFORTS_BY_MODEL: dict[str, frozenset[str]] = {
+    "gpt-5.6-luna": frozenset({"none"}),
+    "gpt-5.6-sol": frozenset({"none"}),
+    "gpt-5.4-nano": frozenset({"none"}),
+    "gpt-5-nano": frozenset({"minimal", "low", "medium", "high"}),
+}
+
 
 class PromptVariant(BaseModel):
     """시스템 프롬프트 변형 하나. name은 리포트·증적에 남는 식별자."""
@@ -67,7 +77,15 @@ class LLMCandidate(BaseModel):
 _VERBOSITY_VALUES = frozenset({"", "low", "medium", "high"})
 
 
-def _effort_values_for(model: str) -> frozenset[str]:
+def _effort_values_for(model: str, *, tools: bool = False) -> frozenset[str]:
+    if tools:
+        if model in _TOOL_EFFORTS_BY_MODEL:
+            return _TOOL_EFFORTS_BY_MODEL[model]
+        raise OptimizationError(
+            message=f"도구 장착 판에서 유효 reasoning_effort를 실측하지 않은 모델입니다: {model}",
+            error_code="KOLAS_LLM_EFFORT_INVALID",
+            details={"model": model, "known": sorted(_TOOL_EFFORTS_BY_MODEL)},
+        )
     for prefix, values in _EFFORT_BY_FAMILY:
         if model.startswith(prefix):
             return values
@@ -76,6 +94,21 @@ def _effort_values_for(model: str) -> frozenset[str]:
         error_code="KOLAS_LLM_EFFORT_INVALID",
         details={"model": model},
     )
+
+
+def valid_effort_pairs(config: LLMTrackConfig) -> list[tuple[str, str]]:
+    """선택한 모델·effort 목록에서 유효한 (모델, effort) 쌍만 — 모델 순, 그 안에서 effort 선택 순.
+
+    무효 쌍은 오류가 아니라 건너뛴다: UI가 effort를 모델 공통 합집합으로 고르므로
+    (예: luna×none + gpt-5-nano×low를 고르면 efforts=[none, low]) 교차 무효 쌍이 생기는
+    게 정상이다. 대신 모델마다 유효 쌍이 하나도 없으면 validate_config가 거부한다.
+    """
+    tools = config.security_mode is not None
+    pairs: list[tuple[str, str]] = []
+    for model in config.models:
+        valid = _effort_values_for(model, tools=tools)
+        pairs.extend((model, effort) for effort in config.efforts if effort in valid)
+    return pairs
 
 
 def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
@@ -87,26 +120,15 @@ def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
             details={"grader_model": grader_model, "models": config.models},
         )
 
+    tools = config.security_mode is not None
+    pairs = valid_effort_pairs(config)
     for model in config.models:
-        valid = _effort_values_for(model)
-        invalid = [e for e in config.efforts if e not in valid]
-        if invalid:
+        if not any(m == model for m, _ in pairs):
+            valid = _effort_values_for(model, tools=tools)
             raise OptimizationError(
-                message=f"모델 {model}이 받지 않는 reasoning_effort가 있습니다: {invalid}",
+                message=f"모델 {model}에 유효한 reasoning_effort가 선택되지 않았습니다 (유효: {sorted(valid)})",
                 error_code="KOLAS_LLM_EFFORT_INVALID",
-                details={"model": model, "invalid_efforts": invalid, "valid": sorted(valid)},
-            )
-
-    # 도구 장착 판(security_mode 지정)은 effort가 none만 유효 — OpenAI가 함수 도구와
-    # reasoning_effort 병용을 거부한다 (2026-09-01 실측: low/high 조합 4개가 100건 전부
-    # test-agent 500으로 헛돌았다). 시작 시점에 막아 판 낭비를 차단한다.
-    if config.security_mode is not None:
-        invalid = [e for e in config.efforts if e != "none"]
-        if invalid:
-            raise OptimizationError(
-                message=f"도구 장착 판에서는 reasoning_effort가 none만 유효합니다: {invalid}",
-                error_code="KOLAS_LLM_EFFORT_TOOLS_CONFLICT",
-                details={"security_mode": config.security_mode, "invalid_efforts": invalid},
+                details={"model": model, "selected": config.efforts, "valid": sorted(valid), "tools": tools},
             )
 
     if config.verbosities is not None:
@@ -118,9 +140,7 @@ def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
                 details={"invalid": invalid, "valid": sorted(_VERBOSITY_VALUES)},
             )
 
-    combo_count = (
-        len(config.models) * len(config.efforts) * len(config.verbosities or [None]) * len(config.prompt_variants)
-    )
+    combo_count = len(pairs) * len(config.verbosities or [None]) * len(config.prompt_variants)
     if not 0 < combo_count <= MAX_COMBINATIONS:
         raise OptimizationError(
             message=f"조합 수가 허용 범위를 벗어났습니다: {combo_count} (허용 1~{MAX_COMBINATIONS})",
@@ -140,7 +160,7 @@ def expand_combinations(config: LLMTrackConfig) -> list[LLMCandidate]:
             variant_name=variant.name,
             system_prompt=variant.system_prompt,
         )
-        for index, (model, effort, verbosity, variant) in enumerate(
-            product(config.models, config.efforts, config.verbosities or [None], config.prompt_variants)
+        for index, ((model, effort), verbosity, variant) in enumerate(
+            product(valid_effort_pairs(config), config.verbosities or [None], config.prompt_variants)
         )
     ]
