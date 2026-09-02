@@ -36,9 +36,16 @@ export function TrialResultsTable({
   // RAG 판의 파이프라인 조합엔 이 key들이 아예 없다 — key가 있는 칸만 보여준다.
   // 값이 null이어도 key가 있으면 축은 켜진 것 (verbosity 기본(미지정) = null)
   const columns = CONFIG_COLUMNS.filter((c) => trialsQuery.data.some((t) => c.key in t.combo_config));
+  const baselineFail = trialsQuery.data.find((t) => t.baseline_fail_count != null)?.baseline_fail_count ?? null;
+  const hasDelta = baselineFail != null;
 
   return (
     <div className="overflow-x-auto">
+      {hasDelta && (
+        <p className="mb-1 text-xs text-gray-500">
+          기준: M2 전문가 판정 실패 {baselineFail}건 · 개선 = 실패→통과, 퇴행 = 통과→실패 (재검토 전 잠정치)
+        </p>
+      )}
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b text-left text-gray-600">
@@ -48,6 +55,13 @@ export function TrialResultsTable({
             ))}
             <th className="py-1 pr-3">통과</th>
             <th className="py-1 pr-3">실패</th>
+            {hasDelta && (
+              <>
+                <th className="py-1 pr-3 text-green-700">개선</th>
+                <th className="py-1 pr-3 text-red-700">퇴행</th>
+                <th className="py-1 pr-3">순변화</th>
+              </>
+            )}
             <th className="py-1 pr-3">소요(초)</th>
             <th className="py-1">상태</th>
           </tr>
@@ -67,6 +81,15 @@ export function TrialResultsTable({
                 ))}
                 <td className="py-1 pr-3">{t.pass_count ?? "—"}</td>
                 <td className="py-1 pr-3">{t.fail_count ?? "—"}</td>
+                {hasDelta && (
+                  <>
+                    <td className="py-1 pr-3 text-green-700">{t.improved != null ? `+${t.improved}` : "—"}</td>
+                    <td className="py-1 pr-3 text-red-700">{t.regressed != null ? `−${t.regressed}` : "—"}</td>
+                    <td className="py-1 pr-3 font-medium">
+                      {t.net != null ? (t.net > 0 ? `+${t.net}` : String(t.net)) : "—"}
+                    </td>
+                  </>
+                )}
                 <td className="py-1 pr-3">{t.duration_seconds?.toFixed(1) ?? "—"}</td>
                 <td className="py-1">
                   {t.status === "failed" ? (

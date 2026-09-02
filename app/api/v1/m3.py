@@ -668,30 +668,55 @@ async def list_optimization_trials(
     """판의 조합별 결과 목록 (LLM·RAG 공용). combo_index 순, verdicts 전문 제외."""
     from uuid import UUID
 
+    from core.models.kolas import KolasMeasurementItem, KolasScenario
     from core.models.m3_llm_trial import M3LlmTrialRecord
+    from core.models.optimization_run import OptimizationRunRecord
+    from modules.m3.flip_review import baseline_delta
 
     try:
         run_uuid = UUID(optimization_run_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
 
+    # 기준(M2 전문가 판정) — 판이 근거 측정을 물고 있을 때만
+    run = await session.get(OptimizationRunRecord, run_uuid)
+    source_measurement_id = ((run.config_json or {}) if run else {}).get("source_measurement_id")
+    expert_before: dict[str, str] = {}
+    if source_measurement_id:
+        rows = await session.execute(
+            select(KolasMeasurementItem.expert_verdict, KolasScenario.scenario_id)
+            .join(KolasScenario, KolasMeasurementItem.scenario_id == KolasScenario.id)
+            .where(
+                KolasMeasurementItem.measurement_id == UUID(str(source_measurement_id)),
+                KolasMeasurementItem.expert_verdict.is_not(None),
+            )
+        )
+        expert_before = {sid: verdict for verdict, sid in rows.all()}
+    baseline_fail_count = sum(1 for v in expert_before.values() if v == "fail") if expert_before else None
+
     result = await session.execute(
         select(M3LlmTrialRecord)
         .where(M3LlmTrialRecord.optimization_run_id == run_uuid)
         .order_by(M3LlmTrialRecord.combo_index)
     )
-    items = [
-        TrialItem(
-            combo_index=r.combo_index,
-            combo_config={k: v for k, v in r.combo_config.items() if k != "system_prompt"},
-            status=r.status,
-            pass_count=r.pass_count,
-            fail_count=r.fail_count,
-            duration_seconds=r.duration_seconds,
-            error_message=(r.error_message or None) and r.error_message[:300],
+    items = []
+    for r in result.scalars().all():
+        delta = baseline_delta(expert_before, r.verdicts) if expert_before and r.verdicts else None
+        items.append(
+            TrialItem(
+                combo_index=r.combo_index,
+                combo_config={k: v for k, v in r.combo_config.items() if k != "system_prompt"},
+                status=r.status,
+                pass_count=r.pass_count,
+                fail_count=r.fail_count,
+                duration_seconds=r.duration_seconds,
+                error_message=(r.error_message or None) and r.error_message[:300],
+                improved=delta["improved"] if delta else None,
+                regressed=delta["regressed"] if delta else None,
+                net=delta["net"] if delta else None,
+                baseline_fail_count=baseline_fail_count,
+            )
         )
-        for r in result.scalars().all()
-    ]
     return APIResponse(status="success", data=items, metadata={"requested_at": datetime.now(UTC).isoformat()})
 
 

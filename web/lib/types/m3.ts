@@ -293,6 +293,11 @@ export interface M3TrialItem {
   fail_count: number | null;
   duration_seconds: number | null;
   error_message: string | null;
+  /** 기준(M2 전문가 판정) 대비 변화 — 근거 측정이 있는 판만 */
+  improved: number | null;
+  regressed: number | null;
+  net: number | null;
+  baseline_fail_count: number | null;
 }
 
 // ---------- 뒤집힘 재검토 (개선도 확정) ----------

@@ -25,6 +25,24 @@ def _validate_coverage(expert_before: dict[str, str], system_after: dict[str, bo
         )
 
 
+def baseline_delta(expert_before: dict[str, str], verdicts: list[dict]) -> dict:
+    """조합 1건의 기준(M2 전문가 판정) 대비 변화 — 전 조합에 미리 펼쳐 보는 뒤집힘 요약.
+
+    전문가 판정이 없는 시나리오는 세지 않는다 (재검토와 달리 관대 — 조회용).
+    """
+    improved = regressed = 0
+    for v in verdicts:
+        before = expert_before.get(v.get("scenario_id"))
+        if before is None:
+            continue
+        after_pass = bool(v.get("passed"))
+        if before == "fail" and after_pass:
+            improved += 1
+        elif before == "pass" and not after_pass:
+            regressed += 1
+    return {"improved": improved, "regressed": regressed, "net": improved - regressed}
+
+
 def detect_flips(expert_before: dict[str, str], system_after: dict[str, bool]) -> list[dict]:
     """이전(전문가)과 이후(시스템)가 갈린 시나리오를 찾는다.
 

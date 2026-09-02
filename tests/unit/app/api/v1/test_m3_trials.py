@@ -51,6 +51,7 @@ class TestListOptimizationTrials:
         result = MagicMock()
         result.scalars.return_value.all.return_value = rows
         session.execute = AsyncMock(return_value=result)
+        session.get = AsyncMock(return_value=MagicMock(config_json={}))  # 근거 측정 없음 → 기준 대비 변화 None
 
         res = client.get(f"/api/v1/m3/optimization/{uuid4()}/trials")
         assert res.status_code == 200
@@ -62,6 +63,26 @@ class TestListOptimizationTrials:
         # 실패 조합: error_message는 300자로 자른다
         assert data[1]["status"] == "failed"
         assert len(data[1]["error_message"]) == 300
+        assert data[0]["improved"] is None and data[0]["baseline_fail_count"] is None
+
+    def test_baseline_delta_when_source_measurement_present(self, trials_client):
+        client, session = trials_client
+        row = _trial_row(0)
+        row.verdicts = [
+            {"scenario_id": "S-1", "passed": True},  # 전문가 fail → 통과: 개선
+            {"scenario_id": "S-2", "passed": False},  # 전문가 pass → 실패: 퇴행
+            {"scenario_id": "S-3", "passed": True},  # 전문가 pass → 통과: 변화 없음
+        ]
+        expert_rows = MagicMock()
+        expert_rows.all.return_value = [("fail", "S-1"), ("pass", "S-2"), ("pass", "S-3"), ("fail", "S-9")]
+        trials = MagicMock()
+        trials.scalars.return_value.all.return_value = [row]
+        session.execute = AsyncMock(side_effect=[expert_rows, trials])
+        session.get = AsyncMock(return_value=MagicMock(config_json={"source_measurement_id": str(uuid4())}))
+
+        data = client.get(f"/api/v1/m3/optimization/{uuid4()}/trials").json()["data"]
+        assert (data[0]["improved"], data[0]["regressed"], data[0]["net"]) == (1, 1, 0)
+        assert data[0]["baseline_fail_count"] == 2
 
     def test_invalid_uuid_400(self, trials_client):
         client, _ = trials_client

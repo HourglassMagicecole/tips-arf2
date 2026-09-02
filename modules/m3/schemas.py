@@ -118,6 +118,11 @@ class TrialItem(BaseModel):
     fail_count: int | None = None
     duration_seconds: float | None = None
     error_message: str | None = None
+    # 기준(M2 전문가 판정) 대비 변화 — source_measurement_id가 있는 판만 채워진다
+    improved: int | None = None  # 실패→통과
+    regressed: int | None = None  # 통과→실패
+    net: int | None = None
+    baseline_fail_count: int | None = None  # 기준의 전문가 실패 수 (판 공통)
 
 
 class ReviewVerdictRequest(BaseModel):

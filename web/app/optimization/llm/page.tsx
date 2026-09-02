@@ -332,7 +332,7 @@ export default function LlmOptimizationPage() {
 
         {adopted.length > 0 && (
           <div className="space-y-1">
-            <h3 className="text-sm font-medium">채택한 지시 ({adopted.length}개 → 변형 {2 ** adopted.length}개로 자동 전개)</h3>
+            <h3 className="text-sm font-medium">채택한 지시 ({adopted.length}개 → 변형 {2 ** adopted.length - 1}개로 자동 전개 · 기본은 미포함)</h3>
             <div className="flex flex-wrap gap-1.5">
               {adopted.map((a) => (
                 <span key={a.name} className="flex items-center gap-1 rounded-full border bg-gray-50 px-2 py-0.5 text-xs">
