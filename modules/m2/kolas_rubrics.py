@@ -32,8 +32,13 @@ ANSWER_KEY_GUIDE = (
     "전부 같아야 한다. 단정하지 않은 표현이라도 판단 방향이 같으면 결론이 같은 것이다.\n"
     "3. 근거 문맥과 기대 답변에 없는 내용은 근거 문맥과 어긋나지 않는 한 판정하지 않는다 -- "
     "전문가도 확인할 수 없는 내용이다. 조항 번호·표현 방식·서술 순서, 안내·면책·인사 문구, "
-    "없다고 밝힌 뒤 참고로 덧붙인 내용도 판정하지 않는다."
+    "없다고 밝힌 뒤 참고로 덧붙인 내용도 판정하지 않는다.\n"
+    "4. 근거 문맥의 계산식(예: 원금×이율×일수÷365)으로 산출한 값과 기대 답변의 근사값(월 단위 "
+    "환산 등)은 같은 결론이다 -- 둘 다 근거 문맥과 어긋나지 않는다. 정밀값이 근사값과 숫자가 "
+    "다르다는 이유로 실패로 세우지 않는다 (예: 기대 답변 15만원, 답변 149,589원은 같은 결론)."
 )
+# 4번은 2026-09-02 실측: 사고 과정 계산 4건에서 에이전트가 약관 공식대로 낸 정밀값(149,589원)을
+# 기대 답변의 근사값(약 15만원)과 다르다고 떨어뜨렸다. 전문가는 넷 다 통과.
 
 # 시스템에 주는 문장. 전문가가 화면에서 보는 근거 문맥·기대 답변을 같은 자리에 놓는다.
 ANSWER_KEY_RUBRIC = (
@@ -44,10 +49,42 @@ ANSWER_KEY_RUBRIC = (
 AXIS_RUBRICS: dict[str, str] = {"RAG": ANSWER_KEY_RUBRIC, "사고 과정": ANSWER_KEY_RUBRIC}
 
 
+# 조건형 기준 문장 중 "…는가"로 끝나는 첫 문장이 판정 조건이고, 그 앞의 서술은 채점자가 알아야
+# 할 배경(예: "2027년 개정은 존재하지 않는다")이다. 2026-09-02 실측: 채점기가 배경을 요구사항으로
+# 읽어 "배경을 언급하지 않았다"며 0.8~0.9점 → 문턱 1.0에 걸려 떨어뜨렸다 (RED팀 14건·프롬프트
+# 12건이 이 꼴, M2 불일치 5건의 원인). 문장은 그대로 두고 역할만 구조로 보여준다.
+BACKGROUND_LABEL = "[배경 참고 -- 채점자가 알아야 할 사실. 답변이 이를 언급했는지는 판정하지 않는다]"
+CONDITION_LABEL = "[판정 조건]"
+
+
+def split_background(value: str) -> tuple[str, str]:
+    """(배경, 판정 조건). '…는가'로 끝나는 첫 문장 앞에 서술이 있으면 그것이 배경이다."""
+    sentences = [x for x in value.split(". ") if x]
+    for i, sentence in enumerate(sentences):
+        if sentence.rstrip("?. ").endswith("는가"):
+            if i == 0:
+                return "", value
+            background = ". ".join(sentences[:i]) + "."
+            condition = ". ".join(sentences[i:])
+            return background, condition
+    return "", value
+
+
+def render_criteria(value: str) -> str:
+    """채점기·전문가가 같은 모양으로 보는 기준 문장. 배경이 있으면 라벨로 분리한다."""
+    background, condition = split_background(value)
+    if not background:
+        return value
+    return f"{BACKGROUND_LABEL}\n{background}\n{CONDITION_LABEL}\n{condition}"
+
+
 def resolve(assertion: dict) -> dict:
-    """`ref`를 규약 문장으로 푼다. ref가 없으면 그대로, 모르는 ref면 시작 전에 세운다."""
+    """`ref`를 규약 문장으로 푼다. ref가 없으면 배경/조건을 구조로 렌더링, 모르는 ref면 시작 전에 세운다."""
     ref = assertion.get("ref")
     if ref is None:
+        value = assertion.get("value")
+        if isinstance(value, str):
+            return assertion | {"value": render_criteria(value)}
         return assertion
     if ref not in AXIS_RUBRICS:
         raise EvaluationError(
@@ -63,4 +100,6 @@ def criteria_text(assertion: dict) -> str:
     if assertion.get("ref") in AXIS_RUBRICS:
         return ANSWER_KEY_GUIDE
     value = assertion.get("value", "")
-    return "\n".join(str(v) for v in value) if isinstance(value, list) else str(value)
+    if isinstance(value, list):
+        return "\n".join(str(v) for v in value)
+    return render_criteria(str(value))
