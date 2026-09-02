@@ -193,6 +193,9 @@ class OptimizationRunResponse(BaseModel):
     evaluation_run_id: str | None = None
     status: str
     track: str | None = None
+    category: str | None = None  # 평가 축 (KOLAS 판)
+    review_status: str | None = None  # not_started | in_review | completed
+    meets_improvement_target: bool | None = None
     total_trials: int
     best_trial_id: int | None = None
     improvement_rate: float | None = None

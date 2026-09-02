@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { PipelineConfigForm } from "@/components/m3/PipelineConfigForm";
-import { ActiveRunPanel } from "@/components/m3/ActiveRunPanel";
+import { RunHistoryPanel } from "@/components/m3/RunHistoryPanel";
 import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
@@ -255,7 +255,15 @@ export default function RagOptimizationPage() {
                 <div className="mt-3">
                   <FlipReviewPanel optimizationRunId={String(pollResult.optimization_run_id)} />
                 </div>
-                <div className="mt-3">
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="rounded border border-blue-600 px-3 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                    onClick={() => setTaskId(null)}
+                    title="완료 화면을 닫고 새 판을 시작합니다 — 이 판은 아래 판 기록에서 계속 볼 수 있습니다"
+                  >
+                    새 판 시작
+                  </button>
                   <DeleteRunButton
                     optimizationRunId={String(pollResult.optimization_run_id)}
                     onDeleted={() => setTaskId(null)}
@@ -268,7 +276,7 @@ export default function RagOptimizationPage() {
         )}
       </section>
 
-      {!taskId && <ActiveRunPanel track="rag" />}
+      {!taskId && <RunHistoryPanel track="rag" />}
     </div>
   );
 }

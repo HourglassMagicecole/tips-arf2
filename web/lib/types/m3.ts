@@ -92,6 +92,11 @@ export interface OptimizationRun {
   status: string;
   /** "llm" | "rag" | null(구 RAGAS) */
   track?: string | null;
+  /** 평가 축 (KOLAS 판) */
+  category?: string | null;
+  /** not_started | in_review | completed */
+  review_status?: string | null;
+  meets_improvement_target?: boolean | null;
   total_trials?: number;
   /** best 조합의 combo_index (KOLAS 판) */
   best_trial_id?: number | null;
