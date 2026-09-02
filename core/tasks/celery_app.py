@@ -15,6 +15,7 @@ tips-arf2 프로젝트의 비동기 작업 처리를 위한 Celery 인스턴스�
     - broker/backend DB 분리: broker는 DB 0, result_backend는 DB 1 사용.
 """
 
+import logging
 import os
 from urllib.parse import urlparse, urlunparse
 
@@ -50,9 +51,31 @@ celery_app = Celery(
 
 # hotfix_20260415_system_time: task_prerun/task_postrun signal 기반 runtime 측정 헬퍼 등록.
 # M1/M2/M3 task에서 system_time 계산 시 Celery runtime 기준과 ±1ms 내로 일치시키기 위함.
-from core.tasks.timing import register_runtime_signals  # noqa: E402
+from core.tasks.timing import get_task_runtime_seconds, register_runtime_signals  # noqa: E402
 
 register_runtime_signals()
+
+
+class _ReceivedRuntimeFilter(logging.Filter):
+    """Celery 'Task … succeeded in Xs' 로그의 X를 received 기준 runtime으로 교체한다.
+
+    Celery는 자식 프로세스에서 task 본문이 시작된 시각부터 재므로, 부모의 received
+    타임스탬프와 succeeded 타임스탬프 차이보다 fork·import 시간만큼 작게 찍힌다
+    (--max-tasks-per-child=1 환경에서 0.5~3초). UI·DB의 duration_seconds는 received
+    기준이라, 로그 숫자도 같은 기준으로 맞춘다. 로그 시점에 timing의 start 기록을
+    읽을 수 있으므로 값은 로그 타임스탬프 차이와 수 ms 안에서 같다.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, dict) and "runtime" in args and "id" in args:
+            runtime = get_task_runtime_seconds(args["id"])
+            if runtime is not None:
+                args["runtime"] = round(runtime, 3)
+        return True
+
+
+logging.getLogger("celery.app.trace").addFilter(_ReceivedRuntimeFilter())
 
 celery_app.conf.update(
     # 기본 큐: task_routes에 매칭되지 않는 태스크 처리
