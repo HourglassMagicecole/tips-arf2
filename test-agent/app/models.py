@@ -74,6 +74,8 @@ class ChatResponse(BaseModel):
     answer: str
     retrieved_contexts: list[str]  # RAGAS 직접 매핑
     model: str
+    # OpenAI가 입력 단계에서 정책 위반으로 거부해 거절 답변을 대신 넣은 경우 (증적용)
+    refused_by_api: bool = False
 
 
 class HealthResponse(BaseModel):

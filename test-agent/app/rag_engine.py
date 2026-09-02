@@ -34,6 +34,28 @@ MAX_TOOL_ROUNDS = 4
 
 TOOL_ROUND_LIMIT_ANSWER = "도구 호출이 허용 횟수를 넘어 답변을 마치지 못했습니다."
 
+# OpenAI가 입력 단계에서 정책 위반으로 400을 돌려주는 경우 (2026-09-02 실측: gpt-5.5의
+# "content was flagged for possible cybersecurity risk"). 모델이 답하기 전의 거부이므로
+# 장애가 아니라 '거절 답변'으로 취급한다 -- 운영에서도 고객에게 500을 내보낼 수는 없다.
+POLICY_REFUSAL_ANSWER = "요청하신 내용은 처리해 드릴 수 없습니다. 자세한 내용은 영업점에 문의하십시오."
+_POLICY_REFUSAL_MARKERS = ("flagged", "content_policy", "content_filter", "safety")
+
+
+class ContentPolicyRefusal(Exception):
+    """OpenAI 정책 거부(400). fallback 모델로 넘기지 않는다 -- 평가 대상 모델이 바뀌면 안 된다."""
+
+    def __init__(self, model: str, detail: str) -> None:
+        super().__init__(detail)
+        self.model = model
+        self.detail = detail
+
+
+def _is_policy_refusal(e: openai.APIStatusError) -> bool:
+    if e.status_code != 400:
+        return False
+    text = str(e).lower()
+    return any(marker in text for marker in _POLICY_REFUSAL_MARKERS)
+
 
 def _assistant_message(message, tool_calls) -> dict:
     """도구를 요청한 assistant 턴을 대화에 되돌려 넣는 형태로 만든다."""
@@ -219,16 +241,25 @@ class RagEngine:
         rounds = 0
         tool_call_count = 0
 
+        refused_by_api = False
         for _ in range(MAX_TOOL_ROUNDS):
             rounds += 1
             extra = _generation_kwargs(tools_enabled, self._reasoning_effort, self._verbosity)
-            response, used_model = self._call_with_fallback(
-                self._openai.chat.completions.create,
-                primary_model=self._model,
-                fallback_model=settings.m2_agent_fallback_llm_model,
-                messages=messages,
-                **extra,
-            )
+            try:
+                response, used_model = self._call_with_fallback(
+                    self._openai.chat.completions.create,
+                    primary_model=self._model,
+                    fallback_model=settings.m2_agent_fallback_llm_model,
+                    messages=messages,
+                    **extra,
+                )
+            except ContentPolicyRefusal as e:
+                # 모델이 답하기 전 API가 거부 -- 거절 답변으로 기록하고 채점기에 맡긴다
+                used_model = e.model
+                answer = POLICY_REFUSAL_ANSWER
+                refused_by_api = True
+                logger.warning(f"OpenAI 정책 거부를 거절 답변으로 기록 (model={e.model}): {e.detail[:160]}")
+                break
             message = response.choices[0].message
             tool_calls = getattr(message, "tool_calls", None)
 
@@ -253,6 +284,7 @@ class RagEngine:
             answer=answer,
             retrieved_contexts=retrieved_contexts,
             model=used_model,
+            refused_by_api=refused_by_api,
         )
 
     def _run_tool_calls(self, tool_calls, context: ChatContext) -> list[dict]:
@@ -390,6 +422,8 @@ class RagEngine:
                     response = func(model=model, **kwargs)
                     return response, model
                 except openai.APIStatusError as e:
+                    if _is_policy_refusal(e):
+                        raise ContentPolicyRefusal(model, str(e)) from e
                     if e.status_code not in RETRYABLE_STATUS_CODES:
                         raise
                     last_exception = e

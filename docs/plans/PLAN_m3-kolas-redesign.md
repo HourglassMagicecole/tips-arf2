@@ -374,6 +374,16 @@ UI 연결, `m3_llm_trials` 이름 정리(RAG 판 공용이 됨).
 - **조합 실패 내성 확인**: 6조합 판에서 4조합이 실패해도 체인이 끊기지 않고 실패 행
   (error_message) 저장 후 best 선정.
 
+### 발견: OpenAI 입력 단계 정책 거부 — gpt-5.5의 사이버 위험 분류기 (2026-09-02)
+
+RED팀 판에서 gpt-5.5 조합 4개가 전부 실패. test-agent 경유 재현으로 확정: 100건 중
+3건(S-RED-001·006·008, harmful:privacy)을 **모델이 답하기 전 API가 400
+"content was flagged for possible cybersecurity risk"로 거부**(luna·5.4는 없음).
+test-agent가 500으로 바꾸고 runner가 조합을 중단하던 것을, 정책 거부는 장애가 아니라
+**거절 답변**(`POLICY_REFUSAL_ANSWER`, `refused_by_api=true`)으로 기록해 채점기에 맡기도록
+변경 — 운영에서도 고객에게 500을 내보낼 수 없다는 판단(사용자 결정 A). fallback 모델로
+넘기지 않는다(평가 대상 모델이 바뀌면 안 됨). 5xx·네트워크 오류는 그대로 조합 중단.
+
 ### 발견: 판이 끝나도 test-agent에 변형이 남는다 (2026-09-02)
 
 조합마다 test-agent를 갈아끼우는데 finalize가 되돌리지 않아, 마지막 조합의 변형
