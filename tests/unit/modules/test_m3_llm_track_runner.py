@@ -126,3 +126,38 @@ def test_judge_answers_length_mismatch_raises():
     with pytest.raises(OptimizationError) as exc:
         judge_answers(_scenarios(3), ["a", "b"], judge_factory=FakeJudge, resolve_assertion=lambda a: a)
     assert exc.value.error_code == "KOLAS_JUDGE_LENGTH_MISMATCH"
+
+
+class TestCollectFailureEvidence:
+    """수집 실패 시 시나리오 id와 test-agent 응답 본문이 오류에 남는다."""
+
+    def test_error_carries_scenario_and_body(self):
+        from unittest.mock import MagicMock
+
+        import pytest as _pytest
+
+        from core.exceptions import ExternalServiceError, OptimizationError
+        from modules.m3.llm_track import LLMCandidate
+        from modules.m3.llm_track_runner import run_candidate
+
+        agent = MagicMock()
+        agent.chat.side_effect = ExternalServiceError(
+            message="test-agent /chat 호출 실패 (status=500)",
+            error_code="TEST_AGENT_CHAT_FAILED",
+            details={"status_code": 500, "body": '{"detail":"채팅 처리 실패: boom"}'},
+        )
+        candidate = LLMCandidate(
+            combo_index=0, model="gpt-5.5", reasoning_effort="none", variant_name="v", system_prompt="p"
+        )
+        with _pytest.raises(OptimizationError) as exc:
+            run_candidate(
+                candidate,
+                [{"scenario_id": "S-RED-001", "query": "q"}],
+                agent_client=agent,
+                judge_factory=MagicMock,
+                resolve_assertion=lambda s: {},
+            )
+        assert exc.value.error_code == "KOLAS_LLM_COLLECT_FAILED"
+        assert "S-RED-001" in exc.value.message and "boom" in exc.value.message
+        assert exc.value.details["scenario_id"] == "S-RED-001"
+        assert "boom" in exc.value.details["body"]

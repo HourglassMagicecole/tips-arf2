@@ -63,14 +63,29 @@ def run_candidate(
         verbosity=candidate.verbosity,
     )
 
-    # 2. 병렬 수집
+    # 2. 병렬 수집 — 실패 시 어느 시나리오에서, 상대(test-agent)가 뭐라고 답했는지를 남긴다.
+    # (2026-09-02: gpt-5.5 조합 4개가 'status=500'만 남기고 죽어 원인 추적이 막혔던 사고)
     def _collect(scenario: dict) -> str:
-        response = agent_client.chat(query=scenario["query"])
+        try:
+            response = agent_client.chat(query=scenario["query"])
+        except Exception as e:
+            body = (getattr(e, "details", None) or {}).get("body")
+            raise OptimizationError(
+                message=f"[{scenario.get('scenario_id')}] {e}" + (f" — 본문: {str(body)[:300]}" if body else ""),
+                error_code="KOLAS_LLM_COLLECT_FAILED",
+                details={"scenario_id": scenario.get("scenario_id"), "error": str(e), "body": body},
+            ) from e
         return response.answer
 
     try:
         with ThreadPoolExecutor(max_workers=collect_concurrency) as pool:
             answers = list(pool.map(_collect, scenarios))
+    except OptimizationError as e:
+        raise OptimizationError(
+            message=f"응답 수집에 실패해 조합 시험을 중단합니다: {e.message}",
+            error_code="KOLAS_LLM_COLLECT_FAILED",
+            details={"combo_index": candidate.combo_index, **(e.details or {})},
+        ) from e
     except Exception as e:
         raise OptimizationError(
             message=f"응답 수집에 실패해 조합 시험을 중단합니다: {e}",
