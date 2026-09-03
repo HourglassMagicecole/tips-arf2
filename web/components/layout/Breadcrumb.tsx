@@ -37,8 +37,10 @@ export default function Breadcrumb() {
         </BreadcrumbItem>
 
         {displaySegments.map((segment, index) => {
-          const href =
+          const rawHref =
             '/' + displaySegments.slice(0, index + 1).join('/');
+          // /optimization은 구 RAGAS 화면(탭에서 숨김, 2026-09-03) — 중간 조각 링크는 LLM 트랙으로 보낸다
+          const href = rawHref === '/optimization' ? '/optimization/llm' : rawHref;
           const label = labelMap[segment] || segment;
           const isLast = index === displaySegments.length - 1;
 

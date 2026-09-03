@@ -719,3 +719,5 @@ generator 모델은 `GENERATOR_MODELS`(luna·5.4-mini) 밖이면 뺌, `prompt`·
 - **rankgpt·refine·tree_summarize는 제안기 표에서 뺀다** (사용자 결정): +40초면 기준 138초에 얹어 3분(조합당 속도 목표)에
   2초 남고, 통과율도 안 올랐다. 기준값이 흔들려 "기준+가중치 > 문턱" 규칙은 쓰지 않는다. 폼 수동 선택은 가능하되
   배지 "3분 목표에 걸림". query_expansion(+4초)은 남긴다.
+- **구 RAGAS 탭 숨김** (2026-09-03): 최적화 탭 바에서 "기존 최적화 (RAGAS)"를 빼고 사이드바 "LLM/RAG 최적화"는
+  /optimization/llm으로 간다. 페이지(/optimization)는 주소로는 아직 열린다 — §11 "구 RAGAS 흐름 삭제"는 별도.

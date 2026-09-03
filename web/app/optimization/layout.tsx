@@ -1,15 +1,16 @@
 "use client";
 
 /**
- * /optimization 하위 3개 화면의 공통 탭 바.
+ * /optimization 하위 화면의 공통 탭 바.
  * 페이지 자체는 각 경로에 그대로 두고 탭 이동만 담당한다.
+ * 구 RAGAS 흐름(/optimization)은 탭에서 뺐다 (2026-09-03 사용자 결정, PLAN §11 "구 RAGAS 흐름 삭제" 전 단계) —
+ * 주소로 직접 들어가면 아직 열린다.
  */
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
-  { label: "기존 최적화 (RAGAS)", href: "/optimization" },
   { label: "LLM 트랙", href: "/optimization/llm" },
   { label: "RAG 트랙", href: "/optimization/rag" },
 ];

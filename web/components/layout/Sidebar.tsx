@@ -16,7 +16,7 @@ import { useScoringStore } from '@/lib/store/scoringStore';
 const menuItems = [
   { label: '합성 데이터 생성', href: '/data-generation', icon: Database },
   { label: '테스트 자동화 프레임워크', href: '/test-evaluation', icon: TestTube2 },
-  { label: 'LLM/RAG 최적화', href: '/optimization', icon: Settings2 },
+  { label: 'LLM/RAG 최적화', href: '/optimization/llm', icon: Settings2 },
   { label: '실험 관리', href: '/experiments', icon: FlaskConical },
 ];
 
@@ -32,7 +32,7 @@ function resetStoreForPage(href: string) {
       useM1Store.getState().clearSelectedExperimentId();
       useM2Store.getState().resetOnEntry();
       break;
-    case '/optimization':
+    case '/optimization/llm':
       useM3Store.getState().resetResults();
       break;
   }
