@@ -346,7 +346,7 @@ export default function RagOptimizationPage() {
           <span className="ml-2 text-xs text-gray-500">
             · 예상 소요 약 {Math.ceil(estimatedSeconds / 60)}분
           </span>
-          <Hint text={`권장 ~${RECOMMENDED_COMBINATIONS}개 (인증 해석: 100회차 = 조합 100개). 값마다 조합 하나 — top_k "3, 5, 8"이면 3개. 중간 노드(증강·재정렬·필터·압축)가 있으면 retrieval은 hybrid만 조합이 됩니다. 예상 소요는 조합당 ~${SECONDS_PER_COMBO}초 실측에 LLM을 부르는 노드(질의 확장·rankgpt·압축, 짐작값)를 더한 값`} />
+          <Hint text={`권장 ~${RECOMMENDED_COMBINATIONS}개 (인증 해석: 100회차 = 조합 100개). 값마다 조합 하나 — top_k "3, 5, 8"이면 3개. 중간 노드(증강·재정렬·필터·압축)가 있으면 retrieval은 hybrid만 조합이 됩니다. 예상 소요는 조합당 ~${SECONDS_PER_COMBO}초 실측에 LLM을 부르는 노드(질의 확장·rankgpt·압축, 실측)를 더한 값`} />
         </p>
         <button
           type="button"

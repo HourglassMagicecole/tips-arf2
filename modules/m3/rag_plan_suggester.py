@@ -61,15 +61,16 @@ BASELINE: dict[str, tuple[str, dict]] = {
     "generator": ("openai_llm", {}),  # llm은 baseline_model로 채운다
 }
 SECONDS_PER_COMBO = 74.3  # PLAN §12 실측 (100건 기준)
-# generator 밖에서 LLM을 부르는 모듈 — 조합당 더 드는 시간(초). 아직 짐작값(2026-09-03): query_expansion·rankgpt는
-# 질의마다 1번(100번), compressor는 지문마다(top_k×100번). 짧은 판으로 재서 고친다. 근거가 weak면 규칙이 뺀다
+# generator 밖에서 LLM을 부르는 모듈 — 조합당 더 드는 시간(초). 2026-09-03 실측(100건 · hybrid k5 · fstring · luna,
+# 기준 138초 대비, 판 1개씩): query_decompose +4, rankgpt +40, refine +38. hyde·multi_query는 query_decompose와,
+# tree_summarize는 refine과 호출 패턴이 같아 같은 값을 둔다(미실측). 근거가 weak면 규칙이 뺀다
 SLOW_MODULE_SECONDS: dict[tuple[str, str], int] = {
-    ("query_expansion", "query_decompose"): 30,
-    ("query_expansion", "hyde"): 30,
-    ("query_expansion", "multi_query_expansion"): 30,
-    ("passage_reranker", "rankgpt"): 30,
-    ("passage_compressor", "refine"): 120,
-    ("passage_compressor", "tree_summarize"): 120,
+    ("query_expansion", "query_decompose"): 10,
+    ("query_expansion", "hyde"): 10,
+    ("query_expansion", "multi_query_expansion"): 10,
+    ("passage_reranker", "rankgpt"): 40,
+    ("passage_compressor", "refine"): 40,
+    ("passage_compressor", "tree_summarize"): 40,
 }
 _HYBRID = {"hybrid_rrf", "hybrid_cc"}
 _MIDDLE_NODES = {"passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"}
@@ -288,7 +289,7 @@ def _estimate_seconds(plan_nodes: list[dict], total_combos: int, notes: list[str
                 share = total_combos * _candidate_size(cand) / node_total
                 seconds += share * extra
                 notes.append(
-                    f"{node['node_type']}/{cand['module_type']}은(는) 느림(LLM 호출) — 조합당 약 +{extra}초(짐작값)"
+                    f"{node['node_type']}/{cand['module_type']}은(는) 느림(LLM 호출) — 조합당 약 +{extra}초(실측)"
                 )
     return seconds
 

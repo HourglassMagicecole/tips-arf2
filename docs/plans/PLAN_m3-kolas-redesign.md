@@ -694,3 +694,25 @@ generator 모델은 `GENERATOR_MODELS`(luna·5.4-mini) 밖이면 뺌, `prompt`·
   첫 판에서는 같은 구성이 93·87이었다 — **같은 구성 두 번이 ±3건 흔들린다.** LLM 판의 "같은 날 기본 반복"이 RAG 판에도 필요한 이유
   (인계 열린 질문 3). 원인 3의 진짜 뿌리: 토큰 표 목록이 어댑터와 CLI 래퍼 두 곳에 따로 있었다 → `core/autorag_models.py` 한 곳으로
   모으고, 제안기 `GENERATOR_MODELS ⊆ 등록 목록`을 테스트로 묶었다.
+
+### 보조 노드의 LLM 호출 — 느림 표시·시간 가중치·모델 통일 (2026-09-03 오후)
+
+- generator 밖에서 LLM을 부르는 모듈(query_expansion 3종·rankgpt·refine·tree_summarize)은 조합당 시간·비용이 더 든다.
+  제안 입력 표에 "느림: LLM 호출" 표시, 근거 weak면 규칙이 보류, 예상 소요에 (그 후보가 든 조합 수 × 가중치) 가산.
+  폼에도 배지, 3번 예상 소요도 같은 계산(`estimatePipelineSeconds`).
+- **보조 노드 기본 모델은 gpt-5.6-luna로 통일** (사용자 결정: 판 전체가 운영 모델 하나로 돌아야 읽기 쉽다). llama_index
+  OpenAI 클래스가 luna를 받는 것 확인(컨텍스트 1,050,000). generator 기본값은 레지스트리가 아니라 설정
+  (`M3_GENERATOR_LLM_MODEL`/`DEFAULT_LLM_MODEL`, .env는 gpt-5-nano)이 덮어쓴다 — 제안기는 기준 구성으로 luna를 넣는다.
+- **실측 (100건 · hybrid_rrf k5 · fstring · luna, 판 1개씩 순차)**:
+
+  | 구성 | 조합당 | 기준 대비 | 통과 |
+  |---|---|---|---|
+  | 기준(보조 노드 없음) | 138.2초 | — | 91 |
+  | + query_decompose(luna) | 142.3초 | +4초 | 88 |
+  | + rankgpt(luna) | 178.5초 | +40초 | 87 |
+  | + refine(luna) | 175.7초 | +38초 | 81 |
+
+  가중치는 query_expansion 3종 10초(hyde·multi_query는 같은 호출 패턴으로 추정), rankgpt 40초, 압축 2종 40초로 박았다
+  (`SLOW_MODULE_SECONDS`, 웹 `m3ConfigUtils`도 같은 값). 단일 실측이라 ±20초 잡음은 감안. 기준 138초는 이날 앞선 판들
+  (70·94초)보다 길다 — 조합당 시간 자체가 흔들리니 74.3초 기준값도 나중에 다시 잰다.
+- 채점 로그 상관 id(`scenario_id`·`measurement_id`="판 id#combo n")가 이 판들부터 찍힌다 — 워커 재시작 뒤 확인.

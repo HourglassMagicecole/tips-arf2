@@ -74,6 +74,10 @@ AutoRAG 실패 원인은 stdout에 찍힘 → `run_cli_or_raise`가 stdout·stde
 워커 재시작함(07:25). RAG 판 2건은 사용자가 UI에서 삭제(수치는 PLAN §14). 판 삭제 API가 로컬 `m3_rag/trial_*/<run_id>`·
 `autorag/<run_id>`도 지운다(`core/autorag_workdir.py`), `m3_rag/`는 gitignore. 커밋 aa8c6b1·c90e87e·0300941·+1(삭제 정리).
 
+오후 추가(커밋 e935133·a9a5f39·379bc42·+1): RAG 조합 표에 노드 열, 채점 로그 id, 느린 모듈(LLM 호출) 표시·가중치(실측:
+query_decompose +4·rankgpt +40·refine +38초, 기준 138초), 보조 노드 기본 모델 luna 통일. 실측 판 4개(db476fa3·39bc7191·
+6e2aef5d·3a70ce57)는 DB에 남아 있음(삭제는 사용자 결정, 삭제 API가 로컬 산출물도 지움).
+
 ## RAG 트랙 — 열린 질문 (다음 세션이 정할 것, 순서는 제안)
 
 1. **왜 RAG 판 best가 M2보다 나쁜가.** AutoRAG 생성 경로는 test-agent 운영과 다르다(도구 미장착, fstring 템플릿, top_k·청크 규칙이

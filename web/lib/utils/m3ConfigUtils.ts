@@ -489,15 +489,15 @@ export function buildRagComboColumns(configs: Record<string, unknown>[]): {
 export const SECONDS_PER_COMBO = 74.3;
 /**
  * generator 밖에서 LLM을 부르는 모듈 — 조합당 더 드는 시간(초). 서버 rag_plan_suggester.SLOW_MODULE_SECONDS와 같은 값.
- * 아직 짐작값(2026-09-03) — 짧은 판으로 재서 고친다.
+ * 2026-09-03 실측(100건, 기준 138초 대비): query_decompose +4, rankgpt +40, refine +38. 나머지는 같은 호출 패턴으로 추정.
  */
 const SLOW_MODULE_SECONDS: Record<string, number> = {
-  "query_expansion/query_decompose": 30,
-  "query_expansion/hyde": 30,
-  "query_expansion/multi_query_expansion": 30,
-  "passage_reranker/rankgpt": 30,
-  "passage_compressor/refine": 120,
-  "passage_compressor/tree_summarize": 120,
+  "query_expansion/query_decompose": 10,
+  "query_expansion/hyde": 10,
+  "query_expansion/multi_query_expansion": 10,
+  "passage_reranker/rankgpt": 40,
+  "passage_compressor/refine": 40,
+  "passage_compressor/tree_summarize": 40,
 };
 
 export function slowModuleSeconds(nodeType: string, moduleType: string): number {
