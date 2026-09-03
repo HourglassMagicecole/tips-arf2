@@ -51,6 +51,7 @@ _bmad/
 .claude/
 *.parquet
 autorag/
+m3_rag/
 logs/
 .gemini/
 research-notes/

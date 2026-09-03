@@ -717,10 +717,11 @@ async def delete_optimization_run(
 ) -> APIResponse[dict]:
     """최적화 실행 기록을 삭제한다.
 
-    DB 메타데이터만 삭제하며, S3 아티팩트는 삭제하지 않는다.
+    DB 메타데이터와 로컬 AutoRAG 작업 디렉토리(리포 루트 마운트에 남는 산출물)를 지운다. S3 아티팩트는 남긴다.
     """
     from uuid import UUID
 
+    from core.autorag_workdir import remove_run_workdirs
     from core.models.optimization_run import OptimizationRunRecord
 
     try:
@@ -732,12 +733,17 @@ async def delete_optimization_run(
     if record is None:
         raise HTTPException(status_code=404, detail="최적화 실행 기록을 찾을 수 없습니다")
 
+    config = record.config_json or {}
+    # RAG 판은 pipeline.project_dir 아래 trial_N/<run_id>, 옛 흐름은 project_dir/<run_id>
+    base_dir = (config.get("pipeline") or {}).get("project_dir") or config.get("project_dir") or ""
+    removed_dirs = remove_run_workdirs(str(base_dir), optimization_run_id)
+
     await session.delete(record)
     await session.commit()
 
     return APIResponse(
         status="success",
-        data={"deleted_optimization_run": 1},
+        data={"deleted_optimization_run": 1, "removed_workdirs": removed_dirs},
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )
 
