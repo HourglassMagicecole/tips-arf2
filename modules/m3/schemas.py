@@ -192,6 +192,55 @@ class SuggestVariantsResponse(BaseModel):
     )
 
 
+class RagPlanCandidate(BaseModel):
+    """RAG 계획의 노드별 후보 하나 — 모듈 + 파라미터별 시험할 값 목록 (값마다 조합 하나)."""
+
+    module_type: str
+    parameters: dict[str, list] = Field(default_factory=dict)
+    strength: str = Field(..., description="strong | medium | weak | baseline")
+    based_on: list[str] = Field(default_factory=list, description="근거 실패 시나리오 ID")
+    rationale: str = ""
+
+
+class RagPlanNode(BaseModel):
+    node_type: str
+    candidates: list[RagPlanCandidate] = Field(default_factory=list)
+
+
+class RagDeferredCandidate(RagPlanCandidate):
+    """조합 수를 100 근처로 맞추느라 뺀 후보 — 화면에 보이되 폼에는 넣지 않는다."""
+
+    node_type: str
+
+
+class RagSearchPlan(BaseModel):
+    """RAG 판 탐색 계획 (PLAN §14) — 8노드 폼을 자동으로 채우는 초기값. 사용자가 고쳐 확정한다."""
+
+    branches: list[PlanBranch] = Field(default_factory=list)
+    nodes: list[RagPlanNode] = Field(default_factory=list)
+    deferred: list[RagDeferredCandidate] = Field(default_factory=list)
+    estimated_combo_count: int = 0
+    estimated_seconds: float = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class RagSuggestRequest(BaseModel):
+    """M2 RAG 축 측정의 전문가 실패 건으로 RAG 탐색 계획을 제안받는다 (PLAN §14)."""
+
+    measurement_id: str
+    documents_dir: str = Field(
+        default="/app/seed-data/kolas/documents",
+        description="근거 조문 원본 문서 디렉토리 (컨테이너 경로) — 검색 누락 규칙 판별에 쓴다",
+    )
+
+
+class RagSuggestResponse(BaseModel):
+    measurement_id: str
+    category: str
+    failure_count: int
+    plan: RagSearchPlan
+
+
 class LLMOptimizationStartRequest(BaseModel):
     """LLM 트랙 최적화 시작 요청 (PLAN_m3-kolas-stage3.md Task E).
 

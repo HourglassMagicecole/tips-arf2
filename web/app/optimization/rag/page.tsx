@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { Hint } from "@/components/m3/Hint";
 import { PipelineConfigForm } from "@/components/m3/PipelineConfigForm";
 import { RunHistoryPanel } from "@/components/m3/RunHistoryPanel";
 import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
@@ -25,9 +26,10 @@ import {
   getOptimizationTrials,
   getPipelineRegistry,
   startRagOptimization,
+  suggestRagPlan,
 } from "@/lib/api/m3";
-import { serializeNodeSelections } from "@/lib/utils/m3ConfigUtils";
-import type { ModuleSelection, PipelineModule } from "@/lib/types/m3";
+import { countPipelineCombos, serializeNodeSelections } from "@/lib/utils/m3ConfigUtils";
+import type { ModuleSelection, PipelineModule, RagSearchPlan } from "@/lib/types/m3";
 
 /** 구 화면과 같은 기본 체크 노드 */
 const DEFAULT_CHECKED_NODES = new Set(["retrieval", "prompt_maker", "generator"]);
@@ -35,6 +37,18 @@ const DEFAULT_CHECKED_NODES = new Set(["retrieval", "prompt_maker", "generator"]
 const PLACEHOLDER_METRICS = ["faithfulness"];
 /** 상대 이름이어야 한다 — S3 키 `optimization/{project_dir}` (절대경로는 MinIO 거부) */
 const PROJECT_DIR = "m3_rag";
+/** 조합당 실측 (PLAN §12, 100건 기준) — 예상 소요 시간 표시용 */
+const SECONDS_PER_COMBO = 74.3;
+const RECOMMENDED_COMBINATIONS = 100;
+
+const CAUSE_LABEL: Record<string, string> = {
+  retrieval_miss: "검색 누락 (근거 조문을 못 받음)",
+  instruction: "지시 부족 (조문을 받고도 잘못 적용·유보)",
+  format: "분량·형식",
+  reasoning: "추론 깊이",
+};
+const KNOB_LABEL: Record<string, string> = { retrieval: "retrieval 노드", prompt_maker: "prompt_maker 노드", generator: "generator 노드" };
+const STRENGTH_LABEL: Record<string, string> = { strong: "강함", medium: "중간", weak: "약함 — 탐색 권장", baseline: "기준 구성" };
 
 export default function RagOptimizationPage() {
   const [measurementId, setMeasurementId] = useState("");
@@ -44,6 +58,8 @@ export default function RagOptimizationPage() {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [plan, setPlan] = useState<RagSearchPlan | null>(null);
+  const [suggestLoading, setSuggestLoading] = useState(false);
 
   const experimentsQuery = useQuery({ queryKey: ["experiments"], queryFn: listExperiments });
   // KOLAS 판에서 실험은 run의 FK 충족용일 뿐 — 첫 실험을 자동 사용한다
@@ -118,7 +134,42 @@ export default function RagOptimizationPage() {
   const doneCount = progressTrialsQuery.data?.length ?? 0;
   const totalCount = progressRunQuery.data?.total_trials ?? null;
 
+  /** 계획대로 8노드 폼을 채운다 — 값 목록은 쉼표 문자열(폼 규칙). prompt 글은 폼에 있던 값을 지킨다 */
+  const applyPlan = (p: RagSearchPlan) => {
+    const next: Record<string, { modules: ModuleSelection[] }> = {};
+    for (const node of p.nodes) {
+      next[node.node_type] = {
+        modules: node.candidates.map((c) => {
+          const existing = nodeSelections[node.node_type]?.modules.find((m) => m.module_type === c.module_type);
+          const parameters: Record<string, unknown> = Object.fromEntries(
+            Object.entries(c.parameters).map(([k, v]) => [k, v.join(", ")])
+          );
+          if (existing && typeof existing.parameters.prompt === "string") parameters.prompt = existing.parameters.prompt;
+          return { module_type: c.module_type, parameters };
+        }),
+      };
+    }
+    setNodeSelections(next);
+  };
+
+  const handleSuggest = async () => {
+    if (!measurementId) return;
+    setSuggestLoading(true);
+    setError(null);
+    try {
+      const res = await suggestRagPlan(measurementId);
+      setPlan(res.plan);
+      applyPlan(res.plan);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "제안 요청 실패");
+    } finally {
+      setSuggestLoading(false);
+    }
+  };
+
   const serializedNodes = serializeNodeSelections(nodeSelections);
+  // 2번 폼 기준으로 실시간 셈 — 제안을 고치면 바로 바뀐다. 서버 전개와 같은 규칙(값마다 조합 하나)
+  const combos = countPipelineCombos(serializedNodes);
   const canStart =
     !!experimentId && !!selectedMeasurement && serializedNodes.length > 0 && !taskId;
 
@@ -168,7 +219,10 @@ export default function RagOptimizationPage() {
               aria-label="측정 선택"
               className="mt-1 w-full rounded border px-3 py-2 text-sm"
               value={measurementId}
-              onChange={(e) => setMeasurementId(e.target.value)}
+              onChange={(e) => {
+                setMeasurementId(e.target.value);
+                setPlan(null);
+              }}
             >
               <option value="">선택하세요</option>
               {measurements.map((m) => (
@@ -186,6 +240,72 @@ export default function RagOptimizationPage() {
           선택한 측정의 전문가 판정이 개선도 기준선(이전)이 되고, 데이터셋도 그 측정의 것을
           그대로 씁니다.
         </p>
+        <button
+          type="button"
+          className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          disabled={!measurementId || suggestLoading}
+          onClick={handleSuggest}
+        >
+          {suggestLoading ? "제안 생성 중… (수십 초)" : "실패 사례에서 제안 받기"}
+        </button>
+        {plan && (
+          <div className="rounded border bg-amber-50 p-3 text-sm">
+            <p className="font-medium">
+              탐색 계획 — 실패 원인 갈래별 노드 (검색 누락은 규칙이, 나머지는 채점기 모델이 가름)
+              <Hint text="제안은 증적이 아닙니다. 아래 2번 폼이 이 계획대로 채워졌고, 고쳐서 시작하면 그 확정본이 판에 박제됩니다. 기준 구성(vectordb top_k 5·fstring·운영 모델)은 같은 날 기준선으로 항상 들어 있습니다." />
+            </p>
+            <table className="mt-2 text-xs">
+              <thead>
+                <tr className="text-left text-gray-600">
+                  <th className="pr-3">원인</th><th className="pr-3">건수</th><th className="pr-3">손잡이</th><th className="pr-3">근거</th><th>시나리오</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plan.branches.map((b) => (
+                  <tr key={b.cause} className="align-top">
+                    <td className="pr-3 py-0.5">{CAUSE_LABEL[b.cause] ?? b.cause}</td>
+                    <td className="pr-3 py-0.5">{b.scenario_ids.length}</td>
+                    <td className="pr-3 py-0.5">{KNOB_LABEL[b.knob] ?? b.knob}</td>
+                    <td className="pr-3 py-0.5">{STRENGTH_LABEL[b.strength] ?? b.strength}</td>
+                    <td className="py-0.5 text-gray-600" title={b.notes.join("\n")}>{b.scenario_ids.join(", ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ul className="mt-2 space-y-1 text-xs">
+              {plan.nodes.map((n) => (
+                <li key={n.node_type}>
+                  <span className="font-medium">{n.node_type}</span>
+                  {n.candidates.map((c) => (
+                    <span key={c.module_type} className="ml-2 inline-block rounded bg-white px-1.5 py-0.5">
+                      {c.module_type}
+                      {Object.entries(c.parameters)
+                        .filter(([k, v]) => k !== "prompt" && v.length > 1)
+                        .map(([k, v]) => ` ${k}=${v.join("/")}`)
+                        .join("")}
+                      <span className="ml-1 text-gray-500">({STRENGTH_LABEL[c.strength] ?? c.strength})</span>
+                      <Hint text={`근거 ${c.based_on.join(", ") || "없음"} — ${c.rationale}`} />
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+            {plan.deferred.length > 0 && (
+              <p className="mt-2 text-xs text-gray-600">
+                보류 {plan.deferred.length}건 (조합 수를 100 근처로 맞추느라 뺌 — 폼에서 직접 켤 수 있음):{" "}
+                {plan.deferred.map((d) => `${d.node_type}/${d.module_type}`).join(", ")}
+              </p>
+            )}
+            <details className="mt-2 text-xs text-gray-700">
+              <summary className="cursor-pointer text-gray-500">
+                안내 {plan.notes.length}건 · 예상 조합 {plan.estimated_combo_count}개 · 약 {Math.round(plan.estimated_seconds / 60)}분
+              </summary>
+              <ul className="mt-1 list-disc pl-5">
+                {plan.notes.map((n, i) => <li key={i}>{n}</li>)}
+              </ul>
+            </details>
+          </div>
+        )}
       </section>
 
       {/* 2. 탐색 공간 */}
@@ -207,6 +327,22 @@ export default function RagOptimizationPage() {
         <p className="text-sm text-gray-600">
           조합은 하나씩 직렬로 돕니다. 조합 1개 = AutoRAG 실행 + 시나리오 전건 채점 — 조합 수에
           비례해 시간·비용이 늘어납니다.
+        </p>
+        <p className="text-sm">
+          {combos.perNode.map((n, i) => (
+            <span key={n.node_type}>
+              {i > 0 && " × "}
+              <span title={`2번 ${n.node_type} 노드 — 모듈마다 파라미터 값 개수의 곱을 더한 값`}>
+                {n.node_type} {n.count}
+              </span>
+            </span>
+          ))}
+          {" = "}
+          <span className="font-bold">조합 {combos.total}개</span>
+          <span className="ml-2 text-xs text-gray-500">
+            · 예상 소요 약 {Math.ceil((combos.total * SECONDS_PER_COMBO) / 60)}분
+          </span>
+          <Hint text={`권장 ~${RECOMMENDED_COMBINATIONS}개 (인증 해석: 100회차 = 조합 100개). 값마다 조합 하나 — top_k "3, 5, 8"이면 3개. 중간 노드(증강·재정렬·필터·압축)가 있으면 retrieval은 hybrid만 조합이 됩니다. 예상 소요는 조합당 ~${SECONDS_PER_COMBO}초 실측 기준`} />
         </p>
         <button
           type="button"

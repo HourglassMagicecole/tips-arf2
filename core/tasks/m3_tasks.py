@@ -1319,11 +1319,13 @@ def rag_optimize(self, config_json: dict, experiment_id: str) -> dict:
         create_llm_optimization_run,
         load_kolas_scenarios_flat,
     )
+    from modules.m3.rag_plan_suggester import expand_parameter_grid
     from modules.m3.rag_track_data import build_corpus_rows, build_qa_rows
     from modules.m3.schemas import PipelineConfigRequest
 
     deps = init_m3_worker_deps()
-    pipeline = PipelineConfigRequest(**config_json["pipeline"])
+    # 파라미터 값 목록은 값마다 조합 하나 — 전부 KOLAS 채점기가 판정한다 (PLAN §14, AutoRAG 노드 내 선택에 맡기지 않음)
+    pipeline = expand_parameter_grid(PipelineConfigRequest(**config_json["pipeline"]))
     dataset_id = str(config_json["dataset_id"])
     documents_dir = str(config_json.get("documents_dir") or "/app/seed-data/kolas/documents")
 

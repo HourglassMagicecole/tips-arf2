@@ -51,3 +51,12 @@ class TestReviewRoutesRegistered:
         paths = {route.path for route in router.routes if hasattr(route, "path")}
         for suffix in ("review/start", "review", "review/verdict", "review/complete"):
             assert any(p.endswith(f"/optimization/{{optimization_run_id}}/{suffix}") for p in paths), suffix
+
+
+class TestRagSuggestRoute:
+    def test_rag_suggest_route_exists(self) -> None:
+        """RAG 판도 LLM 트랙처럼 실패 사례에서 탐색 계획을 제안받는다 (PLAN §14)."""
+        from app.api.v1.m3 import router
+
+        paths = {route.path for route in router.routes if hasattr(route, "path")}
+        assert any(p.endswith("/optimization/rag/suggest") for p in paths)

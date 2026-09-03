@@ -52,6 +52,9 @@ from modules.m3.schemas import (
     OptimizationStartResponse,
     PipelineConfigRequest,
     PipelineRegistryResponse,
+    RagSearchPlan,
+    RagSuggestRequest,
+    RagSuggestResponse,
     RAGTrackStartRequest,
     ReviewItem,
     ReviewStatusResponse,
@@ -483,32 +486,21 @@ async def complete_flip_review(
     return APIResponse(status="success", data=_review_response(run))
 
 
-@router.post("/llm-track/suggest-variants")
-async def suggest_llm_variants(
-    request: SuggestVariantsRequest,
-    session: AsyncSession = Depends(get_db_session),  # noqa: B008
-    settings: Settings = Depends(get_settings),  # noqa: B008
-) -> APIResponse[SuggestVariantsResponse]:
-    """M2 측정의 전문가 실패 건으로 탐색 계획을 제안한다 (PLAN §13).
+async def _collect_expert_failures(
+    session: AsyncSession, measurement_id: str, documents_dir: str
+) -> tuple[str, list[dict], dict]:
+    """M2 측정의 전문가 실패 건을 제안기 입력으로 편다 — LLM 트랙·RAG 판 공용 (PLAN §13·§14).
 
-    검색 누락은 규칙(근거 조문 전문 ⊂ retrieved_contexts)이 먼저 가르고, 조문을 받고도 실패한
-    건만 LLM(채점기 모델)에 넘긴다. 제안은 증적이 아니며, 사용자가 편집·확정한 계획이 실행 시
-    박제된다. ponytail: 동기 LLM 호출 1번을 to_thread로 기다린다(수십 초) — 요청이 길어져
-    문제가 되면 Celery task + 폴링으로 옮긴다.
+    검색 누락은 규칙(근거 조문 전문 ⊂ retrieved_contexts)이 여기서 가른다. (category, failures, documents) 반환.
     """
-    import asyncio
     from uuid import UUID
 
-    from core.adapters.chunk_counter import count_chunks
-    from core.adapters.test_agent_client import TestAgentClient
-    from core.adapters.text_llm import TextLLMClient
     from core.models.kolas import KolasMeasurement, KolasMeasurementItem, KolasScenario
     from modules.m2.kolas_rubrics import criteria_text
     from modules.m3.retrieval_miss import articles_from_documents, classify_retrieval, load_documents, parse_refs
-    from modules.m3.variant_suggester import RETRIEVAL_CHUNK_SIZES, suggest_search_plan
 
     try:
-        measurement_uuid = UUID(request.measurement_id)
+        measurement_uuid = UUID(measurement_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
 
@@ -530,10 +522,10 @@ async def suggest_llm_variants(
         )
     ).all()
 
-    documents = load_documents(request.documents_dir)
+    documents = load_documents(documents_dir)
     articles = articles_from_documents(documents)
     failures = []
-    category = None
+    category = ""
     for item, scenario in rows:
         category = scenario.category
         assertions = list(scenario.assertions or [])
@@ -551,6 +543,32 @@ async def suggest_llm_variants(
                 "evidence": "\n".join(articles[doc][number] for doc, number in refs),
             }
         )
+    return category, failures, documents
+
+
+@router.post("/llm-track/suggest-variants")
+async def suggest_llm_variants(
+    request: SuggestVariantsRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> APIResponse[SuggestVariantsResponse]:
+    """M2 측정의 전문가 실패 건으로 탐색 계획을 제안한다 (PLAN §13).
+
+    검색 누락은 규칙(근거 조문 전문 ⊂ retrieved_contexts)이 먼저 가르고, 조문을 받고도 실패한
+    건만 LLM(채점기 모델)에 넘긴다. 제안은 증적이 아니며, 사용자가 편집·확정한 계획이 실행 시
+    박제된다. ponytail: 동기 LLM 호출 1번을 to_thread로 기다린다(수십 초) — 요청이 길어져
+    문제가 되면 Celery task + 폴링으로 옮긴다.
+    """
+    import asyncio
+
+    from core.adapters.chunk_counter import count_chunks
+    from core.adapters.test_agent_client import TestAgentClient
+    from core.adapters.text_llm import TextLLMClient
+    from modules.m3.variant_suggester import RETRIEVAL_CHUNK_SIZES, suggest_search_plan
+
+    category, failures, documents = await _collect_expert_failures(
+        session, request.measurement_id, request.documents_dir
+    )
 
     # 검색 축 초기값의 근거: 지금 운영 구성과 chunk_size별 청크 수 (min(top_k, 청크 수)가 같은 쌍 합치기)
     current = await asyncio.to_thread(TestAgentClient(settings.test_agent_url).status)
@@ -563,7 +581,7 @@ async def suggest_llm_variants(
     client = TextLLMClient()
     plan = await asyncio.to_thread(
         suggest_search_plan,
-        category or "",
+        category,
         failures,
         current=current,
         chunk_counts=chunk_counts,
@@ -576,7 +594,7 @@ async def suggest_llm_variants(
         status="success",
         data=SuggestVariantsResponse(
             measurement_id=request.measurement_id,
-            category=category or "",
+            category=category,
             failure_count=len(failures),
             suggestions=[
                 *(VariantSuggestion(**s, adopted=True) for s in plan["instructions"]),
@@ -586,6 +604,47 @@ async def suggest_llm_variants(
                 **{k: v for k, v in plan.items() if k not in ("instructions", "deferred_instructions")},
                 current=current_summary,
             ),
+        ),
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
+@router.post("/optimization/rag/suggest")
+async def suggest_rag_plan_route(
+    request: RagSuggestRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> APIResponse[RagSuggestResponse]:
+    """M2 RAG 축 측정의 전문가 실패 건으로 8노드 탐색 계획을 제안한다 (PLAN §14).
+
+    실패 모으기·검색 누락 판별은 LLM 트랙과 같고, LLM에는 레지스트리의 고를 수 있는 표를 함께 준다.
+    기준 구성의 생성 모델은 test-agent 운영 모델(/status)이다. 제안은 증적이 아니다 — 확정본이 판 시작 시 박제된다.
+    """
+    import asyncio
+
+    from core.adapters.test_agent_client import TestAgentClient
+    from core.adapters.text_llm import TextLLMClient
+    from modules.m3.rag_plan_suggester import candidate_table, suggest_rag_plan
+
+    category, failures, _ = await _collect_expert_failures(session, request.measurement_id, request.documents_dir)
+    current = await asyncio.to_thread(TestAgentClient(settings.test_agent_url).status)
+    table = candidate_table(get_m3_service().get_pipeline_registry().nodes)
+    client = TextLLMClient()
+    plan = await asyncio.to_thread(
+        suggest_rag_plan,
+        category,
+        failures,
+        table=table,
+        llm_call=client.complete,
+        baseline_model=current.get("model") or "gpt-5.6-luna",
+    )
+    return APIResponse(
+        status="success",
+        data=RagSuggestResponse(
+            measurement_id=request.measurement_id,
+            category=category,
+            failure_count=len(failures),
+            plan=RagSearchPlan(**plan),
         ),
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )

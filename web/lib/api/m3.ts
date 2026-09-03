@@ -20,6 +20,7 @@ import type {
   ExperimentSuite,
   LlmTrackConfig,
   SuggestVariantsResponse,
+  RagSuggestResponse,
   RagTrackStartRequest,
   M3TrialItem,
   ReviewStatus,
@@ -207,6 +208,14 @@ export async function startRagOptimization(
       body: JSON.stringify(request),
     }
   );
+}
+
+/** POST /api/v1/m3/optimization/rag/suggest — 실패 사례에서 RAG 8노드 탐색 계획 제안 (PLAN §14) */
+export async function suggestRagPlan(measurementId: string): Promise<RagSuggestResponse> {
+  return apiFetch<RagSuggestResponse>("/api/v1/m3/optimization/rag/suggest", {
+    method: "POST",
+    body: JSON.stringify({ measurement_id: measurementId }),
+  });
 }
 
 /** GET /api/v1/m3/optimization/{id}/trials — 조합별 결과 목록 */

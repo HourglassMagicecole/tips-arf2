@@ -400,3 +400,43 @@ export function getPipelineAutoAdjustInfo(
   if (adjustments.length === 0) return null;
   return adjustments.join(" / ");
 }
+
+const MIDDLE_NODE_TYPES = new Set(["passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"]);
+const HYBRID_RETRIEVAL = new Set(["hybrid_rrf", "hybrid_cc"]);
+
+/**
+ * RAG 판 조합 수 — 서버 전개(rag_optimize의 expand_parameter_grid + build_combination_requests)와 같은 셈 (PLAN §14).
+ * 값마다 조합 하나: 노드 안은 (모듈마다 파라미터 값 개수의 곱)을 더하고, 노드끼리 곱한다.
+ * 중간 노드가 있으면 retrieval은 hybrid 모듈만 조합이 되고, hybrid가 없으면 1(빌더가 hybrid를 주입).
+ * 입력은 serializeNodeSelections 결과(파라미터가 배열).
+ */
+export function countPipelineCombos(
+  nodes: Array<{ node_type: string; modules: ModuleSelection[] }>
+): { total: number; perNode: Array<{ node_type: string; count: number }> } {
+  const hasMiddle = nodes.some((n) => MIDDLE_NODE_TYPES.has(n.node_type) && n.modules.length > 0);
+  const perNode: Array<{ node_type: string; count: number }> = [];
+  let total = 1;
+  for (const node of nodes) {
+    let modules = node.modules;
+    if (node.node_type === "retrieval" && hasMiddle) {
+      modules = modules.filter((m) => HYBRID_RETRIEVAL.has(m.module_type));
+      if (modules.length === 0) {
+        perNode.push({ node_type: node.node_type, count: 1 });
+        continue;
+      }
+    }
+    if (modules.length === 0) continue;
+    const count = modules.reduce(
+      (sum, m) =>
+        sum +
+        Object.values(m.parameters).reduce<number>(
+          (prod, v) => prod * Math.max(Array.isArray(v) ? v.length : 1, 1),
+          1
+        ),
+      0
+    );
+    perNode.push({ node_type: node.node_type, count });
+    total *= count;
+  }
+  return { total, perNode };
+}

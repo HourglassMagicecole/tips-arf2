@@ -288,7 +288,8 @@ export interface VariantSuggestion {
 export interface PlanBranch {
   cause: "retrieval_miss" | "instruction" | "format" | "reasoning";
   scenario_ids: string[];
-  knob: "retrieval" | "prompt" | "verbosity" | "model";
+  /** LLM 트랙: retrieval·prompt·verbosity·model / RAG 판: retrieval·prompt_maker·generator */
+  knob: "retrieval" | "prompt" | "verbosity" | "model" | "prompt_maker" | "generator";
   strength: "strong" | "medium" | "weak";
   notes: string[];
 }
@@ -317,6 +318,38 @@ export interface SuggestVariantsResponse {
 }
 
 // ---------- RAG 트랙 (KOLAS 판) ----------
+
+/** RAG 계획의 노드별 후보 — 모듈 + 파라미터별 시험할 값 목록 (값마다 조합 하나) */
+export interface RagPlanCandidate {
+  module_type: string;
+  parameters: Record<string, unknown[]>;
+  strength: "strong" | "medium" | "weak" | "baseline";
+  based_on: string[];
+  rationale: string;
+}
+
+export interface RagPlanNode {
+  node_type: string;
+  candidates: RagPlanCandidate[];
+}
+
+/** RAG 판 탐색 계획 (PLAN §14) — 8노드 폼을 자동으로 채우는 초기값 */
+export interface RagSearchPlan {
+  branches: PlanBranch[];
+  nodes: RagPlanNode[];
+  /** 조합 수를 100 근처로 맞추느라 뺀 후보 — 보이되 폼에는 넣지 않는다 */
+  deferred: (RagPlanCandidate & { node_type: string })[];
+  estimated_combo_count: number;
+  estimated_seconds: number;
+  notes: string[];
+}
+
+export interface RagSuggestResponse {
+  measurement_id: string;
+  category: string;
+  failure_count: number;
+  plan: RagSearchPlan;
+}
 
 /** POST /optimization/rag/start 요청 — qa/corpus 경로·메트릭은 자리표시(서버 setup이 덮어씀) */
 export interface RagTrackStartRequest {
