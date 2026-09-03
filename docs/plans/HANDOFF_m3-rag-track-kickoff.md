@@ -71,7 +71,8 @@ PLAN §14. LLM 트랙처럼 RAG 판도 "실패 사례에서 제안 받기"로 8�
 첫 판 a4c78710에서 잡은 것 3건(PLAN §14 실물): 5.4-mini 토큰 표 등록(`autorag_adapter.py`), chat_fstring 제안 제외,
 AutoRAG 실패 원인은 stdout에 찍힘 → `run_cli_or_raise`가 stdout·stderr 꼬리를 메시지에 붙임. 토큰 표 목록은 `core/autorag_models.py`
 한 곳(어댑터·CLI 래퍼 공유). 재실행 판 25034abd: mini 92 · luna 90/93 (같은 구성 두 번이 ±3건 흔들림 — RAG 판에도 기본 반복 필요).
-워커 재시작함(07:25). DB에 RAG 판 2건 남음: a4c78710(6조합 무효, 삭제 후보)·25034abd(조합 0만 실패).
+워커 재시작함(07:25). RAG 판 2건은 사용자가 UI에서 삭제(수치는 PLAN §14). 판 삭제 API가 로컬 `m3_rag/trial_*/<run_id>`·
+`autorag/<run_id>`도 지운다(`core/autorag_workdir.py`), `m3_rag/`는 gitignore. 커밋 aa8c6b1·c90e87e·0300941·+1(삭제 정리).
 
 ## RAG 트랙 — 열린 질문 (다음 세션이 정할 것, 순서는 제안)
 
