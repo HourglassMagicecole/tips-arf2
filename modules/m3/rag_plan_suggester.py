@@ -44,10 +44,15 @@ _STRENGTH_RANK = {"strong": 2, "medium": 1, "weak": 0, "baseline": -1}  # baseli
 #   llama_index_llm: gpt-5.6 계열 토큰 표 등록(autorag_adapter)이 openai_llm 경로에만 검증됨 (PLAN §12 전제 7)
 #   chat_fstring: 프롬프트를 [{role, content}] 목록으로 받아야 자리표시가 채워진다 — 레지스트리 기본값(문자열)이면
 #                 {query}가 글자 그대로 남아 0/100 (2026-09-03 판 a4c78710 실측)
+#   rankgpt·refine·tree_summarize: 조합당 +40초(2026-09-03 실측)라 기준 138초에 얹으면 3분(조합당 속도 목표)에 걸린다.
+#                 통과율도 안 올랐다(rankgpt 87·refine 81 vs 기준 91). 폼에서 직접 고르는 건 가능(배지로 경고)
 EXCLUDED_MODULES: set[tuple[str, str]] = {
     ("passage_reranker", "flashrank_reranker"),
     ("generator", "llama_index_llm"),
     ("prompt_maker", "chat_fstring"),
+    ("passage_reranker", "rankgpt"),
+    ("passage_compressor", "refine"),
+    ("passage_compressor", "tree_summarize"),
 }
 # 생성 모델 후보 (LLM 트랙 화면과 같은 결정, 2026-09-03): 5.6-sol은 재검토 추천기와 같은 모델, 5.5는 정책 거부, 5.2는 느림
 GENERATOR_MODELS = ("gpt-5.6-luna", "gpt-5.4-mini")

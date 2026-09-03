@@ -573,6 +573,21 @@ class TestPlanCleanup:
         generator = next(n for n in plan["nodes"] if n["node_type"] == "generator")
         assert generator["candidates"][0]["parameters"]["batch"] == [4]
 
+    def test_table_excludes_modules_that_push_combo_near_3_minutes(self):
+        """rankgpt·refine·tree_summarize는 +40초로 3분(조합당 속도 목표)에 걸린다 — 표에서 뺀다 (2026-09-03 실측)."""
+        table = candidate_table(
+            {
+                "passage_reranker": [{"module_type": "rankgpt", "default_parameters": {}, "is_available": True}],
+                "passage_compressor": [
+                    {"module_type": "refine", "default_parameters": {}, "is_available": True},
+                    {"module_type": "tree_summarize", "default_parameters": {}, "is_available": True},
+                ],
+                "query_expansion": [{"module_type": "query_decompose", "default_parameters": {}, "is_available": True}],
+            }
+        )
+        assert "passage_reranker" not in table and "passage_compressor" not in table
+        assert "query_decompose" in table["query_expansion"]  # +4초라 남긴다
+
     def test_table_excludes_non_openai_generators(self):
         table = candidate_table(
             {
@@ -654,10 +669,10 @@ class TestSlowLlmModules:
             baseline_model="m",
             nodes=[
                 {
-                    "node_type": "passage_compressor",
+                    "node_type": "query_expansion",
                     "candidates": [
                         {
-                            "module_type": "refine",
+                            "module_type": "query_decompose",
                             "parameters": {},
                             "strength": "weak",
                             "based_on": [],
@@ -667,5 +682,5 @@ class TestSlowLlmModules:
                 }
             ],
         )
-        assert not any(n["node_type"] == "passage_compressor" for n in plan["nodes"])
-        assert [d["module_type"] for d in plan["deferred"]] == ["refine"]
+        assert not any(n["node_type"] == "query_expansion" for n in plan["nodes"])
+        assert [d["module_type"] for d in plan["deferred"]] == ["query_decompose"]

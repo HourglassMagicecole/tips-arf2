@@ -716,3 +716,6 @@ generator 모델은 `GENERATOR_MODELS`(luna·5.4-mini) 밖이면 뺌, `prompt`·
   (`SLOW_MODULE_SECONDS`, 웹 `m3ConfigUtils`도 같은 값). 단일 실측이라 ±20초 잡음은 감안. 기준 138초는 이날 앞선 판들
   (70·94초)보다 길다 — 조합당 시간 자체가 흔들리니 74.3초 기준값도 나중에 다시 잰다.
 - 채점 로그 상관 id(`scenario_id`·`measurement_id`="판 id#combo n")가 이 판들부터 찍힌다 — 워커 재시작 뒤 확인.
+- **rankgpt·refine·tree_summarize는 제안기 표에서 뺀다** (사용자 결정): +40초면 기준 138초에 얹어 3분(조합당 속도 목표)에
+  2초 남고, 통과율도 안 올랐다. 기준값이 흔들려 "기준+가중치 > 문턱" 규칙은 쓰지 않는다. 폼 수동 선택은 가능하되
+  배지 "3분 목표에 걸림". query_expansion(+4초)은 남긴다.

@@ -284,9 +284,9 @@ function NodeAccordion({
                   {slowModuleSeconds(nodeType, mod.module_type) > 0 && (
                     <span
                       className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800"
-                      title={`generator 밖에서 LLM을 더 부릅니다 — 조합당 약 +${slowModuleSeconds(nodeType, mod.module_type)}초(2026-09-03 실측)`}
+                      title={`generator 밖에서 LLM을 더 부릅니다 — 조합당 약 +${slowModuleSeconds(nodeType, mod.module_type)}초(2026-09-03 실측)${slowModuleSeconds(nodeType, mod.module_type) >= 40 ? ". 기준 138초에 얹으면 3분(조합당 속도 목표)에 걸립니다 — 제안기는 이 모듈을 내지 않습니다" : ""}`}
                     >
-                      느림 · LLM 호출
+                      {slowModuleSeconds(nodeType, mod.module_type) >= 40 ? "느림 · LLM 호출 · 3분 목표에 걸림" : "느림 · LLM 호출"}
                     </span>
                   )}
                 </label>
