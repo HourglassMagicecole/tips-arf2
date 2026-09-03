@@ -440,3 +440,47 @@ export function countPipelineCombos(
   }
   return { total, perNode };
 }
+
+type RagComboNode = { node_type: string; modules: { module_type: string; parameters: Record<string, unknown> }[] };
+
+/** 노드를 대표하는 모듈 — retrieval은 hybrid가 있으면 hybrid(bm25·vectordb는 선행 모듈), 아니면 첫 모듈 */
+function representativeModule(node: RagComboNode) {
+  return node.modules.find((m) => m.module_type.startsWith("hybrid")) ?? node.modules[0];
+}
+
+/**
+ * RAG 판 조합 표의 열 — combo_config가 파이프라인 노드 JSON이라 LLM 판의 평평한 키(top_k·model)가 없다 (PLAN §14).
+ * 조합끼리 갈리는 노드만 열로 만들고(조합이 하나면 전부), 값에는 대표 모듈 + 갈리는 파라미터만 붙인다. prompt는 뺀다.
+ */
+export function buildRagComboColumns(configs: Record<string, unknown>[]): {
+  columns: { key: string; label: string }[];
+  cells: Record<string, string>[];
+} {
+  const nodeLists = configs.map((c) => (Array.isArray(c.nodes) ? (c.nodes as RagComboNode[]) : null));
+  if (nodeLists.some((n) => n == null) || configs.length === 0) return { columns: [], cells: [] };
+
+  const nodeTypes: string[] = [];
+  for (const nodes of nodeLists as RagComboNode[][])
+    for (const n of nodes) if (!nodeTypes.includes(n.node_type)) nodeTypes.push(n.node_type);
+
+  const columns: { key: string; label: string }[] = [];
+  const cells: Record<string, string>[] = configs.map(() => ({}));
+  for (const nodeType of nodeTypes) {
+    const reps = (nodeLists as RagComboNode[][]).map((nodes) => {
+      const node = nodes.find((n) => n.node_type === nodeType);
+      return node ? representativeModule(node) : undefined;
+    });
+    const paramKeys = new Set<string>();
+    for (const r of reps) for (const k of Object.keys(r?.parameters ?? {})) if (k !== "prompt") paramKeys.add(k);
+    const varying = [...paramKeys].filter(
+      (k) => new Set(reps.map((r) => JSON.stringify(r?.parameters?.[k] ?? null))).size > 1
+    );
+    const texts = reps.map((r) =>
+      r ? [r.module_type, ...varying.map((k) => `${k}=${String(r.parameters?.[k] ?? "")}`)].join(" ") : "—"
+    );
+    if (configs.length > 1 && new Set(texts).size === 1) continue;
+    columns.push({ key: `node:${nodeType}`, label: nodeType });
+    texts.forEach((t, i) => (cells[i][nodeType] = t));
+  }
+  return { columns, cells };
+}

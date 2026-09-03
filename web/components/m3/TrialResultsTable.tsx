@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { getOptimizationTrials } from "@/lib/api/m3";
 import { Hint } from "@/components/m3/Hint";
+import { buildRagComboColumns } from "@/lib/utils/m3ConfigUtils";
 
 const CONFIG_COLUMNS: { key: string; label: string }[] = [
   { key: "variant_name", label: "변형" },
@@ -49,9 +50,20 @@ export function TrialResultsTable({
   // 값이 null이어도 key가 있으면 축은 켜진 것 (verbosity 기본(미지정) = null)
   // 값이 하나뿐인 effort 열은 뺀다 — 도구 장착 판은 전부 none이라 정보가 없다. 옛 판(5.2 등)처럼 갈리면 보인다
   const distinct = (key: string) => new Set(trialsQuery.data.map((t) => String(t.combo_config[key]))).size;
-  const columns = CONFIG_COLUMNS.filter(
-    (c) => trialsQuery.data.some((t) => c.key in t.combo_config) && (c.key !== "reasoning_effort" || distinct(c.key) > 1)
-  );
+  // RAG 판: 파이프라인 노드 JSON에서 조합끼리 갈리는 노드만 열로 (PLAN §14). 이때 평평한 열은 쓰지 않는다 —
+  // PipelineConfigRequest의 top_k(null) 같은 스키마 필드가 LLM 판용 열 규칙에 걸려 빈 열이 생긴다
+  const rag = buildRagComboColumns(trialsQuery.data.map((t) => t.combo_config));
+  const columns = rag.columns.length
+    ? []
+    : CONFIG_COLUMNS.filter(
+        (c) => trialsQuery.data.some((t) => c.key in t.combo_config) && (c.key !== "reasoning_effort" || distinct(c.key) > 1)
+      );
+  const allColumns = [...columns, ...rag.columns];
+  const cellText = (config: Record<string, unknown>, i: number, key: string) => {
+    if (key.startsWith("node:")) return rag.cells[i]?.[key.slice(5)] ?? "—";
+    if (config[key] == null) return key === "verbosity" ? "기본" : "—";
+    return String(config[key]);
+  };
   const baselineFail = trialsQuery.data.find((t) => t.baseline_fail_count != null)?.baseline_fail_count ?? null;
   const hasDelta = baselineFail != null;
   const repeats = baselineRepeatSummary(trialsQuery.data);
@@ -92,7 +104,7 @@ export function TrialResultsTable({
         <thead>
           <tr className="border-b text-left text-gray-600">
             <th className="py-1 pr-3">#</th>
-            {columns.map((c) => (
+            {allColumns.map((c) => (
               <th key={c.key} className="py-1 pr-3">{c.label}</th>
             ))}
             <th className="py-1 pr-3">통과</th>
@@ -109,7 +121,7 @@ export function TrialResultsTable({
           </tr>
         </thead>
         <tbody>
-          {trialsQuery.data.map((t) => {
+          {trialsQuery.data.map((t, i) => {
             const best = t.combo_index === bestComboIndex;
             const isBaseline = t.combo_config.baseline === true;
             return (
@@ -119,11 +131,9 @@ export function TrialResultsTable({
                 title={isBaseline ? "기본 조합 — 운영 구성 그대로 (같은 날 기준선, best 선발 제외)" : undefined}
               >
                 <td className="py-1 pr-3">{t.combo_index}{best ? " ★" : ""}</td>
-                {columns.map((c) => (
+                {allColumns.map((c) => (
                   <td key={c.key} className="py-1 pr-3">
-                    {t.combo_config[c.key] == null
-                      ? c.key === "verbosity" ? "기본" : "—"
-                      : String(t.combo_config[c.key])}
+                    {cellText(t.combo_config, i, c.key)}
                   </td>
                 ))}
                 <td className="py-1 pr-3">{t.pass_count ?? "—"}</td>
