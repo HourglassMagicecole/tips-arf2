@@ -34,6 +34,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 from core.adapters.storage_adapter import StorageAdapter
+from core.autorag_models import register_generator_models
 from core.exceptions import DataGenerationError, OptimizationError
 from core.schemas.optimization_result import (
     CandidateComparison,
@@ -42,18 +43,6 @@ from core.schemas.optimization_result import (
     TrialResult,
     WeakPoint,
 )
-
-# AutoRAG 0.3.21의 openai_llm은 모델별 토큰 한도 표(MAX_TOKEN_DICT)에 없는 모델이면
-# 생성 단계에서 실패한다 (2026-08-31 전제 7 실측: gpt-5.6 계열 미등록). autorag import는
-# 이 파일에서만 하므로(fatal_implications #1) 등록 책임도 여기다.
-try:
-    from autorag.nodes.generator import openai_llm as _autorag_openai_llm
-
-    for _model_name in ("gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.4-nano", "gpt-5-nano"):
-        _autorag_openai_llm.MAX_TOKEN_DICT.setdefault(_model_name, 128000)
-except Exception:  # pragma: no cover — autorag 미설치 환경(경량 단위 테스트)
-    pass
-
 from core.schemas.test_case import (
     TestCase,
     TestCaseExpectedOutput,
@@ -149,6 +138,38 @@ def _to_python_list(value: object) -> list:
     if isinstance(value, list):
         return [_to_python_list(item) if isinstance(item, (list, np.ndarray)) else item for item in value]
     return value  # type: ignore[return-value]
+
+
+# AutoRAG openai_llm 토큰 표 등록 — 목록은 core.autorag_models 한 곳 (CLI 래퍼와 공유). autorag import는
+# 이 파일에서만 하므로(fatal_implications #1) 등록 호출 책임도 여기다.
+register_generator_models()
+
+_OUTPUT_TAIL = 3000
+
+
+def run_cli_or_raise(cmd: list[str], *, cwd: str, env: dict, timeout: int) -> None:
+    """CLI를 돌리고 실패하면 stderr·stdout 꼬리를 담은 RuntimeError를 낸다.
+
+    OOM 방지로 출력은 임시 파일에 받는다(메모리에 안 쌓음). AutoRAG는 예외 traceback을 자체 로거로
+    stdout에 찍는다 — stderr만 보면 HF 허브 경고뿐이라 원인이 안 보였다 (2026-09-03 판 a4c78710).
+    """
+    with (
+        tempfile.NamedTemporaryFile(suffix="_autorag_stdout.log", delete=False) as out_tmp,
+        tempfile.NamedTemporaryFile(suffix="_autorag_stderr.log", delete=False) as err_tmp,
+    ):
+        stdout_path, stderr_path = out_tmp.name, err_tmp.name
+    try:
+        with open(stdout_path, "w") as out_f, open(stderr_path, "w") as err_f:
+            result = subprocess.run(cmd, stdout=out_f, stderr=err_f, timeout=timeout, cwd=cwd, env=env)
+        if result.returncode != 0:
+            stderr_tail = Path(stderr_path).read_text(errors="replace")[-_OUTPUT_TAIL:].strip()
+            stdout_tail = Path(stdout_path).read_text(errors="replace")[-_OUTPUT_TAIL:].strip()
+            raise RuntimeError(
+                f"autorag evaluate 실패 (code={result.returncode}): {stderr_tail}\n--- stdout 꼬리 ---\n{stdout_tail}"
+            )
+    finally:
+        Path(stdout_path).unlink(missing_ok=True)
+        Path(stderr_path).unlink(missing_ok=True)
 
 
 class AutoRAGAdapter:
@@ -1058,31 +1079,12 @@ class AutoRAGAdapter:
 
             self._logger.info("run_optimization_start", cmd=cmd, timeout=timeout)
 
-            # OOM 방지: stdout은 버리고 stderr만 임시 파일로 캡처
-            with tempfile.NamedTemporaryFile(mode="w+", suffix="_autorag_stderr.log", delete=False) as stderr_tmp:
-                stderr_path = stderr_tmp.name
-
-            try:
-                # cwd가 project_dir이라 `-m core.autorag_cli`가 리포 루트를 못 본다 —
-                # PYTHONPATH에 리포 루트(이 파일 기준 두 단계 위)를 얹어 래퍼를 찾게 한다
-                repo_root = str(Path(__file__).resolve().parents[2])
-                subprocess_env = dict(os.environ)
-                subprocess_env["PYTHONPATH"] = repo_root + os.pathsep + subprocess_env.get("PYTHONPATH", "")
-                with open(stderr_path, "w") as stderr_f:
-                    result = subprocess.run(
-                        cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=stderr_f,
-                        timeout=timeout,
-                        cwd=abs_project_dir,
-                        env=subprocess_env,
-                    )
-
-                if result.returncode != 0:
-                    stderr_text = Path(stderr_path).read_text(errors="replace")
-                    raise RuntimeError(f"autorag evaluate 실패 (code={result.returncode}): {stderr_text[-5000:]}")
-            finally:
-                Path(stderr_path).unlink(missing_ok=True)
+            # cwd가 project_dir이라 `-m core.autorag_cli`가 리포 루트를 못 본다 —
+            # PYTHONPATH에 리포 루트(이 파일 기준 두 단계 위)를 얹어 래퍼를 찾게 한다
+            repo_root = str(Path(__file__).resolve().parents[2])
+            subprocess_env = dict(os.environ)
+            subprocess_env["PYTHONPATH"] = repo_root + os.pathsep + subprocess_env.get("PYTHONPATH", "")
+            run_cli_or_raise(cmd, cwd=abs_project_dir, env=subprocess_env, timeout=timeout)
 
             # 결과 파싱
             return self.parse_optimization_result(
