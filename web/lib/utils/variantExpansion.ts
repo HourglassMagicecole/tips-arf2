@@ -14,12 +14,11 @@ function popcount(n: number): number {
  *
  * 공집합(기본 프롬프트 그대로)은 넣지 않는다 — 기준 대비 변화는 M2 전문가 판정으로
  * 재는 것이라 대조군 조합이 필요 없다 (원하면 "기본 프롬프트를 변형으로 추가"로
- * 수동 포함 — 채점 노이즈 바닥 확인용). 크기 오름차순·안정 순서, cap에 닿으면 멈춘다.
+ * 수동 포함 — 채점 노이즈 바닥 확인용). 크기 오름차순·안정 순서. 조합 수 상한은 없다(2026-09-03 결정).
  */
 export function expandInstructionCombos(
   basePrompt: string,
-  instructions: { name: string; instruction: string }[],
-  cap = 200
+  instructions: { name: string; instruction: string }[]
 ): LlmPromptVariant[] {
   if (instructions.length > MAX_INSTRUCTIONS) {
     throw new Error(`지시는 최대 ${MAX_INSTRUCTIONS}개까지 조합할 수 있습니다`);
@@ -30,7 +29,6 @@ export function expandInstructionCombos(
   for (let m = 1; m < 1 << n; m++) masks.push(m);
   masks.sort((a, b) => popcount(a) - popcount(b) || a - b);
   for (const mask of masks) {
-    if (out.length >= cap) break;
     const chosen = instructions.filter((_, i) => mask & (1 << i));
     out.push({
       name: chosen.map((c) => c.name).join("+"),

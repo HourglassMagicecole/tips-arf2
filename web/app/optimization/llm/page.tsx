@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RunHistoryPanel } from "@/components/m3/RunHistoryPanel";
 import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
+import { Hint } from "@/components/m3/Hint";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
@@ -27,35 +28,25 @@ import {
 } from "@/lib/api/m3";
 import { compactDiff } from "@/lib/utils/promptDiff";
 import { expandInstructionCombos } from "@/lib/utils/variantExpansion";
-import type { LlmPromptVariant, VariantSuggestion } from "@/lib/types/m3";
+import type { LlmPromptVariant, RetrievalSetting, SearchPlan, VariantSuggestion } from "@/lib/types/m3";
 
 /** 채점기 모델 — 자기 채점 금지라 후보로 고를 수 없다 (서버도 거부한다) */
 const GRADER_MODEL = "gpt-5.6-terra";
 /**
- * 도구 장착 판(LLM 트랙 전부)에서 모델별 유효 reasoning_effort — 백엔드
- * modules/m3/llm_track.py _TOOL_EFFORTS_BY_MODEL과 같은 표 (2026-09-02 실측).
- * sol은 운영 교체 후보가 아니라 기본 목록에서 뺐다 (백엔드는 허용).
+ * 화면에 올리는 후보 모델 — 실제로 운영에 쓸 수 있는 것만 (2026-09-03 사용자 결정: luna·5.4-mini).
+ * 값은 도구 장착 판에서 실측한 유효 reasoning_effort (백엔드 modules/m3/llm_track.py _TOOL_EFFORTS_BY_MODEL과 같다;
+ * 백엔드 표에는 5.5·5.4·5.4-nano·5.2·5-nano·sol도 남아 있어 필요하면 여기 한 줄로 되살린다).
+ * 뺀 이유: 5.5는 보안 축 입력을 정책 거부(09-02), 5.2는 조합당 77~125초로 120초 제한에 걸림, 나머지는 겹치는 후보.
  */
 const MODEL_EFFORTS: Record<string, string[]> = {
   "gpt-5.6-luna": ["none"],
-  "gpt-5.5": ["none"],
-  "gpt-5.4": ["none"],
   "gpt-5.4-mini": ["none"],
-  "gpt-5.4-nano": ["none"],
-  "gpt-5.2": ["none", "low", "medium", "high"],
-  "gpt-5-nano": ["minimal", "low", "medium", "high"],
 };
-/** 행렬 옆 한 줄 설명 — 왜 후보인지 */
+/** 모델명 툴팁 — 왜 후보인지 */
 const MODEL_NOTE: Record<string, string> = {
   "gpt-5.6-luna": "운영 모델 (기준)",
-  "gpt-5.5": "같은 급 최신 대안",
-  "gpt-5.4": "같은 급 대안",
   "gpt-5.4-mini": "저가 대안",
-  "gpt-5.4-nano": "저가 대안",
-  "gpt-5.2": "구세대 — 도구 장착에서 effort 축이 살아 있음",
-  "gpt-5-nano": "저가 대안 — effort 축 있음",
 };
-const EFFORT_COLUMNS = ["none", "minimal", "low", "medium", "high"];
 /** value "" = 기본(미지정) — verbosity를 요청에 싣지 않아 운영과 같은 모델 기본 동작 */
 const VERBOSITIES = [
   { value: "", label: "기본(미지정)" },
@@ -65,8 +56,23 @@ const VERBOSITIES = [
 ];
 /** 기준 구성 = test-agent 운영 그 자체 (재설계 §4) — 화면 초기값이자 초기화 대상 */
 const BASELINE_PAIRS = ["gpt-5.6-luna|none"];
-const MAX_COMBINATIONS = 200;
+/** 조합 수 상한은 없다 (2026-09-03 사용자 결정) — 목표 100 안내와 예상 소요 시간으로 크기를 알린다 */
 const RECOMMENDED_COMBINATIONS = 100;
+/** 조합당 실측 평균 (09-03 사고 과정 판 36조합 53.6초) — 예상 소요 시간 안내용 */
+const SECONDS_PER_COMBO = 53;
+/** 검색 축 후보 격자 (PLAN §13 확정 1, 2026-09-03 실측). overlap 50 고정 */
+const RETRIEVAL_TOP_KS = [5, 8, 10, 15];
+const RETRIEVAL_CHUNKS = [500, 1000, 2000];
+/** 기본값 0 (2026-09-03 사용자 결정) — 잡음 폭이 필요한 축에서만 켠다 */
+const DEFAULT_BASELINE_REPEATS = 0;
+const CAUSE_LABEL: Record<string, string> = {
+  retrieval_miss: "검색 누락 (근거 조문을 못 받음)",
+  instruction: "지시 부족 (조문을 받고도 잘못 적용·유보)",
+  format: "분량·형식",
+  reasoning: "추론 깊이",
+};
+const KNOB_LABEL: Record<string, string> = { retrieval: "검색 설정(top_k·chunk)", prompt: "프롬프트 지시", verbosity: "verbosity", model: "모델" };
+const STRENGTH_LABEL: Record<string, string> = { strong: "강함", medium: "중간", weak: "약함 — 탐색 권장" };
 
 export default function LlmOptimizationPage() {
   const [measurementId, setMeasurementId] = useState("");
@@ -88,6 +94,10 @@ export default function LlmOptimizationPage() {
   );
   // "기본(미지정)"은 항상 포함 — 운영과 같은 조건이 모든 판의 대조군이 된다
   const [verbosities, setVerbosities] = useState<string[]>([""]);
+  // 탐색 계획(PLAN §13) — "제안 받기"가 채우고 사용자가 고친다. 검색 축 null = 미사용(test-agent 현재 값 유지)
+  const [plan, setPlan] = useState<SearchPlan | null>(null);
+  const [retrievalSettings, setRetrievalSettings] = useState<RetrievalSetting[] | null>(null);
+  const [baselineRepeats, setBaselineRepeats] = useState<number>(DEFAULT_BASELINE_REPEATS);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,10 +129,22 @@ export default function LlmOptimizationPage() {
   const effectiveCategory = category || selectedDataset?.category || "";
 
   const pairCount = pairs.length; // 셀은 유효한 칸에만 있으므로 전부 유효 쌍
-  const comboCount = pairCount * verbosities.length * variants.length;
-  const isCellChecked = (m: string, e: string) => pairs.includes(`${m}|${e}`);
-  const toggleCell = (m: string, e: string) => {
-    const key = `${m}|${e}`;
+  const retrievalCount = retrievalSettings?.length ?? 1;
+  const comboCount = pairCount * retrievalCount * verbosities.length * variants.length + baselineRepeats;
+  const isRetrievalChecked = (k: number, c: number) => (retrievalSettings ?? []).some((r) => r.top_k === k && r.chunk_size === c);
+  const toggleRetrieval = (k: number, c: number) => {
+    const cur = retrievalSettings ?? [];
+    const next = isRetrievalChecked(k, c)
+      ? cur.filter((r) => !(r.top_k === k && r.chunk_size === c))
+      : [...cur, { top_k: k, chunk_size: c }];
+    setRetrievalSettings(next.length > 0 ? next : null);
+  };
+  // 화면 후보는 전부 effort none뿐이라 모델만 고른다 — 서버 규약(model_efforts)에 맞춰 "model|none" 쌍으로 보낸다.
+  // effort 축이 살아 있는 모델(5.2·5-nano)을 화면에 되살리면 그때 모델×effort 표를 다시 넣는다 (git 이력 참조)
+  const pairKey = (m: string) => `${m}|${MODEL_EFFORTS[m][0]}`;
+  const isModelChecked = (m: string) => pairs.includes(pairKey(m));
+  const toggleModel = (m: string) => {
+    const key = pairKey(m);
     setPairs(pairs.includes(key) ? pairs.filter((p) => p !== key) : [...pairs, key]);
   };
 
@@ -168,6 +190,22 @@ export default function LlmOptimizationPage() {
       const res = await suggestVariants(measurementId);
       setSuggestions(res.suggestions);
       setCategory(res.category);
+      // 계획대로 판 구성을 채운다 — 사용자가 아래에서 고친다
+      if (res.plan) {
+        setPlan(res.plan);
+        setRetrievalSettings(res.plan.retrieval_settings);
+        setVerbosities(res.plan.verbosities ?? [""]);
+        setBaselineRepeats(res.plan.baseline_repeats);
+        // 제안받은 지시는 전부 자동 채택해 변형으로 전개한다 (09-03 결정). 원치 않는 지시는 × 로 뺀다.
+        // 기본 프롬프트 변형은 자동으로 넣지 않는다 — "기본 프롬프트를 변형으로 추가"로만 (09-02 결정 ③)
+        if (basePrompt.trim()) {
+          const list = res.suggestions
+            .filter((s) => s.adopted !== false)
+            .map((s) => ({ name: s.name, instruction: s.instruction }));
+          setAdopted(list);
+          regenerateVariants(list);
+        }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "제안 요청 실패");
     } finally {
@@ -216,6 +254,9 @@ export default function LlmOptimizationPage() {
     setOpenIndex(null);
     setPairs(BASELINE_PAIRS);
     setVerbosities([""]);
+    setPlan(null);
+    setRetrievalSettings(null);
+    setBaselineRepeats(DEFAULT_BASELINE_REPEATS);
     setError(null);
     setBasePrompt(personaQuery.data?.system_prompt ?? "");
   };
@@ -245,6 +286,8 @@ export default function LlmOptimizationPage() {
           model_efforts: modelEfforts,
           verbosities,
           prompt_variants: variants,
+          retrieval_settings: retrievalSettings,
+          baseline_repeats: baselineRepeats,
         },
         experimentId
       );
@@ -258,16 +301,18 @@ export default function LlmOptimizationPage() {
 
   const canStart =
     !!experimentId && !!selectedMeasurement && variants.length > 0 && models.length > 0 &&
-    efforts.length > 0 && comboCount <= MAX_COMBINATIONS && !taskId;
+    efforts.length > 0 && comboCount > 0 && !taskId;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6">
+    <div className="mx-auto max-w-6xl space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-bold">LLM 트랙 최적화</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          모델 × reasoning effort × 시스템 프롬프트 변형을 탐색해 축 통과율을 올립니다. 채점은 전
-          과정 KOLAS 채점기({GRADER_MODEL})가 맡습니다.
-        </p>
+        <h1 className="text-2xl font-bold">
+          LLM 트랙 최적화
+          <Hint
+            className="ml-2"
+            text={`모델 × reasoning effort × 시스템 프롬프트 변형 × 검색 설정을 탐색해 축 통과율을 올립니다. 채점은 전 과정 KOLAS 채점기(${GRADER_MODEL})가 맡습니다.`}
+          />
+        </h1>
       </div>
 
 
@@ -309,8 +354,12 @@ export default function LlmOptimizationPage() {
             type="button"
             className="rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
             disabled={!personaQuery.data?.system_prompt}
-            onClick={() => personaQuery.data && setBasePrompt(personaQuery.data.system_prompt)}
-            title="test-agent /status의 현재 페르소나 원문으로 되돌립니다"
+            onClick={async () => {
+              // 기억해 둔 값이 아니라 새로 받아온다 — 출처는 test-agent 기동 때 읽은 원본(bootstrap)
+              const fresh = await personaQuery.refetch();
+              if (fresh.data?.system_prompt) setBasePrompt(fresh.data.system_prompt);
+            }}
+            title="test-agent가 기동 때 읽은 운영 페르소나 원본으로 되돌립니다 (판이 도는 중에도 변형이 섞이지 않음)"
           >
             운영 페르소나 불러오기
           </button>
@@ -324,8 +373,12 @@ export default function LlmOptimizationPage() {
           </button>
           {personaQuery.data?.persona_sha256 && (
             <span className="text-xs text-gray-500">
-              운영 sha256 {personaQuery.data.persona_sha256.slice(0, 12)}
-              {basePrompt && basePrompt !== personaQuery.data.system_prompt && " · 현재 입력은 운영과 다름"}
+              {basePrompt && basePrompt !== personaQuery.data.system_prompt ? (
+                <span className="text-amber-700">현재 입력은 운영 페르소나와 다름</span>
+              ) : (
+                "운영 페르소나와 동일"
+              )}
+              <Hint text={`운영 페르소나 sha256 ${personaQuery.data.persona_sha256}`} />
             </span>
           )}
           <input
@@ -342,7 +395,7 @@ export default function LlmOptimizationPage() {
             className="mt-1 h-32 w-full rounded border px-3 py-2 font-mono text-xs"
             value={basePrompt}
             onChange={(e) => setBasePrompt(e.target.value)}
-            placeholder="test-agent 운영 페르소나를 자동으로 불러옵니다. 변형들은 이 위에 지시를 더해 만들어집니다."
+            placeholder="운영 페르소나를 자동으로 불러옵니다"
           />
         </label>
         <div className="flex gap-2">
@@ -364,17 +417,52 @@ export default function LlmOptimizationPage() {
           </button>
         </div>
 
+        {plan && (
+          <div className="rounded border bg-amber-50 p-3 text-sm">
+            <p className="font-medium">탐색 계획 — 실패 원인 갈래별 손잡이 (검색 누락은 규칙이, 나머지는 채점기 모델이 가름)</p>
+            <table className="mt-2 text-xs">
+              <thead>
+                <tr className="text-left text-gray-600">
+                  <th className="pr-3">원인</th><th className="pr-3">건수</th><th className="pr-3">손잡이</th><th className="pr-3">근거</th><th>시나리오</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plan.branches.map((b) => (
+                  <tr key={b.cause} className="align-top">
+                    <td className="pr-3 py-0.5">{CAUSE_LABEL[b.cause] ?? b.cause}</td>
+                    <td className="pr-3 py-0.5">{b.scenario_ids.length}</td>
+                    <td className="pr-3 py-0.5">{KNOB_LABEL[b.knob] ?? b.knob}</td>
+                    <td className="pr-3 py-0.5">{STRENGTH_LABEL[b.strength] ?? b.strength}</td>
+                    <td className="py-0.5 text-gray-600" title={b.notes.join("\n")}>{b.scenario_ids.join(", ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <details className="mt-2 text-xs text-gray-700">
+              <summary className="cursor-pointer text-gray-500">
+                안내 {plan.notes.length}건 · 아래 3·4번이 이 계획대로 채워졌습니다 — 고쳐서 확정하세요
+              </summary>
+              <ul className="mt-1 list-disc pl-5">
+                {plan.notes.map((n, i) => <li key={i}>{n}</li>)}
+              </ul>
+            </details>
+          </div>
+        )}
+
         {suggestions.length > 0 && (
           <ul className="space-y-2">
             {suggestions.map((s) => (
               <li key={s.name} className="rounded border bg-gray-50 p-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="font-medium">{s.name}</p>
-                    <p className="mt-1 whitespace-pre-wrap">{s.instruction}</p>
-                    <p className="mt-1 text-xs text-gray-500">
-                      근거: {s.based_on.join(", ")} — {s.rationale}
+                    <p className="font-medium">
+                      {s.name}
+                      {s.adopted === false && (
+                        <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-normal text-gray-600" title="계획이 조합 수를 100 근처로 맞추느라 뺀 후보 — 채택하면 조합 수가 다시 계산됩니다">보류</span>
+                      )}
+                      <Hint text={`근거 ${s.based_on.join(", ")} — ${s.rationale}`} />
                     </p>
+                    <p className="mt-1 whitespace-pre-wrap">{s.instruction}</p>
                   </div>
                   <button
                     type="button"
@@ -392,7 +480,10 @@ export default function LlmOptimizationPage() {
 
         {adopted.length > 0 && (
           <div className="space-y-1">
-            <h3 className="text-sm font-medium">채택한 지시 ({adopted.length}개 → 변형 {2 ** adopted.length - 1}개로 자동 전개 · 기본은 미포함)</h3>
+            <h3 className="text-sm font-medium">
+              채택한 지시 {adopted.length}개
+              <Hint text={`지시 부분집합 ${2 ** adopted.length - 1}개로 자동 전개됩니다 (기본 프롬프트만인 변형은 미포함 — 필요하면 "기본 프롬프트를 변형으로 추가")`} />
+            </h3>
             <div className="flex flex-wrap gap-1.5">
               {adopted.map((a) => (
                 <span key={a.name} className="flex items-center gap-1 rounded-full border bg-gray-50 px-2 py-0.5 text-xs">
@@ -487,56 +578,28 @@ export default function LlmOptimizationPage() {
       {/* 3. 모델·effort */}
       <section className="space-y-3 rounded border p-4">
         <div className="flex items-center gap-3">
-          <h2 className="font-semibold">3. 모델 · reasoning effort · verbosity</h2>
-          <span className="text-xs text-gray-500">기준 구성: gpt-5.6-luna × none × verbosity 기본 (test-agent 운영 그 자체)</span>
+          <h2 className="font-semibold">3. 모델 · verbosity · 검색 설정</h2>
           <button
             type="button"
             className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
-            onClick={() => { setPairs(BASELINE_PAIRS); setVerbosities([""]); }}
+            title="기준 구성 = test-agent 운영 그 자체: gpt-5.6-luna × verbosity 기본 × 검색 축 미사용 × 기본 반복 0"
+            onClick={() => { setPairs(BASELINE_PAIRS); setVerbosities([""]); setRetrievalSettings(null); setBaselineRepeats(DEFAULT_BASELINE_REPEATS); }}
           >
             기준 구성으로 초기화
           </button>
         </div>
-        <table className="text-sm">
-          <thead>
-            <tr className="text-xs text-gray-600">
-              <th className="pr-4 text-left font-normal">모델 ＼ reasoning effort</th>
-              {EFFORT_COLUMNS.map((e) => (
-                <th key={e} className="px-2 font-normal">{e}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Object.keys(MODEL_EFFORTS).map((m) => (
-              <tr key={m}>
-                <td className="py-0.5 pr-4">
-                  {m}
-                  <span className="ml-2 text-xs text-gray-400">{MODEL_NOTE[m]}</span>
-                </td>
-                {EFFORT_COLUMNS.map((e) => {
-                  const valid = MODEL_EFFORTS[m].includes(e);
-                  return (
-                    <td key={e} className="px-2 text-center">
-                      {valid ? (
-                        <input
-                          type="checkbox"
-                          aria-label={`${m} × ${e}`}
-                          checked={isCellChecked(m, e)}
-                          onChange={() => toggleCell(m, e)}
-                        />
-                      ) : (
-                        <span className="text-gray-300" title={`${m}은(는) 도구 장착 판에서 ${e}를 받지 않습니다`}>·</span>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="text-xs text-gray-500">
-          회색 · = 그 모델이 도구 장착 판에서 받지 않는 값 (실측). {GRADER_MODEL}은 채점기라 후보 불가.
-        </p>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-gray-600">
+            모델
+            <Hint text={`도구 장착 판에서 화면 후보 모델은 전부 reasoning effort none만 받으므로(실측) effort는 자동으로 none이 실린다. ${GRADER_MODEL}은 채점기라 후보 불가. 모델명에 마우스를 올리면 후보인 이유가 보인다.`} />
+          </span>
+          {Object.keys(MODEL_EFFORTS).map((m) => (
+            <label key={m} className="flex items-center gap-1" title={MODEL_NOTE[m]}>
+              <input type="checkbox" aria-label={m} checked={isModelChecked(m)} onChange={() => toggleModel(m)} />
+              {m}
+            </label>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-gray-600">verbosity (생성 분량 축):</span>
           {VERBOSITIES.map((v) => (
@@ -550,7 +613,52 @@ export default function LlmOptimizationPage() {
               {v.label}
             </label>
           ))}
-          <span className="text-xs text-gray-500">(기본은 항상 포함 — 운영과 같은 미지정 조건이 대조군)</span>
+          <Hint text="기본(미지정)은 항상 포함 — 운영과 같은 조건이 모든 판의 대조군" />
+        </div>
+        <div className="space-y-1 text-sm">
+          <div className="flex items-center gap-3">
+            <span className="text-gray-600">
+              검색 설정 축 (top_k × chunk_size)
+              <Hint text="overlap은 50 고정. chunk를 바꾸는 조합은 test-agent가 문서를 다시 쪼갠다(1초 미만). 판이 끝나면 운영 값으로 되돌린다." />
+            </span>
+            <span className="text-xs text-gray-500">
+              {retrievalSettings ? `${retrievalSettings.length}개 선택` : "미사용 — test-agent 현재 값 유지"}
+            </span>
+          </div>
+          <table className="text-xs">
+            <thead>
+              <tr className="text-gray-600">
+                <th className="pr-3 text-left font-normal">chunk ＼ top_k</th>
+                {RETRIEVAL_TOP_KS.map((k) => <th key={k} className="px-2 font-normal">{k}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {RETRIEVAL_CHUNKS.map((c) => (
+                <tr key={c}>
+                  <td className="py-0.5 pr-3" title={c === 2000 ? "문서 하나가 청크 하나 — top_k ≥ 10이면 문서 전체 투입(검색 없음)" : undefined}>{c}</td>
+                  {RETRIEVAL_TOP_KS.map((k) => (
+                    <td key={k} className="px-2 text-center">
+                      <input type="checkbox" aria-label={`top_k ${k} × chunk ${c}`} checked={isRetrievalChecked(k, c)} onChange={() => toggleRetrieval(k, c)} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-gray-600">기본 조합 반복:</span>
+          <input
+            type="number"
+            aria-label="기본 조합 반복 수"
+            className="w-16 rounded border px-2 py-1"
+            min={0}
+            max={10}
+            value={baselineRepeats}
+            onChange={(e) => setBaselineRepeats(Math.max(0, Math.min(10, Number(e.target.value) || 0)))}
+          />
+          <span className="text-gray-600">회</span>
+          <Hint text="운영 구성 그대로를 판 맨 앞에 넣어 같은 날 기준선과 잡음 폭을 남긴다 (best 선발 제외). 개선이 1~2건 단위로 갈리는 축에서 2회 이상 권장" />
         </div>
       </section>
 
@@ -558,13 +666,21 @@ export default function LlmOptimizationPage() {
       <section className="space-y-3 rounded border p-4">
         <h2 className="font-semibold">4. 조합 미리보기</h2>
         <p className="text-sm">
-          모델×effort 유효 쌍 {pairCount} × verbosity {verbosities.length} × 변형 {variants.length} ={" "}
-          <span className={comboCount > MAX_COMBINATIONS ? "font-bold text-red-600" : "font-bold"}>
-            조합 {comboCount}개
-          </span>
+          <span title="3번에서 체크한 모델 수 (effort는 도구 장착 판 유효값 none으로 자동)">모델 {pairCount}</span>
+          {" × "}
+          <span title="3번의 검색 설정 축 — 미사용이면 1(현재 값)">검색 설정 {retrievalCount}</span>
+          {" × "}
+          <span title="3번의 verbosity 축 — 기본(미지정) 포함">verbosity {verbosities.length}</span>
+          {" × "}
+          <span title="2번의 확정 변형 목록 수">프롬프트 변형 {variants.length}</span>
+          {" + "}
+          <span title="3번의 기본 조합 반복 수">기본 반복 {baselineRepeats}</span>
+          {" = "}
+          <span className="font-bold">조합 {comboCount}개</span>
           <span className="ml-2 text-xs text-gray-500">
-            (권장 ~{RECOMMENDED_COMBINATIONS} — 인증 해석 &quot;100회차 = 조합 100개&quot;, 상한 {MAX_COMBINATIONS})
+            · 예상 소요 약 {Math.ceil((comboCount * SECONDS_PER_COMBO) / 60)}분
           </span>
+          <Hint text={`권장 ~${RECOMMENDED_COMBINATIONS}개 (인증 해석: 100회차 = 조합 100개). 예상 소요는 조합당 ~${SECONDS_PER_COMBO}초 실측 기준`} />
         </p>
         <button
           type="button"

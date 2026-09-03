@@ -19,11 +19,6 @@ describe("expandInstructionCombos", () => {
     expect(out[6].system_prompt).toBe("베이스\n\n지시1\n\n지시2\n\n지시3");
   });
 
-  it("cap에서 멈춘다 — 작은 조합 우선", () => {
-    const out = expandInstructionCombos("베이스", INS, 3);
-    expect(out.map((v) => v.name)).toEqual(["D1", "D2", "D3"]);
-  });
-
   it("지시 11개는 거부한다", () => {
     const many = Array.from({ length: 11 }, (_, i) => ({ name: `D${i}`, instruction: "x" }));
     expect(() => expandInstructionCombos("베이스", many)).toThrow();

@@ -249,6 +249,12 @@ export interface LlmPromptVariant {
   system_prompt: string;
 }
 
+/** 검색 설정 하나 = (top_k, chunk_size). overlap은 50 고정 (PLAN §13) */
+export interface RetrievalSetting {
+  top_k: number;
+  chunk_size: number;
+}
+
 export interface LlmTrackConfig {
   dataset_id: string;
   /** 평가 축 — 판 식별용 */
@@ -262,6 +268,10 @@ export interface LlmTrackConfig {
   /** 생성 verbosity 축 (low/medium/high). null/생략이면 축 미사용 */
   verbosities?: string[] | null;
   security_mode?: string | null;
+  /** 검색 축 (top_k, chunk_size) 쌍 목록. null/생략이면 축 미사용 — test-agent 현재 값 유지 */
+  retrieval_settings?: RetrievalSetting[] | null;
+  /** 기본 조합(운영 구성 그대로) 반복 수 — 같은 날 기준선·잡음 폭 (기본 3) */
+  baseline_repeats?: number;
 }
 
 export interface VariantSuggestion {
@@ -270,6 +280,31 @@ export interface VariantSuggestion {
   /** 근거 실패 시나리오 ID */
   based_on: string[];
   rationale: string;
+  /** false면 계획이 100 근처를 맞추느라 보류한 후보 — 보이되 자동 채택하지 않는다 */
+  adopted?: boolean;
+}
+
+/** 실패 원인 갈래 하나 — 어떤 실패가, 어떤 손잡이로, 얼마나 강한 근거로 (PLAN §13) */
+export interface PlanBranch {
+  cause: "retrieval_miss" | "instruction" | "format" | "reasoning";
+  scenario_ids: string[];
+  knob: "retrieval" | "prompt" | "verbosity" | "model";
+  strength: "strong" | "medium" | "weak";
+  notes: string[];
+}
+
+/** 탐색 계획 — 판 구성을 자동으로 채우는 초기값. 사용자가 고쳐 확정한다 */
+export interface SearchPlan {
+  branches: PlanBranch[];
+  retrieval_settings: RetrievalSetting[] | null;
+  verbosities: string[] | null;
+  models: string[];
+  efforts: string[];
+  baseline_repeats: number;
+  estimated_combo_count: number;
+  notes: string[];
+  /** test-agent 운영 구성(/status) 요약 — 기준 표시용 */
+  current: Record<string, unknown>;
 }
 
 export interface SuggestVariantsResponse {
@@ -277,6 +312,8 @@ export interface SuggestVariantsResponse {
   category: string;
   failure_count: number;
   suggestions: VariantSuggestion[];
+  /** 탐색 계획 (PLAN §13). suggestions는 plan의 지시 후보와 같다 */
+  plan: SearchPlan | null;
 }
 
 // ---------- RAG 트랙 (KOLAS 판) ----------
@@ -305,6 +342,9 @@ export interface M3TrialItem {
   regressed: number | null;
   net: number | null;
   baseline_fail_count: number | null;
+  /** 기준 검색 설정 (판 공통). 새 판은 박제값(run), 옛 판은 M2 측정의 agent 박제(m2_measurement) */
+  baseline_agent: { top_k: number | null; chunk_size: number | null; chunk_count: number | null; embedding_model: string | null } | null;
+  baseline_source: "run" | "m2_measurement" | null;
 }
 
 // ---------- 뒤집힘 재검토 (개선도 확정) ----------
