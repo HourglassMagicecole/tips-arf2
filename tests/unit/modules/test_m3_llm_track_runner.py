@@ -4,7 +4,7 @@ import pytest
 
 from core.exceptions import OptimizationError
 from modules.m3.llm_track import LLMCandidate
-from modules.m3.llm_track_runner import run_candidate
+from modules.m3.llm_track_runner import judge_answers, run_candidate
 
 _STATUS = {
     "chunk_size": 500,
@@ -222,3 +222,49 @@ class TestRetrievalSettingsApply:
             self._run(client, chunk_size=1000)
         assert exc.value.error_code == "KOLAS_LLM_REINDEX_UNAVAILABLE"
         assert client.configured == []
+
+
+class TestJudgeEvidenceIds:
+    """채점기 로그 상관용 id — M3는 채점기에 scenario_id·measurement_id를 안 넣어 로그가 전부 None이었다 (2026-09-03)."""
+
+    def test_judge_answers_sets_scenario_id_and_run_label_per_grade(self):
+        seen: list[tuple[str | None, str | None]] = []
+
+        class RecordingJudge(FakeJudge):
+            scenario_id = None
+            measurement_id = None
+
+            def grade(self, assertion, variables):
+                seen.append((self.scenario_id, self.measurement_id))
+                return super().grade(assertion, variables)
+
+        judge_answers(
+            _scenarios(3),
+            ["a", "b", "c"],
+            judge_factory=RecordingJudge,
+            resolve_assertion=lambda a: a,
+            judge_concurrency=1,
+            run_label="run-1#combo3",
+        )
+        assert sorted(s for s, _ in seen) == sorted(s["scenario_id"] for s in _scenarios(3))
+        assert {label for _, label in seen} == {"run-1#combo3"}
+
+    def test_run_candidate_labels_judge_with_run_and_combo(self):
+        seen: set[str | None] = set()
+
+        class RecordingJudge(FakeJudge):
+            measurement_id = None
+
+            def grade(self, assertion, variables):
+                seen.add(self.measurement_id)
+                return super().grade(assertion, variables)
+
+        run_candidate(
+            _candidate(combo_index=7),
+            _scenarios(2),
+            agent_client=FakeAgentClient(),
+            judge_factory=RecordingJudge,
+            resolve_assertion=lambda a: a,
+            optimization_run_id="run-9",
+        )
+        assert seen == {"run-9#combo7"}

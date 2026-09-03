@@ -64,6 +64,7 @@ def run_candidate(
     security_mode: str | None = "strict",
     collect_concurrency: int = 10,
     judge_concurrency: int = 10,
+    optimization_run_id: str | None = None,
 ) -> CandidateResult:
     """조합 하나를 그 축 시나리오 전체로 시험한다.
 
@@ -125,6 +126,7 @@ def run_candidate(
         judge_factory=judge_factory,
         resolve_assertion=resolve_assertion,
         judge_concurrency=judge_concurrency,
+        run_label=f"{optimization_run_id}#combo{candidate.combo_index}" if optimization_run_id else None,
     )
     return CandidateResult(
         combo_index=candidate.combo_index,
@@ -141,6 +143,7 @@ def judge_answers(
     judge_factory: Callable[[], object],
     resolve_assertion: Callable[[dict], dict],
     judge_concurrency: int = 10,
+    run_label: str | None = None,
 ) -> tuple[int, int, list[dict]]:
     """응답들을 시나리오 기준으로 병렬 채점한다. 반환: (통과, 실패, 건별 판정).
 
@@ -164,6 +167,10 @@ def judge_answers(
         if judge is None:
             judge = judge_factory()
             thread_judges.judge = judge
+        # 증적 로그(kolas_llm_call_end) 상관용 — M2 러너가 measurement_id·scenario_id를 넣듯 여기서 넣는다.
+        # measurement_id 자리에는 "판 id#조합 번호". 안 넣으면 로그가 전부 None이다 (2026-09-03)
+        judge.measurement_id = run_label
+        judge.scenario_id = scenario["scenario_id"]
 
         variables = {
             "query": scenario["query"],

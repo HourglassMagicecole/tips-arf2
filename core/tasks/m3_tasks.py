@@ -1165,6 +1165,7 @@ def run_llm_combination(self, optimization_run_id: str, combo_json: dict, combo_
                 judge_factory=deps["kolas_judge_factory"],
                 resolve_assertion=deps["resolve_assertion"],
                 security_mode=frozen.get("security_mode"),
+                optimization_run_id=optimization_run_id,
             )
             duration = get_task_runtime_seconds(task_id)
             await save_llm_trial(
@@ -1449,6 +1450,7 @@ def run_rag_combination(self, optimization_run_id: str, combo_json: dict, combo_
                 batch.actual_outputs,
                 judge_factory=deps["kolas_judge_factory"],
                 resolve_assertion=deps["resolve_assertion"],
+                run_label=f"{optimization_run_id}#combo{combo_index}",
             )
             duration = get_task_runtime_seconds(task_id)
             await save_llm_trial(
