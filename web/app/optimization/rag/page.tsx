@@ -28,7 +28,12 @@ import {
   startRagOptimization,
   suggestRagPlan,
 } from "@/lib/api/m3";
-import { countPipelineCombos, serializeNodeSelections } from "@/lib/utils/m3ConfigUtils";
+import {
+  SECONDS_PER_COMBO,
+  countPipelineCombos,
+  estimatePipelineSeconds,
+  serializeNodeSelections,
+} from "@/lib/utils/m3ConfigUtils";
 import type { ModuleSelection, PipelineModule, RagSearchPlan } from "@/lib/types/m3";
 
 /** 구 화면과 같은 기본 체크 노드 */
@@ -37,8 +42,6 @@ const DEFAULT_CHECKED_NODES = new Set(["retrieval", "prompt_maker", "generator"]
 const PLACEHOLDER_METRICS = ["faithfulness"];
 /** 상대 이름이어야 한다 — S3 키 `optimization/{project_dir}` (절대경로는 MinIO 거부) */
 const PROJECT_DIR = "m3_rag";
-/** 조합당 실측 (PLAN §12, 100건 기준) — 예상 소요 시간 표시용 */
-const SECONDS_PER_COMBO = 74.3;
 const RECOMMENDED_COMBINATIONS = 100;
 
 const CAUSE_LABEL: Record<string, string> = {
@@ -170,6 +173,7 @@ export default function RagOptimizationPage() {
   const serializedNodes = serializeNodeSelections(nodeSelections);
   // 2번 폼 기준으로 실시간 셈 — 제안을 고치면 바로 바뀐다. 서버 전개와 같은 규칙(값마다 조합 하나)
   const combos = countPipelineCombos(serializedNodes);
+  const estimatedSeconds = estimatePipelineSeconds(serializedNodes);
   const canStart =
     !!experimentId && !!selectedMeasurement && serializedNodes.length > 0 && !taskId;
 
@@ -340,9 +344,9 @@ export default function RagOptimizationPage() {
           {" = "}
           <span className="font-bold">조합 {combos.total}개</span>
           <span className="ml-2 text-xs text-gray-500">
-            · 예상 소요 약 {Math.ceil((combos.total * SECONDS_PER_COMBO) / 60)}분
+            · 예상 소요 약 {Math.ceil(estimatedSeconds / 60)}분
           </span>
-          <Hint text={`권장 ~${RECOMMENDED_COMBINATIONS}개 (인증 해석: 100회차 = 조합 100개). 값마다 조합 하나 — top_k "3, 5, 8"이면 3개. 중간 노드(증강·재정렬·필터·압축)가 있으면 retrieval은 hybrid만 조합이 됩니다. 예상 소요는 조합당 ~${SECONDS_PER_COMBO}초 실측 기준`} />
+          <Hint text={`권장 ~${RECOMMENDED_COMBINATIONS}개 (인증 해석: 100회차 = 조합 100개). 값마다 조합 하나 — top_k "3, 5, 8"이면 3개. 중간 노드(증강·재정렬·필터·압축)가 있으면 retrieval은 hybrid만 조합이 됩니다. 예상 소요는 조합당 ~${SECONDS_PER_COMBO}초 실측에 LLM을 부르는 노드(질의 확장·rankgpt·압축, 짐작값)를 더한 값`} />
         </p>
         <button
           type="button"

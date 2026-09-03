@@ -587,3 +587,85 @@ class TestPlanCleanup:
             }
         )
         assert list(table["generator"]) == ["openai_llm"]
+
+
+class TestSlowLlmModules:
+    """generator 밖에서 LLM을 부르는 모듈은 조합당 시간이 더 든다 (2026-09-03) — 표시·시간 가중치·weak면 제외."""
+
+    TABLE = {
+        "query_expansion": [
+            {
+                "module_type": "query_decompose",
+                "default_parameters": {"llm": "openai", "model": "gpt-5-nano", "temperature": 0.7},
+                "is_available": True,
+            },
+        ],
+        "passage_compressor": [
+            {
+                "module_type": "refine",
+                "default_parameters": {"llm": "openai", "model": "gpt-5-nano"},
+                "is_available": True,
+            },
+        ],
+        **REGISTRY_NODES,
+    }
+
+    def test_prompt_marks_slow_modules(self):
+        prompt = build_rag_prompt("RAG", [], candidate_table(self.TABLE))
+        assert "query_decompose" in prompt and "느림" in prompt
+        line = next(text for text in prompt.splitlines() if "query_decompose" in text)
+        assert "LLM 호출" in line
+
+    def test_estimated_seconds_adds_weight_for_combos_containing_slow_module(self):
+        plan = build_rag_plan(
+            missing=[],
+            causes=[],
+            table=candidate_table(self.TABLE),
+            baseline_model="m",
+            nodes=[
+                {
+                    "node_type": "query_expansion",
+                    "candidates": [
+                        {
+                            "module_type": "query_decompose",
+                            "parameters": {"temperature": [0.5, 0.7]},
+                            "strength": "strong",
+                            "based_on": ["a"],
+                            "rationale": "r",
+                        },
+                    ],
+                }
+            ],
+        )
+        from modules.m3.rag_plan_suggester import SLOW_MODULE_SECONDS
+
+        # 조합 = query_decompose 2 × (retrieval 1 · prompt_maker 1 · generator 1) = 2, 전부 query_decompose 포함
+        assert plan["estimated_combo_count"] == 2
+        assert plan["estimated_seconds"] == pytest.approx(
+            2 * SECONDS_PER_COMBO + 2 * SLOW_MODULE_SECONDS[("query_expansion", "query_decompose")]
+        )
+        assert any("느림" in n for n in plan["notes"])
+
+    def test_weak_slow_candidate_is_dropped_even_under_target(self):
+        plan = build_rag_plan(
+            missing=[],
+            causes=[],
+            table=candidate_table(self.TABLE),
+            baseline_model="m",
+            nodes=[
+                {
+                    "node_type": "passage_compressor",
+                    "candidates": [
+                        {
+                            "module_type": "refine",
+                            "parameters": {},
+                            "strength": "weak",
+                            "based_on": [],
+                            "rationale": "r",
+                        },
+                    ],
+                }
+            ],
+        )
+        assert not any(n["node_type"] == "passage_compressor" for n in plan["nodes"])
+        assert [d["module_type"] for d in plan["deferred"]] == ["refine"]

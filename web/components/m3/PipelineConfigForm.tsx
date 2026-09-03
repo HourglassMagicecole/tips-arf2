@@ -2,6 +2,7 @@
 
 import React, { useCallback, useMemo } from "react";
 import type { PipelineModule, PipelineRegistry, ModuleSelection } from "@/lib/types/m3";
+import { slowModuleSeconds } from "@/lib/utils/m3ConfigUtils";
 
 // ---------- Constants ----------
 
@@ -280,6 +281,14 @@ function NodeAccordion({
                   <span className="text-gray-500 text-xs">
                     — {mod.description}
                   </span>
+                  {slowModuleSeconds(nodeType, mod.module_type) > 0 && (
+                    <span
+                      className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800"
+                      title={`generator 밖에서 LLM을 더 부릅니다 — 조합당 약 +${slowModuleSeconds(nodeType, mod.module_type)}초(짐작값)`}
+                    >
+                      느림 · LLM 호출
+                    </span>
+                  )}
                 </label>
 
                 {/* 파라미터 입력 */}

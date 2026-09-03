@@ -61,6 +61,16 @@ BASELINE: dict[str, tuple[str, dict]] = {
     "generator": ("openai_llm", {}),  # llm은 baseline_model로 채운다
 }
 SECONDS_PER_COMBO = 74.3  # PLAN §12 실측 (100건 기준)
+# generator 밖에서 LLM을 부르는 모듈 — 조합당 더 드는 시간(초). 아직 짐작값(2026-09-03): query_expansion·rankgpt는
+# 질의마다 1번(100번), compressor는 지문마다(top_k×100번). 짧은 판으로 재서 고친다. 근거가 weak면 규칙이 뺀다
+SLOW_MODULE_SECONDS: dict[tuple[str, str], int] = {
+    ("query_expansion", "query_decompose"): 30,
+    ("query_expansion", "hyde"): 30,
+    ("query_expansion", "multi_query_expansion"): 30,
+    ("passage_reranker", "rankgpt"): 30,
+    ("passage_compressor", "refine"): 120,
+    ("passage_compressor", "tree_summarize"): 120,
+}
 _HYBRID = {"hybrid_rrf", "hybrid_cc"}
 _MIDDLE_NODES = {"passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"}
 
@@ -74,6 +84,7 @@ SUGGESTION_SYSTEM_PROMPT = (
     "파라미터별 시험할 값 목록. 표에 없는 이름은 버려진다. 파라미터 값은 표의 기본값을 포함해 2~4개로 촘촘히 낸다. "
     "노드를 탐색하지 않을 거면 그 노드는 아예 적지 않는다 — pass_* 모듈은 표에 없고 내면 버려진다. "
     "prompt_maker의 prompt 글과 generator의 batch는 손잡이가 아니다(고정된다) — 모듈·모델만 고른다.\n"
+    "표에 '느림: LLM 호출'이 붙은 모듈은 조합마다 시간·비용이 더 든다 — 실패가 직접 가리킬 때(strong·medium)만 낸다.\n"
     "3. 후보마다 근거 세기를 붙인다: strong(실패 여러 건이 직접 가리킴), medium(한두 건), weak(짐작). "
     "근거가 된 실패 시나리오 ID를 전부 적는다. 검색 누락 건수가 많으면 retrieval 후보(모듈·top_k)가 strong이다.\n"
     "4. 목표 조합 수는 100이다. 조합 수 = 노드별 (후보마다 파라미터 값 개수의 곱을 더한 값)을 노드끼리 곱한 것. "
@@ -125,7 +136,9 @@ def build_rag_prompt(
     for node_type, modules in table.items():
         lines.append(f"- {node_type}")
         for module_type, params in modules.items():
-            lines.append(f"  - {module_type}: {json.dumps(params, ensure_ascii=False)}")
+            slow = SLOW_MODULE_SECONDS.get((node_type, module_type))
+            tag = f"  (느림: LLM 호출, 조합당 +{slow}초)" if slow else ""
+            lines.append(f"  - {module_type}: {json.dumps(params, ensure_ascii=False)}{tag}")
     for (node_type, module_type, key), allowed in _ALLOWED_VALUES.items():
         lines.append(f"{node_type}.{module_type}.{key} 허용값: {', '.join(allowed)}")
     lines.append("")
@@ -264,6 +277,22 @@ def _keep_allowed_values(node_type: str, module_type: str, params: dict, notes: 
     return True
 
 
+def _estimate_seconds(plan_nodes: list[dict], total_combos: int, notes: list[str]) -> float:
+    """조합 수 × 실측 기준에, 느린 모듈이 든 조합마다 가중치를 더한다 (그 후보가 든 조합 수 = 전체 × 후보 크기/노드 합)."""
+    seconds = total_combos * SECONDS_PER_COMBO
+    for node in plan_nodes:
+        node_total = sum(_candidate_size(c) for c in node["candidates"]) or 1
+        for cand in node["candidates"]:
+            extra = SLOW_MODULE_SECONDS.get((node["node_type"], cand["module_type"]))
+            if extra:
+                share = total_combos * _candidate_size(cand) / node_total
+                seconds += share * extra
+                notes.append(
+                    f"{node['node_type']}/{cand['module_type']}은(는) 느림(LLM 호출) — 조합당 약 +{extra}초(짐작값)"
+                )
+    return seconds
+
+
 def build_rag_plan(
     *,
     missing: list[str],
@@ -338,8 +367,17 @@ def build_rag_plan(
         if not cand["based_on"] and cand["strength"] != "baseline":
             cand["based_on"] = list(missing)
 
+    # 느린 모듈(LLM 호출)은 근거가 weak면 조합 수와 무관하게 뺀다 — 시간·비용만 늘고 실패가 가리키지 않는다
+    deferred: list[dict] = []
+    for node_type, cands in by_node.items():
+        for cand in list(cands):
+            if (node_type, cand["module_type"]) in SLOW_MODULE_SECONDS and cand["strength"] == "weak":
+                cands.remove(cand)
+                deferred.append({"node_type": node_type, **cand})
+                notes.append(f"{node_type}/{cand['module_type']}은(는) 느림(LLM 호출)인데 근거가 약해 보류했다")
+
     plan_nodes = [{"node_type": nt, "candidates": cands} for nt, cands in by_node.items() if cands]
-    deferred = _fit_to_target(plan_nodes, notes)
+    deferred += _fit_to_target(plan_nodes, notes)
     plan_nodes = [
         n for n in plan_nodes if n["candidates"]
     ]  # 보류로 비어 버린 노드는 뺀다 (화면에서 빈 노드가 켜지지 않게)
@@ -353,9 +391,8 @@ def build_rag_plan(
         d.pop("_baseline_values", None)
 
     estimated = count_combos(plan_nodes)
-    notes.insert(
-        0, f"예상 조합 수 {estimated} (목표 {TARGET_COMBOS}) · 예상 소요 약 {estimated * SECONDS_PER_COMBO / 60:.0f}분"
-    )
+    estimated_seconds = _estimate_seconds(plan_nodes, estimated, notes)
+    notes.insert(0, f"예상 조합 수 {estimated} (목표 {TARGET_COMBOS}) · 예상 소요 약 {estimated_seconds / 60:.0f}분")
     if estimated < TARGET_COMBOS:
         notes.append("목표에 못 미치면 근거가 강한 노드부터 값을 촘촘히 한다 (예: retrieval top_k에 6·12 추가)")
     if any(n["node_type"] in _MIDDLE_NODES for n in plan_nodes):
@@ -368,7 +405,7 @@ def build_rag_plan(
         "nodes": plan_nodes,
         "deferred": deferred,
         "estimated_combo_count": estimated,
-        "estimated_seconds": estimated * SECONDS_PER_COMBO,
+        "estimated_seconds": estimated_seconds,
         "notes": notes,
     }
 

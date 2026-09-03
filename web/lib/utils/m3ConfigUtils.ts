@@ -484,3 +484,40 @@ export function buildRagComboColumns(configs: Record<string, unknown>[]): {
   }
   return { columns, cells };
 }
+
+/** 조합당 실측 (PLAN §12, 100건 기준) — 예상 소요 시간 표시용 */
+export const SECONDS_PER_COMBO = 74.3;
+/**
+ * generator 밖에서 LLM을 부르는 모듈 — 조합당 더 드는 시간(초). 서버 rag_plan_suggester.SLOW_MODULE_SECONDS와 같은 값.
+ * 아직 짐작값(2026-09-03) — 짧은 판으로 재서 고친다.
+ */
+const SLOW_MODULE_SECONDS: Record<string, number> = {
+  "query_expansion/query_decompose": 30,
+  "query_expansion/hyde": 30,
+  "query_expansion/multi_query_expansion": 30,
+  "passage_reranker/rankgpt": 30,
+  "passage_compressor/refine": 120,
+  "passage_compressor/tree_summarize": 120,
+};
+
+export function slowModuleSeconds(nodeType: string, moduleType: string): number {
+  return SLOW_MODULE_SECONDS[`${nodeType}/${moduleType}`] ?? 0;
+}
+
+/** 예상 소요(초) = 조합 수 × 기준 + 느린 모듈이 든 조합 수(전체 × 모듈 크기/노드 합) × 가중치 */
+export function estimatePipelineSeconds(nodes: Array<{ node_type: string; modules: ModuleSelection[] }>): number {
+  const { total, perNode } = countPipelineCombos(nodes);
+  let seconds = total * SECONDS_PER_COMBO;
+  const size = (m: ModuleSelection) =>
+    Object.values(m.parameters).reduce<number>((p, v) => p * Math.max(Array.isArray(v) ? v.length : 1, 1), 1);
+  for (const node of nodes) {
+    const counted = perNode.find((n) => n.node_type === node.node_type);
+    if (!counted) continue;
+    const nodeTotal = node.modules.reduce((s, m) => s + size(m), 0) || 1;
+    for (const m of node.modules) {
+      const extra = slowModuleSeconds(node.node_type, m.module_type);
+      if (extra) seconds += (total * size(m)) / nodeTotal * extra;
+    }
+  }
+  return seconds;
+}
