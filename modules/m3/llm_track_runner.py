@@ -31,6 +31,29 @@ class CandidateResult(BaseModel):
     verdicts: list[dict] = Field(default_factory=list)
 
 
+def retrieval_configure_kwargs(agent_client, *, top_k: int | None, chunk_size: int | None) -> dict:
+    """검색 설정을 /configure 인자로 만든다 (PLAN §13). top_k는 런타임 변경이고, chunk_size는
+    test-agent 현재 값과 다를 때만 문서 경로를 실어 재인덱싱한다 — 매 조합 재인덱싱하면 임베딩
+    비결정성이 같은 chunk 조합 사이에도 잡음을 넣는다. 조합 적용(run_candidate)과 판 마감 복원
+    (restore_agent_baseline)이 공용한다.
+    """
+    kwargs: dict = {"top_k": top_k}
+    if chunk_size is None:
+        return kwargs
+    status = agent_client.status()
+    if status.get("chunk_size") == chunk_size:
+        return kwargs
+    paths = status.get("document_paths") or []
+    if not paths:
+        raise OptimizationError(
+            message="test-agent가 문서 경로를 알려주지 않아 chunk_size를 바꿀 수 없습니다 (/status document_paths 비어 있음)",
+            error_code="KOLAS_LLM_REINDEX_UNAVAILABLE",
+            details={"chunk_size": chunk_size, "status": status},
+        )
+    kwargs.update(s3_document_paths=list(paths), chunk_size=chunk_size, chunk_overlap=status.get("chunk_overlap") or 50)
+    return kwargs
+
+
 def run_candidate(
     candidate: LLMCandidate,
     scenarios: list[dict],
@@ -54,13 +77,15 @@ def run_candidate(
             details={"combo_index": candidate.combo_index},
         )
 
-    # 1. 조합 적용 — test-agent의 프롬프트·모델·effort를 갈아끼운다 (문서·임베딩 유지)
+    # 1. 조합 적용 — test-agent의 프롬프트·모델·effort·검색 설정을 갈아끼운다
+    # (chunk_size가 바뀌는 조합만 재인덱싱, 나머지는 문서·임베딩 유지)
     agent_client.configure(
         candidate.system_prompt,
         security_mode=security_mode,
         model=candidate.model,
         reasoning_effort=candidate.reasoning_effort,
         verbosity=candidate.verbosity,
+        **retrieval_configure_kwargs(agent_client, top_k=candidate.top_k, chunk_size=candidate.chunk_size),
     )
 
     # 2. 병렬 수집 — 실패 시 어느 시나리오에서, 상대(test-agent)가 뭐라고 답했는지를 남긴다.

@@ -109,6 +109,13 @@ class TestAgentBaselineRestore:
             "reasoning_effort": "none",
             "verbosity": None,
             "security_mode": "strict",
+            # 검색 설정 (PLAN §13). 옛 test-agent면 None으로 남는다
+            "top_k": None,
+            "chunk_size": None,
+            "chunk_overlap": None,
+            "chunk_count": None,
+            "embedding_model": None,
+            "document_paths": None,
         }
 
     def test_restore_configures_agent_with_baseline(self) -> None:
@@ -129,8 +136,9 @@ class TestAgentBaselineRestore:
         )
         assert ok is True
         client.configure.assert_called_once_with(
-            "페르소나", security_mode="strict", model="gpt-5.6-luna", reasoning_effort="none", verbosity=""
+            "페르소나", security_mode="strict", model="gpt-5.6-luna", reasoning_effort="none", verbosity="", top_k=None
         )
+        client.status.assert_not_called()  # chunk_size 없으면 재인덱싱 여부를 물을 필요가 없다
 
     def test_restore_skips_without_baseline(self) -> None:
         from unittest.mock import MagicMock
@@ -140,3 +148,80 @@ class TestAgentBaselineRestore:
         client = MagicMock()
         assert restore_agent_baseline(client, None) is False
         client.configure.assert_not_called()
+
+
+_RETRIEVAL_BASELINE = {
+    "system_prompt": "페르소나",
+    "model": "gpt-5.6-luna",
+    "reasoning_effort": "none",
+    "verbosity": None,
+    "security_mode": "strict",
+    "top_k": 5,
+    "chunk_size": 500,
+    "chunk_overlap": 50,
+    "chunk_count": 34,
+    "embedding_model": "text-embedding-3-small",
+    "document_paths": ["datasets/kolas/documents/"],
+}
+
+
+class TestAgentBaselineRetrieval:
+    """PLAN §13: 새 판은 검색 설정도 박제·복원한다. chunk_size는 값이 바뀐 경우만 재인덱싱."""
+
+    def test_snapshot_includes_retrieval_settings(self) -> None:
+        from unittest.mock import MagicMock
+
+        from core.tasks.m3_tasks import snapshot_agent_baseline
+
+        client = MagicMock()
+        client.status.return_value = {**_RETRIEVAL_BASELINE, "configured": True}
+        assert snapshot_agent_baseline(client) == _RETRIEVAL_BASELINE
+
+    def test_restore_sends_top_k_only_when_chunk_unchanged(self) -> None:
+        from unittest.mock import MagicMock
+
+        from core.tasks.m3_tasks import restore_agent_baseline
+
+        client = MagicMock()
+        client.status.return_value = {"chunk_size": 500, "chunk_overlap": 50, "document_paths": ["x/"]}
+        assert restore_agent_baseline(client, _RETRIEVAL_BASELINE) is True
+        kwargs = client.configure.call_args.kwargs
+        assert kwargs["top_k"] == 5
+        assert "s3_document_paths" not in kwargs
+
+    def test_restore_reindexes_when_last_combo_changed_chunk(self) -> None:
+        from unittest.mock import MagicMock
+
+        from core.tasks.m3_tasks import restore_agent_baseline
+
+        client = MagicMock()
+        client.status.return_value = {"chunk_size": 1000, "chunk_overlap": 50, "document_paths": ["x/"]}
+        restore_agent_baseline(client, _RETRIEVAL_BASELINE)
+        kwargs = client.configure.call_args.kwargs
+        assert kwargs["s3_document_paths"] == ["x/"]
+        assert kwargs["chunk_size"] == 500
+        assert kwargs["top_k"] == 5
+        assert kwargs["model"] == "gpt-5.6-luna"  # 전체 재설정에서 모델이 기본값으로 안 돌아가게
+
+
+class TestSelectBestExcludesBaseline:
+    """PLAN §13: 기본 조합이 1등이면 '개선된 조합 없음'이 정직한 결과 — best에서 제외."""
+
+    def test_baseline_trials_excluded(self) -> None:
+        from core.tasks.m3_tasks import _select_best_llm_trial
+
+        trials = [
+            {"combo_index": 0, "pass_count": 99, "status": "completed", "combo_config": {"baseline": True}},
+            {"combo_index": 1, "pass_count": 90, "status": "completed", "combo_config": {"baseline": False}},
+            {"combo_index": 2, "pass_count": 93, "status": "completed", "combo_config": {}},
+        ]
+        assert _select_best_llm_trial(trials)["combo_index"] == 2
+
+    def test_only_baseline_trials_returns_none(self) -> None:
+        from core.tasks.m3_tasks import _select_best_llm_trial
+
+        trials = [
+            {"combo_index": i, "pass_count": 90, "status": "completed", "combo_config": {"baseline": True}}
+            for i in range(3)
+        ]
+        assert _select_best_llm_trial(trials) is None

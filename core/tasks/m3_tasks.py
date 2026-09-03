@@ -981,13 +981,33 @@ async def _async_setup_and_maybe_dispatch(
 
 def _select_best_llm_trial(trials: list[dict]) -> dict | None:
     """완료된 조합 중 통과 최다를 고른다. 동률이면 낮은 combo_index — 재현 가능해야 한다."""
-    completed = [t for t in trials if t.get("status") == "completed" and t.get("pass_count") is not None]
+    # 기본 조합(운영 구성 그대로)은 제외 — 기본이 1등이면 "개선된 조합 없음"이 정직한 결과다 (PLAN §13)
+    completed = [
+        t
+        for t in trials
+        if t.get("status") == "completed"
+        and t.get("pass_count") is not None
+        and not (t.get("combo_config") or {}).get("baseline")
+    ]
     if not completed:
         return None
     return max(completed, key=lambda t: (t["pass_count"], -t["combo_index"]))
 
 
-_AGENT_BASELINE_KEYS = ("system_prompt", "model", "reasoning_effort", "verbosity", "security_mode")
+_AGENT_BASELINE_KEYS = (
+    "system_prompt",
+    "model",
+    "reasoning_effort",
+    "verbosity",
+    "security_mode",
+    # 검색 설정 (PLAN §13). 옛 test-agent는 안 돌려주므로 None으로 남는다
+    "top_k",
+    "chunk_size",
+    "chunk_overlap",
+    "chunk_count",
+    "embedding_model",
+    "document_paths",
+)
 
 
 def snapshot_agent_baseline(agent_client) -> dict:
@@ -999,6 +1019,8 @@ def snapshot_agent_baseline(agent_client) -> dict:
 
 def restore_agent_baseline(agent_client, baseline: dict | None) -> bool:
     """finalize에서 호출 — 박제된 기준 구성으로 test-agent를 되돌린다. 없으면 건너뛴다."""
+    from modules.m3.llm_track_runner import retrieval_configure_kwargs
+
     if not baseline or not baseline.get("system_prompt"):
         return False
     agent_client.configure(
@@ -1007,6 +1029,8 @@ def restore_agent_baseline(agent_client, baseline: dict | None) -> bool:
         model=baseline.get("model"),
         reasoning_effort=baseline.get("reasoning_effort") or "",
         verbosity=baseline.get("verbosity") or "",
+        # 마지막 조합이 chunk_size를 바꿨으면 재인덱싱까지 되돌린다
+        **retrieval_configure_kwargs(agent_client, top_k=baseline.get("top_k"), chunk_size=baseline.get("chunk_size")),
     )
     return True
 
@@ -1043,9 +1067,10 @@ def llm_optimize(self, config_json: dict, experiment_id: str) -> dict:
     deps = init_m3_worker_deps()
     config = LLMTrackConfig(**config_json)
     validate_config(config, grader_model=KOLAS_GRADER_MODEL)
-    combos = expand_combinations(config)
-    # 판이 test-agent를 갈아끼우기 전에 운영 구성을 박제 — finalize가 이 값으로 복원한다
+    # 판이 test-agent를 갈아끼우기 전에 운영 구성을 박제 — finalize가 이 값으로 복원하고,
+    # 기본 조합(baseline_repeats)이 이 구성 그대로 판의 맨 앞에 선다 (PLAN §13)
     agent_baseline = snapshot_agent_baseline(deps["test_agent_client_factory"]())
+    combos = expand_combinations(config, baseline=agent_baseline)
 
     # DB 작업은 task당 asyncio.run 1회로 묶는다 — 풀 커넥션이 이전 루프에 묶여
     # 두 번째 run에서 RuntimeError가 난다 (2026-09-01 스모크 실측)

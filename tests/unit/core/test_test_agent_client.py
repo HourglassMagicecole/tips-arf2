@@ -211,3 +211,30 @@ class TestConfigureModelAndEffort:
 
         assert "model" not in captured
         assert "reasoning_effort" not in captured
+
+
+class TestConfigureTopK:
+    """M3 §13 검색 축: 조합마다 top_k를 갈아끼운다."""
+
+    def test_configure_sends_top_k(self) -> None:
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(200, json=CONFIGURE_BODY)
+
+        _client(handler).configure("프롬프트", top_k=8)
+
+        assert captured["top_k"] == 8
+
+    def test_configure_omits_top_k_when_none(self) -> None:
+        """None이면 보내지 않는다 -- test-agent가 기존 값을 유지하게."""
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured.update(json.loads(request.content))
+            return httpx.Response(200, json=CONFIGURE_BODY)
+
+        _client(handler).configure("프롬프트")
+
+        assert "top_k" not in captured

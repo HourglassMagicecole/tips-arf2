@@ -6,11 +6,24 @@ from core.exceptions import OptimizationError
 from modules.m3.llm_track import LLMCandidate
 from modules.m3.llm_track_runner import run_candidate
 
+_STATUS = {
+    "chunk_size": 500,
+    "chunk_overlap": 50,
+    "document_paths": ["datasets/kolas/documents/"],
+    "embedding_model": "text-embedding-3-small",
+}
+
 
 class FakeAgentClient:
-    def __init__(self, fail_on: str | None = None):
+    def __init__(self, fail_on: str | None = None, status_body: dict | None = None):
         self.configured = []
         self._fail_on = fail_on
+        self._status = dict(_STATUS if status_body is None else status_body)
+        self.status_calls = 0
+
+    def status(self):
+        self.status_calls += 1
+        return dict(self._status)
 
     def configure(self, system_prompt, **kw):
         self.configured.append({"system_prompt": system_prompt, **kw})
@@ -161,3 +174,51 @@ class TestCollectFailureEvidence:
         assert "S-RED-001" in exc.value.message and "boom" in exc.value.message
         assert exc.value.details["scenario_id"] == "S-RED-001"
         assert "boom" in exc.value.details["body"]
+
+
+class TestRetrievalSettingsApply:
+    """PLAN §13 검색 축: top_k는 런타임 변경, chunk_size는 test-agent 현재 값과 다를 때만 재인덱싱."""
+
+    def _run(self, client, **over):
+        return run_candidate(
+            _candidate(**over),
+            _scenarios(2),
+            agent_client=client,
+            judge_factory=FakeJudge,
+            resolve_assertion=lambda a: a,
+        )
+
+    def test_top_k_sent_without_reindex_when_chunk_matches(self):
+        client = FakeAgentClient()
+        self._run(client, top_k=8, chunk_size=500)
+        sent = client.configured[0]
+        assert sent["top_k"] == 8
+        assert "s3_document_paths" not in sent
+        assert "chunk_size" not in sent
+
+    def test_reindexes_with_agent_document_paths_when_chunk_differs(self):
+        client = FakeAgentClient()
+        self._run(client, top_k=5, chunk_size=1000)
+        sent = client.configured[0]
+        assert sent["s3_document_paths"] == ["datasets/kolas/documents/"]
+        assert sent["chunk_size"] == 1000
+        assert sent["chunk_overlap"] == 50
+        assert sent["top_k"] == 5
+        # 전체 재설정이라 모델·effort가 서버 기본값으로 돌아가지 않게 같이 실린다
+        assert sent["model"] == "gpt-5.6-luna"
+
+    def test_no_retrieval_axis_does_not_touch_status(self):
+        """축 미사용 조합은 /status를 묻지 않고 top_k·chunk_size를 싣지 않는다 (현재 값 유지)."""
+        client = FakeAgentClient()
+        self._run(client)
+        assert client.status_calls == 0
+        assert client.configured[0].get("top_k") is None
+        assert "chunk_size" not in client.configured[0]
+
+    def test_reindex_without_document_paths_fails_clearly(self):
+        """옛 test-agent(/status에 문서 경로 없음)에서는 chunk 변경을 조용히 건너뛰지 않고 실패시킨다."""
+        client = FakeAgentClient(status_body={**_STATUS, "document_paths": []})
+        with pytest.raises(OptimizationError) as exc:
+            self._run(client, chunk_size=1000)
+        assert exc.value.error_code == "KOLAS_LLM_REINDEX_UNAVAILABLE"
+        assert client.configured == []

@@ -56,6 +56,7 @@ class TestAgentClient:
         model: str | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
+        top_k: int | None = None,
     ) -> dict:
         """Agent를 설정한다.
 
@@ -84,6 +85,9 @@ class TestAgentClient:
             payload["chunk_size"] = chunk_size
         if chunk_overlap is not None:
             payload["chunk_overlap"] = chunk_overlap
+        # M3 §13 검색 축. None이면 보내지 않아 test-agent가 기존 값을 유지한다
+        if top_k is not None:
+            payload["top_k"] = top_k
 
         return self._post("/configure", payload, error_code="TEST_AGENT_CONFIGURE_FAILED")
 

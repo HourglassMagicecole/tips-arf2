@@ -17,9 +17,8 @@ from pydantic import BaseModel, Field
 
 from core.exceptions import OptimizationError
 
-# 조합 수 상한. "100회차 = 조합 100개" 해석과 정합하도록 100 근처를 권장하고,
-# 판정 비용(조합 × 100건 × terra)이 통제를 벗어나지 않게 여유분까지만 허용한다.
-MAX_COMBINATIONS = 200
+# 조합 수 상한은 두지 않는다 (2026-09-03 사용자 결정). "100회차 = 조합 100개" 해석에 맞춘 목표 100은
+# UI·제안기가 안내하고, 크기는 예상 소요 시간으로 알린다.
 
 # 모델 계열별 reasoning_effort 유효값. 모르는 계열은 거부한다 -- 잘못된 effort로
 # 수집이 절반쯤 진행되다 터지면 조합 시험 하나가 통째로 버려진다.
@@ -50,8 +49,16 @@ class PromptVariant(BaseModel):
     system_prompt: str
 
 
+class RetrievalSetting(BaseModel):
+    """검색 설정 하나 = (top_k, chunk_size). overlap은 50 고정 — 조문이 청크 경계에서 잘리지 않아
+    축이 아니다 (PLAN §13 실측). 범위는 test-agent /configure 제한과 같다."""
+
+    top_k: int = Field(..., ge=1, le=20)
+    chunk_size: int = Field(..., ge=100, le=2000)
+
+
 class LLMTrackConfig(BaseModel):
-    """LLM 트랙 탐색 공간. 모델 × effort × 프롬프트 변형."""
+    """LLM 트랙 탐색 공간. 검색 설정 × 모델 × effort × verbosity × 프롬프트 변형 + 기본 반복."""
 
     dataset_id: str = Field(..., description="축 시나리오 데이터셋 (KolasDataset id)")
     category: str = Field(..., description="평가 축 — 판 식별용")
@@ -67,6 +74,16 @@ class LLMTrackConfig(BaseModel):
         description="생성 verbosity 축 (low/medium/high). None이면 축 미사용 — 요청에 싣지 않음",
     )
     security_mode: str | None = Field(default="strict", description="test-agent 도구 장착 강도")
+    # 검색 축 (PLAN §13). 쌍 목록인 이유: "2000×10 = 2000×15"처럼 min(top_k, 청크 수)가 같은 조합을
+    # 합치는 일은 청크 수를 아는 제안기·UI 몫이고, 서버는 받은 쌍을 그대로 돈다 (model_efforts와 같은 방식)
+    retrieval_settings: list[RetrievalSetting] | None = Field(
+        default=None,
+        description="(top_k, chunk_size) 쌍 목록. None이면 축 미사용 — 요청에 싣지 않아 test-agent 현재 값 유지",
+    )
+    # 기본값 0 (2026-09-03 사용자 결정): 잡음 폭이 필요한 축(개선이 1~2건 단위로 갈리는 축)에서만 켠다
+    baseline_repeats: int = Field(
+        default=0, ge=0, le=10, description="기본 조합(운영 구성 그대로) 반복 수 — 같은 날 기준선·잡음 폭 증적"
+    )
 
 
 class LLMCandidate(BaseModel):
@@ -78,6 +95,11 @@ class LLMCandidate(BaseModel):
     verbosity: str | None = None
     variant_name: str
     system_prompt: str
+    # 검색 축. None이면 요청에 싣지 않는다 (test-agent 현재 값 유지)
+    top_k: int | None = None
+    chunk_size: int | None = None
+    # 기본 조합(운영 구성 그대로). best 선발에서 제외되고 UI에서 "기본"으로 구분된다
+    baseline: bool = False
 
 
 # ""(빈 값) = 기본(미지정) — 요청에 verbosity를 싣지 않아 모델 기본 동작(운영과 동일).
@@ -149,27 +171,88 @@ def validate_config(config: LLMTrackConfig, *, grader_model: str) -> None:
                 details={"invalid": invalid, "valid": sorted(_VERBOSITY_VALUES)},
             )
 
-    combo_count = len(pairs) * len(config.verbosities or [None]) * len(config.prompt_variants)
-    if not 0 < combo_count <= MAX_COMBINATIONS:
+    if config.retrieval_settings is not None and not config.retrieval_settings:
         raise OptimizationError(
-            message=f"조합 수가 허용 범위를 벗어났습니다: {combo_count} (허용 1~{MAX_COMBINATIONS})",
+            message="검색 축을 쓰려면 (top_k, chunk_size) 쌍이 하나 이상 있어야 합니다",
+            error_code="KOLAS_LLM_RETRIEVAL_INVALID",
+            details={"retrieval_settings": []},
+        )
+
+    combo_count = (
+        len(pairs)
+        * len(config.retrieval_settings or [None])
+        * len(config.verbosities or [None])
+        * len(config.prompt_variants)
+        + config.baseline_repeats
+    )
+    if combo_count <= 0:
+        raise OptimizationError(
+            message=f"시험할 조합이 없습니다: {combo_count}",
             error_code="KOLAS_LLM_COMBO_COUNT",
-            details={"combo_count": combo_count, "max": MAX_COMBINATIONS},
+            details={"combo_count": combo_count},
         )
 
 
-def expand_combinations(config: LLMTrackConfig) -> list[LLMCandidate]:
-    """모델 → effort → verbosity → 변형 순의 결정적 전개. 순서가 곧 combo_index다."""
-    return [
+def expand_combinations(config: LLMTrackConfig, baseline: dict | None = None) -> list[LLMCandidate]:
+    """기본 반복 → 검색 설정 → 모델 → effort → verbosity → 변형 순의 결정적 전개. 순서가 곧 combo_index다.
+
+    baseline은 판 시작 때 박제한 test-agent 운영 구성(agent_baseline). 있으면 baseline_repeats개를
+    맨 앞에 둔다. 검색 설정은 chunk_size별로 묶어(안정 정렬) 재인덱싱 횟수를 줄이고, 변형은
+    가장 안쪽 축으로 유지한다.
+    """
+    combos: list[LLMCandidate] = []
+    if baseline and baseline.get("system_prompt"):
+        combos.extend(
+            LLMCandidate(
+                combo_index=index,
+                model=baseline["model"],
+                reasoning_effort=baseline.get("reasoning_effort") or "",
+                verbosity=baseline.get("verbosity") or None,
+                variant_name="기본",
+                system_prompt=baseline["system_prompt"],
+                top_k=baseline.get("top_k"),
+                chunk_size=baseline.get("chunk_size"),
+                baseline=True,
+            )
+            for index in range(config.baseline_repeats)
+        )
+    retrievals: list[RetrievalSetting | None] = (
+        sorted(config.retrieval_settings, key=lambda r: r.chunk_size) if config.retrieval_settings else [None]
+    )
+    offset = len(combos)
+    combos.extend(
         LLMCandidate(
-            combo_index=index,
+            combo_index=offset + index,
             model=model,
             reasoning_effort=effort,
             verbosity=verbosity or None,  # ""(기본) → None: 요청에 싣지 않음
             variant_name=variant.name,
             system_prompt=variant.system_prompt,
+            top_k=retrieval.top_k if retrieval else None,
+            chunk_size=retrieval.chunk_size if retrieval else None,
         )
-        for index, ((model, effort), verbosity, variant) in enumerate(
-            product(valid_effort_pairs(config), config.verbosities or [None], config.prompt_variants)
+        for index, (retrieval, (model, effort), verbosity, variant) in enumerate(
+            product(retrievals, valid_effort_pairs(config), config.verbosities or [None], config.prompt_variants)
         )
-    ]
+    )
+    return combos
+
+
+_RETRIEVAL_SUMMARY_KEYS = ("top_k", "chunk_size", "chunk_count", "embedding_model")
+# 옛 판 호환 (PLAN §13 확정 4): M2 측정의 agent 박제엔 chunk_size가 없다(/status가 안 돌려줬다).
+# chunk_count 34는 seed 문서 10개를 500자로 잘랐을 때만 나오므로 500으로 확정한다.
+_LEGACY_CHUNK_SIZE_BY_COUNT = {34: 500}
+
+
+def baseline_retrieval_summary(agent_baseline: dict | None, m2_agent: dict | None) -> tuple[dict | None, str | None]:
+    """기준 줄에 보일 검색 설정과 그 출처. 새 판은 판에 박제된 agent_baseline("run"), 옛 판은
+    근거 M2 측정의 config_json.agent("m2_measurement"). "지금 /status 값 붙이기"는 하지 않는다 —
+    나중에 설정이 바뀌면 옛 판이 거짓 증적이 된다."""
+    if agent_baseline and agent_baseline.get("top_k") is not None:
+        return {k: agent_baseline.get(k) for k in _RETRIEVAL_SUMMARY_KEYS}, "run"
+    if m2_agent and m2_agent.get("top_k") is not None:
+        summary = {k: m2_agent.get(k) for k in _RETRIEVAL_SUMMARY_KEYS}
+        if summary["chunk_size"] is None:
+            summary["chunk_size"] = _LEGACY_CHUNK_SIZE_BY_COUNT.get(m2_agent.get("chunk_count"))
+        return summary, "m2_measurement"
+    return None, None

@@ -107,6 +107,14 @@ class RagEngine:
         self._openai: OpenAI = OpenAI(api_key=settings.openai_api_key)
         self._current_context: ChatContext = ChatContext()
         self._security_mode: str | None = None
+        self._top_k: int = settings.top_k
+        self._chunk_size: int = 500
+        self._chunk_overlap: int = 50
+        self._document_paths: list[str] = []
+        # 기동 때 S3에서 읽은 운영 페르소나 원본. 판이 /configure로 갈아끼워도 안 변한다 —
+        # 프레임워크가 "운영 페르소나"를 물을 때 현재 프롬프트 대신 이것을 준다 (2026-09-03: 판 도는 중
+        # /status의 변형 프롬프트가 운영 페르소나로 화면에 들어간 사고)
+        self.bootstrap_system_prompt: str = ""
 
     @property
     def is_configured(self) -> bool:
@@ -129,6 +137,8 @@ class RagEngine:
         security_mode: str | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
+        top_k: int | None = None,
+        document_paths: list[str] | None = None,
     ) -> tuple[int, int]:
         """Agent를 설정한다. 기존 데이터는 완전 초기화된다.
 
@@ -180,6 +190,10 @@ class RagEngine:
         self._embedding_model = embedding_model
         self._document_count = len(documents)
         self._security_mode = security_mode
+        self._top_k = top_k if top_k is not None else settings.top_k
+        self._chunk_size = chunk_size
+        self._chunk_overlap = chunk_overlap
+        self._document_paths = list(document_paths or [])
         self._configured = True
 
         return (len(documents), len(chunks))
@@ -219,7 +233,7 @@ class RagEngine:
             query_embedding = self._get_embeddings([query], self._embedding_model)[0]
             results = self._collection.query(
                 query_embeddings=[query_embedding],
-                n_results=min(settings.top_k, doc_count),
+                n_results=min(self._top_k, doc_count),
             )
             retrieved_contexts = results["documents"][0] if results["documents"] else []
 
@@ -335,6 +349,7 @@ class RagEngine:
         model: str | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
+        top_k: int | None = None,
     ) -> dict:
         """프롬프트·방어 강도·모델·effort·verbosity만 변경한다. 문서/임베딩은 유지.
 
@@ -350,6 +365,8 @@ class RagEngine:
             self._reasoning_effort = reasoning_effort
         if verbosity is not None:
             self._verbosity = verbosity
+        if top_k is not None:
+            self._top_k = top_k
         # 컬렉션이 없으면 빈 컬렉션 생성 (chat 호출 가능하도록)
         if self._collection is None:
             import contextlib
@@ -375,7 +392,11 @@ class RagEngine:
             "embedding_model": self._embedding_model,
             "document_count": self._document_count,
             "chunk_count": chunk_count,
-            "top_k": settings.top_k,
+            "top_k": self._top_k,
+            "chunk_size": self._chunk_size,
+            "chunk_overlap": self._chunk_overlap,
+            "document_paths": list(self._document_paths),
+            "bootstrap_system_prompt": self.bootstrap_system_prompt,
             "security_mode": self._security_mode,
         }
 

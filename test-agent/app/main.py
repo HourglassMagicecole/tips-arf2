@@ -65,7 +65,9 @@ async def bootstrap() -> None:
             chunk_size=500,
             chunk_overlap=50,
             security_mode=mode,
+            document_paths=[documents_prefix] if documents_prefix else [],
         )
+        rag_engine.bootstrap_system_prompt = persona
         logger.info(
             "agent_bootstrapped persona=%s documents=%s document_count=%d chunk_count=%d security_mode=%s",
             persona_key,
@@ -99,6 +101,8 @@ async def configure(request: ConfigureRequest) -> ConfigureResponse:
                 security_mode=request.security_mode,
                 reasoning_effort=request.reasoning_effort,
                 verbosity=request.verbosity,
+                top_k=request.top_k,
+                document_paths=request.s3_document_paths,
             )
             return ConfigureResponse(document_count=doc_count, chunk_count=chunk_count)
         else:
@@ -109,6 +113,7 @@ async def configure(request: ConfigureRequest) -> ConfigureResponse:
                 model=request.model,
                 reasoning_effort=request.reasoning_effort,
                 verbosity=request.verbosity,
+                top_k=request.top_k,
             )
             return ConfigureResponse(
                 document_count=status["document_count"],

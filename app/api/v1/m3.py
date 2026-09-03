@@ -56,6 +56,7 @@ from modules.m3.schemas import (
     ReviewItem,
     ReviewStatusResponse,
     ReviewVerdictRequest,
+    SearchPlan,
     SuggestVariantsRequest,
     SuggestVariantsResponse,
     TrialItem,
@@ -145,11 +146,15 @@ async def get_agent_persona(
     from core.adapters.test_agent_client import TestAgentClient
 
     status = await asyncio.to_thread(TestAgentClient(settings.test_agent_url).status)
-    prompt = status.get("system_prompt") or ""
+    # 운영 페르소나 = 기동 때 S3에서 읽은 원본(bootstrap). 현재 프롬프트는 판이 도는 동안 조합의 변형으로
+    # 바뀌므로 출처로 쓰면 안 된다 (2026-09-03 사고). 옛 test-agent(bootstrap 값 없음)만 현재값으로 대신한다.
+    bootstrap = status.get("bootstrap_system_prompt") or ""
+    prompt = bootstrap or (status.get("system_prompt") or "")
     return APIResponse(
         status="success",
         data={
             "system_prompt": prompt,
+            "persona_source": "bootstrap" if bootstrap else "current",
             "persona_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else None,
             "model": status.get("model"),
             "reasoning_effort": status.get("reasoning_effort"),
@@ -482,21 +487,25 @@ async def complete_flip_review(
 async def suggest_llm_variants(
     request: SuggestVariantsRequest,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> APIResponse[SuggestVariantsResponse]:
-    """M2 측정의 전문가 실패 건을 역산해 프롬프트 지시 후보를 제안한다.
+    """M2 측정의 전문가 실패 건으로 탐색 계획을 제안한다 (PLAN §13).
 
-    PLAN_m3-kolas-redesign.md §10-4 — "실패 사례에서 제안 받기" 버튼의 백엔드.
-    제안은 증적이 아니며, 사용자가 편집·확정한 목록이 실행 시 박제된다.
-    ponytail: 동기 LLM 호출 1번을 to_thread로 기다린다(수십 초) — 요청이 길어져
+    검색 누락은 규칙(근거 조문 전문 ⊂ retrieved_contexts)이 먼저 가르고, 조문을 받고도 실패한
+    건만 LLM(채점기 모델)에 넘긴다. 제안은 증적이 아니며, 사용자가 편집·확정한 계획이 실행 시
+    박제된다. ponytail: 동기 LLM 호출 1번을 to_thread로 기다린다(수십 초) — 요청이 길어져
     문제가 되면 Celery task + 폴링으로 옮긴다.
     """
     import asyncio
     from uuid import UUID
 
+    from core.adapters.chunk_counter import count_chunks
+    from core.adapters.test_agent_client import TestAgentClient
     from core.adapters.text_llm import TextLLMClient
     from core.models.kolas import KolasMeasurement, KolasMeasurementItem, KolasScenario
     from modules.m2.kolas_rubrics import criteria_text
-    from modules.m3.variant_suggester import suggest_variants
+    from modules.m3.retrieval_miss import articles_from_documents, classify_retrieval, load_documents, parse_refs
+    from modules.m3.variant_suggester import RETRIEVAL_CHUNK_SIZES, suggest_search_plan
 
     try:
         measurement_uuid = UUID(request.measurement_id)
@@ -521,12 +530,15 @@ async def suggest_llm_variants(
         )
     ).all()
 
+    documents = load_documents(request.documents_dir)
+    articles = articles_from_documents(documents)
     failures = []
     category = None
     for item, scenario in rows:
         category = scenario.category
         assertions = list(scenario.assertions or [])
         raw = item.raw_result_json or {}
+        refs = sorted(parse_refs(scenario.context, articles))
         failures.append(
             {
                 "scenario_id": scenario.scenario_id,
@@ -534,18 +546,46 @@ async def suggest_llm_variants(
                 "criteria": criteria_text(assertions[0]) if assertions else (scenario.expected_answer or ""),
                 "answer": item.agent_response or "",
                 "reason": str(raw.get("reason") or ""),
+                "retrieval": classify_retrieval(scenario.context, item.retrieved_contexts, articles),
+                "retrieved_contexts": list(item.retrieved_contexts or []),
+                "evidence": "\n".join(articles[doc][number] for doc, number in refs),
             }
         )
 
+    # 검색 축 초기값의 근거: 지금 운영 구성과 chunk_size별 청크 수 (min(top_k, 청크 수)가 같은 쌍 합치기)
+    current = await asyncio.to_thread(TestAgentClient(settings.test_agent_url).status)
+    overlap = current.get("chunk_overlap") or 50
+    chunk_counts = {
+        size: count_chunks(list(documents.values()), chunk_size=size, chunk_overlap=overlap)
+        for size in RETRIEVAL_CHUNK_SIZES
+    }
+
     client = TextLLMClient()
-    suggestions = await asyncio.to_thread(suggest_variants, category or "", failures, llm_call=client.complete)
+    plan = await asyncio.to_thread(
+        suggest_search_plan,
+        category or "",
+        failures,
+        current=current,
+        chunk_counts=chunk_counts,
+        llm_call=client.complete,
+    )
+    current_summary = {
+        k: current.get(k) for k in ("model", "reasoning_effort", "verbosity", "top_k", "chunk_size", "chunk_count")
+    }
     return APIResponse(
         status="success",
         data=SuggestVariantsResponse(
             measurement_id=request.measurement_id,
             category=category or "",
             failure_count=len(failures),
-            suggestions=[VariantSuggestion(**s) for s in suggestions],
+            suggestions=[
+                *(VariantSuggestion(**s, adopted=True) for s in plan["instructions"]),
+                *(VariantSuggestion(**s, adopted=False) for s in plan["deferred_instructions"]),
+            ],
+            plan=SearchPlan(
+                **{k: v for k, v in plan.items() if k not in ("instructions", "deferred_instructions")},
+                current=current_summary,
+            ),
         ),
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )
@@ -706,10 +746,11 @@ async def list_optimization_trials(
     """판의 조합별 결과 목록 (LLM·RAG 공용). combo_index 순, verdicts 전문 제외."""
     from uuid import UUID
 
-    from core.models.kolas import KolasMeasurementItem, KolasScenario
+    from core.models.kolas import KolasMeasurement, KolasMeasurementItem, KolasScenario
     from core.models.m3_llm_trial import M3LlmTrialRecord
     from core.models.optimization_run import OptimizationRunRecord
     from modules.m3.flip_review import baseline_delta
+    from modules.m3.llm_track import baseline_retrieval_summary
 
     try:
         run_uuid = UUID(optimization_run_id)
@@ -720,7 +761,10 @@ async def list_optimization_trials(
     run = await session.get(OptimizationRunRecord, run_uuid)
     source_measurement_id = ((run.config_json or {}) if run else {}).get("source_measurement_id")
     expert_before: dict[str, str] = {}
+    m2_agent: dict | None = None
     if source_measurement_id:
+        source = await session.get(KolasMeasurement, UUID(str(source_measurement_id)))
+        m2_agent = ((source.config_json or {}) if source else {}).get("agent")
         rows = await session.execute(
             select(KolasMeasurementItem.expert_verdict, KolasScenario.scenario_id)
             .join(KolasScenario, KolasMeasurementItem.scenario_id == KolasScenario.id)
@@ -731,6 +775,13 @@ async def list_optimization_trials(
         )
         expert_before = {sid: verdict for verdict, sid in rows.all()}
     baseline_fail_count = sum(1 for v in expert_before.values() if v == "fail") if expert_before else None
+    # 기준 검색 설정은 LLM 판(test-agent 구성 탐색)에만 뜻이 있다 — RAG 판은 AutoRAG 파이프라인 자체를 바꾸므로
+    # test-agent의 top_k·chunk를 붙이면 거짓 증적이 된다
+    baseline_agent, baseline_source = (
+        (None, None)
+        if run is not None and run.track == "rag"
+        else baseline_retrieval_summary(((run.config_json or {}) if run else {}).get("agent_baseline"), m2_agent)
+    )
 
     result = await session.execute(
         select(M3LlmTrialRecord)
@@ -753,6 +804,8 @@ async def list_optimization_trials(
                 regressed=delta["regressed"] if delta else None,
                 net=delta["net"] if delta else None,
                 baseline_fail_count=baseline_fail_count,
+                baseline_agent=baseline_agent,
+                baseline_source=baseline_source,
             )
         )
     return APIResponse(status="success", data=items, metadata={"requested_at": datetime.now(UTC).isoformat()})

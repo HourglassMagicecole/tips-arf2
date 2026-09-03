@@ -16,7 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
-from modules.m3.llm_track import LLMTrackConfig
+from modules.m3.llm_track import LLMTrackConfig, RetrievalSetting
 from modules.m3.pipeline_registry import ModuleInfo
 
 
@@ -123,6 +123,9 @@ class TrialItem(BaseModel):
     regressed: int | None = None  # 통과→실패
     net: int | None = None
     baseline_fail_count: int | None = None  # 기준의 전문가 실패 수 (판 공통)
+    # 기준 검색 설정 (판 공통, PLAN §13 확정 4). 새 판은 박제값(run), 옛 판은 M2 측정의 agent 박제(m2_measurement)
+    baseline_agent: dict | None = None
+    baseline_source: str | None = None
 
 
 class ReviewVerdictRequest(BaseModel):
@@ -139,12 +142,42 @@ class VariantSuggestion(BaseModel):
     instruction: str
     based_on: list[str] = Field(default_factory=list, description="근거 실패 시나리오 ID")
     rationale: str = ""
+    # False면 계획이 100 근처를 맞추느라 보류한 후보 — 화면에 보이되 자동 채택하지 않는다
+    adopted: bool = True
 
 
 class SuggestVariantsRequest(BaseModel):
-    """M2 측정의 전문가 실패 건으로 프롬프트 지시 후보를 제안받는다 (FR-M3-002의 KOLAS 버전)."""
+    """M2 측정의 전문가 실패 건으로 탐색 계획(갈래별 손잡이·지시 후보)을 제안받는다 (PLAN §13)."""
 
     measurement_id: str
+    documents_dir: str = Field(
+        default="/app/seed-data/kolas/documents",
+        description="근거 조문 원본 문서 디렉토리 (컨테이너 경로) — 검색 누락 규칙 판별·청크 수 계산에 쓴다",
+    )
+
+
+class PlanBranch(BaseModel):
+    """실패 원인 갈래 하나 — 어떤 실패가, 어떤 손잡이로, 얼마나 강한 근거로."""
+
+    cause: str = Field(..., description="retrieval_miss | instruction | format | reasoning")
+    scenario_ids: list[str] = Field(default_factory=list)
+    knob: str = Field(..., description="retrieval | prompt | verbosity | model")
+    strength: str = Field(..., description="strong | medium | weak")
+    notes: list[str] = Field(default_factory=list)
+
+
+class SearchPlan(BaseModel):
+    """탐색 계획 — UI가 판 구성을 자동으로 채우는 초기값. 사용자가 고쳐 확정한다."""
+
+    branches: list[PlanBranch] = Field(default_factory=list)
+    retrieval_settings: list[RetrievalSetting] | None = Field(default=None, description="None이면 검색 축 미사용")
+    verbosities: list[str] | None = None
+    models: list[str] = Field(default_factory=list)
+    efforts: list[str] = Field(default_factory=list)
+    baseline_repeats: int = 0
+    estimated_combo_count: int = 0
+    notes: list[str] = Field(default_factory=list)
+    current: dict = Field(default_factory=dict, description="test-agent 운영 구성(/status) 요약 — 기준 표시용")
 
 
 class SuggestVariantsResponse(BaseModel):
@@ -154,6 +187,9 @@ class SuggestVariantsResponse(BaseModel):
     category: str
     failure_count: int
     suggestions: list[VariantSuggestion] = Field(default_factory=list)
+    plan: SearchPlan | None = Field(
+        default=None, description="탐색 계획 (PLAN §13). suggestions는 plan의 지시 후보와 같다"
+    )
 
 
 class LLMOptimizationStartRequest(BaseModel):

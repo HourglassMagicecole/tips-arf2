@@ -30,6 +30,8 @@ class ConfigureRequest(BaseModel):
     embedding_model: str = Field(default="text-embedding-3-small", description="임베딩 모델명")
     chunk_size: int = Field(default=500, ge=100, le=2000)
     chunk_overlap: int = Field(default=50, ge=0, le=500)
+    # M3 §13 검색 축. None이면 전체 재설정 시 서버 기본값, 프롬프트-only 시 기존 값 유지 (model과 같은 규약)
+    top_k: int | None = Field(default=None, ge=1, le=20)
     security_mode: SecurityMode | None = Field(
         default=None,
         description="None이면 도구 미장착. 오타는 422로 거부한다 -- 실험 조건을 착각하면 안 된다",
@@ -96,6 +98,12 @@ class StatusResponse(BaseModel):
     document_count: int = 0
     chunk_count: int = 0
     top_k: int = 3
+    # M3 §13: 워커가 조합마다 "지금 청크 설정·재인덱싱할 문서"를 여기서 읽는다
+    chunk_size: int = 500
+    chunk_overlap: int = 50
+    document_paths: list[str] = Field(default_factory=list)
+    # 기동 때 읽은 운영 페르소나 원본 — 판이 프롬프트를 갈아끼워도 불변. 비어 있으면 bootstrap 안 됨
+    bootstrap_system_prompt: str = ""
     security_mode: SecurityMode | None = None
 
 
