@@ -639,3 +639,58 @@ M2 사고 과정 측정(c28bc02b) 100건 실측: fail 11 = 검색 누락 9 + 조
 ### 미결
 
 없음 — 4건 모두 2026-09-03 확정. 구현 순서는 §13 "손댈 곳" 1→4 (test-agent → LLM 트랙 → 제안기 → UI).
+
+## 14. RAG 판에도 탐색 계획 제안 (2026-09-03 설계·구현·실물 검증)
+
+LLM 트랙(§13)처럼 RAG 판도 M2 실패 사례에서 판 구성을 자동으로 채운다. 손잡이가 다르다 — 지시 문구가 아니라
+8노드 파이프라인의 모듈·파라미터 후보다.
+
+### 사용자 결정 (2026-09-03, 재논의 금지)
+
+1. 제안 범위는 **8노드 전부**를 LLM이 추천하되 조합 수는 100에 가깝게.
+2. 100 맞추기는 **넘칠 때만** 규칙이 한다 (LLM 트랙과 같게): weak → medium 후보를 빼고(같은 세기면 근거 적은 순),
+   그래도 넘치면 strong 후보의 값 목록 끝을 잘라. 모자라면 안내만.
+3. 고를 수 있는 모듈은 **키 있고 가벼운 것만**: 레지스트리 `is_available`(키 없음·GPU 필요·특수 데이터는 이미 제외)에
+   `flashrank_reranker`(로컬 모델)·`llama_index_llm`(토큰 표 미검증)을 더 빼고, `pass_*`는 "노드 없음"과 같으니 표에서 뺀다.
+4. **파라미터 값마다 조합 하나.** 값 목록(top_k 5·8·10)을 AutoRAG 노드 내 자체 지표(retrieval_f1, 근사 정답 청크 기준)에
+   맡기면 terra는 골라진 것만 채점한다. 그래서 RAG 판 시작 시 `expand_parameter_grid`가 값마다 모듈 항목 하나로 펴서
+   전부 terra가 판정한다. 조합 수 = Π_노드 Σ_후보 Π_파라미터 값 개수.
+
+### 손댈 곳 → 구현
+
+| 위치 | 내용 |
+|---|---|
+| `modules/m3/rag_plan_suggester.py` (새) | 고를 수 있는 표(`candidate_table`) → LLM 입력 → 파싱 → `build_rag_plan`(검증·기본값·기준 구성 보장·조합 세기·100 넘침 처리) → `expand_parameter_grid` |
+| `app/api/v1/m3.py` | 실패 모으기(검색 누락 규칙 포함)를 `_collect_expert_failures`로 빼서 LLM 트랙·RAG 공용. `POST /optimization/rag/suggest` |
+| `core/tasks/m3_tasks.py` `rag_optimize` | `expand_parameter_grid` 적용 후 조합 전개 |
+| `modules/m3/service.py` `_expand_node_candidates` | retrieval에서 같은 모듈을 파라미터만 달리 여러 줄 넣으면 마지막 것만 남던 한계 수정 (자기 자신은 자기 파라미터로, lookup은 hybrid 선행 모듈에만) |
+| `web/app/optimization/rag/page.tsx` | "실패 사례에서 제안 받기" 버튼, 갈래표·노드별 후보·보류·안내 상자, 8노드 폼 자동 채움(값 목록은 쉼표 문자열, prompt 글은 폼 값 유지). 3번 시작 위에 **폼 기준 실시간 조합 수**(`countPipelineCombos`, 노드별 셈 × … = 조합 N개 · 약 M분) — 제안을 고치면 바로 바뀐다 |
+
+규칙이 잡는 것(실물 첫 호출에서 본 LLM 버릇): `pass_*` 후보(중간 노드 취급돼 retrieval에 hybrid를 강제할 뿐) 버림,
+generator 모델은 `GENERATOR_MODELS`(luna·5.4-mini) 밖이면 뺌, `prompt`·`batch`는 손잡이가 아니라 기본값 하나로 고정,
+검색 후보의 근거 ID는 규칙이 가른 검색 누락 건으로 채움, 보류로 비어 버린 노드는 뺌.
+
+기준 구성(vectordb top_k 5 · fstring · openai_llm 운영 모델)은 항상 후보에 남겨 같은 날 기준선이 된다 — 단 **중간 노드
+(증강·재정렬·필터·압축)가 하나라도 있으면 빌더가 hybrid를 강제해 vectordb 단독 조합은 판에 못 들어간다**(안내 문구로 표시).
+같은 날 기준선이 필요하면 중간 노드를 끄고 돌린다. 갈래 → 손잡이: 검색 누락→retrieval(strong),
+지시 부족→prompt_maker(strong), 형식→prompt_maker(medium, RAG 판에 verbosity 없음), 추론→generator(weak).
+
+### 실물 (2026-09-03, RAG 축 측정 10b9f051 · 전문가 실패 9건)
+
+- 호출 52초. 갈래: 검색 누락 6(규칙) · 지시 부족 3(LLM). 호출마다 후보가 다르다(§13 함정과 같음).
+- 3번째 호출 결과가 화면에 그대로 채워짐: retrieval bm25 3·5·8 / hybrid_rrf 5·8 / vectordb 5(기준), prompt_maker
+  long_context_reorder+fstring(기준), generator luna·5.4-mini, query_expansion 후보 2개 보류 → 조합 48 · 약 59분.
+- **첫 판 a4c78710 (8조합, 조합당 평균 70초)**: 끝까지 돌았지만 6조합이 무효. (1) generator gpt-5.4-mini 4조합 →
+  AutoRAG 토큰 표(`MAX_TOKEN_DICT`)에 미등록이라 생성 단계 실패 — 어댑터 등록 목록에 5.4-mini 추가. (2) prompt_maker
+  chat_fstring 2조합 → 0/100: chat_fstring은 `[{role, content}]` 목록 프롬프트가 필요한데 레지스트리 기본값이 문자열이라
+  `{query}`가 글자 그대로 남음(trial_1 prompt_maker 산출물로 확인) — 제안기 표에서 제외(폼 수동 선택은 여전히 가능).
+  (3) 실패 원인이 로그에 안 보였던 이유: AutoRAG는 traceback을 자체 로거로 **stdout**에 찍는데 어댑터가 stdout을 버렸다
+  (stderr엔 HF 허브 경고뿐) — `run_cli_or_raise`가 stdout·stderr 꼬리를 임시 파일로 받아 메시지에 붙인다(메모리 캡처 금지 유지).
+  정상 2조합: hybrid_rrf top_k 5·fstring·luna·time_reranker 93/100, top_k 6은 87/100 (M2 전문가 실패 9건 대비 참고치 —
+  기준 구성 번역본 검증 전이라 개선도로 읽지 않는다). time_reranker는 corpus에 시간 메타데이터가 없어도 오류 없이 지나감.
+- **재실행 판 25034abd** (chat_fstring만 뺀 4조합, hybrid 5·6 × mini·luna, fstring, time_reranker, 조합당 평균 94초):
+  조합 0(hybrid 5·mini)은 CLI 래퍼 수정 전에 시작해 실패(이번엔 오류 메시지에 AutoRAG traceback이 찍힘 — openai_llm.py:85 토큰 표
+  조회), 조합 2(hybrid 6·mini)는 수정 뒤 시작해 **92/100** — CLI 쪽 등록이 먹는다. luna는 hybrid 5 → 90, hybrid 6 → 93(best).
+  첫 판에서는 같은 구성이 93·87이었다 — **같은 구성 두 번이 ±3건 흔들린다.** LLM 판의 "같은 날 기본 반복"이 RAG 판에도 필요한 이유
+  (인계 열린 질문 3). 원인 3의 진짜 뿌리: 토큰 표 목록이 어댑터와 CLI 래퍼 두 곳에 따로 있었다 → `core/autorag_models.py` 한 곳으로
+  모으고, 제안기 `GENERATOR_MODELS ⊆ 등록 목록`을 테스트로 묶었다.
