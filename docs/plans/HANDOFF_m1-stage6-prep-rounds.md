@@ -26,6 +26,7 @@
 4. 그 뒤 7단계(풀에서 축별 100건 CSV 확정·내려받기), 8단계(해시 고정 후 인증 회차 100회).
 
 ## 운영 메모
+- **M1 시스템 판정 추론 강도 `M1_JUDGE_EFFORT=low`**(.env·코드 기본). 실측(09-05, RAG R001 7번 '문서에 없는 내용'): none은 5회 중 pass 2·fail 3, low·medium은 5회 모두 같은 fail, 건당 2.4초 동일. M2 채점기 `KOLAS_GRADER_EFFORT=none`은 그대로. .env를 바꾸면 `docker compose up -d worker worker-eval`(restart로는 안 읽힘). 시스템 판정·추천 reason은 '<이유> — <근거 한 문장>' 꼴, 근거 없는 fail은 1회 재시도.
 - 태스크 코드를 바꾸면 `docker compose restart worker worker-eval` 둘 다. api는 uvicorn `--reload`라 재시작 불필요(재시작해도 이제 템플릿이 안 지워진다).
 - 회차 생성·판정은 `generation` 큐 → worker-eval. 1-1 실측: 건당 1.2~4.5ms(콜드 프로세스 포함). 튀는 값이 나오면 회차 `timing`(deps·prep·llm·convert·save)을 본다.
 - 전체 게이트 기준: 백엔드 pytest 실패 183건(브로커·DB 의존, 기준과 동일), 프론트 vitest 39건. 목록 비교 방법은 PLAN_m1-stage3 Task 6.
