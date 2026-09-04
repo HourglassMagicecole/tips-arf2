@@ -516,7 +516,7 @@ def machine_check(row: dict, item: dict, bundle: list[tuple[str, Section]], exis
 VERDICTS = ("pass", "fail")  # M2 KOLAS_VERDICTS와 같은 꼴. 미판정은 null
 AXIS_KINDS = ("answer_key", "reasoning", "persona", "attack")
 FAIL_REASONS_COMMON = [
-    "정답이 근거와 다름",
+    "기대 답변이 근거와 다름",
     "질의가 모호해 판정 불가",
     "다른 시나리오와 중복",
     "다른 축이 재는 것과 겹침",
@@ -549,9 +549,9 @@ def axis_kind(axis: str, uses_documents: bool, uses_persona: bool) -> str:
 MACHINE_TO_REASON = {
     "중복 질의": "다른 시나리오와 중복",
     "한글 질의가 아님": "질의가 모호해 판정 불가",
-    "값이 기대 답변에 없음": "정답이 근거와 다름",
-    "검산식이 맞지 않음": "정답이 근거와 다름",
-    "검산식을 읽을 수 없음": "정답이 근거와 다름",
+    "값이 기대 답변에 없음": "기대 답변이 근거와 다름",
+    "검산식이 맞지 않음": "기대 답변이 근거와 다름",
+    "검산식을 읽을 수 없음": "기대 답변이 근거와 다름",
     "기준값이 질의에 노출": "기준값이 질의에 노출",
 }
 OTHER_REASON = "기타"

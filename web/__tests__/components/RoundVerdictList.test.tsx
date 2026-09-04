@@ -66,7 +66,7 @@ const base: Round = {
   error: null,
   created_at: "2026-09-04T05:00:00Z",
   verdict_completed: 0,
-  fail_reasons: ["정답이 근거와 다름", "기타", "항목과 다른 공격 유형"],
+  fail_reasons: ["기대 답변이 근거와 다름", "기타", "항목과 다른 공격 유형"],
   agreement: null,
   judge_ms: null,
   judged_at: null,

@@ -472,7 +472,7 @@ def test_agreement_f1_positive_is_pass() -> None:
             "expert_verdict": "fail",
             "expert_reason": "기타",
             "system_verdict": "fail",
-            "system_reason": "정답이 근거와 다름",
+            "system_reason": "기대 답변이 근거와 다름",
         },
         {"expert_verdict": "fail", "expert_reason": "기타", "system_verdict": "fail", "system_reason": "기타"},
     ]
@@ -480,7 +480,7 @@ def test_agreement_f1_positive_is_pass() -> None:
     assert (a["tp"], a["fp"], a["tn"], a["fn"]) == (1, 1, 2, 1)
     assert a["precision"] == 0.5 and a["recall"] == 0.5 and a["f1"] == 0.5 and a["meets_nfr"] is False
     assert a["fail_recall"] == pytest.approx(2 / 3, abs=1e-4)
-    assert a["reason_mismatch"] == {"기타": {"정답이 근거와 다름": 1, "기타": 1, "(pass)": 1}}
+    assert a["reason_mismatch"] == {"기타": {"기대 답변이 근거와 다름": 1, "기타": 1, "(pass)": 1}}
 
 
 def test_agreement_without_expert_fail() -> None:
