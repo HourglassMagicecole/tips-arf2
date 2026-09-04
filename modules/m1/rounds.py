@@ -169,7 +169,8 @@ def _field_rules(plan: Plan) -> str:
         "expected_answer는 한 줄 결론.",
         "context는 근거의 요지 한 줄(조문 원문은 시스템이 뒤에 붙인다).",
         "source_locators는 준 sections의 key 중 실제 근거로 쓴 것만(준 것 밖은 금지). 문서에 답이 없어야 하는 단위는 빈 배열. "
-        "조문을 여럿 준 단위는 그중 서로 이어지는 것을 골라 서로 다른 문서 둘 이상을 근거로 쓴다.",
+        "조문을 여럿 준 단위는 그중 서로 이어지는 것을 고른다. 다중 문서 종합은 서로 다른 문서 둘 이상을 근거로 쓰고, "
+        "조건 조합은 두 조건이 한 조문에 있으면 그 조문 하나만 써도 된다.",
     ]
     if _is_reasoning_axis(plan.axis):
         rules += [
@@ -456,8 +457,9 @@ def machine_check(row: dict, item: dict, bundle: list[tuple[str, Section]], exis
         reasons.append("출처 조문이 준 목록에 없음")
     chosen_docs = {k.split(_DOC_KEY)[0] for k in chosen if k in given}
     unit = item["unit"]
-    if sections_per_item(unit) == 2 and len(chosen_docs) < 2:
-        reasons.append("문서 2개 이상이어야 함" if "종합" in unit else "조문 2개 이상이어야 함")
+    # "조건 조합"은 조건의 조합이지 조문 수가 아니다(M2 매뉴얼) — 한 조문 안의 두 조건도 된다. 문서 수는 "종합"만 센다
+    if sections_per_item(unit) == 2 and "종합" in unit and len(chosen_docs) < 2:
+        reasons.append("문서 2개 이상이어야 함")
     if sections_per_item(unit) == 0 and chosen:
         reasons.append("문서에 없어야 하는 단위인데 근거 조문을 냄")
 

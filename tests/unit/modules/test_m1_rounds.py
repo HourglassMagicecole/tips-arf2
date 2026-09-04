@@ -378,11 +378,12 @@ class TestMachineCheck:
         }
         assert "값이 기대 답변에 없음" in machine_check(row, item, bundle, set())["reasons"]
 
-    def test_combination_needs_two_sections(self) -> None:
+    def test_combination_allows_one_section(self) -> None:
+        """조건 조합은 조건의 조합(M2 매뉴얼) — 한 조문 안의 두 조건도 되므로 조문 수를 세지 않는다."""
         bundle = [self._sec()]
         row = {"category": "사고 과정", "sub_category": "조건 조합", "query": "q", "expected_answer": "취급 불가"}
         item = {"unit": "조건 조합", "source_locators": ["여신심사_기준.md|제4조"], "formulas": [], "values": []}
-        assert "조문 2개 이상이어야 함" in machine_check(row, item, bundle, set())["reasons"]
+        assert machine_check(row, item, bundle, set())["ok"]
 
 
 # ── 전문가 판정 상수 ────────────────────────────────────────────────────────
