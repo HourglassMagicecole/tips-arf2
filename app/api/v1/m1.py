@@ -4,12 +4,15 @@
 M1Service, TemplateService는 요청별 AsyncSession에서 직접 생성한다.
 """
 
+import csv
+import io
 from datetime import datetime, timezone
+from urllib.parse import quote
 from pathlib import PurePosixPath
 from uuid import UUID, uuid4
 
 from celery.result import AsyncResult
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import (
@@ -31,7 +34,9 @@ from core.tasks.celery_app import celery_app
 from core.tasks.m1_tasks import run_batch_generation
 from core.tasks.m1_tasks import run_benchmark as run_benchmark_task
 from core.tasks.m1_tasks import run_generate as run_generate_task
+from core.tasks.m1_tasks import run_round as run_round_task
 from modules.m1.profile import ProfileService
+from modules.m1.round_service import CSV_FIELDS, RoundService
 from modules.m1.schemas import (
     BatchGenerationRequest,
     BatchGenerationResponse,
@@ -42,6 +47,8 @@ from modules.m1.schemas import (
     GenerationRequest,
     GenerationResponse,
     ProfileResponse,
+    RoundCreateRequest,
+    RoundResponse,
     TemplateCreateRequest,
     TemplateDeleteResponse,
     TemplateListResponse,
@@ -322,6 +329,75 @@ async def replace_profile_kind(
         status="success",
         data=await ProfileService(session).replace(template_id, kind, payload),
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# =============================================================================
+# 회차 (PLAN_m1-stage3.md)
+# =============================================================================
+
+
+def _meta() -> dict:
+    return {"requested_at": datetime.now(timezone.utc).isoformat()}
+
+
+@router.post("/templates/{template_id}/rounds", status_code=202)
+async def create_round(
+    template_id: UUID,
+    request: RoundCreateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """한 축의 회차를 만든다. 배분·조문 고르기는 여기서(회차 행 생성), 생성은 Celery."""
+    svc = RoundService(session)
+    rnd, _, _ = await svc.prepare(template_id, request.axis)
+    task = run_round_task.apply_async(args=[str(rnd.id)], queue="generation")
+    await svc.set_task(rnd.id, task.id)
+    return APIResponse(status="success", data={"round": await svc.get(rnd.id), "task_id": task.id}, metadata=_meta())
+
+
+@router.get("/templates/{template_id}/rounds")
+async def list_rounds(
+    template_id: UUID,
+    axis: str | None = None,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[RoundResponse]]:
+    return APIResponse(status="success", data=await RoundService(session).list(template_id, axis), metadata=_meta())
+
+
+@router.get("/rounds/{round_id}")
+async def get_round(
+    round_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[RoundResponse]:
+    return APIResponse(status="success", data=await RoundService(session).get(round_id), metadata=_meta())
+
+
+@router.get("/rounds/{round_id}/download")
+async def download_round(
+    round_id: UUID,
+    format: str = "csv",
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """회차 CSV/MD. 파일은 저장하지 않고 여기서 만든다(PLAN_m1-stage3 결정 1)."""
+    svc = RoundService(session)
+    rnd = await svc.get(round_id)
+    rows = await svc.rows_for_download(round_id)
+    name = f"{rnd.axis}-R{rnd.round_no:03d}"
+    if format == "md":
+        # app 계층에서만 부른다 — 렌더러가 modules/m2 규약을 import한다
+        from scripts.kolas_scenarios_to_md import render
+
+        body, media, ext = render(rows, name + ".csv"), "text/markdown", "md"
+    else:
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=CSV_FIELDS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+        body, media, ext = buf.getvalue(), "text/csv", "csv"
+    return Response(
+        content=body,
+        media_type=f"{media}; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}.{ext}"},
     )
 
 
