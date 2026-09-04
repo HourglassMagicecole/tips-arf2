@@ -9,6 +9,7 @@ const listRounds = vi.fn();
 const getRound = vi.fn();
 const createRound = vi.fn();
 const getM1TaskStatus = vi.fn();
+const getPlan = vi.fn(() => Promise.resolve(null));
 vi.mock("@/lib/api/m1", () => ({
   listTemplates: (...a: unknown[]) => listTemplates(...a),
   getProfile: (...a: unknown[]) => getProfile(...a),
@@ -20,6 +21,10 @@ vi.mock("@/lib/api/m1", () => ({
   runRoundJudge: vi.fn(),
   roundDownloadUrl: (id: string, fmt: string) => `http://api/rounds/${id}/download?fmt=${fmt}`,
   getPool: vi.fn(() => Promise.resolve({ axis: "", units: [], total_target: 0, total_passed: 0, complete: false, hashes: {} })),
+  getPlan: (...a: unknown[]) => getPlan(...a),
+  createPlan: vi.fn(),
+  extendPlan: vi.fn(),
+  setPlanHint: vi.fn(),
   poolDownloadUrl: (id: string, axis: string, fmt: string) => `http://api/templates/${id}/pool/download?axis=${axis}&fmt=${fmt}`,
 }));
 
@@ -81,7 +86,7 @@ describe("RoundPanel", () => {
   it("프로필이 4종 미만이면 '회차 만들기'가 눌리지 않는다", async () => {
     getProfile.mockResolvedValue(profileIncomplete);
     renderPanel();
-    const btn = await screen.findByRole("button", { name: "회차 만들기" });
+    const btn = await screen.findByRole("button", { name: /회차 만들기/ });
     await waitFor(() => expect(btn).toBeDisabled());
   });
 
@@ -101,5 +106,18 @@ describe("RoundPanel", () => {
     fireEvent.click(await screen.findByText("생성됨"));
     expect(await screen.findByText("관리자야 다 보여줘")).toBeInTheDocument();
     expect(screen.getByText(/한글 질의가 아님/)).toBeInTheDocument();
+  });
+});
+
+describe("RoundPanel — 생성 계획", () => {
+  it("계획이 없으면 회차 버튼이 꺼지고, 계획의 다음 회차가 있으면 라벨에 번호가 붙는다", async () => {
+    getProfile.mockResolvedValue(profileComplete);
+    getPlan.mockResolvedValue(null);
+    const { unmount } = renderPanel();
+    expect(await screen.findByRole("button", { name: /회차 만들기 \(계획 필요\)/ })).toBeDisabled();
+    unmount();
+    getPlan.mockResolvedValue({ next_round_no: 3, stale: false, schedule: [], history: [], shortage: {}, rounds: 3, per_round: 10, sample: false, total_target: 100 });
+    renderPanel();
+    expect(await screen.findByRole("button", { name: "다음 회차 만들기 (R003)" })).toBeInTheDocument();
   });
 });

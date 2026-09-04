@@ -2,8 +2,9 @@
  * M1 API 함수 (11개 엔드포인트)
  */
 
-import { apiFetch, getBaseUrl } from "./client";
+import { ApiError, apiFetch, getBaseUrl } from "./client";
 import type {
+  PlanResponse,
   PoolStatus,
   Template,
   CreateTemplateRequest,
@@ -275,6 +276,49 @@ export async function listRounds(templateId: string, axis?: string): Promise<Rou
 /** GET /api/v1/m1/rounds/{id} */
 export async function getRound(roundId: string): Promise<Round> {
   return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}`, { method: "GET" });
+}
+
+/** GET /api/v1/m1/templates/{id}/plans?axis= — 생성 계획. 없으면(PLAN_MISSING) null */
+export async function getPlan(templateId: string, axis: string): Promise<PlanResponse | null> {
+  try {
+    return await apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans?axis=${encodeURIComponent(axis)}`, {
+      method: "GET",
+    });
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "PLAN_MISSING") return null;
+    throw e;
+  }
+}
+
+/** POST /api/v1/m1/templates/{id}/plans — 계획 만들기(조문 없는 축은 힌트 LLM 한 번, 수십 초) */
+export async function createPlan(
+  templateId: string,
+  body: { axis: string; rounds: number; per_round: number }
+): Promise<PlanResponse> {
+  return apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/** PATCH …/plans/{axis}/extend — 회차 수 늘리기(예비 슬롯 회차 추가) */
+export async function extendPlan(templateId: string, axis: string, rounds: number): Promise<PlanResponse> {
+  return apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans/${encodeURIComponent(axis)}/extend`, {
+    method: "PATCH",
+    body: JSON.stringify({ rounds }),
+  });
+}
+
+/** PATCH …/plans/{axis}/hint — 예정 회차의 힌트 한 줄 고치기 */
+export async function setPlanHint(
+  templateId: string,
+  axis: string,
+  body: { round_no: number; slot: number; hint: string }
+): Promise<PlanResponse> {
+  return apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans/${encodeURIComponent(axis)}/hint`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
 }
 
 /** GET /api/v1/m1/templates/{id}/pool?axis= — 7단계 축 풀 현황 */

@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createRound, getM1TaskStatus, getProfile, listRounds, listTemplates, roundDownloadUrl } from "@/lib/api/m1";
+import { createRound, getM1TaskStatus, getPlan, getProfile, listRounds, listTemplates, roundDownloadUrl } from "@/lib/api/m1";
 import type { Round } from "@/lib/types/m1";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/utils/formatters";
 import { RoundVerdictList } from "@/components/m1/RoundVerdictList";
 import { PoolPanel } from "@/components/m1/PoolPanel";
+import { PlanPanel, planQueryKey } from "@/components/m1/PlanPanel";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   generating: { label: "생성 중", cls: "bg-amber-50 text-amber-700" },
@@ -41,6 +42,12 @@ export function RoundPanel() {
   });
   const axes = ((profile?.kinds.guideline?.summary as { categories?: string[] } | undefined)?.categories ?? []) as string[];
   const effectiveAxis = axis || axes[0] || "";
+  // 회차 생성은 계획의 다음 회차를 쓴다(SPEC_m1-generation-plan) — 계획이 없거나 무효면 못 만든다
+  const { data: plan } = useQuery({
+    queryKey: planQueryKey(effectiveId, effectiveAxis),
+    queryFn: () => getPlan(effectiveId, effectiveAxis),
+    enabled: !!effectiveId && !!effectiveAxis,
+  });
   const { data: rounds } = useQuery({
     queryKey: ["m1-rounds", effectiveId],
     queryFn: () => listRounds(effectiveId),
@@ -53,6 +60,7 @@ export function RoundPanel() {
       setError(null);
       setTaskId(task_id);
       qc.invalidateQueries({ queryKey: ["m1-rounds", effectiveId] });
+      qc.invalidateQueries({ queryKey: planQueryKey(effectiveId, effectiveAxis) });
     },
     onError: (e: Error) => setError(e.message),
   });
@@ -75,7 +83,9 @@ export function RoundPanel() {
   }, [taskId, effectiveId, qc]);
 
   const open = rounds?.find((r) => r.id === openId) ?? null;
-  const canCreate = !!effectiveId && !!effectiveAxis && !!profile?.complete && !taskId && !create.isPending;
+  const nextNo = plan && !plan.stale ? plan.next_round_no : null;
+  const canCreate =
+    !!effectiveId && !!effectiveAxis && !!profile?.complete && !taskId && !create.isPending && nextNo != null;
 
   return (
     <Card>
@@ -116,7 +126,7 @@ export function RoundPanel() {
             </select>
           </label>
           <Button size="sm" disabled={!canCreate} onClick={() => create.mutate()}>
-            회차 만들기
+            {nextNo != null ? `다음 회차 만들기 (R${String(nextNo).padStart(3, "0")})` : "회차 만들기 (계획 필요)"}
           </Button>
         </div>
       </CardHeader>
@@ -124,6 +134,7 @@ export function RoundPanel() {
         {!profile?.complete && (
           <div className="text-xs text-gray-500">프로필 4종이 다 올라와야 회차를 만들 수 있습니다.</div>
         )}
+        {effectiveId && effectiveAxis && <PlanPanel templateId={effectiveId} axis={effectiveAxis} />}
         {taskId && <div className="text-xs text-amber-700">작업 중입니다… (회차 생성 또는 시스템 판정)</div>}
         {error && (
           <div role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">

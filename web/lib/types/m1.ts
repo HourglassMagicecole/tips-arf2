@@ -165,6 +165,38 @@ export interface RoundAgreement {
 
 export type AxisKind = "answer_key" | "reasoning" | "persona" | "attack";
 
+/** 축별 생성 계획(SPEC_m1-generation-plan) — 회차별 재료를 미리 짜고 잠길 때 재배분 */
+export interface PlanItem {
+  unit: string | null; // null = 예비 슬롯
+  hint?: string;
+  picks?: { doc: string; locator: string }[];
+  reused?: boolean;
+  rebalanced_from?: number;
+}
+export interface PlanRound {
+  round_no: number;
+  round_id: string | null;
+  items: PlanItem[];
+}
+export interface PlanResponse {
+  id: UUID;
+  template_id: UUID;
+  axis: string;
+  rounds: number;
+  per_round: number;
+  profile_hashes: Record<string, string[]>;
+  targets: Record<string, number>;
+  schedule: PlanRound[];
+  hint_pool: Record<string, string[]>;
+  history: { at: string; from_round: number; fails: Record<string, number>; moved: { unit: string; to_round: number; slot: number }[]; shortage: Record<string, number> }[];
+  created_at: Timestamp;
+  total_target: number;
+  sample: boolean;
+  stale: boolean;
+  next_round_no: number | null;
+  shortage: Record<string, number>;
+}
+
 /** 7단계 — 축 풀 현황(지금 프로필 해시와 같은 회차의 전문가 PASS, 단위별 목표 대비) */
 export interface PoolStatus {
   axis: string;
