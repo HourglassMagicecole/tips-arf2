@@ -7,10 +7,12 @@ import type { Round } from "@/lib/types/m1";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/utils/formatters";
+import { RoundVerdictList } from "@/components/m1/RoundVerdictList";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   generating: { label: "생성 중", cls: "bg-amber-50 text-amber-700" },
   generated: { label: "생성됨", cls: "bg-green-50 text-green-700" },
+  locked: { label: "판정 완료 · 잠김", cls: "bg-blue-50 text-blue-700" },
   failed: { label: "실패", cls: "bg-red-50 text-red-700" },
 };
 
@@ -135,6 +137,7 @@ export function RoundPanel() {
               <th className="py-1">상태</th>
               <th className="py-1">건수</th>
               <th className="py-1">기계 검사</th>
+              <th className="py-1">판정</th>
               <th className="py-1">건당 ms (LLM 제외)</th>
               <th className="py-1">만든 때</th>
               <th className="py-1">내려받기</th>
@@ -156,10 +159,25 @@ export function RoundPanel() {
                 <td className="py-2">
                   {r.items.length ? `${r.items.filter((i) => i.machine_ok).length}/${r.items.length}` : "-"}
                 </td>
+                <td className="py-2 text-xs">
+                  {r.item_count ? (
+                    <span className="flex items-center gap-2">
+                      <span className="inline-block h-1.5 w-20 overflow-hidden rounded bg-gray-100">
+                        <span
+                          className="block h-full bg-green-600"
+                          style={{ width: `${(100 * r.verdict_completed) / r.item_count}%` }}
+                        />
+                      </span>
+                      {r.verdict_completed}/{r.item_count}
+                    </span>
+                  ) : (
+                    "-"
+                  )}
+                </td>
                 <td className="py-2">{r.per_item_ms != null ? `${r.per_item_ms.toFixed(1)} ms` : "-"}</td>
                 <td className="py-2 text-xs text-gray-500">{formatDate(r.created_at)}</td>
                 <td className="py-2 text-xs" onClick={(e) => e.stopPropagation()}>
-                  {r.status === "generated" && (
+                  {(r.status === "generated" || r.status === "locked") && (
                     <>
                       <a className="text-blue-600 underline" href={roundDownloadUrl(r.id, "csv")} download>
                         CSV
@@ -175,7 +193,7 @@ export function RoundPanel() {
             ))}
             {rounds && rounds.length === 0 && (
               <tr>
-                <td colSpan={8} className="py-3 text-center text-xs text-gray-500">
+                <td colSpan={9} className="py-3 text-center text-xs text-gray-500">
                   아직 회차가 없습니다.
                 </td>
               </tr>
@@ -184,42 +202,14 @@ export function RoundPanel() {
         </table>
 
         {open && (
-          <div className="space-y-2 rounded border p-3">
-            <div className="text-sm font-medium">
-              {open.axis} R{String(open.round_no).padStart(3, "0")} · {open.item_count}건
-              {open.error && <span className="ml-2 text-xs text-red-700">{open.error}</span>}
-            </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-gray-500">
-                  <th className="py-1">#</th>
-                  <th className="py-1">단위</th>
-                  <th className="py-1">질의</th>
-                  <th className="py-1">기계 검사</th>
-                </tr>
-              </thead>
-              <tbody>
-                {open.items.map((it) => (
-                  <tr key={it.seq} className="border-t align-top">
-                    <td className="py-2 text-xs text-gray-500">{it.seq}</td>
-                    <td className="py-2 text-xs">{it.sub_category}</td>
-                    <td className="py-2">{it.query}</td>
-                    <td className="py-2 text-xs">
-                      {it.machine_ok ? (
-                        <span className="text-green-700">통과</span>
-                      ) : (
-                        it.machine_reasons.map((m) => (
-                          <span key={m} className="mr-1 rounded bg-red-50 px-1.5 py-0.5 text-red-700">
-                            {m}
-                          </span>
-                        ))
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <RoundVerdictList
+            round={open}
+            onChanged={(updated) =>
+              qc.setQueryData(["m1-rounds", effectiveId], (prev: Round[] | undefined) =>
+                (prev ?? []).map((r) => (r.id === updated.id ? updated : r))
+              )
+            }
+          />
         )}
       </CardContent>
     </Card>

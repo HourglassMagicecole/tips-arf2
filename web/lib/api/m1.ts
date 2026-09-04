@@ -280,3 +280,15 @@ export async function getRound(roundId: string): Promise<Round> {
 export function roundDownloadUrl(roundId: string, fmt: "csv" | "md"): string {
   return `${getBaseUrl()}/api/v1/m1/rounds/${roundId}/download?fmt=${fmt}`;
 }
+
+/** PATCH /api/v1/m1/rounds/{id}/items/{seq}/verdict — 전문가 판정. fail은 reason 필수 */
+export async function recordRoundVerdict(
+  roundId: string,
+  seq: number,
+  body: { verdict: "pass" | "fail"; reason?: string; memo?: string }
+): Promise<Round> {
+  return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}/items/${seq}/verdict`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
