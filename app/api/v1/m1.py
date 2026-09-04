@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from uuid import UUID, uuid4
 
 from celery.result import AsyncResult
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import (
@@ -31,6 +31,7 @@ from core.tasks.celery_app import celery_app
 from core.tasks.m1_tasks import run_batch_generation
 from core.tasks.m1_tasks import run_benchmark as run_benchmark_task
 from core.tasks.m1_tasks import run_generate as run_generate_task
+from modules.m1.profile import ProfileService
 from modules.m1.schemas import (
     BatchGenerationRequest,
     BatchGenerationResponse,
@@ -40,6 +41,7 @@ from modules.m1.schemas import (
     BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
+    ProfileResponse,
     TemplateCreateRequest,
     TemplateDeleteResponse,
     TemplateListResponse,
@@ -286,6 +288,39 @@ async def upload_seed_data(
     return APIResponse(
         status="success",
         data={"s3_path": s3_key},
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/templates/{template_id}/profile")
+async def get_profile(
+    template_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ProfileResponse]:
+    """템플릿의 Agent 프로필 파일 4종 — 이름·sha256·파싱 요약. 안 올린 종류는 null."""
+    return APIResponse(
+        status="success",
+        data=await ProfileService(session).get(template_id),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.put("/templates/{template_id}/profile/{kind}")
+async def replace_profile_kind(
+    template_id: UUID,
+    kind: str,
+    files: list[UploadFile] = File(..., description="documents는 여러 개, 나머지는 1개"),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ProfileResponse]:
+    """프로필 한 종류를 통째로 바꾼다. 파싱·페르소나 대조에 걸리면 400이고 이전 파일은 그대로다.
+
+    종류마다 따로 올리는 이유: 준비 회차에서 가장 잦은 일이 가이드라인 CSV 한 장을 고쳐
+    다시 올리는 것이다. 4종을 한 번에 받으면 그때마다 문서 10개를 다시 골라야 한다.
+    """
+    payload = [(f.filename or "unknown", await f.read()) for f in files]
+    return APIResponse(
+        status="success",
+        data=await ProfileService(session).replace(template_id, kind, payload),
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
 
