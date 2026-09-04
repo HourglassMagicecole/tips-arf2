@@ -4,7 +4,7 @@
 Mock 사용: 없음 (데이터 정의 검증).
 """
 
-from scripts.seed_templates import SEED_TEMPLATES, remove_legacy_templates
+from scripts.seed_templates import SEED_TEMPLATES
 
 
 class TestSeedDataDefinition:
@@ -78,11 +78,3 @@ class TestSeedDataContent:
             assert "agent_type" in t, f"Template '{t.get('agent_type', '?')}' must have agent_type"
             assert "parameters" in t, f"Template '{t['agent_type']}' must have parameters"
             assert "is_default" in t, f"Template '{t['agent_type']}' must have is_default"
-
-
-class TestRemoveLegacyTemplates:
-    """remove_legacy_templates 함수 검증."""
-
-    def test_function_exists(self) -> None:
-        """remove_legacy_templates 함수가 존재하고 callable이다."""
-        assert callable(remove_legacy_templates)
