@@ -47,6 +47,10 @@ from modules.m1.schemas import (
     BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
+    PlanCreateRequest,
+    PlanExtendRequest,
+    PlanHintRequest,
+    PlanResponse,
     PoolStatus,
     ProfileResponse,
     RoundCreateRequest,
@@ -473,6 +477,60 @@ def _file_response(rows: list[dict], name: str, fmt: str) -> Response:
         media_type=f"{media}; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}.{ext}"},
     )
+
+
+@router.get("/templates/{template_id}/plans")
+async def get_plan(
+    template_id: UUID,
+    axis: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """축별 생성 계획(SPEC_m1-generation-plan). 없으면 400 PLAN_MISSING."""
+    from modules.m1.plan_service import PlanService
+
+    return APIResponse(status="success", data=await PlanService(session).get(template_id, axis), metadata=_meta())
+
+
+@router.post("/templates/{template_id}/plans", status_code=201)
+async def create_plan(
+    template_id: UUID,
+    request: PlanCreateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """계획 만들기 — 회차 수·회차당 건수. 조문 없는 축은 힌트 LLM을 한 번 부른다(수십 초). 회차를 만든 계획은 못 덮어쓴다."""
+    from modules.m1.plan_service import PlanService
+
+    data = await PlanService(session).create(template_id, request.axis, request.rounds, request.per_round)
+    return APIResponse(status="success", data=data, metadata=_meta())
+
+
+@router.patch("/templates/{template_id}/plans/{axis}/extend")
+async def extend_plan(
+    template_id: UUID,
+    axis: str,
+    request: PlanExtendRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """회차 수 늘리기 — 예비 슬롯 회차를 뒤에 붙인다(FAIL 보충용)."""
+    from modules.m1.plan_service import PlanService
+
+    return APIResponse(
+        status="success", data=await PlanService(session).extend(template_id, axis, request.rounds), metadata=_meta()
+    )
+
+
+@router.patch("/templates/{template_id}/plans/{axis}/hint")
+async def set_plan_hint(
+    template_id: UUID,
+    axis: str,
+    request: PlanHintRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """예정 회차의 상황 힌트 한 줄 고치기."""
+    from modules.m1.plan_service import PlanService
+
+    data = await PlanService(session).set_hint(template_id, axis, request.round_no, request.slot, request.hint)
+    return APIResponse(status="success", data=data, metadata=_meta())
 
 
 @router.get("/templates/{template_id}/pool")

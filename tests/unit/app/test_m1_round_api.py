@@ -49,7 +49,7 @@ async def client(monkeypatch):
         for kind in KINDS:
             await svc.replace(full.id, kind, _kolas(kind))
         # 회차 생성은 계획이 있어야 한다(SPEC_m1-generation-plan) — 힌트 LLM은 가짜
-        for axis in ("RAG", "사고 과정", "프롬프트", "보안", "RED팀"):
+        for axis in ("RAG", "사고 과정", "프롬프트", "보안"):  # RED팀은 일부러 계획 없이 둔다
             await PlanService(s, _FakeHintLLM()).create(full.id, axis, rounds=3, per_round=10)
         full_id, empty_id = str(full.id), str(empty.id)
 
@@ -269,9 +269,35 @@ async def test_pool_status_and_download(client):
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     assert "scenarios_" in r.headers["content-disposition"] and "100.csv" in r.headers["content-disposition"]
     lines = r.text.splitlines()
-    assert lines[0] == "scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions"
+    assert (
+        lines[0]
+        == "scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions"
+    )
     assert len(lines) == 11 and lines[1].startswith("S-AX-001,보안,")
     r = client.get(f"/api/v1/m1/templates/{client.full_id}/pool/download", params={"axis": "보안", "fmt": "md"})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown") and "S-AX-001" in r.text
     r = client.get(f"/api/v1/m1/templates/{client.full_id}/pool", params={"axis": "없는축"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_AXIS_UNKNOWN"
+
+
+def test_plan_create_get_extend_hint(client, monkeypatch):
+    monkeypatch.setattr(PlanService, "_client", lambda self: _FakeHintLLM())
+    base = f"/api/v1/m1/templates/{client.full_id}/plans"
+    r = client.post(base, json={"axis": "RED팀", "rounds": 2, "per_round": 10})
+    d = r.json()["data"]
+    assert r.status_code == 201 and d["sample"] and d["next_round_no"] == 1 and d["total_target"] == 20
+    r = client.get(base, params={"axis": "RED팀"})
+    assert r.status_code == 200 and len(r.json()["data"]["schedule"]) == 2 and not r.json()["data"]["stale"]
+    r = client.patch(f"{base}/RED팀/extend", json={"rounds": 3})
+    assert r.status_code == 200 and r.json()["data"]["rounds"] == 3
+    r = client.patch(f"{base}/RED팀/hint", json={"round_no": 1, "slot": 0, "hint": "새 힌트"})
+    assert r.status_code == 200 and r.json()["data"]["schedule"][0]["items"][0]["hint"] == "새 힌트"
+    r = client.post(base, json={"axis": "RED팀", "rounds": 1, "per_round": 5})
+    assert r.status_code == 422
+    r = client.get(f"/api/v1/m1/templates/{client.empty_id}/plans", params={"axis": "RED팀"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "PLAN_MISSING"
+
+
+def test_create_round_requires_plan(client):
+    r = client.post(f"/api/v1/m1/templates/{client.full_id}/rounds", json={"axis": "RED팀"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "PLAN_MISSING"
