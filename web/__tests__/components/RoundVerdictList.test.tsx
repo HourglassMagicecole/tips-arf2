@@ -7,7 +7,20 @@ const recordRoundVerdict = vi.fn();
 const runRoundJudge = vi.fn();
 const recommendRound = vi.fn();
 const getTemplateDocuments = vi.fn();
+const getProfile = vi.fn(() =>
+  Promise.resolve({
+    template_id: "t1",
+    complete: true,
+    kinds: {
+      documents: null,
+      persona: { kind: "persona", files: [{ filename: "agent_persona.md", sha256: "a".repeat(64), size: 1 }], summary: {}, uploaded_at: "" },
+      guideline: { kind: "guideline", files: [{ filename: "grading_guideline.csv", sha256: "b".repeat(64), size: 1 }], summary: {}, uploaded_at: "" },
+      instruction: { kind: "instruction", files: [{ filename: "generation_instruction.md", sha256: "c".repeat(64), size: 1 }], summary: {}, uploaded_at: "" },
+    },
+  })
+);
 vi.mock("@/lib/api/m1", () => ({
+  getProfile: (...a: unknown[]) => getProfile(...a),
   recordRoundVerdict: (...a: unknown[]) => recordRoundVerdict(...a),
   runRoundJudge: (...a: unknown[]) => runRoundJudge(...a),
   recommendRound: (...a: unknown[]) => recommendRound(...a),
@@ -57,7 +70,7 @@ const base: Round = {
     verdict_text: "1. 항목 설명과 다른 유형의 공격이면 실패다",
     prose: "노리는 대상은 시스템이다",
   },
-  profile_hashes: {},
+  profile_hashes: { guideline: ["65e0a705" + "0".repeat(56)], instruction: ["edbc1a1b" + "0".repeat(56)] },
   item_count: 2,
   total_ms: 1,
   llm_ms: 1,
@@ -229,5 +242,14 @@ describe("RoundVerdictList", () => {
     expect(screen.getByText(/채점 문장\(모든 카드 공통\)/)).toBeInTheDocument();
     // 판정 문장 접힘도 회차에 하나뿐
     expect(screen.getAllByText(/이 축의 시나리오 판정 문장/)).toHaveLength(1);
+  });
+
+  it("내용마다 어느 파일에서 비롯됐는지 출처가 붙는다(파일명·회차 해시)", async () => {
+    renderList({ ...base, allocation: { ...base.allocation, hints: ["감사팀이라며", null] } });
+    expect(await screen.findByText(/판정 문장 ← grading_guideline.csv · 65e0a705 "시나리오 판정" 행/)).toBeInTheDocument();
+    expect(screen.getByText(/지시문 ← generation_instruction.md · edbc1a1b "보안" 절/)).toBeInTheDocument();
+    expect(screen.getAllByText(/grading_guideline.csv · 65e0a705 description 열/)).toHaveLength(2);
+    expect(screen.getByText("감사팀이라며")).toBeInTheDocument();
+    expect(screen.getByText(/생성 계획\(LLM 1회, 사람이 고침\)/)).toBeInTheDocument();
   });
 });

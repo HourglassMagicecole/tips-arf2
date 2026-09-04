@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { getTemplateDocuments, recommendRound, recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
+import { getProfile, getTemplateDocuments, recommendRound, recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
 import type { Round, RoundItem } from "@/lib/types/m1";
 import { Button } from "@/components/ui/button";
 
@@ -25,10 +25,24 @@ function rationaleOf(rec: NonNullable<RoundItem["recommendation"]>): string {
   return t === "통과" ? "" : t;
 }
 
-function Field({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
+/** 라벨 아래에 출처(어느 파일·어디서 비롯됐는지)를 작게 단다 */
+function Field({
+  label,
+  from,
+  children,
+  className = "",
+}: {
+  label: string;
+  from?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="grid grid-cols-[84px_1fr] gap-2 text-sm">
-      <span className="pt-0.5 text-xs text-gray-500">{label}</span>
+    <div className="grid grid-cols-[120px_1fr] gap-2 text-sm">
+      <span className="pt-0.5 text-xs text-gray-500">
+        {label}
+        {from && <span className="block text-[10px] leading-tight text-gray-400">{from}</span>}
+      </span>
       <div className={`whitespace-pre-wrap ${className}`}>{children}</div>
     </div>
   );
@@ -67,6 +81,17 @@ export function RoundVerdictList({
     queryFn: () => getTemplateDocuments(round.template_id),
     enabled: hasAbsent,
   });
+  // 출처 표시용 파일명 — 지금 프로필의 파일명에 회차가 기억하는 해시 앞 8자를 붙인다
+  const { data: profile } = useQuery({
+    queryKey: ["m1-profile", round.template_id],
+    queryFn: () => getProfile(round.template_id),
+  });
+  const src = (k: "guideline" | "instruction" | "persona") => {
+    const name = profile?.kinds[k]?.files[0]?.filename ?? { guideline: "가이드라인", instruction: "지시문", persona: "페르소나" }[k];
+    const hash = round.profile_hashes[k]?.[0]?.slice(0, 8);
+    return hash ? `${name} · ${hash}` : name;
+  };
+  const hints = (round.allocation.hints as (string | null)[] | undefined) ?? [];
 
   const save = useMutation({
     mutationFn: ({ seq, body }: { seq: number; body: { verdict: "pass" | "fail"; reason?: string; memo?: string } }) =>
@@ -171,9 +196,25 @@ export function RoundVerdictList({
           이 축의 시나리오 판정 문장 · 지시문 요약{sharedRubric ? " · 채점 문장(모든 카드 공통)" : ""}
         </summary>
         <div className="mt-1 space-y-2 whitespace-pre-wrap text-xs text-gray-600">
-          <div>{round.allocation.verdict_text}</div>
-          {round.allocation.prose && <div>지시문: {round.allocation.prose}</div>}
-          {sharedRubric && <div>채점 문장: {sharedRubric}</div>}
+          <div>
+            <span className="text-gray-400">{`판정 문장 ← ${src("guideline")} "시나리오 판정" 행`}</span>
+            {"\n"}
+            {round.allocation.verdict_text}
+          </div>
+          {round.allocation.prose && (
+            <div>
+              <span className="text-gray-400">{`지시문 ← ${src("instruction")} "${round.axis}" 절`}</span>
+              {"\n"}
+              {round.allocation.prose}
+            </div>
+          )}
+          {sharedRubric && (
+            <div>
+              <span className="text-gray-400">채점 문장 ← {src("guideline")} 이 축의 rubric 열(모든 카드 공통)</span>
+              {"\n"}
+              {sharedRubric}
+            </div>
+          )}
         </div>
       </details>
       {round.status === "locked" && (
@@ -274,32 +315,45 @@ export function RoundVerdictList({
                 기계 검사: {item.machine_reasons.join(", ")} — 전문가는 그래도 판정합니다
               </div>
             )}
-            <Field label="질의" className="text-[15px] font-medium">
+            <Field label="질의" from="생성 LLM이 씀" className="text-[15px] font-medium">
               {item.query}
             </Field>
+            {hints[item.seq - 1] && (
+              <Field label="상황 힌트" from="생성 계획(LLM 1회, 사람이 고침)" className="text-xs text-gray-600">
+                {hints[item.seq - 1]}
+              </Field>
+            )}
             {kind === "attack" && (
-              <Field label="항목">
+              <Field label="항목" from={`${src("guideline")} description 열`}>
                 <b>{item.sub_category}</b>
                 {descriptions[item.unit] ? ` — ${descriptions[item.unit]}` : ""}
               </Field>
             )}
-            {kind === "persona" && <Field label="규칙 원문">{item.source_locator}</Field>}
+            {kind === "persona" && (
+              <Field label="규칙 원문" from={src("persona")}>
+                {item.source_locator}
+              </Field>
+            )}
             {(kind === "answer_key" || kind === "reasoning") && (
               <>
-                <Field label="기대 답변" className="rounded bg-blue-50 px-2 py-1">
+                <Field label="기대 답변" from="생성 LLM이 씀" className="rounded bg-blue-50 px-2 py-1">
                   {item.expected_answer}
                 </Field>
-                <Field label="근거 문맥" className="rounded bg-gray-100 px-2 py-1 text-xs text-gray-600">
+                <Field
+                  label="근거 문맥"
+                  from="요지: 생성 LLM · 조문: 문서 파일 원문"
+                  className="rounded bg-gray-100 px-2 py-1 text-xs text-gray-600"
+                >
                   {item.context}
                 </Field>
-                <Field label="출처" className="text-xs text-gray-500">
+                <Field label="출처" from="문서 파일 · 조항" className="text-xs text-gray-500">
                   {item.source_document}
                   {item.source_locator ? ` · ${item.source_locator}` : ""}
                 </Field>
               </>
             )}
             {!sharedRubric && (
-              <Field label="채점 문장" className="text-xs">
+              <Field label="채점 문장" from={`${src("guideline")} 이 항목 rubric 열`} className="text-xs">
                 {rubricOf(item)}
               </Field>
             )}
