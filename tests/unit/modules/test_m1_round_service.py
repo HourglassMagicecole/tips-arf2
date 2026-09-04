@@ -441,3 +441,38 @@ class TestDocumentsText:
         rnd, _, _ = await svc.prepare(template.id, "RAG")
         assert await svc.documents_text(template.id, rnd.profile_hashes["documents"]) == docs
         assert await svc.documents_text(template.id, ["deadbeef"]) == {}
+
+
+class TestPool:
+    """7단계 — 풀은 지금 프로필 해시와 같은 회차의 PASS만."""
+
+    async def _passed_round(self, session, template, n_pass=10):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "보안")
+        rows, items = _rows_and_items("보안", plan, "AX")
+        await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+        for seq in range(1, 11):
+            await svc.record_verdict(rnd.id, seq, "pass" if seq <= n_pass else "fail", None if seq <= n_pass else "기타", None)
+        return svc, rnd
+
+    async def test_status_and_rows_renumbered(self, session, template):
+        svc, rnd = await self._passed_round(session, template, n_pass=8)
+        st = await svc.pool_status(template.id, "보안")
+        assert st.total_target == 100 and st.total_passed == 8 and not st.complete
+        assert sum(u.passed for u in st.units) == 8 and all(u.target in (6, 7) for u in st.units)
+        rows = await svc.pool_rows(template.id, "보안")
+        assert [r["scenario_id"] for r in rows] == [f"S-AX-{i:03d}" for i in range(1, 9)]
+        assert rows[0]["category"] == "보안" and json.loads(rows[0]["assertions"])[0]["type"] == "llm-rubric"
+
+    async def test_other_hash_rounds_are_excluded_from_pool_and_allocation(self, session, template):
+        svc, rnd = await self._passed_round(session, template)
+        assert (await svc.pool_status(template.id, "보안")).total_passed == 10
+        rnd2, _, _ = await svc.prepare(template.id, "보안")
+        assert sum(rnd2.allocation["passed"].values()) == 10
+        # 회차의 해시가 지금 프로필과 다르면(파일을 고친 뒤) 풀·배분에서 빠진다
+        rnd.profile_hashes = {**rnd.profile_hashes, "guideline": ["deadbeef"]}
+        await session.commit()
+        assert (await svc.pool_status(template.id, "보안")).total_passed == 0
+        assert await svc.pool_rows(template.id, "보안") == []
+        rnd3, _, _ = await svc.prepare(template.id, "보안")
+        assert sum(rnd3.allocation["passed"].values()) == 0

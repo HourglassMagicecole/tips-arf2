@@ -607,6 +607,23 @@ class VerdictRequest(BaseModel):
     memo: str | None = None
 
 
+class PoolUnit(BaseModel):
+    unit: str
+    target: int
+    passed: int
+
+
+class PoolStatus(BaseModel):
+    """7단계 — 축 풀(지금 프로필 해시와 같은 회차의 전문가 PASS) 현황."""
+
+    axis: str
+    units: list[PoolUnit]
+    total_target: int
+    total_passed: int
+    complete: bool
+    hashes: dict
+
+
 class RoundResponse(BaseModel):
     id: UUID
     template_id: UUID

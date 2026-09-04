@@ -7,6 +7,7 @@ DB·LLM·시계는 여기 없다. RoundService와 Celery 태스크가 이 함수
 from __future__ import annotations
 
 import re
+from collections import Counter
 from itertools import cycle
 
 from core.exceptions import DataGenerationError
@@ -60,6 +61,17 @@ def allocate(targets: dict[str, int], passed: dict[str, int], n: int = ROUND_SIZ
 
 
 # ponytail: 단위 이름의 낱말로 조문 개수를 정한다 — 지시문 표에 열을 붙일지 준비 회차 뒤 결정
+def select_pool(rows: list[dict], targets: dict[str, int]) -> list[dict]:
+    """풀에서 확정분 뽑기(7단계) — 단위마다 목표 건수까지, 들어온 순서대로. 목표에 없는 단위는 뺀다."""
+    taken: Counter = Counter()
+    out = []
+    for r in rows:
+        if taken[r["unit"]] < targets.get(r["unit"], 0):
+            taken[r["unit"]] += 1
+            out.append(r)
+    return out
+
+
 def sections_per_item(unit: str) -> int:
     """근거로 필요한 조문(문서) 수. 0 = 문서에 답이 없어야 하는 단위."""
     if "없는" in unit:

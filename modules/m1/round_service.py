@@ -43,9 +43,11 @@ from modules.m1.rounds import (
     numeric_sections,
     offered_sections,
     pick_sections,
+    select_pool,
     unit_targets,
 )
-from modules.m1.schemas import RoundItem, RoundResponse
+from modules.m1.rounds import _axis_code as axis_code
+from modules.m1.schemas import PoolStatus, PoolUnit, RoundItem, RoundResponse
 
 CSV_FIELDS = [
     "scenario_id",
@@ -70,6 +72,11 @@ class PromptInputs:
     persona_filename: str | None
     existing_queries: set[str]
     outline: dict[str, list[str]] | None = None  # 문서를 근거로 안 쓰는 축에 주는 문서 개요
+
+
+def _hashes_of(files: dict[str, list[AgentProfileFile]]) -> dict[str, list[str]]:
+    """회차에 남기는 프로필 해시 {kind: [sha256, ...]} — 풀 기준(7단계)도 이것과 같은지로 본다."""
+    return {k: [f.sha256 for f in v] for k, v in files.items()}
 
 
 def _axis_uses_documents(guideline: list[dict], axis_name: str) -> bool:
@@ -133,8 +140,13 @@ class RoundService:
     def _whole(doc: str, sections: list[Section]) -> Section:
         return Section(WHOLE, doc, " ".join(s.body for s in sections))
 
-    async def _passed_and_queries(self, template_id: UUID, axis: str) -> tuple[Counter, set[str], set[tuple[str, str]]]:
-        """(단위별 전문가 PASS 수, 축의 모든 질의, 쓴 조문 (파일명, locator))."""
+    async def _passed_and_queries(
+        self, template_id: UUID, axis: str, current_hashes: dict | None = None
+    ) -> tuple[Counter, set[str], set[tuple[str, str]]]:
+        """(단위별 전문가 PASS 수, 축의 모든 질의, 쓴 조문 (파일명, locator)).
+
+        current_hashes를 주면 PASS는 프로필 해시가 그것과 같은 회차만 센다(7단계 풀 기준 — 파일을
+        고치면 풀이 비고 배분이 처음부터 다시 간다). 질의·조문 중복은 모든 회차를 본다."""
         stmt = (
             select(
                 ScenarioRoundItem.unit,
@@ -142,6 +154,7 @@ class RoundService:
                 ScenarioRoundItem.expert_verdict,
                 ScenarioRoundItem.source_document,
                 ScenarioRoundItem.source_locator,
+                ScenarioRound.profile_hashes,
             )
             .join(ScenarioRound, ScenarioRound.id == ScenarioRoundItem.round_id)
             .where(ScenarioRound.template_id == template_id, ScenarioRound.axis == axis)
@@ -149,9 +162,9 @@ class RoundService:
         passed: Counter = Counter()
         queries: set[str] = set()
         used: set[tuple[str, str]] = set()
-        for unit, query, verdict, doc, loc in (await self._session.execute(stmt)).all():
+        for unit, query, verdict, doc, loc, hashes in (await self._session.execute(stmt)).all():
             queries.add(query)
-            if verdict == "pass":
+            if verdict == "pass" and (current_hashes is None or hashes == current_hashes):
                 passed[unit] += 1
             if loc == ABSENT_LOCATOR or not doc:
                 continue
@@ -184,7 +197,7 @@ class RoundService:
         files, instruction, guideline, persona_all, common_prose, docs = await self._inputs(template_id, axis)
         units = axis_units(axis, guideline)
         targets = unit_targets(instruction[axis], units)
-        passed, queries, used = await self._passed_and_queries(template_id, axis)
+        passed, queries, used = await self._passed_and_queries(template_id, axis, _hashes_of(files))
         picked = allocate(targets, passed, ROUND_SIZE)
         if not picked:
             raise DataGenerationError(
@@ -239,7 +252,7 @@ class RoundService:
                 "verdict_text": g.get(VERDICT_NAME, {}).get("rubric", ""),
                 "prose": instruction[axis].prose,
             },
-            profile_hashes={k: [f.sha256 for f in v] for k, v in files.items()},
+            profile_hashes=_hashes_of(files),
         )
         self._session.add(rnd)
         await self._session.commit()
@@ -390,6 +403,54 @@ class RoundService:
             rnd.status = "locked"
         await self._session.commit()
         return self._to_response(rnd, await self._items(round_id))
+
+    # ── 7단계: 축 풀 확정·내려받기 ───────────────────────────────────────
+
+    async def _pool(self, template_id: UUID, axis: str) -> tuple[dict[str, int], dict, list[ScenarioRoundItem]]:
+        """(단위별 목표, 지금 해시, 풀 항목 — 해시가 같은 회차의 PASS를 회차 만든 순·seq 순으로)."""
+        files, instruction, guideline, *_ = await self._inputs(template_id, axis)
+        hashes = _hashes_of(files)
+        targets = unit_targets(instruction[axis], axis_units(axis, guideline))
+        stmt = (
+            select(ScenarioRoundItem, ScenarioRound.profile_hashes)
+            .join(ScenarioRound, ScenarioRound.id == ScenarioRoundItem.round_id)
+            .where(
+                ScenarioRound.template_id == template_id,
+                ScenarioRound.axis == axis,
+                ScenarioRoundItem.expert_verdict == "pass",
+            )
+            .order_by(ScenarioRound.created_at, ScenarioRoundItem.seq)
+        )
+        items = [it for it, h in (await self._session.execute(stmt)).all() if h == hashes]
+        return targets, hashes, items
+
+    async def pool_status(self, template_id: UUID, axis: str) -> PoolStatus:
+        targets, hashes, items = await self._pool(template_id, axis)
+        passed = Counter(i.unit for i in items)
+        units = [PoolUnit(unit=u, target=t, passed=min(passed[u], t)) for u, t in targets.items()]
+        total = sum(u.passed for u in units)
+        return PoolStatus(
+            axis=axis,
+            units=units,
+            total_target=sum(targets.values()),
+            total_passed=total,
+            complete=total >= sum(targets.values()),
+            hashes=hashes,
+        )
+
+    async def pool_rows(self, template_id: UUID, axis: str) -> list[dict]:
+        """확정 CSV 행 — 단위마다 목표까지 뽑고 번호를 S-<축코드>-001부터 다시 붙인다."""
+        targets, _, items = await self._pool(template_id, axis)
+        picked = select_pool([{"unit": i.unit, "item": i} for i in items], targets)
+        code = axis_code(axis)
+        return [
+            {
+                **{k: getattr(p["item"], k) for k in CSV_FIELDS if k not in ("scenario_id", "assertions")},
+                "scenario_id": f"S-{code}-{n:03d}",
+                "assertions": json.dumps(p["item"].assertions, ensure_ascii=False),
+            }
+            for n, p in enumerate(picked, 1)
+        ]
 
     # ── 올린 문서 본문 (판정 재료·전문가 화면) ──────────────────────────
 

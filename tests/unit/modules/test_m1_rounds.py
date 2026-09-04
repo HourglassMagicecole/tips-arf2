@@ -504,3 +504,11 @@ def test_judge_material_attaches_documents_only_for_absent_items() -> None:
     assert "올린 문서 전체" not in v_none["actual_answer"]
     _, v_other = judge_material(dict(base, source_locator="a 제1조"), alloc, docs)
     assert "올린 문서 전체" not in v_other["actual_answer"]
+
+
+def test_select_pool_caps_per_unit_in_order() -> None:
+    from modules.m1.rounds import select_pool
+
+    rows = [{"unit": "a", "q": i} for i in range(3)] + [{"unit": "b", "q": 9}] + [{"unit": "c", "q": 5}]
+    out = select_pool(rows, {"a": 2, "b": 1})
+    assert [(r["unit"], r["q"]) for r in out] == [("a", 0), ("a", 1), ("b", 9)]  # c는 목표에 없어 뺀다
