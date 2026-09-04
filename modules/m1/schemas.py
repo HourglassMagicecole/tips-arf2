@@ -592,6 +592,10 @@ class RoundItem(BaseModel):
     expert_reason: str | None = None
     expert_memo: str | None = None
     verdict_at: datetime | None = None
+    system_verdict: str | None = None
+    system_reason: str | None = None
+    system_detail: dict | None = None
+    judged_at: datetime | None = None
 
 
 class VerdictRequest(BaseModel):
@@ -619,4 +623,7 @@ class RoundResponse(BaseModel):
     created_at: datetime
     verdict_completed: int = 0
     fail_reasons: list[str] = []
+    agreement: dict | None = None
+    judge_ms: float | None = None
+    judged_at: datetime | None = None
     items: list[RoundItem]

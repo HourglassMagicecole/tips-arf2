@@ -23,7 +23,7 @@ class ScenarioRound(TimestampMixin, Base):
     )
     axis: Mapped[str] = mapped_column(String(50), nullable=False)
     round_no: Mapped[int] = mapped_column(Integer, nullable=False)
-    # generating | generated | locked(전문가 10건 판정 끝) | failed (judged는 5단계)
+    # generating | generated | locked(전문가 10건 판정 끝) | judged(시스템 판정·F1 끝) | failed
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="generating")
     # {"units": {...}, "order": [...], "targets": {...}, "passed": {...}, "picks": [[{doc, locator}], ...]}
     allocation: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -34,6 +34,10 @@ class ScenarioRound(TimestampMixin, Base):
     per_item_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     task_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 시스템 판정 결과(§12): tp/fp/tn/fn·precision·recall·f1·meets_nfr·fail_recall·reason_mismatch
+    agreement: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    judge_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ScenarioRoundItem(TimestampMixin, Base):
@@ -63,3 +67,8 @@ class ScenarioRoundItem(TimestampMixin, Base):
     expert_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     expert_memo: Mapped[str | None] = mapped_column(Text, nullable=True)
     verdict_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 시스템 판정(§8.2). 기계 검사 실패는 LLM 없이 fail. detail = {source, raw_reason, score, model} 또는 machine_reasons
+    system_verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    system_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    system_detail: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -34,6 +34,7 @@ from modules.m1.rounds import (
     ROUND_SIZE,
     VERDICTS,
     Plan,
+    agreement,
     allocate,
     axis_kind,
     axis_units,
@@ -374,6 +375,57 @@ class RoundService:
         await self._session.commit()
         return self._to_response(rnd, await self._items(round_id))
 
+    # ── 시스템 판정 (§8.2·§12) ───────────────────────────────────────────
+
+    async def judge_inputs(self, round_id: UUID) -> tuple[ScenarioRound, list[ScenarioRoundItem]]:
+        """잠긴(또는 이미 판정된) 회차와 항목. 잠기기 전엔 시스템 판정을 돌리지 않는다(§7)."""
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        if rnd.status not in ("locked", "judged"):
+            raise DataGenerationError(
+                message=f"전문가 판정이 끝나 잠긴 회차만 시스템 판정을 돌린다 (지금: {rnd.status})",
+                error_code="ROUND_NOT_LOCKED",
+                details={"status": rnd.status},
+            )
+        return rnd, await self._items(round_id)
+
+    async def set_system_verdict(
+        self, round_id: UUID, seq: int, verdict: str, reason: str | None, detail: dict
+    ) -> None:
+        """건별로 바로 커밋한다 — 도중에 죽어도 거기까지는 남는다."""
+        item = (
+            await self._session.execute(
+                select(ScenarioRoundItem).where(ScenarioRoundItem.round_id == round_id, ScenarioRoundItem.seq == seq)
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            raise DataGenerationError(
+                message=f"회차에 {seq}번 항목이 없다", error_code="ROUND_ITEM_NOT_FOUND", details={"seq": seq}
+            )
+        item.system_verdict = verdict
+        item.system_reason = reason if verdict == "fail" else None
+        item.system_detail = detail
+        item.judged_at = datetime.now(timezone.utc)
+        await self._session.commit()
+
+    async def finish_judging(self, round_id: UUID, judge_ms: float) -> RoundResponse:
+        rnd, items = await self.judge_inputs(round_id)
+        rnd.agreement = agreement([RoundItem.model_validate(i).model_dump() for i in items])
+        rnd.judge_ms = judge_ms
+        rnd.judged_at = datetime.now(timezone.utc)
+        rnd.status = "judged"
+        rnd.error = None
+        await self._session.commit()
+        return self._to_response(rnd, await self._items(round_id))
+
+    async def judge_failed(self, round_id: UUID, error: str) -> None:
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        rnd.error = error[:2000]  # status는 locked 그대로 — 다시 돌릴 수 있다
+        await self._session.commit()
+
     # ── 조회 ────────────────────────────────────────────────────────────
 
     async def _items(self, round_id: UUID) -> list[ScenarioRoundItem]:
@@ -397,6 +449,9 @@ class RoundService:
             error=rnd.error,
             created_at=rnd.created_at,
             verdict_completed=sum(1 for i in items if i.expert_verdict),
+            agreement=rnd.agreement,
+            judge_ms=rnd.judge_ms,
+            judged_at=rnd.judged_at,
             fail_reasons=fail_reasons(rnd.allocation.get("axis_kind", "answer_key")),
             items=[RoundItem.model_validate(i) for i in items],
         )

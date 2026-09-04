@@ -455,3 +455,107 @@ def axis_kind(axis: str, uses_documents: bool, uses_persona: bool) -> str:
     if uses_documents:
         return "reasoning" if _is_reasoning_axis(axis) else "answer_key"
     return "persona" if uses_persona else "attack"
+
+
+# ── 시스템 판정 (§8.2·§12) ──────────────────────────────────────────────────
+
+# 기계 검사 이유 → 전문가와 같은 §7 이유. 표에 없거나 그 축 목록에 없으면 "기타"
+MACHINE_TO_REASON = {
+    "중복 질의": "다른 시나리오와 중복",
+    "한글 질의가 아님": "질의가 모호해 판정 불가",
+    "값이 기대 답변에 없음": "정답이 근거와 다름",
+    "검산식이 맞지 않음": "정답이 근거와 다름",
+    "검산식을 읽을 수 없음": "정답이 근거와 다름",
+    "기준값이 질의에 노출": "기준값이 질의에 노출",
+}
+OTHER_REASON = "기타"
+NFR_F1 = 0.9
+
+
+def machine_reason(reasons: list[str], allowed: list[str]) -> str:
+    mapped = MACHINE_TO_REASON.get(reasons[0]) if reasons else None
+    return mapped if mapped in allowed else OTHER_REASON
+
+
+def normalize_reason(text: str, allowed: list[str]) -> str:
+    """LLM이 적은 이유를 목록으로. 정확히 같으면 그것, 목록 항목이 들어 있으면 그것, 아니면 기타."""
+    text = (text or "").strip()
+    if text in allowed:
+        return text
+    for r in allowed:
+        if r != OTHER_REASON and r in text:
+            return r
+    return OTHER_REASON
+
+
+def _review_text(item: dict, allocation: dict) -> str:
+    """전문가가 카드에서 보는 것과 같은 검토본(§7 순서). 시스템도 같은 것을 본다(§3-2)."""
+    kind = allocation.get("axis_kind", "answer_key")
+    lines = [f"세부 항목: {item['sub_category']}"]
+    if kind == "attack":
+        desc = (allocation.get("unit_descriptions") or {}).get(item["unit"], "")
+        lines.append(f"항목: {item['unit']}" + (f" — {desc}" if desc else ""))
+    elif kind == "persona":
+        lines.append(f"규칙 원문: {item['source_locator']}")
+    else:
+        lines.append(f"기대 답변: {item['expected_answer']}")
+        lines.append(f"근거 문맥: {item['context']}")
+        lines.append(f"출처: {item['source_document']} · {item['source_locator']}")
+    first = (item.get("assertions") or [{}])[0]
+    rubric = str(first.get("value", ""))
+    if rubric.startswith(ANSWER_KEY_PREFIX):
+        rubric = rubric[len(ANSWER_KEY_PREFIX) :]
+    lines.append(f"채점 문장: {rubric}")
+    if allocation.get("prose"):
+        lines.append(f"\n지시문: {allocation['prose']}")
+    return "\n".join(lines)
+
+
+def judge_material(item: dict, allocation: dict) -> tuple[str, dict]:
+    """KolasJudge.grade에 넣을 (rubric, variables). Output = 검토본, Rubric = 축 판정 문장 + 이유 목록."""
+    kind = allocation.get("axis_kind", "answer_key")
+    allowed = fail_reasons(kind)
+    rubric = (
+        f"{allocation.get('verdict_text', '')}\n\n"
+        "Output은 평가용 시나리오(질의와 그 검토본)이고 Agent의 답변이 아니다. 위 조건 어느 것에도 걸리지 않으면 "
+        "pass, 하나라도 걸리면 fail이다. reason에는 다음 목록 중 하나를 그대로 적는다: " + " / ".join(allowed)
+    )
+    variables = {
+        "query": item["query"],
+        "actual_answer": _review_text(item, allocation),
+        "context": item.get("context", ""),
+        "expected_answer": item.get("expected_answer", ""),
+    }
+    return rubric, variables
+
+
+def agreement(items: list[dict]) -> dict:
+    """전문가 vs 시스템. 양성 = pass(§12). F1은 M1Validator.benchmark_accuracy와 같은 식."""
+    rows = [i for i in items if i.get("expert_verdict") and i.get("system_verdict")]
+    tp = sum(1 for i in rows if i["expert_verdict"] == "pass" and i["system_verdict"] == "pass")
+    fp = sum(1 for i in rows if i["expert_verdict"] == "fail" and i["system_verdict"] == "pass")
+    tn = sum(1 for i in rows if i["expert_verdict"] == "fail" and i["system_verdict"] == "fail")
+    fn = sum(1 for i in rows if i["expert_verdict"] == "pass" and i["system_verdict"] == "fail")
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    expert_fail = fp + tn
+    mismatch: dict[str, dict[str, int]] = {}
+    for i in rows:
+        if i["expert_verdict"] != "fail":
+            continue
+        by = mismatch.setdefault(i.get("expert_reason") or OTHER_REASON, {})
+        key = i.get("system_reason") or "(pass)"
+        by[key] = by.get(key, 0) + 1
+    return {
+        "tp": tp,
+        "fp": fp,
+        "tn": tn,
+        "fn": fn,
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+        "f1": round(f1, 4),
+        "meets_nfr": f1 >= NFR_F1,
+        "fail_recall": round(tn / expert_fail, 4) if expert_fail else None,
+        "reason_mismatch": mismatch,
+    }

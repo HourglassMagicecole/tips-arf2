@@ -246,6 +246,43 @@ class TestRecordVerdict:
         assert e.value.error_code == "ROUND_NOT_JUDGEABLE"
 
 
+class TestSystemVerdict:
+    async def _locked(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "보안")
+        rows, items = _rows_and_items("보안", plan, "AX")
+        await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+        for seq in range(1, 11):
+            await svc.record_verdict(rnd.id, seq, "pass" if seq != 2 else "fail", None if seq != 2 else "기타", None)
+        return svc, rnd
+
+    async def test_judge_inputs_requires_locked(self, session, template):
+        svc = RoundService(session)
+        rnd, _, _ = await svc.prepare(template.id, "보안")
+        with pytest.raises(DataGenerationError) as e:
+            await svc.judge_inputs(rnd.id)
+        assert e.value.error_code == "ROUND_NOT_LOCKED"
+
+    async def test_set_and_finish(self, session, template):
+        svc, rnd = await self._locked(session, template)
+        rnd2, items = await svc.judge_inputs(rnd.id)
+        assert rnd2.status == "locked" and len(items) == 10
+        for seq in range(1, 11):
+            await svc.set_system_verdict(
+                rnd.id, seq, "pass" if seq != 2 else "fail", None if seq != 2 else "기타", {"raw_reason": "r"}
+            )
+        res = await svc.finish_judging(rnd.id, judge_ms=1234.5)
+        assert res.status == "judged" and res.agreement["f1"] == 1.0 and res.agreement["fail_recall"] == 1.0
+        assert res.judge_ms == 1234.5 and res.judged_at is not None
+        assert res.items[1].system_verdict == "fail" and res.items[1].system_detail == {"raw_reason": "r"}
+
+    async def test_judge_failed_keeps_locked(self, session, template):
+        svc, rnd = await self._locked(session, template)
+        await svc.judge_failed(rnd.id, "LLM 오류")
+        res = await svc.get(rnd.id)
+        assert res.status == "locked" and res.error == "LLM 오류"
+
+
 # ── 태스크 본문 (가짜 LLM) ─────────────────────────────────────────────────
 from core.tasks.m1_tasks import _async_run_round  # noqa: E402
 
