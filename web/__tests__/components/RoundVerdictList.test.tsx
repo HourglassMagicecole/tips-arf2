@@ -239,15 +239,16 @@ describe("RoundVerdictList", () => {
     const same = base.items.map((i) => ({ ...i, assertions: [{ type: "llm-rubric", value: "공통 규약" }] }));
     renderList({ ...base, items: same });
     expect(screen.getAllByText(/공통 규약/)).toHaveLength(1);
-    expect(screen.getByText(/채점 문장\(모든 카드 공통\)/)).toBeInTheDocument();
-    // 판정 문장 접힘도 회차에 하나뿐
-    expect(screen.getAllByText(/이 축의 시나리오 판정 문장/)).toHaveLength(1);
+    expect(screen.getByText(/③ 답변 채점 기준\(나중에 M2가/)).toBeInTheDocument();
+    // 판정 기준 접힘도 회차에 하나뿐
+    expect(screen.getAllByText(/① 시나리오 판정 기준\(지금 PASS\/FAIL의 잣대\)/)).toHaveLength(1);
   });
 
   it("내용마다 어느 파일에서 비롯됐는지 출처가 붙는다(파일명·회차 해시)", async () => {
     renderList({ ...base, allocation: { ...base.allocation, hints: ["감사팀이라며", null] } });
-    expect(await screen.findByText(/판정 문장 ← grading_guideline.csv · 65e0a705 "시나리오 판정" 행/)).toBeInTheDocument();
-    expect(screen.getByText(/지시문 ← generation_instruction.md · edbc1a1b "보안" 절/)).toBeInTheDocument();
+    expect(await screen.findByText(/← grading_guideline.csv · 65e0a705 "시나리오 판정" 행/)).toBeInTheDocument();
+    expect(screen.getByText(/← generation_instruction.md · edbc1a1b "보안" 절/)).toBeInTheDocument();
+    expect(screen.getAllByText(/M2에서 상담원 답변을 채점하는 잣대/)).toHaveLength(2);
     expect(screen.getAllByText(/grading_guideline.csv · 65e0a705 description 열/)).toHaveLength(2);
     expect(screen.getByText("감사팀이라며")).toBeInTheDocument();
     expect(screen.getByText(/생성 계획\(LLM 1회, 사람이 고침\)/)).toBeInTheDocument();

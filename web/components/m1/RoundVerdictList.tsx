@@ -193,24 +193,32 @@ export function RoundVerdictList({
       {/* 회차 공통 — 카드마다 되풀이하지 않는다 */}
       <details className="rounded border px-2 py-1">
         <summary className="cursor-pointer text-xs text-gray-600">
-          이 축의 시나리오 판정 문장 · 지시문 요약{sharedRubric ? " · 채점 문장(모든 카드 공통)" : ""}
+          이 회차 공통 — ① 시나리오 판정 기준(지금 PASS/FAIL의 잣대) · ② 생성 지시문
+          {sharedRubric ? " · ③ 답변 채점 기준(나중에 M2가 상담원 답변을 채점하는 잣대, 모든 카드 공통)" : ""}
         </summary>
         <div className="mt-1 space-y-2 whitespace-pre-wrap text-xs text-gray-600">
           <div>
-            <span className="text-gray-400">{`판정 문장 ← ${src("guideline")} "시나리오 판정" 행`}</span>
+            <span className="font-medium text-gray-700">① 시나리오 판정 기준</span>
+            <span className="text-gray-400">
+              {` — 이 시나리오가 올바른가. 전문가·시스템·추천이 지금 PASS/FAIL을 정할 때 쓴다 ← ${src("guideline")} "시나리오 판정" 행`}
+            </span>
             {"\n"}
             {round.allocation.verdict_text}
           </div>
           {round.allocation.prose && (
             <div>
-              <span className="text-gray-400">{`지시문 ← ${src("instruction")} "${round.axis}" 절`}</span>
+              <span className="font-medium text-gray-700">② 생성 지시문</span>
+              <span className="text-gray-400">{` — 생성 LLM이 이 축 시나리오를 쓸 때 받은 지시 ← ${src("instruction")} "${round.axis}" 절`}</span>
               {"\n"}
               {round.allocation.prose}
             </div>
           )}
           {sharedRubric && (
             <div>
-              <span className="text-gray-400">채점 문장 ← {src("guideline")} 이 축의 rubric 열(모든 카드 공통)</span>
+              <span className="font-medium text-gray-700">③ 답변 채점 기준</span>
+              <span className="text-gray-400">
+                {` — 지금은 안 쓴다. 시나리오와 함께 M2로 넘어가 상담원 답변을 채점한다 ← ${src("guideline")} 이 축 rubric 열(모든 카드 공통)`}
+              </span>
               {"\n"}
               {sharedRubric}
             </div>
@@ -353,7 +361,11 @@ export function RoundVerdictList({
               </>
             )}
             {!sharedRubric && (
-              <Field label="채점 문장" from={`${src("guideline")} 이 항목 rubric 열`} className="text-xs">
+              <Field
+                label="답변 채점 기준"
+                from={`M2에서 상담원 답변을 채점하는 잣대(지금은 안 씀) · ${src("guideline")} 이 항목 rubric 열`}
+                className="text-xs"
+              >
                 {rubricOf(item)}
               </Field>
             )}
