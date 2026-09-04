@@ -86,7 +86,6 @@ export function PoolPanel({ templateId, axes }: { templateId: string; axes: stri
                 >
                   <span>
                     {u.unit} <b>{u.passed}</b>/{u.target}
-                    {!done && <span className="ml-1 text-[10px]">부족 {u.target - u.passed}</span>}
                   </span>
                   <span className="block h-1 w-full overflow-hidden rounded bg-white/70">
                     <span
