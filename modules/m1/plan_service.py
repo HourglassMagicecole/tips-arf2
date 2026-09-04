@@ -185,7 +185,9 @@ class PlanService:
                 if item["unit"] is RESERVE or item.get("picks"):
                     continue
                 n = offered_sections(item["unit"])
-                k = counter % len(doc_names)
+                # 문서는 항목·회차 순번으로 돌아가며 — 회차 건수와 문서 수가 같으면(10·10) 같은 자리가 늘 같은
+                # 문서에서 시작하므로 회차 번호를 더해 어긋나게 한다
+                k = (counter + rnd["round_no"]) % len(doc_names)
                 counter += 1
                 if n == 0:
                     doc = list(docs)[k % len(docs)]

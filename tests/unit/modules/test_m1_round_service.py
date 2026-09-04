@@ -209,6 +209,7 @@ class TestPrepareFromPlan:
         rnd, plan, _ = await svc.prepare(template.id, "보안")
         assert rnd.plan_round_no == 1 and len(plan.units) == 10 and all(plan.hints)
         assert rnd.allocation["hints"] == plan.hints and rnd.allocation["plan_round_no"] == 1
+        assert (await svc.get(rnd.id)).plan_round_no == 1
         got = await PlanService(session).get(template.id, "보안")
         assert got.schedule[0]["round_id"] == str(rnd.id) and got.next_round_no == 2
         rnd2, _, _ = await svc.prepare(template.id, "보안")

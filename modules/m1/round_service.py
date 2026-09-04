@@ -578,6 +578,7 @@ class RoundService:
             judge_ms=rnd.judge_ms,
             judged_at=rnd.judged_at,
             timing=rnd.timing,
+            plan_round_no=rnd.plan_round_no,
             fail_reasons=fail_reasons(rnd.allocation.get("axis_kind", "answer_key")),
             items=[RoundItem.model_validate(i) for i in items],
         )

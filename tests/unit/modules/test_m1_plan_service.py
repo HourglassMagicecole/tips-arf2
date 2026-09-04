@@ -95,6 +95,11 @@ class TestCreate:
         assert len(flat) - len(set(flat)) <= len(reused) * 3  # 겹친 건 reused 표시가 붙는다
         absent = [i for i in entries if i["unit"] == "문서에 없는 내용"]
         assert absent and all(i["picks"][0]["locator"] == "전체" for i in absent)
+        # 같은 단위의 첫 항목이 회차마다 다른 문서에서 시작한다(10건·10문서면 자리가 겹치기 쉽다)
+        first_docs = [
+            next(i["picks"][0]["doc"] for i in r["items"] if i["unit"] == "단순 사실 조회") for r in p.schedule
+        ]
+        assert len(set(first_docs)) == len(first_docs)
 
     async def test_per_round_below_10_rejected(self, session, template):
         with pytest.raises(DataGenerationError) as e:
