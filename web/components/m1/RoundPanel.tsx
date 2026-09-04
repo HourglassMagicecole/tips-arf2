@@ -130,9 +130,11 @@ export function RoundPanel() {
           </div>
         )}
 
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-gray-500">
+        {/* 회차가 30개를 넘으면 표만으로 화면이 넘쳐 아래 판정 목록이 안 보인다 — 표 안에서만 스크롤 */}
+        <div className="max-h-80 overflow-y-auto">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-white">
+              <tr className="text-left text-xs text-gray-500">
               <th className="py-1">회차</th>
               <th className="py-1">축</th>
               <th className="py-1">상태</th>
@@ -209,7 +211,8 @@ export function RoundPanel() {
               </tr>
             )}
           </tbody>
-        </table>
+          </table>
+        </div>
 
         {open && (
           <RoundVerdictList
