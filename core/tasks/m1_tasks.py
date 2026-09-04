@@ -648,12 +648,13 @@ def _union_seconds(windows: list[tuple[float, float]]) -> float:
 def run_judge(self, round_id: str) -> dict:
     """잠긴 회차의 10건을 시스템이 판정하고 F1을 적는다. 워커 공유 루프(m1.round와 같다)."""
     from core.adapters.kolas_judge import KolasJudge
+    from core.adapters.text_llm import M1_JUDGE_EFFORT
     from core.tasks.worker_deps import get_common_worker_deps, get_worker_event_loop
 
     self.update_state(state="PROGRESS", meta={"step": "judging", "completed": 0, "total": 10})
     deps = get_common_worker_deps()
     return get_worker_event_loop().run_until_complete(
-        _async_run_judge(self, round_id, deps["session_factory"], KolasJudge())
+        _async_run_judge(self, round_id, deps["session_factory"], KolasJudge(reasoning_effort=M1_JUDGE_EFFORT))
     )
 
 
