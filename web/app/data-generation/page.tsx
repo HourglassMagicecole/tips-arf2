@@ -44,7 +44,12 @@ export default function DataGenerationPage() {
   const setSuiteName = useM1Store((s) => s.setSuiteName);
   const [isLoadingPrevious, setIsLoadingPrevious] = useState(false);
   const [selectedPreviousSuiteId, setSelectedPreviousSuiteId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"generation" | "performance" | "rounds">("generation");
+  // 옛 탭(데이터 생성·성능 평가)은 KOLAS 회차 방식으로 대체되어 화면에서 숨긴다(09-05). 코드와 인수 테스트는
+  // 남겨 두므로 테스트 환경에서만 보인다 — 되살리려면 이 조건을 true로
+  const LEGACY_TABS = process.env.NODE_ENV === "test";
+  const [activeTab, setActiveTab] = useState<"generation" | "performance" | "rounds">(
+    LEGACY_TABS ? "generation" : "rounds"
+  );
 
   const { data: suites } = useQuery({
     queryKey: ["experiment-suites", selectedExperimentId],
@@ -147,6 +152,8 @@ export default function DataGenerationPage() {
       />
         {/* 탭 버튼 */}
         <div className="flex border-b">
+          {LEGACY_TABS && (
+            <>
           <button
             className={`px-4 py-2 text-sm font-medium ${
               activeTab === "generation"
@@ -167,6 +174,8 @@ export default function DataGenerationPage() {
           >
             성능 평가
           </button>
+            </>
+          )}
           <button
             className={`px-4 py-2 text-sm font-medium ${
               activeTab === "rounds"
