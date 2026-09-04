@@ -150,7 +150,8 @@ export default function DataGenerationPage() {
         title="합성 데이터 생성 (M1)"
         description="합성 테스트 데이터를 생성하고 관리합니다."
       />
-        {/* 탭 버튼 */}
+        {/* 탭 버튼 — 옛 탭이 숨겨진 상태에선 회차 하나뿐이라 탭 줄도 안 보인다 */}
+        {LEGACY_TABS && (
         <div className="flex border-b">
           {LEGACY_TABS && (
             <>
@@ -187,6 +188,7 @@ export default function DataGenerationPage() {
             시나리오 회차
           </button>
         </div>
+        )}
 
       {/* 시나리오 회차 탭은 실험이 아니라 템플릿에 붙는다 — 실험 관리 카드는 나머지 두 탭에서만, 탭 아래에 */}
       {activeTab !== "rounds" && <ExperimentSelector />}
