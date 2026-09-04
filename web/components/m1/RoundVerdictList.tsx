@@ -242,11 +242,15 @@ export function RoundVerdictList({
             </details>
 
             {item.recommendation && (
-              <div className="rounded bg-purple-50 px-2 py-1 text-xs text-purple-800">
+              <div
+                className={`rounded px-2 py-1 text-xs ${
+                  item.recommendation.verdict === "pass" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"
+                }`}
+              >
                 추천: {item.recommendation.verdict}
                 {item.recommendation.reason ? ` · ${item.recommendation.reason}` : ""}
                 {rationaleOf(item.recommendation) ? ` · ${rationaleOf(item.recommendation)}` : ""}
-                <span className="text-purple-500"> ({item.recommendation.model})</span>
+                <span className="opacity-60"> ({item.recommendation.model})</span>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2 border-t pt-2">
