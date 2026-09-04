@@ -141,6 +141,7 @@ export function RoundPanel() {
               <th className="py-1">판정</th>
               <th className="py-1">F1</th>
               <th className="py-1">건당 ms (LLM 제외)</th>
+              <th className="py-1">지시문</th>
               <th className="py-1">만든 때</th>
               <th className="py-1">내려받기</th>
             </tr>
@@ -180,6 +181,10 @@ export function RoundPanel() {
                   {r.agreement ? r.agreement.f1.toFixed(2) : "-"}
                 </td>
                 <td className="py-2">{r.per_item_ms != null ? `${r.per_item_ms.toFixed(1)} ms` : "-"}</td>
+                {/* 지시문 해시 앞 8자 — 파일을 다듬어 다시 올리면 바뀐다. 최신 회차만 고를 때 본다 */}
+                <td className="py-2 text-xs text-gray-500">
+                  <code>{r.profile_hashes.instruction?.[0]?.slice(0, 8) ?? "-"}</code>
+                </td>
                 <td className="py-2 text-xs text-gray-500">{formatDate(r.created_at)}</td>
                 <td className="py-2 text-xs" onClick={(e) => e.stopPropagation()}>
                   {(r.status === "generated" || r.status === "locked" || r.status === "judged") && (
@@ -198,7 +203,7 @@ export function RoundPanel() {
             ))}
             {rounds && rounds.length === 0 && (
               <tr>
-                <td colSpan={10} className="py-3 text-center text-xs text-gray-500">
+                <td colSpan={11} className="py-3 text-center text-xs text-gray-500">
                   아직 회차가 없습니다.
                 </td>
               </tr>
