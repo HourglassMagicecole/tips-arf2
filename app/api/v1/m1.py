@@ -7,8 +7,8 @@ M1Service, TemplateService는 요청별 AsyncSession에서 직접 생성한다.
 import csv
 import io
 from datetime import datetime, timezone
-from urllib.parse import quote
 from pathlib import PurePosixPath
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from celery.result import AsyncResult
@@ -375,7 +375,7 @@ async def get_round(
 @router.get("/rounds/{round_id}/download")
 async def download_round(
     round_id: UUID,
-    format: str = "csv",
+    fmt: str = "csv",
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> Response:
     """회차 CSV/MD. 파일은 저장하지 않고 여기서 만든다(PLAN_m1-stage3 결정 1)."""
@@ -383,7 +383,7 @@ async def download_round(
     rnd = await svc.get(round_id)
     rows = await svc.rows_for_download(round_id)
     name = f"{rnd.axis}-R{rnd.round_no:03d}"
-    if format == "md":
+    if fmt == "md":
         # app 계층에서만 부른다 — 렌더러가 modules/m2 규약을 import한다
         from scripts.kolas_scenarios_to_md import render
 

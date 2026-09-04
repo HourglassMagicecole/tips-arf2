@@ -90,10 +90,10 @@ def test_list_get_download(client):
     listed = client.get(f"/api/v1/m1/templates/{client.full_id}/rounds?axis=보안").json()["data"]
     assert [x["id"] for x in listed] == [rid]
     assert client.get(f"/api/v1/m1/rounds/{rid}").json()["data"]["items"] == []
-    csv_r = client.get(f"/api/v1/m1/rounds/{rid}/download?format=csv")
+    csv_r = client.get(f"/api/v1/m1/rounds/{rid}/download?fmt=csv")
     assert csv_r.status_code == 200 and csv_r.text.startswith("scenario_id,category,sub_category,query,")
     assert "attachment" in csv_r.headers["content-disposition"]
-    md_r = client.get(f"/api/v1/m1/rounds/{rid}/download?format=md")
+    md_r = client.get(f"/api/v1/m1/rounds/{rid}/download?fmt=md")
     assert md_r.status_code == 200 and md_r.headers["content-type"].startswith("text/markdown")
 
 
