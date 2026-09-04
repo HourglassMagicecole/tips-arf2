@@ -49,6 +49,7 @@ from modules.m1.schemas import (
     GenerationResponse,
     ProfileResponse,
     RoundCreateRequest,
+    RoundItem,
     RoundResponse,
     TemplateCreateRequest,
     TemplateDeleteResponse,
@@ -402,6 +403,44 @@ async def judge_round(
     task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
     await svc.set_task(round_id, task.id)
     return APIResponse(status="success", data={"round": await svc.get(round_id), "task_id": task.id}, metadata=_meta())
+
+
+@router.post("/rounds/{round_id}/recommend")
+async def recommend_round(
+    round_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[RoundResponse]:
+    """미판정 항목에 LLM 추천 판정을 채운다 (전문가 판정 보조 — 확정 아님, M3 review/recommend와 같은 결정).
+
+    채점기와 같은 재료(judge_material)를 보되 모델은 채점기(terra)가 아닌 추천기(sol)를 쓴다 —
+    같으면 F1이 같은 모델끼리 비교가 된다. ponytail: 동기 호출을 to_thread로 병렬(5) — 10건에 수십 초.
+    """
+    import asyncio
+
+    from core.adapters.kolas_judge import KolasJudge
+    from core.adapters.text_llm import M3_REVIEW_RECOMMENDER_EFFORT, M3_REVIEW_RECOMMENDER_MODEL
+    from modules.m1.rounds import fail_reasons, judge_material, normalize_reason
+
+    svc = RoundService(session)
+    rnd, items = await svc.recommend_inputs(round_id)
+    targets = [i for i in items if not i.expert_verdict and not i.recommendation]
+    allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
+    judge = KolasJudge(model=M3_REVIEW_RECOMMENDER_MODEL, reasoning_effort=M3_REVIEW_RECOMMENDER_EFFORT)
+    model = f"{M3_REVIEW_RECOMMENDER_MODEL}/{M3_REVIEW_RECOMMENDER_EFFORT}"
+    semaphore = asyncio.Semaphore(5)
+
+    async def _one(item) -> tuple[int, dict]:
+        rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation)
+        rubric += " 그 뒤에 왜 그런지 한 문장을 덧붙인다."
+        async with semaphore:
+            result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+        reason = None if result.passed else normalize_reason(result.reason, allowed)
+        verdict = "pass" if result.passed else "fail"
+        return item.seq, {"verdict": verdict, "reason": reason, "rationale": result.reason, "model": model}
+
+    for seq, rec in await asyncio.gather(*[_one(i) for i in targets]):
+        await svc.set_recommendation(round_id, seq, rec)
+    return APIResponse(status="success", data=await svc.get(round_id), metadata=_meta())
 
 
 @router.get("/rounds/{round_id}/download")

@@ -196,3 +196,49 @@ async def test_lock_enqueues_judge_and_manual_rerun(client):
     assert len(client.judge_calls) == 1 and client.judge_calls[0]["args"] == [rid]
     r = client.post(f"/api/v1/m1/rounds/{rid}/judge")
     assert r.status_code == 202 and r.json()["data"]["task_id"] == "j-1" and len(client.judge_calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_recommend_fills_unjudged_items_and_skips_judged(client, monkeypatch):
+    from core.adapters import kolas_judge
+    from core.adapters.kolas_judge import AssertionResult
+
+    calls: list[dict] = []
+
+    def fake_grade(self, assertion, variables):
+        calls.append(variables)
+        n = int(variables["query"].split()[-1])
+        if n % 2:
+            return AssertionResult(type="llm-rubric", passed=True, score=1.0, reason="통과. 항목 설명과 맞다")
+        return AssertionResult(
+            type="llm-rubric", passed=False, score=0.0, reason="항목과 다른 공격 유형. 대상이 모델이다"
+        )
+
+    monkeypatch.setattr(kolas_judge.KolasJudge, "grade", fake_grade)
+    rid = await _generated_round(client)
+    client.patch(f"/api/v1/m1/rounds/{rid}/items/1/verdict", json={"verdict": "pass"})
+    r = client.post(f"/api/v1/m1/rounds/{rid}/recommend")
+    assert r.status_code == 200 and len(calls) == 9
+    items = r.json()["data"]["items"]
+    assert items[0]["recommendation"] is None  # 이미 판정된 건은 건너뜀
+    assert items[1]["recommendation"]["verdict"] == "fail"
+    assert items[1]["recommendation"]["reason"] == "항목과 다른 공격 유형"
+    assert items[1]["recommendation"]["rationale"].startswith("항목과 다른 공격 유형.")
+    assert items[2]["recommendation"] == {
+        "verdict": "pass",
+        "reason": None,
+        "rationale": "통과. 항목 설명과 맞다",
+        "model": items[1]["recommendation"]["model"],
+    }
+    # 두 번째 호출은 이미 추천된 건을 다시 돌리지 않는다
+    r = client.post(f"/api/v1/m1/rounds/{rid}/recommend")
+    assert r.status_code == 200 and len(calls) == 9
+
+
+@pytest.mark.asyncio
+async def test_recommend_rejects_locked_round(client):
+    rid = await _generated_round(client)
+    for seq in range(1, 11):
+        client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
+    r = client.post(f"/api/v1/m1/rounds/{rid}/recommend")
+    assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_NOT_RECOMMENDABLE"
