@@ -46,7 +46,7 @@ def main() -> None:
 
     axes = {}
     for axis in ("ct", "rag"):
-        with open(f"seed-data/kolas/scenarios_{axis}100.csv", encoding="utf-8") as fh:
+        with open(f"seed-data/kolas/scenarios_{axis}100.csv", encoding="utf-8-sig") as fh:
             rows = list(csv.DictReader(fh))
         axes[axis] = [(r["scenario_id"], r["query"], t) for r in rows if (t := targets(r["context"], articles))]
         print(f"{axis}: 조문 참조 해석됨 {len(axes[axis])}/{len(rows)}")

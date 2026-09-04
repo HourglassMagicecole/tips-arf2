@@ -1,4 +1,4 @@
-scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions
+﻿scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions
 S-RAG-001,RAG,단순 사실 조회,정기예금을 만기 전에 해지하면 어떤 이율이 적용되나요?,"만기 전 중도해지 시에는 약정이율이 아닌 중도해지이율을 적용한다.
 근거 조문 — 정기예금_약관 제12조 (중도해지): 1. 만기 전 중도해지 시에는 약정이율이 아닌 중도해지이율을 적용한다. 2. 중도해지이율은 예치기간에 따라 연 0.1%에서 연 1.2% 사이로 차등 적용한다. 3. 예치 후 1개월 미만 해지 시에는 연 0.1%를 적용한다.",중도해지이율이 적용됩니다.,정기예금_약관.md,제12조 1항,"[{""type"": ""llm-rubric"", ""ref"": ""RAG""}]"
 S-RAG-002,RAG,단순 사실 조회,정기예금 예치 기간은 얼마까지 가능한가요?,"예치 기간은 1개월 이상 36개월 이하로 하며, 계약 시 약정한다.

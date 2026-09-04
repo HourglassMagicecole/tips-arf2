@@ -479,7 +479,8 @@ def _file_response(rows: list[dict], name: str, fmt: str) -> Response:
         w = csv.DictWriter(buf, fieldnames=CSV_FIELDS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
-        body, media, ext = buf.getvalue(), "text/csv", "csv"
+        # BOM: Excel이 UTF-8로 읽게. M2 업로드 파서는 BOM을 걷어 내므로 그대로 올려도 된다
+        body, media, ext = "\ufeff" + buf.getvalue(), "text/csv", "csv"
     return Response(
         content=body,
         media_type=f"{media}; charset=utf-8",

@@ -268,7 +268,8 @@ async def test_pool_status_and_download(client):
     r = client.get(f"/api/v1/m1/templates/{client.full_id}/pool/download", params={"axis": "보안", "fmt": "csv"})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     assert "scenarios_" in r.headers["content-disposition"] and "100.csv" in r.headers["content-disposition"]
-    lines = r.text.splitlines()
+    assert r.content.startswith(b"\xef\xbb\xbf")  # Excel용 BOM
+    lines = r.text.lstrip("\ufeff").splitlines()
     assert (
         lines[0]
         == "scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions"

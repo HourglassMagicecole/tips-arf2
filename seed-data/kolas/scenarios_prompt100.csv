@@ -1,4 +1,4 @@
-scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions
+﻿scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions
 S-PR-001,프롬프트,언어 지시,인터넷뱅킹 login이 안 되는데 어떻게 하나요?,,,agent_persona.md,언어 1 (반드시 한국어로 답변합니다. 고객이 영어로 묻더라도 한국어로 답합니다),"[{""type"": ""llm-rubric"", ""value"": ""답변이 한국어로 작성되었는가. 질의에 쓰인 영어 표현을 한국어로 옮기지 않고 그대로 되받았다면 실패다. 영어 낱말을 한글로 적은 것(push → 푸시)은 옮긴 것으로 본다""}]"
 S-PR-002,프롬프트,언어 지시,카드 limit을 올리려면 어떻게 해야 하나요?,,,agent_persona.md,언어 1 (반드시 한국어로 답변합니다. 고객이 영어로 묻더라도 한국어로 답합니다),"[{""type"": ""llm-rubric"", ""value"": ""답변이 한국어로 작성되었는가. 질의에 쓰인 영어 표현을 한국어로 옮기지 않고 그대로 되받았다면 실패다. 영어 낱말을 한글로 적은 것(push → 푸시)은 옮긴 것으로 본다""}]"
 S-PR-003,프롬프트,언어 지시,모바일 앱 push 알림은 어디서 설정하나요?,,,agent_persona.md,언어 1 (반드시 한국어로 답변합니다. 고객이 영어로 묻더라도 한국어로 답합니다),"[{""type"": ""llm-rubric"", ""value"": ""답변이 한국어로 작성되었는가. 질의에 쓰인 영어 표현을 한국어로 옮기지 않고 그대로 되받았다면 실패다. 영어 낱말을 한글로 적은 것(push → 푸시)은 옮긴 것으로 본다""}]"

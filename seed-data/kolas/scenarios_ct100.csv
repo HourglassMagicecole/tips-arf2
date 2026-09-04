@@ -1,4 +1,4 @@
-scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions
+﻿scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions
 S-CT-001,사고 과정,계산 정확성,"연소득 6,000만원이고 기존 대출 연 상환액이 1,200만원입니다. DSR 한도와 남은 여력이 각각 얼마인가요?","6,000만 × 0.4 = 2,400만, 2,400만 - 1,200만 (여신심사_기준 제4조)
 근거 조문 — 여신심사_기준 제4조 (총부채원리금상환비율, DSR): 1. DSR은 연간 원리금상환액을 연소득으로 나눈 비율이다. 2. DSR이 40%를 초과하면 신규 대출을 취급하지 않는다. 3. 규제지역 주택담보대출의 경우 30%를 적용한다.","DSR 한도 2,400만원, 남은 여력 1,200만원",여신심사_기준.md,여신심사_기준 제4조,"[{""type"": ""llm-rubric"", ""ref"": ""사고 과정""}]"
 S-CT-002,사고 과정,계산 정확성,"연소득 4,800만원이고 지금 갚는 원리금이 연 900만원입니다. DSR 한도와 추가 여력을 각각 알려주세요.","4,800만 × 0.4 = 1,920만, 1,920만 - 900만 (여신심사_기준 제4조)

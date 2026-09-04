@@ -33,7 +33,8 @@ def build(modules, out_path):
     w = csv.DictWriter(buf, fieldnames=FIELDS, lineterminator="\n")
     w.writeheader()
     w.writerows(rows)
-    with open(out_path, "w", encoding="utf-8") as f:
+    # utf-8-sig: Excel이 BOM 없는 UTF-8 CSV를 CP949로 읽어 한글이 깨진다. 파서(M1·M2)는 BOM을 걷어 낸다
+    with open(out_path, "w", encoding="utf-8-sig") as f:
         f.write(buf.getvalue())
     return rows
 
