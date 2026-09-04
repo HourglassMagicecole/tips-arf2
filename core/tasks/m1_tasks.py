@@ -13,6 +13,7 @@ Celery 작업을 정의한다.
 
 import asyncio
 import json as _json
+from collections import Counter
 
 import structlog
 
@@ -589,14 +590,22 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_
         try:
             t = _time.monotonic()
             rnd, plan, inputs = await svc.load_plan(rid)
+            ctx = {"round_id": round_id, "axis": rnd.axis, "round_no": rnd.round_no, "plan_round_no": rnd.plan_round_no}
+            logger.info(
+                "m1_round_start", item_count=len(plan.units), units=dict(Counter(plan.units)), deps_ms=deps_ms, **ctx
+            )
+            if hasattr(llm, "context"):
+                llm.context = ctx
             system, user = build_prompt(
                 plan, inputs.instruction, inputs.common_prose, inputs.guideline_rows, inputs.persona, inputs.outline
             )
             steps["prep"] = round((_time.monotonic() - t) * 1000, 3)
+            logger.info("m1_round_step", step="prep", ms=steps["prep"], prompt_chars=len(system) + len(user), **ctx)
             items = None
             for attempt in range(2):
                 text, s, e = await asyncio.to_thread(llm.complete_timed, system, user)
                 llm_windows.append((s, e))
+                logger.info("m1_round_step", step="llm", attempt=attempt + 1, ms=round((e - s) * 1000, 1), **ctx)
                 try:
                     items = parse_response(text, plan)
                     break
@@ -606,9 +615,11 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_
             t = _time.monotonic()
             rows = to_rows(items, plan, rnd.round_no, inputs.guideline_rows, inputs.persona_filename)
             steps["convert"] = round((_time.monotonic() - t) * 1000, 3)
+            logger.info("m1_round_step", step="convert", ms=steps["convert"], rows=len(rows), **ctx)
             t = _time.monotonic()
             await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
             steps["save"] = round((_time.monotonic() - t) * 1000, 3)
+            logger.info("m1_round_step", step="save", ms=steps["save"], **ctx)
             task_id = getattr(getattr(task_self, "request", None), "id", None)
             total_s = get_task_runtime_seconds(task_id) if task_id else None
             if total_s is None:
@@ -617,6 +628,20 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_
             total_ms, llm_ms = round(total_s * 1000, 3), round(llm_s * 1000, 3)
             steps["llm"] = llm_ms
             await svc.set_timing(rnd.id, total_ms=total_ms, llm_ms=llm_ms, steps=steps)
+            # 1-1 요건: (전체 − LLM 구간 합집합) ÷ 건수 < 300ms. 여기 한 줄로 회차마다 판별한다
+            system_ms = round(total_ms - llm_ms, 3)
+            per_item_ms = round(system_ms / max(len(rows), 1), 3)
+            logger.info(
+                "m1_round_done",
+                item_count=len(rows),
+                total_ms=total_ms,
+                llm_ms=llm_ms,
+                system_ms=system_ms,
+                per_item_ms=per_item_ms,
+                nfr_300ms_ok=per_item_ms < 300,
+                steps=steps,
+                **ctx,
+            )
             return {"round_id": round_id, "item_count": len(rows), "total_ms": total_ms, "llm_ms": llm_ms}
         except Exception as e:
             await svc.fail(rid, f"{type(e).__name__}: {e}")
