@@ -137,7 +137,14 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
                   >
                     <td className="py-1">R{String(r.round_no).padStart(3, "0")}</td>
                     <td className="py-1">{status(r)}</td>
-                    <td className="py-1">{summary(r.items)}</td>
+                    <td className="py-1">
+                      {summary(r.items)}
+                      {r.items.some((i) => i.unit === null) && (
+                        <span className="ml-2 text-gray-400">
+                          (예비 = FAIL 보충용 빈 자리. 앞 회차가 잠기면 FAIL 난 단위로 채워진다)
+                        </span>
+                      )}
+                    </td>
                   </tr>
                   {openRound === r.round_no && (
                     <tr>
