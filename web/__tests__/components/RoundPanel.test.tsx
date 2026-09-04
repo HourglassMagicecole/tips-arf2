@@ -19,6 +19,8 @@ vi.mock("@/lib/api/m1", () => ({
   recordRoundVerdict: vi.fn(),
   runRoundJudge: vi.fn(),
   roundDownloadUrl: (id: string, fmt: string) => `http://api/rounds/${id}/download?fmt=${fmt}`,
+  getPool: vi.fn(() => Promise.resolve({ axis: "", units: [], total_target: 0, total_passed: 0, complete: false, hashes: {} })),
+  poolDownloadUrl: (id: string, axis: string, fmt: string) => `http://api/templates/${id}/pool/download?axis=${axis}&fmt=${fmt}`,
 }));
 
 import { RoundPanel } from "@/components/m1/RoundPanel";

@@ -165,6 +165,16 @@ export interface RoundAgreement {
 
 export type AxisKind = "answer_key" | "reasoning" | "persona" | "attack";
 
+/** 7단계 — 축 풀 현황(지금 프로필 해시와 같은 회차의 전문가 PASS, 단위별 목표 대비) */
+export interface PoolStatus {
+  axis: string;
+  units: { unit: string; target: number; passed: number }[];
+  total_target: number;
+  total_passed: number;
+  complete: boolean;
+  hashes: Record<string, string[]>;
+}
+
 export interface Round {
   id: UUID;
   template_id: UUID;

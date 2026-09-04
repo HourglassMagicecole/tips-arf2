@@ -4,6 +4,7 @@
 
 import { apiFetch, getBaseUrl } from "./client";
 import type {
+  PoolStatus,
   Template,
   CreateTemplateRequest,
   UpdateTemplateRequest,
@@ -274,6 +275,18 @@ export async function listRounds(templateId: string, axis?: string): Promise<Rou
 /** GET /api/v1/m1/rounds/{id} */
 export async function getRound(roundId: string): Promise<Round> {
   return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}`, { method: "GET" });
+}
+
+/** GET /api/v1/m1/templates/{id}/pool?axis= — 7단계 축 풀 현황 */
+export async function getPool(templateId: string, axis: string): Promise<PoolStatus> {
+  return apiFetch<PoolStatus>(`/api/v1/m1/templates/${templateId}/pool?axis=${encodeURIComponent(axis)}`, {
+    method: "GET",
+  });
+}
+
+/** 축별 확정 CSV/MD(scenarios_<축>100) 내려받기 주소. 부족해도 있는 만큼 받는다 */
+export function poolDownloadUrl(templateId: string, axis: string, fmt: "csv" | "md"): string {
+  return `${getBaseUrl()}/api/v1/m1/templates/${templateId}/pool/download?axis=${encodeURIComponent(axis)}&fmt=${fmt}`;
 }
 
 /** 회차 CSV/MD 내려받기 주소. 브라우저가 그대로 받는다(파일은 서버가 즉석에서 만든다) */

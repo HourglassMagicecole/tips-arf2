@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/utils/formatters";
 import { RoundVerdictList } from "@/components/m1/RoundVerdictList";
+import { PoolPanel } from "@/components/m1/PoolPanel";
 
 const STATUS: Record<string, { label: string; cls: string }> = {
   generating: { label: "생성 중", cls: "bg-amber-50 text-amber-700" },
@@ -229,6 +230,8 @@ export function RoundPanel() {
             onJudgeStarted={(tid) => setTaskId(tid)}
           />
         )}
+
+        {effectiveId && axes.length > 0 && <PoolPanel templateId={effectiveId} axes={axes} />}
       </CardContent>
     </Card>
   );
