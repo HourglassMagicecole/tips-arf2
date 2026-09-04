@@ -242,3 +242,10 @@ async def test_recommend_rejects_locked_round(client):
         client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
     r = client.post(f"/api/v1/m1/rounds/{rid}/recommend")
     assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_NOT_RECOMMENDABLE"
+
+
+def test_get_template_documents(client):
+    r = client.get(f"/api/v1/m1/templates/{client.full_id}/documents")
+    assert r.status_code == 200 and len(r.json()["data"]) == 10
+    assert "## 제5조" in r.json()["data"]["외화예금_약관.md"]
+    assert client.get(f"/api/v1/m1/templates/{client.empty_id}/documents").json()["data"] == {}

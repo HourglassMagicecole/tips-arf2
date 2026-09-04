@@ -315,6 +315,17 @@ async def get_profile(
     )
 
 
+@router.get("/templates/{template_id}/documents")
+async def get_template_documents(
+    template_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict[str, str]]:
+    """올린 문서 본문 {파일명: 본문} — 전문가가 "문서에 없는 내용" 항목을 판정할 때 펼쳐 본다."""
+    return APIResponse(
+        status="success", data=await RoundService(session).documents_text(template_id), metadata=_meta()
+    )
+
+
 @router.put("/templates/{template_id}/profile/{kind}")
 async def replace_profile_kind(
     template_id: UUID,
@@ -423,6 +434,7 @@ async def recommend_round(
 
     svc = RoundService(session)
     rnd, items = await svc.recommend_inputs(round_id)
+    docs = await svc.documents_text(rnd.template_id, rnd.profile_hashes.get("documents"))
     targets = [i for i in items if not i.expert_verdict and not i.recommendation]
     allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
     judge = KolasJudge(model=M3_REVIEW_RECOMMENDER_MODEL, reasoning_effort=M3_REVIEW_RECOMMENDER_EFFORT)
@@ -430,7 +442,7 @@ async def recommend_round(
     semaphore = asyncio.Semaphore(5)
 
     async def _one(item) -> tuple[int, dict]:
-        rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation)
+        rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
         rubric += " 그 뒤에 왜 그런지 한 문장을 덧붙인다."
         async with semaphore:
             result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)

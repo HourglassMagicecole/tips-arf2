@@ -478,3 +478,28 @@ def test_agreement_f1_positive_is_pass() -> None:
 def test_agreement_without_expert_fail() -> None:
     a = agreement([{"expert_verdict": "pass", "expert_reason": None, "system_verdict": "pass", "system_reason": None}])
     assert a["f1"] == 1.0 and a["meets_nfr"] is True and a["fail_recall"] is None and a["reason_mismatch"] == {}
+
+
+def test_judge_material_attaches_documents_only_for_absent_items() -> None:
+    """'문서에 없는 내용' 항목(출처 위치 = 해당 조항 없음)만 올린 문서 전체를 검토본에 붙인다."""
+    from modules.m1.rounds import ABSENT_LOCATOR
+
+    alloc = {"axis_kind": "answer_key", "unit_descriptions": {}, "verdict_text": "v", "prose": ""}
+    base = {
+        "query": "q",
+        "sub_category": "문서에 없는 내용",
+        "unit": "문서에 없는 내용",
+        "expected_answer": "문서에 없다.",
+        "context": "요지",
+        "source_document": "a.md",
+        "source_locator": ABSENT_LOCATOR,
+        "assertions": [{"type": "llm-rubric", "value": "규약"}],
+    }
+    docs = {"a.md": "## 제1조\n본문 A", "b.md": "## 제2조\n본문 B"}
+    _, v = judge_material(base, alloc, docs)
+    assert "=== a.md ===\n## 제1조\n본문 A" in v["actual_answer"] and "=== b.md ===" in v["actual_answer"]
+    assert v["actual_answer"].index("채점 문장:") < v["actual_answer"].index("올린 문서 전체")
+    _, v_none = judge_material(base, alloc, None)
+    assert "올린 문서 전체" not in v_none["actual_answer"]
+    _, v_other = judge_material(dict(base, source_locator="a 제1조"), alloc, docs)
+    assert "올린 문서 전체" not in v_other["actual_answer"]

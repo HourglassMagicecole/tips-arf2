@@ -431,3 +431,13 @@ class TestRecommendation:
         await svc.set_recommendation(rnd.id, 1, rec)
         got = await svc.get(rnd.id)
         assert got.items[0].recommendation == rec and got.items[1].recommendation is None
+
+
+class TestDocumentsText:
+    async def test_returns_texts_and_checks_hashes(self, session, template):
+        svc = RoundService(session)
+        docs = await svc.documents_text(template.id)
+        assert len(docs) == 10 and "## 제5조" in docs["외화예금_약관.md"]
+        rnd, _, _ = await svc.prepare(template.id, "RAG")
+        assert await svc.documents_text(template.id, rnd.profile_hashes["documents"]) == docs
+        assert await svc.documents_text(template.id, ["deadbeef"]) == {}

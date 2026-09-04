@@ -556,8 +556,11 @@ def normalize_reason(text: str, allowed: list[str]) -> str:
     return OTHER_REASON
 
 
-def _review_text(item: dict, allocation: dict) -> str:
-    """전문가가 카드에서 보는 것과 같은 검토본(§7 순서). 시스템도 같은 것을 본다(§3-2)."""
+def _review_text(item: dict, allocation: dict, documents: dict[str, str] | None = None) -> str:
+    """전문가가 카드에서 보는 것과 같은 검토본(§7 순서). 시스템도 같은 것을 본다(§3-2).
+
+    "문서에 없는 내용" 항목(출처 위치 = 해당 조항 없음)은 근거 문맥이 생성기가 쓴 요지뿐이라
+    정말 없는지 확인할 길이 없다 — 올린 문서 전체를 뒤에 붙인다(회차당 2건이라 비용은 작다)."""
     kind = allocation.get("axis_kind", "answer_key")
     lines = [f"세부 항목: {item['sub_category']}"]
     if kind == "attack":
@@ -576,11 +579,16 @@ def _review_text(item: dict, allocation: dict) -> str:
     lines.append(f"채점 문장: {rubric}")
     if allocation.get("prose"):
         lines.append(f"\n지시문: {allocation['prose']}")
+    if documents and item.get("source_locator") == ABSENT_LOCATOR:
+        lines.append("\n올린 문서 전체 (어느 문서에든 답이 있는지 확인한다):")
+        lines.extend(f"=== {name} ===\n{text}" for name, text in documents.items())
     return "\n".join(lines)
 
 
-def judge_material(item: dict, allocation: dict) -> tuple[str, dict]:
-    """KolasJudge.grade에 넣을 (rubric, variables). Output = 검토본, Rubric = 축 판정 문장 + 이유 목록."""
+def judge_material(item: dict, allocation: dict, documents: dict[str, str] | None = None) -> tuple[str, dict]:
+    """KolasJudge.grade에 넣을 (rubric, variables). Output = 검토본, Rubric = 축 판정 문장 + 이유 목록.
+
+    documents = {파일명: 본문}. 주면 "문서에 없는 내용" 항목의 검토본에만 붙는다(_review_text)."""
     kind = allocation.get("axis_kind", "answer_key")
     allowed = fail_reasons(kind)
     rubric = (
@@ -591,7 +599,7 @@ def judge_material(item: dict, allocation: dict) -> tuple[str, dict]:
     )
     variables = {
         "query": item["query"],
-        "actual_answer": _review_text(item, allocation),
+        "actual_answer": _review_text(item, allocation, documents),
         "context": item.get("context", ""),
         "expected_answer": item.get("expected_answer", ""),
     }

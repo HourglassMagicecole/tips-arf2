@@ -671,6 +671,7 @@ async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> 
         try:
             rnd, items = await svc.judge_inputs(rid)
             allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
+            docs = await svc.documents_text(rnd.template_id, rnd.profile_hashes.get("documents"))
             judge.measurement_id = round_id
             for it in items:
                 judge.scenario_id = it.scenario_id
@@ -684,7 +685,7 @@ async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> 
                         {"source": "machine", "machine_reasons": it.machine_reasons},
                     )
                     continue
-                rubric, variables = judge_material(RoundItem.model_validate(it).model_dump(), rnd.allocation)
+                rubric, variables = judge_material(RoundItem.model_validate(it).model_dump(), rnd.allocation, docs)
                 result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
                 verdict = "pass" if result.passed else "fail"
                 reason = normalize_reason(result.reason, allowed) if verdict == "fail" else None

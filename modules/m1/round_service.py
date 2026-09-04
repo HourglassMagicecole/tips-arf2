@@ -391,6 +391,21 @@ class RoundService:
         await self._session.commit()
         return self._to_response(rnd, await self._items(round_id))
 
+    # ── 올린 문서 본문 (판정 재료·전문가 화면) ──────────────────────────
+
+    async def documents_text(self, template_id: UUID, expected_hashes: list[str] | None = None) -> dict[str, str]:
+        """{파일명: 본문}. expected_hashes(회차의 profile_hashes["documents"])를 주면 지금 문서와
+        다를 때 빈 dict — 회차를 만든 뒤 문서를 바꿨으면 그 문서로 판정하지 않는다."""
+        stmt = (
+            select(AgentProfileFile)
+            .where(AgentProfileFile.template_id == template_id, AgentProfileFile.kind == "documents")
+            .order_by(AgentProfileFile.filename)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        if expected_hashes is not None and [r.sha256 for r in rows] != list(expected_hashes):
+            return {}
+        return {r.filename: r.content for r in rows}
+
     # ── LLM 추천 (전문가 판정 보조 — 확정 아님) ─────────────────────────
 
     async def recommend_inputs(self, round_id: UUID) -> tuple[ScenarioRound, list[ScenarioRoundItem]]:
