@@ -13,8 +13,10 @@ from app.dependencies import get_db_session, get_settings
 from app.main import create_app
 from core.config import Settings
 from core.models.template import Template
+from modules.m1.plan_service import PlanService
 from modules.m1.profile import KINDS, ProfileService
 from tests.conftest import sqlite_create_all_safe
+from tests.unit.modules.test_m1_plan_service import _FakeHintLLM
 
 KOLAS = Path(__file__).resolve().parents[3] / "seed-data/kolas"
 
@@ -46,6 +48,9 @@ async def client(monkeypatch):
         svc = ProfileService(s)
         for kind in KINDS:
             await svc.replace(full.id, kind, _kolas(kind))
+        # 회차 생성은 계획이 있어야 한다(SPEC_m1-generation-plan) — 힌트 LLM은 가짜
+        for axis in ("RAG", "사고 과정", "프롬프트", "보안", "RED팀"):
+            await PlanService(s, _FakeHintLLM()).create(full.id, axis, rounds=3, per_round=10)
         full_id, empty_id = str(full.id), str(empty.id)
 
     async def override():

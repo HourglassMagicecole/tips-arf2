@@ -11,10 +11,20 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from core.exceptions import DataGenerationError
 from core.models.scenario_round import ScenarioRoundItem
 from core.models.template import Template
+from modules.m1.plan_service import PlanService
 from modules.m1.profile import KINDS, ProfileService
 from modules.m1.round_service import RoundService
 from modules.m1.rounds import ROUND_SIZE
 from tests.conftest import sqlite_create_all_safe
+from tests.unit.modules.test_m1_plan_service import _FakeHintLLM
+
+AXES = ["RAG", "사고 과정", "프롬프트", "보안", "RED팀"]
+
+
+async def _plan(session, template, axis, rounds=12, per_round=10):
+    """회차 생성은 계획이 있어야 한다(SPEC_m1-generation-plan). rounds=12면 예비 20건."""
+    return await PlanService(session, _FakeHintLLM()).create(template.id, axis, rounds, per_round)
+
 
 KOLAS = Path(__file__).resolve().parents[3] / "seed-data/kolas"
 
@@ -50,6 +60,8 @@ async def template(session):
     svc = ProfileService(session)
     for kind in KINDS:
         await svc.replace(t.id, kind, _kolas(kind))
+    for axis in AXES:
+        await _plan(session, t, axis)
     return t
 
 
@@ -143,12 +155,11 @@ class TestPrepare:
             it.expert_verdict = "pass"
         await session.commit()
         rnd2, plan2, inputs2 = await svc.prepare(template.id, "보안")
-        assert rnd2.round_no == 2
+        assert rnd2.round_no == 2 and rnd2.plan_round_no == 2
         assert len(plan2.units) == ROUND_SIZE and inputs2.existing_queries == {f"질의 {i}" for i in range(1, 11)}
-        # 회차 1에서 1건씩 PASS한 10개 단위는 목표에서 1씩 줄었고 나머지 6개 단위는 그대로 —
-        # 배분은 모자람 큰 순이라 PASS 안 된 단위가 반드시 섞인다
-        assert sum(rnd2.allocation["units"].values()) == ROUND_SIZE
-        assert set(rnd2.allocation["units"]) - set(plan.units), "PASS 안 된 단위가 하나도 안 나왔다"
+        # 배분은 계획이 미리 했다(모자람 큰 순 회전) — 회차 2는 회차 1과 다른 단위가 섞이고, PASS 수는 기록된다
+        assert sum(rnd2.allocation["units"].values()) == ROUND_SIZE and sum(rnd2.allocation["passed"].values()) == 10
+        assert set(rnd2.allocation["units"]) - set(plan.units), "회차 1과 같은 단위만 나왔다"
 
     async def test_rounds_list_and_download_rows(self, session, template):
         svc = RoundService(session)
@@ -190,6 +201,41 @@ class TestPrepare:
         await svc.fail(rnd.id, "LLM 응답 없음")
         got = await svc.get(rnd.id)
         assert got.status == "failed" and got.error == "LLM 응답 없음"
+
+
+class TestPrepareFromPlan:
+    async def test_prepare_uses_plan_and_marks(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, _ = await svc.prepare(template.id, "보안")
+        assert rnd.plan_round_no == 1 and len(plan.units) == 10 and all(plan.hints)
+        assert rnd.allocation["hints"] == plan.hints and rnd.allocation["plan_round_no"] == 1
+        got = await PlanService(session).get(template.id, "보안")
+        assert got.schedule[0]["round_id"] == str(rnd.id) and got.next_round_no == 2
+        rnd2, _, _ = await svc.prepare(template.id, "보안")
+        assert rnd2.plan_round_no == 2
+
+    async def test_prepare_without_plan_rejected(self, session, template):
+        from core.models.scenario_round import ScenarioPlan
+
+        for p in (await session.execute(select(ScenarioPlan).where(ScenarioPlan.axis == "보안"))).scalars():
+            await session.delete(p)
+        await session.commit()
+        with pytest.raises(DataGenerationError) as e:
+            await RoundService(session).prepare(template.id, "보안")
+        assert e.value.error_code == "PLAN_MISSING"
+
+    async def test_lock_rebalances(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "보안")
+        rows, items = _rows_and_items("보안", plan, "AX")
+        await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+        for seq in range(1, 11):
+            await svc.record_verdict(rnd.id, seq, "pass" if seq > 2 else "fail", None if seq > 2 else "기타", None)
+        p = await PlanService(session).get(template.id, "보안")
+        assert len(p.history) == 1 and sum(p.history[0]["fails"].values()) == 2 and len(p.history[0]["moved"]) == 2
+        assert {m["unit"] for m in p.history[0]["moved"]} == {plan.units[0], plan.units[1]}
+        filled = [i for r in p.schedule for i in r["items"] if i.get("rebalanced_from") == 1]
+        assert len(filled) == 2 and all(i.get("hint") for i in filled) and p.shortage == {}
 
 
 class TestRecordVerdict:
@@ -452,7 +498,9 @@ class TestPool:
         rows, items = _rows_and_items("보안", plan, "AX")
         await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
         for seq in range(1, 11):
-            await svc.record_verdict(rnd.id, seq, "pass" if seq <= n_pass else "fail", None if seq <= n_pass else "기타", None)
+            await svc.record_verdict(
+                rnd.id, seq, "pass" if seq <= n_pass else "fail", None if seq <= n_pass else "기타", None
+            )
         return svc, rnd
 
     async def test_status_and_rows_renumbered(self, session, template):

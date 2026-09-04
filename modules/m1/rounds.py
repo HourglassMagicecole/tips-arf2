@@ -127,7 +127,7 @@ def pick_sections(
 
 import ast  # noqa: E402
 import json  # noqa: E402
-from dataclasses import dataclass  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
 
 from modules.m1.profile import Rule  # noqa: E402
 
@@ -143,6 +143,7 @@ class Plan:
     axis: str
     units: list[str]
     bundles: list[list[tuple[str, Section]]]
+    hints: list[str | None] = field(default_factory=list)  # 생성 계획의 상황 힌트(항목 순), 없으면 빈 목록
 
     @property
     def uses_documents(self) -> bool:
@@ -256,8 +257,11 @@ def build_prompt(
     items = []
     for i, (u, bundle) in enumerate(zip(plan.units, plan.bundles, strict=True), 1):
         entry: dict = {"seq": i, "unit": u}
-        if u in hints:
-            entry["hint"] = hints[u]
+        # 지시문 산문의 단위 힌트 + 생성 계획의 상황 힌트(SPEC_m1-generation-plan) — 둘 다 있으면 이어 붙인다
+        planned = plan.hints[i - 1] if i - 1 < len(plan.hints) else None
+        merged = "; ".join(x for x in [hints.get(u), planned] if x)
+        if merged:
+            entry["hint"] = merged
         if bundle:
             entry["sections"] = [{"key": _section_key(d, s), "title": s.title, "text": s.body} for d, s in bundle]
         items.append(entry)

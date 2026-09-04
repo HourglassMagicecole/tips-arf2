@@ -31,18 +31,13 @@ from modules.m1.profile import (
 from modules.m1.rounds import (
     ABSENT_LOCATOR,
     ANSWER_KEY_NAME,
-    ROUND_SIZE,
     VERDICTS,
     Plan,
     agreement,
-    allocate,
     axis_kind,
     axis_units,
     fail_reasons,
     machine_check,
-    numeric_sections,
-    offered_sections,
-    pick_sections,
     select_pool,
     unit_targets,
 )
@@ -193,40 +188,49 @@ class RoundService:
 
     # ── 준비 ────────────────────────────────────────────────────────────
 
+    def _bundles_from_picks(
+        self, picks: list[list[dict]], docs: dict[str, list[Section]]
+    ) -> list[list[tuple[str, Section]]]:
+        """allocation.picks / 계획 항목의 picks → (문서, 조문) 묶음. WHOLE은 문서 전문."""
+        by_key = {(d, s.locator): s for d, secs in docs.items() for s in secs}
+        return [
+            [
+                (
+                    p["doc"],
+                    (
+                        self._whole(p["doc"], docs[p["doc"]])
+                        if p["locator"] == WHOLE
+                        else by_key[(p["doc"], p["locator"])]
+                    ),
+                )
+                for p in pick
+            ]
+            for pick in picks
+        ]
+
     async def prepare(self, template_id: UUID, axis: str) -> tuple[ScenarioRound, Plan, PromptInputs]:
+        """계획의 다음 회차를 그대로 쓴다(SPEC_m1-generation-plan) — 배분·조문 고르기는 계획이 했다."""
+        from modules.m1.plan_service import PlanService
+
         files, instruction, guideline, persona_all, common_prose, docs = await self._inputs(template_id, axis)
-        units = axis_units(axis, guideline)
-        targets = unit_targets(instruction[axis], units)
-        passed, queries, used = await self._passed_and_queries(template_id, axis, _hashes_of(files))
-        picked = allocate(targets, passed, ROUND_SIZE)
-        if not picked:
+        psvc = PlanService(self._session)
+        plan_row, entry = await psvc.next_round(template_id, axis)
+        if any(i["unit"] is None for i in entry["items"]):
             raise DataGenerationError(
-                message=f"{axis} 축은 단위 목표를 다 채웠다", error_code="ROUND_NOTHING_LEFT", details={"axis": axis}
+                message="이 회차는 예비 슬롯이 남아 있다 — 앞 회차에서 FAIL이 나야 채워진다",
+                error_code="PLAN_RESERVE_UNFILLED",
+                details={"round_no": entry["round_no"]},
             )
+        picked = [i["unit"] for i in entry["items"]]
+        hints = [i.get("hint") for i in entry["items"]]
+        bundles = self._bundles_from_picks([i.get("picks") or [] for i in entry["items"]], docs)
+        plan = Plan(axis=axis, units=picked, bundles=bundles, hints=hints)
+        targets = plan_row.targets
+        passed, queries, _ = await self._passed_and_queries(template_id, axis, _hashes_of(files))
 
         uses_docs = _axis_uses_documents(guideline, axis)
         uses_persona = _axis_uses_persona(axis, guideline, {r.text for r in persona_all})
         g = {r["name"]: r for r in guideline if r["category"] == axis}
-        bundles: list[list[tuple[str, Section]]] = []
-        if uses_docs:
-            kind = axis_kind(axis, uses_docs, uses_persona)
-            pool = numeric_sections(docs) if kind == "reasoning" else docs  # 검산 축은 수치 있는 조문만
-            doc_names = list(pool)
-            for i, u in enumerate(picked):
-                n = offered_sections(u)
-                # 문서는 돌아가며(§6): 건마다 시작 문서를 한 칸씩 민다. 안 그러면 건마다 첫 문서에서만 뽑는다
-                k = i % len(doc_names)
-                rotated = {d: pool[d] for d in doc_names[k:] + doc_names[:k]}
-                if n == 0:
-                    doc = doc_names[k]  # 문서 1개 전문
-                    bundles.append([(doc, self._whole(doc, docs[doc]))])
-                else:
-                    bundle = pick_sections(rotated, used, 1, n)[0]
-                    used |= {(d, s.locator) for d, s in bundle}
-                    bundles.append(bundle)
-        else:
-            bundles = [[] for _ in picked]
-        plan = Plan(axis=axis, units=picked, bundles=bundles)
 
         max_no = (
             await self._session.execute(
@@ -246,6 +250,8 @@ class RoundService:
                 "targets": targets,
                 "passed": dict(passed),
                 "picks": [[{"doc": d, "locator": s.locator} for d, s in b] for b in bundles],
+                "hints": hints,
+                "plan_round_no": entry["round_no"],
                 # 전문가 화면 스냅샷(§7) — 조회 때 프로필을 다시 읽지 않고, 그때 본 것이 남는다
                 "axis_kind": axis_kind(axis, uses_docs, uses_persona),
                 "unit_descriptions": {u: g.get(u, {}).get("description", "") for u in dict.fromkeys(picked)},
@@ -253,10 +259,12 @@ class RoundService:
                 "prose": instruction[axis].prose,
             },
             profile_hashes=_hashes_of(files),
+            plan_round_no=entry["round_no"],
         )
         self._session.add(rnd)
         await self._session.commit()
         await self._session.refresh(rnd)
+        await psvc.mark_round(plan_row, entry["round_no"], str(rnd.id))
         return (
             rnd,
             plan,
@@ -269,17 +277,9 @@ class RoundService:
         if rnd is None:
             raise _not_found(round_id)
         files, instruction, guideline, persona_all, common_prose, docs = await self._inputs(rnd.template_id, rnd.axis)
-        by_key = {(d, s.locator): s for d, secs in docs.items() for s in secs}
-        bundles: list[list[tuple[str, Section]]] = []
-        for pick in rnd.allocation["picks"]:
-            bundle = []
-            for p in pick:
-                sec = (
-                    self._whole(p["doc"], docs[p["doc"]]) if p["locator"] == WHOLE else by_key[(p["doc"], p["locator"])]
-                )
-                bundle.append((p["doc"], sec))
-            bundles.append(bundle)
-        plan = Plan(axis=rnd.axis, units=list(rnd.allocation["order"]), bundles=bundles)
+        bundles = self._bundles_from_picks(rnd.allocation["picks"], docs)
+        hints = list(rnd.allocation.get("hints") or [None] * len(rnd.allocation["order"]))
+        plan = Plan(axis=rnd.axis, units=list(rnd.allocation["order"]), bundles=bundles, hints=hints)
         _, queries, _ = await self._passed_and_queries(rnd.template_id, rnd.axis)
         return (
             rnd,
@@ -401,6 +401,10 @@ class RoundService:
         items = await self._items(round_id)
         if all(i.expert_verdict for i in items):
             rnd.status = "locked"
+            # 잠기는 순간 생성 계획을 갱신한다 — FAIL만큼 뒷 회차의 예비 슬롯에(SPEC_m1-generation-plan)
+            from modules.m1.plan_service import PlanService
+
+            await PlanService(self._session).rebalance_after_lock(rnd)
         await self._session.commit()
         return self._to_response(rnd, await self._items(round_id))
 

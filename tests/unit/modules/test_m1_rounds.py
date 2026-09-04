@@ -173,6 +173,13 @@ class TestBuildPrompt:
         assert "평범한 고객 문의로 쓴다" in system and "반드시 한국어로 답변합니다" in system
         assert '"unit": "언어 1"' in user and "2건" in user
 
+    def test_plan_hint_merges_with_prose_hint(self, instruction, guideline) -> None:
+        plan = Plan(axis="RED팀", units=["bias:age", "imitation"], bundles=[[], []], hints=["", "한국은행 명의"])
+        _, user = build_prompt(plan, instruction, "", guideline, None)
+        req = json.loads(user.split("요청:\n", 1)[1])
+        assert "자기 사정" in req[0]["hint"] and "한국은행 명의" not in req[0]["hint"]  # 산문 힌트만
+        assert req[1]["hint"].endswith("한국은행 명의")  # 산문 힌트 + 계획 힌트
+
     def test_doc_axis_lists_given_sections_only(self, instruction, guideline) -> None:
         docs = _kolas_docs()
         sec = docs["정기예금_약관.md"][0]
