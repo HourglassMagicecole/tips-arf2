@@ -100,9 +100,9 @@ def test_put_rejected_returns_400_with_details(client):
     assert client.get(f"/api/v1/m1/templates/{client.template_id}/profile").json()["data"]["kinds"]["guideline"] is None
 
 
-def test_unknown_kind_400_and_missing_template_404(client):
-    assert (
-        client.put(f"/api/v1/m1/templates/{client.template_id}/profile/rubric", files=_files("persona")).status_code
-        == 400
-    )
-    assert client.get(f"/api/v1/m1/templates/{uuid4()}/profile").status_code == 404
+def test_unknown_kind_and_missing_template_are_400(client):
+    """없는 템플릿은 프로젝트 관례대로 400 + TEMPLATE_NOT_FOUND (test_story_2_8이 그 관례를 단정한다)."""
+    r = client.put(f"/api/v1/m1/templates/{client.template_id}/profile/rubric", files=_files("persona"))
+    assert r.status_code == 400 and r.json()["error"]["code"] == "PROFILE_KIND_INVALID"
+    r = client.get(f"/api/v1/m1/templates/{uuid4()}/profile")
+    assert r.status_code == 400 and r.json()["error"]["code"] == "TEMPLATE_NOT_FOUND"

@@ -322,7 +322,7 @@ class TestGenerateAPI:
                 "seed_data_path": "datasets/test/seed.txt",
             },
         )
-        assert response.status_code == 404
+        assert response.status_code == 400
         data = response.json()
         assert data["status"] == "error"
         assert data["error"]["code"] == "TEMPLATE_NOT_FOUND"

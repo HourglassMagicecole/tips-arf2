@@ -13,7 +13,7 @@
 - pytest·alembic·ruff·black은 api 컨테이너에서: `docker compose exec -T api <cmd>`. 프론트는 `cd web && npx vitest run <파일>`
 - 작업 중 경량 검사만: `ruff check <변경 파일>` + 관련 테스트만. 전체 게이트는 커밋 직전에만 (CLAUDE.md)
 - `modules/m1/`은 `modules/m2/`를 import하지 않는다 (`_bmad-output/project-context.md` 53행). 이 단계는 `modules/m2/kolas_rubrics`를 쓰지 않는다 — 가이드라인 CSV가 채점 문장을 다 들고 있다
-- M1 예외는 `DataGenerationError`. `ARFBaseError`는 기본 400, `_NOT_FOUND_ERROR_CODES`에 든 코드만 404 (`app/error_handlers.py`). 이 단계의 404 코드: `TEMPLATE_NOT_FOUND`(`modules/m1/templates.py` 100행이 이미 쓰는 코드. 지금은 404 집합에 없어 400으로 나가므로 Task 3에서 집합에 넣는다)
+- M1 예외는 `DataGenerationError`. `ARFBaseError`는 기본 400, `_NOT_FOUND_ERROR_CODES`에 든 코드만 404 (`app/error_handlers.py`). 없는 템플릿은 **400 + `TEMPLATE_NOT_FOUND`** 그대로 둔다. 실행 중 404로 바꿔 봤더니 `test_story_2_8_template_crud_api`·`test_m1_integration` 7건이 400 관례와 "404 = 라우트 없음"을 단정하고 있어 되돌렸다(09-04)
 - 파일 형식 규칙은 설계 §4.1~§4.4 그대로. 문서: `## ` 제목 = 조문, 위치 = 제목 첫 토큰(`제N조`/`N.`) 아니면 제목 전체, `## ` 없으면 전체 1조문 + 경고. 페르소나: `## 절` 아래 `- ` 한 줄 = 규칙, 이름 = "절 순번". 가이드라인: 열 `category, sub_category, name, description, rubric`, 축마다 `name=시나리오 판정` 1행. 지시문: `## 축` 절, 첫 표 `| 세부 항목 | 건수 |`
 - 문자 인코딩은 UTF-8(BOM 허용, `utf-8-sig`). 아니면 거부
 - 기존 `SeedDataUploader`·`GenerationForm`·`PerfEvaluationTab`·`TemplateManager`는 손대지 않는다. 옛 시드 경로 정리는 3단계 뒤 (§11)
