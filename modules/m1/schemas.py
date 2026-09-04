@@ -596,6 +596,7 @@ class RoundItem(BaseModel):
     system_reason: str | None = None
     system_detail: dict | None = None
     judged_at: datetime | None = None
+    recommendation: dict | None = None
 
 
 class VerdictRequest(BaseModel):

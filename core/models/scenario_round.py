@@ -74,3 +74,5 @@ class ScenarioRoundItem(TimestampMixin, Base):
     system_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     system_detail: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # LLM 추천(전문가 판정 보조, 확정 아님) {verdict, reason, rationale, model}
+    recommendation: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

@@ -406,3 +406,28 @@ class TestRunJudge:
             await _async_run_judge(None, str(rnd.id), lambda: _SessionCtx(session), _FakeJudge(boom=True))
         res = await svc.get(rnd.id)
         assert res.status == "locked" and "LLM 다운" in res.error
+
+
+class TestRecommendation:
+    async def _generated(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "보안")
+        rows, items = _rows_and_items("보안", plan, "AX")
+        await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+        return svc, rnd
+
+    async def test_inputs_require_generated(self, session, template):
+        svc = RoundService(session)
+        rnd, _, _ = await svc.prepare(template.id, "보안")
+        with pytest.raises(DataGenerationError) as e:
+            await svc.recommend_inputs(rnd.id)
+        assert e.value.error_code == "ROUND_NOT_RECOMMENDABLE"
+
+    async def test_set_recommendation_persists_and_shows_in_response(self, session, template):
+        svc, rnd = await self._generated(session, template)
+        _, items = await svc.recommend_inputs(rnd.id)
+        assert len(items) == 10 and all(i.recommendation is None for i in items)
+        rec = {"verdict": "fail", "reason": "기타", "rationale": "근거", "model": "m/x"}
+        await svc.set_recommendation(rnd.id, 1, rec)
+        got = await svc.get(rnd.id)
+        assert got.items[0].recommendation == rec and got.items[1].recommendation is None

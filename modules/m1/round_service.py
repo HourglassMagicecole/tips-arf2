@@ -391,6 +391,35 @@ class RoundService:
         await self._session.commit()
         return self._to_response(rnd, await self._items(round_id))
 
+    # ── LLM 추천 (전문가 판정 보조 — 확정 아님) ─────────────────────────
+
+    async def recommend_inputs(self, round_id: UUID) -> tuple[ScenarioRound, list[ScenarioRoundItem]]:
+        """판정 중(generated)인 회차와 항목. 잠긴 회차엔 추천할 것이 없다."""
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        if rnd.status != "generated":
+            raise DataGenerationError(
+                message=f"판정 중인 회차만 추천을 받는다 (지금: {rnd.status})",
+                error_code="ROUND_NOT_RECOMMENDABLE",
+                details={"status": rnd.status},
+            )
+        return rnd, await self._items(round_id)
+
+    async def set_recommendation(self, round_id: UUID, seq: int, rec: dict) -> None:
+        """건별로 바로 커밋한다 — 도중에 죽어도 거기까지는 남는다."""
+        item = (
+            await self._session.execute(
+                select(ScenarioRoundItem).where(ScenarioRoundItem.round_id == round_id, ScenarioRoundItem.seq == seq)
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            raise DataGenerationError(
+                message=f"회차에 {seq}번 항목이 없다", error_code="ROUND_ITEM_NOT_FOUND", details={"seq": seq}
+            )
+        item.recommendation = rec
+        await self._session.commit()
+
     # ── 시스템 판정 (§8.2·§12) ───────────────────────────────────────────
 
     async def judge_inputs(self, round_id: UUID) -> tuple[ScenarioRound, list[ScenarioRoundItem]]:
