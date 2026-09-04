@@ -142,6 +142,23 @@ export interface RoundItem {
   expert_reason: string | null;
   expert_memo: string | null;
   verdict_at: Timestamp | null;
+  system_verdict: "pass" | "fail" | null;
+  system_reason: string | null;
+  system_detail: Record<string, unknown> | null;
+  judged_at: Timestamp | null;
+}
+
+export interface RoundAgreement {
+  tp: number;
+  fp: number;
+  tn: number;
+  fn: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  meets_nfr: boolean;
+  fail_recall: number | null;
+  reason_mismatch: Record<string, Record<string, number>>;
 }
 
 export type AxisKind = "answer_key" | "reasoning" | "persona" | "attack";
@@ -151,7 +168,7 @@ export interface Round {
   template_id: UUID;
   axis: string;
   round_no: number;
-  status: "generating" | "generated" | "failed" | string;
+  status: "generating" | "generated" | "locked" | "judged" | "failed" | string;
   allocation: {
     units?: Record<string, number>;
     order?: string[];
@@ -170,5 +187,8 @@ export interface Round {
   created_at: Timestamp;
   verdict_completed: number;
   fail_reasons: string[];
+  agreement: RoundAgreement | null;
+  judge_ms: number | null;
+  judged_at: Timestamp | null;
   items: RoundItem[];
 }

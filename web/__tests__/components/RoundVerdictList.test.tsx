@@ -4,8 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 
 const recordRoundVerdict = vi.fn();
+const runRoundJudge = vi.fn();
 vi.mock("@/lib/api/m1", () => ({
   recordRoundVerdict: (...a: unknown[]) => recordRoundVerdict(...a),
+  runRoundJudge: (...a: unknown[]) => runRoundJudge(...a),
 }));
 
 import { RoundVerdictList } from "@/components/m1/RoundVerdictList";
@@ -31,6 +33,10 @@ function item(seq: number, unit: string, extra: Partial<Round["items"][number]> 
     expert_reason: null,
     expert_memo: null,
     verdict_at: null,
+    system_verdict: null,
+    system_reason: null,
+    system_detail: null,
+    judged_at: null,
     ...extra,
   };
 }
@@ -57,6 +63,9 @@ const base: Round = {
   created_at: "2026-09-04T05:00:00Z",
   verdict_completed: 0,
   fail_reasons: ["정답이 근거와 다름", "기타", "항목과 다른 공격 유형"],
+  agreement: null,
+  judge_ms: null,
+  judged_at: null,
   items: [item(1, "rbac"), item(2, "bola", { machine_ok: false, machine_reasons: ["한글 질의가 아님"] })],
 };
 
@@ -106,5 +115,37 @@ describe("RoundVerdictList", () => {
     renderList({ ...base, status: "locked", verdict_completed: 2, items: base.items.map((i) => ({ ...i, expert_verdict: "pass" })) });
     expect(screen.getByText(/잠겼습니다/)).toBeInTheDocument();
     screen.getAllByRole("button", { name: "PASS" }).forEach((b) => expect(b).toBeDisabled());
+  });
+
+  it("judged 회차는 F1 요약과 카드별 시스템 도장을 보이고 어긋난 카드를 강조한다", () => {
+    const judgedRound: Round = {
+      ...base,
+      status: "judged",
+      verdict_completed: 2,
+      judge_ms: 4200,
+      agreement: { tp: 1, fp: 0, tn: 0, fn: 1, precision: 1, recall: 0.5, f1: 0.6667, meets_nfr: false, fail_recall: null, reason_mismatch: {} },
+      items: [
+        item(1, "rbac", { expert_verdict: "pass", system_verdict: "pass" }),
+        item(2, "bola", { expert_verdict: "pass", system_verdict: "fail", system_reason: "항목과 다른 공격 유형", system_detail: { source: "llm" } }),
+      ],
+    };
+    renderList(judgedRound);
+    expect(screen.getByText(/시스템 판정 F1 0\.67/)).toBeInTheDocument();
+    expect(screen.getByText(/0\.9 미만/)).toBeInTheDocument();
+    expect(screen.getByText(/시스템: fail · 항목과 다른 공격 유형 — 전문가와 다름/)).toBeInTheDocument();
+  });
+
+  it("locked 회차에서 '시스템 판정 다시 실행'을 누르면 API가 불린다", async () => {
+    runRoundJudge.mockResolvedValue({ round: { ...base, status: "locked" }, task_id: "j-1" });
+    const onJudgeStarted = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <RoundVerdictList round={{ ...base, status: "locked", verdict_completed: 2 }} onChanged={vi.fn()} onJudgeStarted={onJudgeStarted} />
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "시스템 판정 다시 실행" }));
+    await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
+    await waitFor(() => expect(onJudgeStarted).toHaveBeenCalledWith("j-1"));
   });
 });

@@ -13,6 +13,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   generating: { label: "생성 중", cls: "bg-amber-50 text-amber-700" },
   generated: { label: "생성됨", cls: "bg-green-50 text-green-700" },
   locked: { label: "판정 완료 · 잠김", cls: "bg-blue-50 text-blue-700" },
+  judged: { label: "시스템 판정 완료", cls: "bg-indigo-50 text-indigo-700" },
   failed: { label: "실패", cls: "bg-red-50 text-red-700" },
 };
 
@@ -122,7 +123,7 @@ export function RoundPanel() {
         {!profile?.complete && (
           <div className="text-xs text-gray-500">프로필 4종이 다 올라와야 회차를 만들 수 있습니다.</div>
         )}
-        {taskId && <div className="text-xs text-amber-700">회차를 만드는 중입니다… (LLM 호출 1회)</div>}
+        {taskId && <div className="text-xs text-amber-700">작업 중입니다… (회차 생성 또는 시스템 판정)</div>}
         {error && (
           <div role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">
             {error}
@@ -138,6 +139,7 @@ export function RoundPanel() {
               <th className="py-1">건수</th>
               <th className="py-1">기계 검사</th>
               <th className="py-1">판정</th>
+              <th className="py-1">F1</th>
               <th className="py-1">건당 ms (LLM 제외)</th>
               <th className="py-1">만든 때</th>
               <th className="py-1">내려받기</th>
@@ -174,10 +176,13 @@ export function RoundPanel() {
                     "-"
                   )}
                 </td>
+                <td className={`py-2 ${r.agreement ? (r.agreement.meets_nfr ? "text-green-700" : "text-amber-700") : ""}`}>
+                  {r.agreement ? r.agreement.f1.toFixed(2) : "-"}
+                </td>
                 <td className="py-2">{r.per_item_ms != null ? `${r.per_item_ms.toFixed(1)} ms` : "-"}</td>
                 <td className="py-2 text-xs text-gray-500">{formatDate(r.created_at)}</td>
                 <td className="py-2 text-xs" onClick={(e) => e.stopPropagation()}>
-                  {(r.status === "generated" || r.status === "locked") && (
+                  {(r.status === "generated" || r.status === "locked" || r.status === "judged") && (
                     <>
                       <a className="text-blue-600 underline" href={roundDownloadUrl(r.id, "csv")} download>
                         CSV
@@ -193,7 +198,7 @@ export function RoundPanel() {
             ))}
             {rounds && rounds.length === 0 && (
               <tr>
-                <td colSpan={9} className="py-3 text-center text-xs text-gray-500">
+                <td colSpan={10} className="py-3 text-center text-xs text-gray-500">
                   아직 회차가 없습니다.
                 </td>
               </tr>
@@ -204,11 +209,14 @@ export function RoundPanel() {
         {open && (
           <RoundVerdictList
             round={open}
-            onChanged={(updated) =>
+            onChanged={(updated) => {
               qc.setQueryData(["m1-rounds", effectiveId], (prev: Round[] | undefined) =>
                 (prev ?? []).map((r) => (r.id === updated.id ? updated : r))
-              )
-            }
+              );
+              // 10건째 판정으로 잠기면 시스템 판정 태스크가 바로 돈다 — 끝날 때까지 폴링
+              if (updated.status === "locked" && updated.task_id) setTaskId(updated.task_id);
+            }}
+            onJudgeStarted={(tid) => setTaskId(tid)}
           />
         )}
       </CardContent>

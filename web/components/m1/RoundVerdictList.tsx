@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { recordRoundVerdict } from "@/lib/api/m1";
+import { recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
 import type { Round, RoundItem } from "@/lib/types/m1";
 import { Button } from "@/components/ui/button";
 
@@ -25,8 +25,17 @@ function Field({ label, children, className = "" }: { label: string; children: R
 }
 
 /** 회차 판정 목록(§7) — 카드 하나가 시나리오 하나. PASS는 버튼 하나, FAIL은 이유 필수·메모 선택. 잠기면 못 고친다. */
-export function RoundVerdictList({ round, onChanged }: { round: Round; onChanged: (r: Round) => void }) {
-  const locked = round.status === "locked";
+export function RoundVerdictList({
+  round,
+  onChanged,
+  onJudgeStarted,
+}: {
+  round: Round;
+  onChanged: (r: Round) => void;
+  onJudgeStarted?: (taskId: string) => void;
+}) {
+  const locked = round.status === "locked" || round.status === "judged";
+  const judged = round.status === "judged" && !!round.agreement;
   const kind = round.allocation.axis_kind ?? "answer_key";
   const descriptions = round.allocation.unit_descriptions ?? {};
   const [failOpen, setFailOpen] = useState<number | null>(null);
@@ -44,6 +53,15 @@ export function RoundVerdictList({ round, onChanged }: { round: Round; onChanged
       setReason("");
       setMemo("");
       onChanged(updated);
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+  const rejudge = useMutation({
+    mutationFn: () => runRoundJudge(round.id),
+    onSuccess: ({ round: updated, task_id }) => {
+      setError(null);
+      onChanged(updated);
+      onJudgeStarted?.(task_id);
     },
     onError: (e: Error) => setError(e.message),
   });
@@ -72,9 +90,33 @@ export function RoundVerdictList({ round, onChanged }: { round: Round; onChanged
         </div>
         {!locked && <span className="text-xs text-gray-500">시스템 판정은 10건 판정이 끝난 뒤에 열립니다</span>}
       </div>
-      {locked && (
-        <div className="rounded bg-green-50 p-2 text-xs text-green-700">
-          10건 판정이 끝나 회차가 잠겼습니다. 판정은 더 바꿀 수 없고, 시스템 판정이 이 회차를 대상으로 돌 수 있습니다.
+      {round.status === "locked" && (
+        <div className="flex items-center justify-between rounded bg-green-50 p-2 text-xs text-green-700">
+          <span>10건 판정이 끝나 회차가 잠겼습니다. 판정은 더 바꿀 수 없습니다. 시스템 판정을 돌리는 중이거나 아직 결과가 없습니다.</span>
+          <Button size="sm" variant="outline" disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
+            시스템 판정 다시 실행
+          </Button>
+        </div>
+      )}
+      {judged && round.agreement && (
+        <div
+          className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded p-2 text-xs ${
+            round.agreement.meets_nfr ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-800"
+          }`}
+        >
+          <span className="font-medium">
+            시스템 판정 F1 {round.agreement.f1.toFixed(2)} {round.agreement.meets_nfr ? "· 0.9 이상" : "· 0.9 미만"}
+          </span>
+          <span>정밀도 {round.agreement.precision.toFixed(2)}</span>
+          <span>재현율 {round.agreement.recall.toFixed(2)}</span>
+          <span>FAIL 재현율 {round.agreement.fail_recall == null ? "-" : round.agreement.fail_recall.toFixed(2)}</span>
+          <span>
+            일치 {round.agreement.tp + round.agreement.tn} / 어긋남 {round.agreement.fp + round.agreement.fn}
+          </span>
+          {round.judge_ms != null && <span>채점 LLM {(round.judge_ms / 1000).toFixed(1)}초</span>}
+          <Button size="sm" variant="outline" className="ml-auto" disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
+            다시 실행
+          </Button>
         </div>
       )}
       {round.error && <div className="text-xs text-red-700">{round.error}</div>}
@@ -86,7 +128,9 @@ export function RoundVerdictList({ round, onChanged }: { round: Round; onChanged
 
       {round.items.map((item) => {
         const v = item.expert_verdict;
-        const border = v === "pass" ? "border-green-300" : v === "fail" ? "border-red-300" : "";
+        const sv = item.system_verdict;
+        const disagree = judged && sv != null && v != null && sv !== v;
+        const border = disagree ? "border-amber-400" : v === "pass" ? "border-green-300" : v === "fail" ? "border-red-300" : "";
         return (
           <div key={item.seq} className={`space-y-2 rounded-lg border p-3 ${border}`}>
             <div className="flex items-center gap-2 text-xs text-gray-500">
@@ -164,6 +208,14 @@ export function RoundVerdictList({ round, onChanged }: { round: Round; onChanged
                 </span>
               )}
             </div>
+            {judged && sv && (
+              <div className={`text-xs ${disagree ? "text-amber-800" : "text-gray-500"}`}>
+                시스템: {sv}
+                {item.system_reason ? ` · ${item.system_reason}` : ""}
+                {disagree ? " — 전문가와 다름" : ""}
+                {(item.system_detail as { source?: string } | null)?.source === "machine" ? " (기계 검사)" : ""}
+              </div>
+            )}
             {failOpen === item.seq && !locked && (
               <div className="flex flex-wrap items-center gap-2 rounded bg-red-50 p-2 text-xs">
                 <label className="text-red-700" htmlFor={`reason-${item.seq}`}>

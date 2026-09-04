@@ -292,3 +292,8 @@ export async function recordRoundVerdict(
     body: JSON.stringify(body),
   });
 }
+
+/** POST /api/v1/m1/rounds/{id}/judge — 시스템 판정 다시 실행 (잠긴 회차만, 202) */
+export async function runRoundJudge(roundId: string): Promise<{ round: Round; task_id: string }> {
+  return apiFetch<{ round: Round; task_id: string }>(`/api/v1/m1/rounds/${roundId}/judge`, { method: "POST" });
+}
