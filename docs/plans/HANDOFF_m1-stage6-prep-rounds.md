@@ -26,6 +26,7 @@
 4. 그 뒤 7단계(풀에서 축별 100건 CSV 확정·내려받기), 8단계(해시 고정 후 인증 회차 100회).
 
 ## 운영 메모
+- 사이드바 '실험 관리' 숨김(09-05). 실험은 M3 run의 FK용으로만 남고, M3 화면(llm·rag)이 실험이 없으면 'KOLAS' 기본 실험을 자동 생성. `/experiments` 페이지·옛 탭 코드는 그대로.
 - 합성 데이터 생성 페이지의 옛 탭(데이터 생성·성능 평가)은 숨김(09-05). `web/app/data-generation/page.tsx`의 `LEGACY_TABS`(테스트 환경에서만 true)로 되살릴 수 있고, 관련 컴포넌트·인수 테스트(fe-1.1·3.x·5.x·9.1)는 그대로다. 프론트 vitest 기준선은 여전히 39건 실패.
 - **CSV는 BOM 붙여 쓴다(09-05)**: Excel이 BOM 없는 UTF-8 CSV를 CP949로 읽어 한글이 깨진다. 가이드라인·시나리오 CSV 5개·M1 회차/풀 내려받기·M2 증적 CSV·생성 스크립트(`build.py`, `guideline.py`) 모두 BOM. 읽는 쪽(M1 프로필, M2 업로드, MD 변환, m3 스크립트)은 `utf-8-sig`/`lstrip("\ufeff")`. **M1 프로필 해시는 텍스트 기준**(`sha256(text.encode())`)이라 BOM 유무로 해시가 안 바뀐다. 가이드라인 읽기용 MD: `python scripts/kolas_guideline_to_md.py` → `seed-data/kolas/grading_guideline.md`(CSV 고치면 다시 돌린다).
 - **1-1(300ms) 판정 기준 정정(09-05)**: 회차(생성 수행 1회)의 시스템 시간(전체 − LLM 합집합) < 300ms. 시나리오 건당 평균은 참고. 로그 `m1_round_done`의 `system_ms`·`nfr_300ms_ok`, 회차 표 '시스템 ms' 열(초록/빨강). 실측 회차당 약 50ms. 회차 생성 로그는 `m1_round_start/step/done`·`m1_llm_call_start/end`(토큰 포함).
