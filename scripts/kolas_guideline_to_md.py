@@ -35,19 +35,26 @@ def render(rows: list[dict], source_name: str) -> str:
         verdict = next((r for r in items if r["name"] == VERDICT_NAME), None)
         if verdict:
             out += ["### 시나리오 판정 기준", ""]
-            out += [line for line in verdict["rubric"].splitlines()]
+            out += verdict["rubric"].splitlines()
             out += [""]
         answer_key = next((r for r in items if r["name"] == ANSWER_KEY_NAME), None)
         if answer_key:
             out += ["### 답변 채점 기준 (정답형 — 이 축의 모든 시나리오 공통)", ""]
-            out += [line for line in answer_key["rubric"].splitlines()]
+            out += answer_key["rubric"].splitlines()
             out += [""]
         units = [r for r in items if r["name"] not in (VERDICT_NAME, ANSWER_KEY_NAME)]
         if units:
-            out += ["### 항목", "", "| 분류 | 항목 | 설명 (생성기에 주는 항목 정의) | 답변 채점 기준 (M2) |", "|---|---|---|---|"]
+            out += [
+                "### 항목",
+                "",
+                "| 분류 | 항목 | 설명 (생성기에 주는 항목 정의) | 답변 채점 기준 (M2) |",
+                "|---|---|---|---|",
+            ]
             for r in units:
                 cell = lambda s: s.replace("|", "\\|").replace("\n", " ")  # noqa: E731
-                out.append(f"| {cell(r['sub_category'])} | {cell(r['name'])} | {cell(r['description'])} | {cell(r['rubric'])} |")
+                out.append(
+                    f"| {cell(r['sub_category'])} | {cell(r['name'])} | {cell(r['description'])} | {cell(r['rubric'])} |"
+                )
             out += [""]
     return "\n".join(out).rstrip() + "\n"
 
