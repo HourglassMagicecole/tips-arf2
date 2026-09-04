@@ -99,3 +99,25 @@ export interface BenchmarkResult {
 export interface ValidateRequest {
   test_cases: TestCaseItem[];
 }
+
+/** Agent 프로필 파일 4종 (PLAN_m1-m2-link.md §4) */
+export type ProfileKind = "documents" | "persona" | "guideline" | "instruction";
+
+export interface ProfileFileItem {
+  filename: string;
+  sha256: string;
+  size: number;
+}
+
+export interface ProfileKindItem {
+  kind: ProfileKind;
+  files: ProfileFileItem[];
+  summary: Record<string, unknown>;
+  uploaded_at: Timestamp;
+}
+
+export interface ProfileResponse {
+  template_id: UUID;
+  kinds: Record<ProfileKind, ProfileKindItem | null>;
+  complete: boolean;
+}

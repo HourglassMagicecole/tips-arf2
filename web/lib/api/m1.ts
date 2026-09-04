@@ -14,6 +14,8 @@ import type {
   BenchmarkResult,
   BatchRequest,
   BatchProgress,
+  ProfileKind,
+  ProfileResponse,
 } from "../types/m1";
 
 /** GET /api/v1/m1/templates */
@@ -233,4 +235,23 @@ export async function getM1TaskStatus(
   error?: { code?: string; message?: string } | null;
 }> {
   return apiFetch(`/api/v1/m1/tasks/${taskId}/status`, { method: "GET" });
+}
+
+/** GET /api/v1/m1/templates/{id}/profile */
+export async function getProfile(templateId: string): Promise<ProfileResponse> {
+  return apiFetch<ProfileResponse>(`/api/v1/m1/templates/${templateId}/profile`, { method: "GET" });
+}
+
+/** PUT /api/v1/m1/templates/{id}/profile/{kind} (multipart, 필드 이름 files) */
+export async function uploadProfileFiles(
+  templateId: string,
+  kind: ProfileKind,
+  files: File[]
+): Promise<ProfileResponse> {
+  const form = new FormData();
+  files.forEach((f) => form.append("files", f));
+  return apiFetch<ProfileResponse>(`/api/v1/m1/templates/${templateId}/profile/${kind}`, {
+    method: "PUT",
+    body: form,
+  });
 }

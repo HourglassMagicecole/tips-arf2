@@ -10,6 +10,7 @@ import { GenerationForm } from "@/components/m1/GenerationForm";
 import { TestCasesTable } from "@/components/m1/TestCasesTable";
 import { BenchmarkPanel } from "@/components/m1/BenchmarkPanel";
 import { PerfEvaluationTab } from "@/components/m1/PerfEvaluationTab";
+import { AgentProfilePanel } from "@/components/m1/AgentProfilePanel";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useToast } from "@/lib/hooks/useToast";
 import { transferTestcases } from "@/lib/api/transfer";
@@ -42,7 +43,7 @@ export default function DataGenerationPage() {
   const setSuiteName = useM1Store((s) => s.setSuiteName);
   const [isLoadingPrevious, setIsLoadingPrevious] = useState(false);
   const [selectedPreviousSuiteId, setSelectedPreviousSuiteId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"generation" | "performance">("generation");
+  const [activeTab, setActiveTab] = useState<"generation" | "performance" | "rounds">("generation");
 
   const { data: suites } = useQuery({
     queryKey: ["experiment-suites", selectedExperimentId],
@@ -147,7 +148,7 @@ export default function DataGenerationPage() {
       {selectedExperimentId ? (
         <>
           <TemplateManager />
-          <SeedDataUploader />
+          {activeTab !== "rounds" && <SeedDataUploader />}
 
           {/* 탭 버튼 */}
           <div className="flex border-b">
@@ -170,6 +171,16 @@ export default function DataGenerationPage() {
               onClick={() => setActiveTab("performance")}
             >
               성능 평가
+            </button>
+            <button
+              className={`px-4 py-2 text-sm font-medium ${
+                activeTab === "rounds"
+                  ? "border-b-2 border-blue-600 text-blue-600"
+                  : "text-gray-500 hover:text-gray-700"
+              }`}
+              onClick={() => setActiveTab("rounds")}
+            >
+              시나리오 회차
             </button>
           </div>
 
@@ -225,8 +236,10 @@ export default function DataGenerationPage() {
                 </Button>
               </div>
             </>
-          ) : (
+          ) : activeTab === "performance" ? (
             <PerfEvaluationTab />
+          ) : (
+            <AgentProfilePanel />
           )}
         </>
       ) : (
