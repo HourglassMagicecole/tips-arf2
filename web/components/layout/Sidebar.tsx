@@ -17,7 +17,8 @@ const menuItems = [
   { label: '합성 데이터 생성', href: '/data-generation', icon: Database },
   { label: '테스트 자동화 프레임워크', href: '/test-evaluation', icon: TestTube2 },
   { label: 'LLM/RAG 최적화', href: '/optimization/llm', icon: Settings2 },
-  { label: '실험 관리', href: '/experiments', icon: FlaskConical },
+  // '실험 관리'(/experiments)는 숨김(09-05) — 실험은 M3 run의 FK용으로만 남아 M3 화면이 기본 실험을 자동으로 만든다.
+  // 페이지·코드는 그대로라 주소로는 열린다
 ];
 
 function resetStoreForPage(href: string) {

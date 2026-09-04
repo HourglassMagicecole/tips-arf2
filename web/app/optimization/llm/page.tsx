@@ -16,7 +16,7 @@ import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { Hint } from "@/components/m3/Hint";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
-import { listExperiments } from "@/lib/api/experiments";
+import { createExperiment, listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
 import {
   getAgentPersona,
@@ -102,7 +102,14 @@ export default function LlmOptimizationPage() {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const experimentsQuery = useQuery({ queryKey: ["experiments"], queryFn: listExperiments });
+  // 실험은 run의 FK용일 뿐(재설계 §4) — 없으면 기본 실험을 만들어 쓴다. '실험 관리' 메뉴는 숨겼다(09-05)
+  const experimentsQuery = useQuery({
+    queryKey: ["experiments"],
+    queryFn: async () => {
+      const list = await listExperiments();
+      return list.length ? list : [await createExperiment("KOLAS")];
+    },
+  });
   // 기본 프롬프트 = test-agent 운영 페르소나 그 자체 — 화면을 열면 자동으로 채운다
   const personaQuery = useQuery({ queryKey: ["agent-persona"], queryFn: getAgentPersona, staleTime: 60_000 });
   useEffect(() => {
@@ -337,9 +344,7 @@ export default function LlmOptimizationPage() {
             </select>
           </label>
         </div>
-        {experimentsQuery.data && experimentsQuery.data.length === 0 && (
-          <p className="text-sm text-red-600">실험이 없습니다 — 실험 관리에서 하나 만들어 주세요.</p>
-        )}
+
         {effectiveCategory && (
           <p className="text-sm text-gray-600">평가 축: <span className="font-medium">{effectiveCategory}</span></p>
         )}

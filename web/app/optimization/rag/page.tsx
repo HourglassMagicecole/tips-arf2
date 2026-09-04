@@ -18,7 +18,7 @@ import { RunHistoryPanel } from "@/components/m3/RunHistoryPanel";
 import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
-import { listExperiments } from "@/lib/api/experiments";
+import { createExperiment, listExperiments } from "@/lib/api/experiments";
 import { listDatasets, listMeasurements } from "@/lib/api/kolas";
 import {
   getOptimizationRun,
@@ -64,7 +64,14 @@ export default function RagOptimizationPage() {
   const [plan, setPlan] = useState<RagSearchPlan | null>(null);
   const [suggestLoading, setSuggestLoading] = useState(false);
 
-  const experimentsQuery = useQuery({ queryKey: ["experiments"], queryFn: listExperiments });
+  // 실험은 run의 FK용일 뿐(재설계 §4) — 없으면 기본 실험을 만들어 쓴다. '실험 관리' 메뉴는 숨겼다(09-05)
+  const experimentsQuery = useQuery({
+    queryKey: ["experiments"],
+    queryFn: async () => {
+      const list = await listExperiments();
+      return list.length ? list : [await createExperiment("KOLAS")];
+    },
+  });
   // KOLAS 판에서 실험은 run의 FK 충족용일 뿐 — 첫 실험을 자동 사용한다
   const experimentId = experimentsQuery.data?.[0]?.id ?? "";
   const measurementsQuery = useQuery({ queryKey: ["kolas", "measurements"], queryFn: listMeasurements });
@@ -237,9 +244,7 @@ export default function RagOptimizationPage() {
             </select>
           </label>
         </div>
-        {experimentsQuery.data && experimentsQuery.data.length === 0 && (
-          <p className="text-sm text-red-600">실험이 없습니다 — 실험 관리에서 하나 만들어 주세요.</p>
-        )}
+
         <p className="text-xs text-gray-500">
           선택한 측정의 전문가 판정이 개선도 기준선(이전)이 되고, 데이터셋도 그 측정의 것을
           그대로 씁니다.
