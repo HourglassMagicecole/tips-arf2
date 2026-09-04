@@ -1,0 +1,357 @@
+"""RoundService — 회차의 준비(배분·조문)·저장·조회. LLM·시계는 Celery 태스크가 든다.
+
+PLAN_m1-m2-link.md §6, PLAN_m1-stage3.md 결정 1·2.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.exceptions import DataGenerationError
+from core.models.agent_profile_file import AgentProfileFile
+from core.models.scenario_round import ScenarioRound, ScenarioRoundItem
+from modules.m1.profile import (
+    KINDS,
+    Axis,
+    Rule,
+    Section,
+    parse_document,
+    parse_guideline,
+    parse_instruction,
+    parse_persona,
+)
+from modules.m1.rounds import (
+    ABSENT_LOCATOR,
+    ANSWER_KEY_NAME,
+    ROUND_SIZE,
+    Plan,
+    allocate,
+    axis_units,
+    machine_check,
+    pick_sections,
+    sections_per_item,
+    unit_targets,
+)
+from modules.m1.schemas import RoundItem, RoundResponse
+
+CSV_FIELDS = [
+    "scenario_id",
+    "category",
+    "sub_category",
+    "query",
+    "context",
+    "expected_answer",
+    "source_document",
+    "source_locator",
+    "assertions",
+]
+WHOLE = "전체"
+
+
+@dataclass
+class PromptInputs:
+    instruction: dict[str, Axis]
+    common_prose: str
+    guideline_rows: list[dict]
+    persona: list[Rule] | None
+    persona_filename: str | None
+    existing_queries: set[str]
+
+
+def _axis_uses_documents(guideline: list[dict], axis_name: str) -> bool:
+    """정답형 행이 있는 축이 문서를 쓴다(RAG·사고 과정). 도메인 낱말 없이 가이드라인 모양으로 판정."""
+    return any(r["category"] == axis_name and r["name"] == ANSWER_KEY_NAME for r in guideline)
+
+
+def _axis_uses_persona(axis_name: str, guideline: list[dict], persona_texts: set[str]) -> bool:
+    """단위 행 description이 페르소나 규칙 원문이면 그 축은 페르소나를 쓴다(프롬프트)."""
+    return any(r["category"] == axis_name and r["description"] in persona_texts for r in guideline)
+
+
+def _not_found(round_id: UUID) -> DataGenerationError:
+    return DataGenerationError(
+        message=f"회차를 찾을 수 없습니다: {round_id}",
+        error_code="ROUND_NOT_FOUND",
+        details={"round_id": str(round_id)},
+    )
+
+
+class RoundService:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    # ── 프로필 읽기 ──────────────────────────────────────────────────────
+
+    async def _profile(self, template_id: UUID) -> dict[str, list[AgentProfileFile]]:
+        stmt = (
+            select(AgentProfileFile)
+            .where(AgentProfileFile.template_id == template_id)
+            .order_by(AgentProfileFile.filename)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        by_kind = {k: [r for r in rows if r.kind == k] for k in KINDS}
+        missing = [k for k, v in by_kind.items() if not v]
+        if missing:
+            raise DataGenerationError(
+                message=f"프로필이 갖춰지지 않았다. 없는 종류: {missing}",
+                error_code="PROFILE_INCOMPLETE",
+                details={"missing": missing},
+            )
+        return by_kind
+
+    async def _inputs(self, template_id: UUID, axis: str):
+        """프로필 4종을 읽고 파싱한다. (files, instruction, guideline, persona_all, common_prose, docs)."""
+        files = await self._profile(template_id)
+        guideline = parse_guideline(files["guideline"][0].content)
+        instruction = parse_instruction(files["instruction"][0].content)
+        if axis not in instruction or axis not in {r["category"] for r in guideline}:
+            raise DataGenerationError(
+                message=f"축이 프로필에 없다: {axis}",
+                error_code="ROUND_AXIS_UNKNOWN",
+                details={"axis": axis, "known": list(instruction)},
+            )
+        persona_all = parse_persona(files["persona"][0].content)
+        common_prose = files["instruction"][0].content.split("\n## ", 1)[0].strip()
+        docs = {f.filename: parse_document(f.content)[0] for f in files["documents"]}
+        return files, instruction, guideline, persona_all, common_prose, docs
+
+    @staticmethod
+    def _whole(doc: str, sections: list[Section]) -> Section:
+        return Section(WHOLE, doc, " ".join(s.body for s in sections))
+
+    async def _passed_and_queries(self, template_id: UUID, axis: str) -> tuple[Counter, set[str], set[tuple[str, str]]]:
+        """(단위별 전문가 PASS 수, 축의 모든 질의, 쓴 조문 (파일명, locator))."""
+        stmt = (
+            select(
+                ScenarioRoundItem.unit,
+                ScenarioRoundItem.query,
+                ScenarioRoundItem.expert_verdict,
+                ScenarioRoundItem.source_document,
+                ScenarioRoundItem.source_locator,
+            )
+            .join(ScenarioRound, ScenarioRound.id == ScenarioRoundItem.round_id)
+            .where(ScenarioRound.template_id == template_id, ScenarioRound.axis == axis)
+        )
+        passed: Counter = Counter()
+        queries: set[str] = set()
+        used: set[tuple[str, str]] = set()
+        for unit, query, verdict, doc, loc in (await self._session.execute(stmt)).all():
+            queries.add(query)
+            if verdict == "PASS":
+                passed[unit] += 1
+            if loc == ABSENT_LOCATOR or not doc:
+                continue
+            # source_document "a.md, b.md" ↔ source_locator "a 제12조 · b 제7조"
+            for d, part in zip(doc.split(", "), loc.split(" · "), strict=False):
+                used.add((d, part.split(" ", 1)[-1]))
+        return passed, queries, used
+
+    def _prompt_inputs(self, files, instruction, guideline, persona_all, common_prose, axis, queries) -> PromptInputs:
+        uses_persona = _axis_uses_persona(axis, guideline, {r.text for r in persona_all})
+        return PromptInputs(
+            instruction,
+            common_prose,
+            guideline,
+            persona_all if uses_persona else None,
+            files["persona"][0].filename if uses_persona else None,
+            queries,
+        )
+
+    # ── 준비 ────────────────────────────────────────────────────────────
+
+    async def prepare(self, template_id: UUID, axis: str) -> tuple[ScenarioRound, Plan, PromptInputs]:
+        files, instruction, guideline, persona_all, common_prose, docs = await self._inputs(template_id, axis)
+        units = axis_units(axis, guideline)
+        targets = unit_targets(instruction[axis], units)
+        passed, queries, used = await self._passed_and_queries(template_id, axis)
+        picked = allocate(targets, passed, ROUND_SIZE)
+        if not picked:
+            raise DataGenerationError(
+                message=f"{axis} 축은 단위 목표를 다 채웠다", error_code="ROUND_NOTHING_LEFT", details={"axis": axis}
+            )
+
+        bundles: list[list[tuple[str, Section]]] = []
+        if _axis_uses_documents(guideline, axis):
+            doc_names = list(docs)
+            whole_cursor = 0
+            for u in picked:
+                n = sections_per_item(u)
+                if n == 0:
+                    doc = doc_names[whole_cursor % len(doc_names)]  # 문서 1개 전문, 돌아가며
+                    whole_cursor += 1
+                    bundles.append([(doc, self._whole(doc, docs[doc]))])
+                else:
+                    bundle = pick_sections(docs, used, 1, n)[0]
+                    used |= {(d, s.locator) for d, s in bundle}
+                    bundles.append(bundle)
+        else:
+            bundles = [[] for _ in picked]
+        plan = Plan(axis=axis, units=picked, bundles=bundles)
+
+        max_no = (
+            await self._session.execute(
+                select(func.coalesce(func.max(ScenarioRound.round_no), 0)).where(
+                    ScenarioRound.template_id == template_id, ScenarioRound.axis == axis
+                )
+            )
+        ).scalar_one()
+        rnd = ScenarioRound(
+            template_id=template_id,
+            axis=axis,
+            round_no=max_no + 1,
+            status="generating",
+            allocation={
+                "units": dict(Counter(picked)),
+                "order": picked,
+                "targets": targets,
+                "passed": dict(passed),
+                "picks": [[{"doc": d, "locator": s.locator} for d, s in b] for b in bundles],
+            },
+            profile_hashes={k: [f.sha256 for f in v] for k, v in files.items()},
+        )
+        self._session.add(rnd)
+        await self._session.commit()
+        await self._session.refresh(rnd)
+        return rnd, plan, self._prompt_inputs(files, instruction, guideline, persona_all, common_prose, axis, queries)
+
+    async def load_plan(self, round_id: UUID) -> tuple[ScenarioRound, Plan, PromptInputs]:
+        """회차 행의 allocation(order·picks)에서 Plan을 되살린다. Celery 태스크가 쓴다."""
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        files, instruction, guideline, persona_all, common_prose, docs = await self._inputs(rnd.template_id, rnd.axis)
+        by_key = {(d, s.locator): s for d, secs in docs.items() for s in secs}
+        bundles: list[list[tuple[str, Section]]] = []
+        for pick in rnd.allocation["picks"]:
+            bundle = []
+            for p in pick:
+                sec = (
+                    self._whole(p["doc"], docs[p["doc"]]) if p["locator"] == WHOLE else by_key[(p["doc"], p["locator"])]
+                )
+                bundle.append((p["doc"], sec))
+            bundles.append(bundle)
+        plan = Plan(axis=rnd.axis, units=list(rnd.allocation["order"]), bundles=bundles)
+        _, queries, _ = await self._passed_and_queries(rnd.template_id, rnd.axis)
+        return (
+            rnd,
+            plan,
+            self._prompt_inputs(files, instruction, guideline, persona_all, common_prose, rnd.axis, queries),
+        )
+
+    # ── 저장 ────────────────────────────────────────────────────────────
+
+    async def save_items(
+        self, round_id: UUID, rows: list[dict], items: list[dict], plan: Plan, existing_queries: set[str]
+    ) -> ScenarioRound:
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        seen = set(existing_queries)
+        for seq, (row, item, bundle) in enumerate(zip(rows, items, plan.bundles, strict=True), 1):
+            check = machine_check(row, item, bundle, seen)
+            seen.add(row["query"])
+            self._session.add(
+                ScenarioRoundItem(
+                    round_id=round_id,
+                    seq=seq,
+                    scenario_id=row["scenario_id"],
+                    category=row["category"],
+                    sub_category=row["sub_category"],
+                    unit=item["unit"],
+                    query=row["query"],
+                    context=row["context"],
+                    expected_answer=row["expected_answer"],
+                    source_document=row["source_document"],
+                    source_locator=row["source_locator"],
+                    assertions=json.loads(row["assertions"]),
+                    machine_ok=check["ok"],
+                    machine_reasons=check["reasons"],
+                )
+            )
+        rnd.status = "generated"
+        rnd.item_count = len(rows)
+        await self._session.commit()
+        await self._session.refresh(rnd)
+        return rnd
+
+    async def set_timing(self, round_id: UUID, total_ms: float, llm_ms: float) -> None:
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        rnd.total_ms, rnd.llm_ms = total_ms, llm_ms
+        rnd.per_item_ms = round(max(total_ms - llm_ms, 0.0) / max(rnd.item_count, 1), 3)
+        await self._session.commit()
+
+    async def set_task(self, round_id: UUID, task_id: str) -> None:
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        rnd.task_id = task_id
+        await self._session.commit()
+
+    async def fail(self, round_id: UUID, error: str) -> None:
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        rnd.status, rnd.error = "failed", error[:2000]
+        await self._session.commit()
+
+    # ── 조회 ────────────────────────────────────────────────────────────
+
+    async def _items(self, round_id: UUID) -> list[ScenarioRoundItem]:
+        stmt = select(ScenarioRoundItem).where(ScenarioRoundItem.round_id == round_id).order_by(ScenarioRoundItem.seq)
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    def _to_response(self, rnd: ScenarioRound, items: list[ScenarioRoundItem]) -> RoundResponse:
+        return RoundResponse(
+            id=rnd.id,
+            template_id=rnd.template_id,
+            axis=rnd.axis,
+            round_no=rnd.round_no,
+            status=rnd.status,
+            allocation=rnd.allocation,
+            profile_hashes=rnd.profile_hashes,
+            item_count=rnd.item_count,
+            total_ms=rnd.total_ms,
+            llm_ms=rnd.llm_ms,
+            per_item_ms=rnd.per_item_ms,
+            task_id=rnd.task_id,
+            error=rnd.error,
+            created_at=rnd.created_at,
+            items=[RoundItem.model_validate(i) for i in items],
+        )
+
+    async def get(self, round_id: UUID) -> RoundResponse:
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        return self._to_response(rnd, await self._items(round_id))
+
+    async def list(self, template_id: UUID, axis: str | None = None) -> list[RoundResponse]:
+        stmt = (
+            select(ScenarioRound)
+            .where(ScenarioRound.template_id == template_id)
+            .order_by(ScenarioRound.axis, ScenarioRound.round_no.desc())
+        )
+        if axis:
+            stmt = stmt.where(ScenarioRound.axis == axis)
+        out = []
+        for rnd in (await self._session.execute(stmt)).scalars().all():
+            out.append(self._to_response(rnd, await self._items(rnd.id)))
+        return out
+
+    async def rows_for_download(self, round_id: UUID) -> list[dict]:
+        await self.get(round_id)
+        return [
+            {
+                **{k: getattr(i, k) for k in CSV_FIELDS if k != "assertions"},
+                "assertions": json.dumps(i.assertions, ensure_ascii=False),
+            }
+            for i in await self._items(round_id)
+        ]

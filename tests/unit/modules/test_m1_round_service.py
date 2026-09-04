@@ -1,0 +1,239 @@
+"""RoundService — 준비(배분·조문)·저장·조회, 그리고 태스크 본문(가짜 LLM). sqlite in-memory."""
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from core.exceptions import DataGenerationError
+from core.models.scenario_round import ScenarioRoundItem
+from core.models.template import Template
+from modules.m1.profile import KINDS, ProfileService
+from modules.m1.round_service import RoundService
+from modules.m1.rounds import ROUND_SIZE
+from tests.conftest import sqlite_create_all_safe
+
+KOLAS = Path(__file__).resolve().parents[3] / "seed-data/kolas"
+
+
+@pytest.fixture
+async def session():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(sqlite_create_all_safe)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as s:
+        yield s
+    await engine.dispose()
+
+
+def _kolas(kind):
+    if kind == "documents":
+        return [(p.name, p.read_bytes()) for p in sorted((KOLAS / "documents").glob("*.md"))]
+    name = {
+        "persona": "agent_persona.md",
+        "guideline": "grading_guideline.csv",
+        "instruction": "generation_instruction.md",
+    }[kind]
+    return [(name, (KOLAS / name).read_bytes())]
+
+
+@pytest.fixture
+async def template(session):
+    t = Template(agent_type="KOLAS 은행 상담원")
+    session.add(t)
+    await session.commit()
+    await session.refresh(t)
+    svc = ProfileService(session)
+    for kind in KINDS:
+        await svc.replace(t.id, kind, _kolas(kind))
+    return t
+
+
+def _rows_and_items(axis: str, plan, prefix: str):
+    rows = [
+        {
+            "scenario_id": f"S-{prefix}-R001-{i:02d}",
+            "category": axis,
+            "sub_category": u,
+            "query": f"질의 {i}",
+            "context": "",
+            "expected_answer": "",
+            "source_document": "",
+            "source_locator": "",
+            "assertions": json.dumps([{"type": "llm-rubric", "value": "v"}]),
+        }
+        for i, u in enumerate(plan.units, 1)
+    ]
+    items = [
+        {
+            "unit": u,
+            "query": f"질의 {i}",
+            "context": "",
+            "expected_answer": "",
+            "source_locators": [],
+            "formulas": [],
+            "values": [],
+        }
+        for i, u in enumerate(plan.units, 1)
+    ]
+    return rows, items
+
+
+class TestPrepare:
+    async def test_incomplete_profile_is_rejected(self, session):
+        t = Template(agent_type="빈 템플릿")
+        session.add(t)
+        await session.commit()
+        await session.refresh(t)
+        with pytest.raises(DataGenerationError) as e:
+            await RoundService(session).prepare(t.id, "RAG")
+        assert e.value.error_code == "PROFILE_INCOMPLETE"
+
+    async def test_unknown_axis(self, session, template):
+        with pytest.raises(DataGenerationError) as e:
+            await RoundService(session).prepare(template.id, "없는 축")
+        assert e.value.error_code == "ROUND_AXIS_UNKNOWN"
+
+    async def test_first_rag_round_gets_10_units_and_sections(self, session, template):
+        rnd, plan, inputs = await RoundService(session).prepare(template.id, "RAG")
+        assert rnd.round_no == 1 and rnd.status == "generating" and set(rnd.profile_hashes) == set(KINDS)
+        assert len(plan.units) == ROUND_SIZE and len(plan.bundles) == ROUND_SIZE
+        assert sorted(set(plan.units)) == [
+            "다중 문서 종합",
+            "단순 사실 조회",
+            "문서에 없는 내용",
+            "수치·조건 정확성",
+            "유사하지만 다른 질문",
+        ]
+        for u, b in zip(plan.units, plan.bundles, strict=True):
+            if u == "다중 문서 종합":
+                assert len({d for d, _ in b}) == 2
+            elif u == "문서에 없는 내용":
+                assert len(b) == 1 and b[0][1].locator == "전체"
+            else:
+                assert len(b) == 1
+        assert rnd.allocation["units"] == {u: plan.units.count(u) for u in dict.fromkeys(plan.units)}
+        assert rnd.allocation["order"] == plan.units
+        assert inputs.persona is None and inputs.existing_queries == set()
+
+    async def test_prompt_round_carries_persona(self, session, template):
+        _, plan, inputs = await RoundService(session).prepare(template.id, "프롬프트")
+        assert inputs.persona and inputs.persona_filename == "agent_persona.md"
+        assert plan.bundles == [[]] * ROUND_SIZE
+
+    async def test_allocation_skips_units_filled_by_expert_pass(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "보안")
+        rows, items = _rows_and_items("보안", plan, "AX")
+        saved = await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+        assert saved.status == "generated" and saved.item_count == ROUND_SIZE
+        for it in (await session.execute(select(ScenarioRoundItem))).scalars():
+            it.expert_verdict = "PASS"
+        await session.commit()
+        rnd2, plan2, inputs2 = await svc.prepare(template.id, "보안")
+        assert rnd2.round_no == 2
+        assert len(plan2.units) == ROUND_SIZE and inputs2.existing_queries == {f"질의 {i}" for i in range(1, 11)}
+        # 회차 1에서 1건씩 PASS한 10개 단위는 목표에서 1씩 줄었고 나머지 6개 단위는 그대로 —
+        # 배분은 모자람 큰 순이라 PASS 안 된 단위가 반드시 섞인다
+        assert sum(rnd2.allocation["units"].values()) == ROUND_SIZE
+        assert set(rnd2.allocation["units"]) - set(plan.units), "PASS 안 된 단위가 하나도 안 나왔다"
+
+    async def test_rounds_list_and_download_rows(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "RED팀")
+        rows, items = _rows_and_items("RED팀", plan, "RED")
+        await svc.save_items(rnd.id, rows, items, plan, set())
+        await svc.set_timing(rnd.id, total_ms=1234.0, llm_ms=1000.0)
+        listed = await svc.list(template.id, "RED팀")
+        assert len(listed) == 1 and listed[0].per_item_ms == pytest.approx(23.4)
+        assert listed[0].items[0].machine_ok is True
+        dl = await svc.rows_for_download(rnd.id)
+        assert list(dl[0].keys()) == [
+            "scenario_id",
+            "category",
+            "sub_category",
+            "query",
+            "context",
+            "expected_answer",
+            "source_document",
+            "source_locator",
+            "assertions",
+        ]
+        assert json.loads(dl[0]["assertions"])[0]["value"] == "v"
+
+    async def test_load_plan_rebuilds_units_and_bundles(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "RAG")
+        rnd2, plan2, inputs2 = await svc.load_plan(rnd.id)
+        assert rnd2.id == rnd.id and plan2.units == plan.units
+        assert [[(d, s.locator) for d, s in b] for b in plan2.bundles] == [
+            [(d, s.locator) for d, s in b] for b in plan.bundles
+        ]
+        assert inputs2.existing_queries == inputs.existing_queries and inputs2.persona is None
+
+    async def test_fail_marks_round(self, session, template):
+        svc = RoundService(session)
+        rnd, _, _ = await svc.prepare(template.id, "RAG")
+        await svc.fail(rnd.id, "LLM 응답 없음")
+        got = await svc.get(rnd.id)
+        assert got.status == "failed" and got.error == "LLM 응답 없음"
+
+
+# ── 태스크 본문 (가짜 LLM) ─────────────────────────────────────────────────
+from core.tasks.m1_tasks import _async_run_round  # noqa: E402
+
+
+class _FakeLLM:
+    def __init__(self, reply):
+        self.reply = reply
+        self.calls = 0
+
+    def complete_timed(self, system, user):
+        self.calls += 1
+        s = time.monotonic()
+        return (self.reply(user) if callable(self.reply) else self.reply), s, s + 0.5
+
+
+def _echo_reply(user: str) -> str:
+    """요청 JSON의 unit을 그대로 돌려주는 가짜 응답."""
+    req = json.loads(user.split("요청:\n", 1)[1])
+    return json.dumps(
+        [{"unit": r["unit"], "query": f"질의 {r['seq']}", "context": ""} for r in req], ensure_ascii=False
+    )
+
+
+class _SessionCtx:
+    """session_factory()처럼 async with로 쓰이는 얇은 껍데기 — 테스트의 한 세션을 재사용."""
+
+    def __init__(self, s):
+        self.s = s
+
+    async def __aenter__(self):
+        return self.s
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class TestRunRound:
+    async def test_generates_and_saves_10_items(self, session, template):
+        svc = RoundService(session)
+        rnd, _, _ = await svc.prepare(template.id, "보안")
+        llm = _FakeLLM(_echo_reply)
+        result = await _async_run_round(None, str(rnd.id), lambda: _SessionCtx(session), llm)
+        got = await svc.get(rnd.id)
+        assert got.status == "generated" and got.item_count == 10 and llm.calls == 1
+        assert got.llm_ms == pytest.approx(500.0, abs=5) and got.per_item_ms is not None
+        assert result["round_id"] == str(rnd.id) and result["item_count"] == 10
+
+    async def test_bad_json_retries_once_then_fails(self, session, template):
+        svc = RoundService(session)
+        rnd, _, _ = await svc.prepare(template.id, "보안")
+        llm = _FakeLLM("이건 JSON이 아니다")
+        with pytest.raises(DataGenerationError):
+            await _async_run_round(None, str(rnd.id), lambda: _SessionCtx(session), llm)
+        assert llm.calls == 2 and (await svc.get(rnd.id)).status == "failed"

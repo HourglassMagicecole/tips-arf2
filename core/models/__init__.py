@@ -19,6 +19,7 @@ from core.models.m3_llm_trial import M3LlmTrialRecord
 from core.models.optimization_run import OptimizationRunRecord
 from core.models.perf_evaluation_state import PerfEvaluationState
 from core.models.pipeline_run import PipelineRunRecord
+from core.models.scenario_round import ScenarioRound, ScenarioRoundItem
 from core.models.template import Template
 from core.models.test_suite import TestSuiteRecord
 
@@ -39,4 +40,6 @@ __all__ = [
     "Template",
     "TestSuiteRecord",
     "AgentProfileFile",
+    "ScenarioRound",
+    "ScenarioRoundItem",
 ]

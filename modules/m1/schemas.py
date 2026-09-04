@@ -560,3 +560,49 @@ class ProfileResponse(BaseModel):
     template_id: UUID
     kinds: dict[str, ProfileKindItem | None]
     complete: bool
+
+
+# =============================================================================
+# 회차 (PLAN_m1-stage3.md)
+# =============================================================================
+
+
+class RoundCreateRequest(BaseModel):
+    axis: str = Field(..., min_length=1, max_length=50)
+
+
+class RoundItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    seq: int
+    scenario_id: str
+    category: str
+    sub_category: str
+    unit: str
+    query: str
+    context: str
+    expected_answer: str
+    source_document: str
+    source_locator: str
+    assertions: list
+    machine_ok: bool
+    machine_reasons: list[str]
+    expert_verdict: str | None
+
+
+class RoundResponse(BaseModel):
+    id: UUID
+    template_id: UUID
+    axis: str
+    round_no: int
+    status: str
+    allocation: dict
+    profile_hashes: dict
+    item_count: int
+    total_ms: float | None
+    llm_ms: float | None
+    per_item_ms: float | None
+    task_id: str | None
+    error: str | None
+    created_at: datetime
+    items: list[RoundItem]

@@ -540,3 +540,79 @@ async def _async_run_benchmark(
     result_dict["total_task_seconds"] = round(_total_task_s, 3)
 
     return result_dict
+
+
+# ==============================================================================
+# M1 회차 생성 (PLAN_m1-stage3.md)
+# ==============================================================================
+
+
+@celery_app.task(bind=True, name="m1.round", max_retries=0)
+def run_round(self, round_id: str) -> dict:
+    """한 축의 회차 10건을 만든다. asyncio.run 1회(메모리 worker-single-asyncio-run)."""
+    from core.adapters.text_llm import M1_SCENARIO_EFFORT, M1_SCENARIO_MODEL, TextLLMClient
+
+    self.update_state(state="PROGRESS", meta={"step": "generating", "completed": 0, "total": 1})
+    deps = init_m1_worker_deps()
+    llm = TextLLMClient(model=M1_SCENARIO_MODEL, reasoning_effort=M1_SCENARIO_EFFORT, timeout=300.0)
+    return asyncio.run(_async_run_round(self, round_id, deps["session_factory"], llm))
+
+
+async def _async_run_round(task_self, round_id: str, session_factory, llm) -> dict:
+    """태스크 본문. llm은 complete_timed(system, user) -> (text, start, end)를 가진 객체(테스트는 가짜)."""
+    import time as _time
+    from uuid import UUID as _UUID
+
+    from core.tasks.timing import get_task_runtime_seconds
+    from modules.m1.round_service import RoundService
+    from modules.m1.rounds import build_prompt, parse_response, to_rows
+
+    started = _time.monotonic()
+    llm_windows: list[tuple[float, float]] = []
+    rid = _UUID(round_id)
+    async with session_factory() as session:
+        svc = RoundService(session)
+        try:
+            rnd, plan, inputs = await svc.load_plan(rid)
+            system, user = build_prompt(
+                plan, inputs.instruction, inputs.common_prose, inputs.guideline_rows, inputs.persona
+            )
+            items = None
+            for attempt in range(2):
+                text, s, e = await asyncio.to_thread(llm.complete_timed, system, user)
+                llm_windows.append((s, e))
+                try:
+                    items = parse_response(text, plan)
+                    break
+                except DataGenerationError:
+                    if attempt == 1:
+                        raise
+            rows = to_rows(items, plan, rnd.round_no, inputs.guideline_rows, inputs.persona_filename)
+            await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+            task_id = getattr(getattr(task_self, "request", None), "id", None)
+            total_s = get_task_runtime_seconds(task_id) if task_id else None
+            if total_s is None:
+                total_s = _time.monotonic() - started
+            llm_s = _union_seconds(llm_windows)
+            total_ms, llm_ms = round(total_s * 1000, 3), round(llm_s * 1000, 3)
+            await svc.set_timing(rnd.id, total_ms=total_ms, llm_ms=llm_ms)
+            return {"round_id": round_id, "item_count": len(rows), "total_ms": total_ms, "llm_ms": llm_ms}
+        except Exception as e:
+            await svc.fail(rid, f"{type(e).__name__}: {e}")
+            raise
+
+
+def _union_seconds(windows: list[tuple[float, float]]) -> float:
+    """겹치는 구간을 합쳐 잰 LLM 시간(§9 '합집합')."""
+    total = 0.0
+    cur_s = cur_e = None
+    for s, e in sorted(windows):
+        if cur_e is None or s > cur_e:
+            if cur_e is not None:
+                total += cur_e - cur_s
+            cur_s, cur_e = s, e
+        else:
+            cur_e = max(cur_e, e)
+    if cur_e is not None:
+        total += cur_e - cur_s
+    return total

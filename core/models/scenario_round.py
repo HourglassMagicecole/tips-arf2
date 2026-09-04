@@ -1,0 +1,57 @@
+"""ScenarioRound / ScenarioRoundItem — M1 회차와 그 안의 시나리오 (PLAN_m1-m2-link.md §6·§10, PLAN_m1-stage3.md).
+
+회차 결과는 S3가 아니라 여기 행이다(결정 1). CSV·MD는 내려받을 때 만든다.
+expert_verdict는 다음 회차 배분이 '목표 − PASS'로 읽으므로 3단계부터 둔다(null = 미판정).
+"""
+
+from uuid import UUID
+
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from core.models.base import Base, TimestampMixin
+
+
+class ScenarioRound(TimestampMixin, Base):
+    __tablename__ = "scenario_rounds"
+    __table_args__ = (UniqueConstraint("template_id", "axis", "round_no", name="uq_scenario_round_no"),)
+
+    template_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("templates.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    axis: Mapped[str] = mapped_column(String(50), nullable=False)
+    round_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    # generating | generated | failed (locked·judged는 4·5단계)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="generating")
+    # {"units": {...}, "order": [...], "targets": {...}, "passed": {...}, "picks": [[{doc, locator}], ...]}
+    allocation: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    profile_hashes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # {kind: [sha256, ...]}
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    llm_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    per_item_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ScenarioRoundItem(TimestampMixin, Base):
+    __tablename__ = "scenario_round_items"
+
+    round_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("scenario_rounds.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    scenario_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    category: Mapped[str] = mapped_column(String(50), nullable=False)
+    sub_category: Mapped[str] = mapped_column(String(100), nullable=False)
+    unit: Mapped[str] = mapped_column(String(100), nullable=False)
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    context: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    expected_answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_document: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    source_locator: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    assertions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    machine_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    machine_reasons: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    expert_verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)
