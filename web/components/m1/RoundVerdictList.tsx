@@ -18,7 +18,7 @@ function rubricOf(item: RoundItem): string {
 /** 추천 근거. LLM이 이유 코드를 앞에 다시 적으니 떼고("이유 — 근거" 꼴), pass의 "통과"만은 비운다 */
 function rationaleOf(rec: NonNullable<RoundItem["recommendation"]>): string {
   let t = rec.rationale.trim();
-  if (rec.reason && t.startsWith(rec.reason)) t = t.slice(rec.reason.length).replace(/^[\s.。—–-]+/, "");
+  if (rec.reason && t.startsWith(rec.reason)) t = t.slice(rec.reason.length).replace(/^[\s.。:：—–-]+/, "");
   return t === "통과" ? "" : t;
 }
 
