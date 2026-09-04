@@ -21,7 +21,7 @@ AXIS_CSV = {"RAG": "rag", "사고 과정": "ct", "프롬프트": "prompt", "보�
 
 
 def _read_csv(path: Path) -> list[dict]:
-    with path.open(encoding="utf-8", newline="") as f:
+    with path.open(encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
 
 
