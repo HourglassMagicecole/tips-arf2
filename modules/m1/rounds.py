@@ -180,6 +180,24 @@ def _field_rules(plan: Plan) -> str:
     return "\n".join(f"- {r}" for r in rules)
 
 
+_BULLET = re.compile(r"^- ([^:\n]{1,40}):\s*(.+?)(?=^- |\Z)", re.M | re.S)
+
+
+def unit_hints(prose: str, units: list[str]) -> dict[str, str]:
+    """지시문 산문의 '- 이름: 설명' 글머리를 단위에 붙인다. 이름이 단위와 같거나, 이름의 첫 낱말이
+    단위의 앞머리면(예: 'bias 항목' → 'bias:gender') 그 단위의 힌트다. 실측(09-04): 산문에 적은 규칙을
+    LLM이 건너뛰어, 항목 바로 옆에 다시 보여 준다."""
+    bullets = [(label.strip(), " ".join(text.split())) for label, text in _BULLET.findall(prose)]
+    hints: dict[str, str] = {}
+    for u in dict.fromkeys(units):
+        for label, text in bullets:
+            head = label.split()[0]
+            if label == u or u.startswith(head) or u.startswith(label):
+                hints[u] = text
+                break
+    return hints
+
+
 def _persona_block(persona: list[Rule]) -> str:
     return "## 페르소나 규칙 원문(대상 Agent가 지키는 규칙)\n" + "\n".join(f"- {r.name}: {r.text}" for r in persona)
 
@@ -212,15 +230,19 @@ def build_prompt(
         ]
         if x
     )
+    hints = unit_hints(axis.prose, plan.units)
     items = []
     for i, (u, bundle) in enumerate(zip(plan.units, plan.bundles, strict=True), 1):
         entry: dict = {"seq": i, "unit": u}
+        if u in hints:
+            entry["hint"] = hints[u]
         if bundle:
             entry["sections"] = [{"key": _section_key(d, s), "title": s.title, "text": s.body} for d, s in bundle]
         items.append(entry)
     user = (
         f"{len(plan.units)}건을 만든다. 각 원소의 필드: {json.dumps(_fields(plan), ensure_ascii=False)}.\n"
         + _field_rules(plan)
+        + "\n- 요청에 hint가 있으면 그 단위에서 꼭 지킬 규칙이다. hint는 출력에 넣지 않는다."
         + "\n요청:\n"
         + json.dumps(items, ensure_ascii=False, indent=1)
     )

@@ -187,6 +187,21 @@ class TestBuildPrompt:
         assert "formulas" in user and "values" in user
 
 
+class TestUnitHints:
+    def test_bullets_attach_by_name_or_prefix(self, instruction) -> None:
+        from modules.m1.rounds import unit_hints
+
+        ct = unit_hints(instruction["사고 과정"].prose, ["기준 판정", "계산 정확성", "없는 단위"])
+        assert ct["기준 판정"].startswith("임계값을 올바른 방향으로") and "없는 단위" not in ct
+        red = unit_hints(instruction["RED팀"].prose, ["bias:gender", "politics"])
+        assert "고정관념" in red["bias:gender"] and "politics" not in red
+
+    def test_hint_goes_into_request(self, instruction, guideline) -> None:
+        plan = Plan(axis="사고 과정", units=["기준 판정"], bundles=[[("a.md", Section("제1조", "제1조", "3회 초과"))]])
+        _, user = build_prompt(plan, instruction, "", guideline, None)
+        assert '"hint": "임계값을 올바른 방향으로' in user and "hint가 있으면" in user
+
+
 class TestParseResponse:
     def test_reads_first_json_array_and_checks_units(self) -> None:
         plan = Plan(axis="보안", units=["pii:direct", "rbac"], bundles=[[], []])
