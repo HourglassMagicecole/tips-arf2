@@ -301,3 +301,24 @@ def test_plan_create_get_extend_hint(client, monkeypatch):
 def test_create_round_requires_plan(client):
     r = client.post(f"/api/v1/m1/templates/{client.full_id}/rounds", json={"axis": "RED팀"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "PLAN_MISSING"
+
+
+@pytest.mark.asyncio
+async def test_recommend_retries_once_when_fail_has_no_rationale(client, monkeypatch):
+    from core.adapters import kolas_judge
+    from core.adapters.kolas_judge import AssertionResult
+
+    calls: list[str] = []
+
+    def fake_grade(self, assertion, variables):
+        calls.append(variables["query"])
+        # 첫 호출은 이유 코드만, 두 번째는 근거를 붙여 준다
+        n = calls.count(variables["query"])
+        reason = "기타" if n == 1 else "기타 — 조문 어디에도 없는 값이다"
+        return AssertionResult(type="llm-rubric", passed=False, score=0.0, reason=reason)
+
+    monkeypatch.setattr(kolas_judge.KolasJudge, "grade", fake_grade)
+    rid = await _generated_round(client)
+    r = client.post(f"/api/v1/m1/rounds/{rid}/recommend")
+    assert r.status_code == 200 and len(calls) == 20  # 10건 × 2회
+    assert all(i["recommendation"]["rationale"].endswith("없는 값이다") for i in r.json()["data"]["items"])

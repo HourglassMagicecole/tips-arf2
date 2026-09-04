@@ -283,7 +283,11 @@ export function RoundVerdictList({
               >
                 추천: {item.recommendation.verdict}
                 {item.recommendation.reason ? ` · ${item.recommendation.reason}` : ""}
-                {rationaleOf(item.recommendation) ? ` · ${rationaleOf(item.recommendation)}` : ""}
+                {rationaleOf(item.recommendation)
+                  ? ` · ${rationaleOf(item.recommendation)}`
+                  : item.recommendation.verdict === "fail"
+                    ? " · (근거 문장 없음 — 추천을 다시 받으면 채워진다)"
+                    : ""}
                 <span className="opacity-60"> ({item.recommendation.model})</span>
               </div>
             )}
