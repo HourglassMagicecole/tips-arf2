@@ -45,7 +45,7 @@ export default function Breadcrumb() {
           const isLast = index === displaySegments.length - 1;
 
           return (
-            <span key={href} className="contents">
+            <span key={rawHref} className="contents">
               <BreadcrumbSeparator />
               <BreadcrumbItem>
                 {isLast ? (
