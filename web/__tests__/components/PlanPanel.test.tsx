@@ -67,7 +67,7 @@ describe("PlanPanel", () => {
     renderPanel();
     expect(await screen.findByText("완료")).toBeInTheDocument();
     expect(screen.getByText("재배분됨")).toBeInTheDocument();
-    expect(screen.getByText(/rbac 1 · bola 1/)).toBeInTheDocument();
+    expect(screen.getAllByText(/rbac 1 · bola 1/)).toHaveLength(2);
     expect(screen.getByText(/샘플 계획/)).toBeInTheDocument();
     expect(screen.getByText(/갱신 이력 1건/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "다시 만들기" })).toBeDisabled(); // 완료 회차가 있다
