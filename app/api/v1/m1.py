@@ -56,6 +56,7 @@ from modules.m1.schemas import (
     TemplateUpdateRequest,
     ValidateRequest,
     ValidationResult,
+    VerdictRequest,
 )
 from modules.m1.service import M1Service
 from modules.m1.templates import TemplateService
@@ -370,6 +371,18 @@ async def get_round(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[RoundResponse]:
     return APIResponse(status="success", data=await RoundService(session).get(round_id), metadata=_meta())
+
+
+@router.patch("/rounds/{round_id}/items/{seq}/verdict")
+async def record_round_verdict(
+    round_id: UUID,
+    seq: int,
+    request: VerdictRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[RoundResponse]:
+    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 끝나면 회차가 잠긴다."""
+    data = await RoundService(session).record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
+    return APIResponse(status="success", data=data, metadata=_meta())
 
 
 @router.get("/rounds/{round_id}/download")

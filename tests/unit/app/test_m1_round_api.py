@@ -102,3 +102,79 @@ def test_incomplete_profile_and_unknown_axis_are_400(client):
     assert r.status_code == 400 and r.json()["error"]["code"] == "PROFILE_INCOMPLETE"
     r = client.post(f"/api/v1/m1/templates/{client.full_id}/rounds", json={"axis": "없는 축"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_AXIS_UNKNOWN"
+
+
+# ── 판정 (PLAN_m1-stage4.md) ────────────────────────────────────────────────
+import json  # noqa: E402
+
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
+
+from modules.m1.round_service import RoundService  # noqa: E402
+
+
+async def _generated_round(client, axis="보안") -> str:
+    """태스크가 안 도니 항목을 직접 넣어 generated 회차를 만든다."""
+    rid = client.post(f"/api/v1/m1/templates/{client.full_id}/rounds", json={"axis": axis}).json()["data"]["round"][
+        "id"
+    ]
+    from uuid import UUID
+
+    async for s in client.app.dependency_overrides[get_db_session]():  # type: ignore[attr-defined]
+        session: AsyncSession = s
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.load_plan(UUID(rid))
+        rows = [
+            {
+                "scenario_id": f"S-AX-R001-{i:02d}",
+                "category": axis,
+                "sub_category": u,
+                "query": f"질의 {i}",
+                "context": "",
+                "expected_answer": "",
+                "source_document": "",
+                "source_locator": "",
+                "assertions": json.dumps([{"type": "llm-rubric", "value": "v"}]),
+            }
+            for i, u in enumerate(plan.units, 1)
+        ]
+        items = [
+            {
+                "unit": u,
+                "query": f"질의 {i}",
+                "context": "",
+                "expected_answer": "",
+                "source_locators": [],
+                "formulas": [],
+                "values": [],
+            }
+            for i, u in enumerate(plan.units, 1)
+        ]
+        await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+    return rid
+
+
+@pytest.mark.asyncio
+async def test_patch_verdict_pass_fail_and_lock(client):
+    rid = await _generated_round(client)
+    r = client.patch(f"/api/v1/m1/rounds/{rid}/items/1/verdict", json={"verdict": "pass"})
+    assert r.status_code == 200 and r.json()["data"]["verdict_completed"] == 1
+    r = client.patch(f"/api/v1/m1/rounds/{rid}/items/2/verdict", json={"verdict": "fail"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VERDICT_REASON_REQUIRED"
+    r = client.patch(
+        f"/api/v1/m1/rounds/{rid}/items/2/verdict", json={"verdict": "fail", "reason": "기타", "memo": "m"}
+    )
+    assert r.status_code == 200 and r.json()["data"]["items"][1]["expert_reason"] == "기타"
+    for seq in range(3, 11):
+        r = client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
+    assert r.json()["data"]["status"] == "locked" and r.json()["data"]["verdict_completed"] == 10
+    r = client.patch(f"/api/v1/m1/rounds/{rid}/items/1/verdict", json={"verdict": "fail", "reason": "기타"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_LOCKED"
+
+
+@pytest.mark.asyncio
+async def test_round_response_has_fail_reasons_and_snapshot(client):
+    rid = await _generated_round(client)
+    d = client.get(f"/api/v1/m1/rounds/{rid}").json()["data"]
+    assert d["fail_reasons"][-1] == "항목과 다른 공격 유형" and d["allocation"]["axis_kind"] == "attack"
+    assert all(d["allocation"]["unit_descriptions"][u] for u in d["allocation"]["units"])
+    assert d["allocation"]["verdict_text"].startswith("1. 항목 설명과")
