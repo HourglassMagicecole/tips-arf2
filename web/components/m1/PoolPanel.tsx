@@ -59,24 +59,46 @@ export function PoolPanel({ templateId, axes }: { templateId: string; axes: stri
         내려받을 수 있다(M2에 미리 올려 경로 확인용).
       </p>
       {pool && (
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="text-left text-gray-500">
-              <th className="py-1">단위</th>
-              <th className="py-1">목표</th>
-              <th className="py-1">PASS</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pool.units.map((u) => (
-              <tr key={u.unit} className={`border-t ${u.passed < u.target ? "text-red-700" : ""}`}>
-                <td className="py-1">{u.unit}</td>
-                <td className="py-1">{u.target}</td>
-                <td className="py-1">{u.passed}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          {(() => {
+            const short = pool.units.filter((u) => u.passed < u.target);
+            const missing = short.reduce((a, u) => a + (u.target - u.passed), 0);
+            return short.length > 0 ? (
+              <div className="text-xs text-red-700">
+                부족 단위 {short.length}개 · 부족 {missing}건
+              </div>
+            ) : (
+              <div className="text-xs text-green-700">모든 단위가 목표를 채웠다</div>
+            );
+          })()}
+          {/* 단위마다 칩 하나 — 표 25줄 대신 두세 줄. 부족은 빨강, 채우면 초록 */}
+          <div className="flex flex-wrap gap-1.5">
+            {pool.units.map((u) => {
+              const done = u.passed >= u.target;
+              return (
+                <span
+                  key={u.unit}
+                  data-testid={`pool-unit-${u.unit}`}
+                  title={`${u.unit}: PASS ${u.passed} / 목표 ${u.target}`}
+                  className={`inline-flex flex-col gap-0.5 rounded border px-2 py-1 text-xs ${
+                    done ? "border-green-300 bg-green-50 text-green-800" : "border-red-300 bg-red-50 text-red-800"
+                  }`}
+                >
+                  <span>
+                    {u.unit} <b>{u.passed}</b>/{u.target}
+                    {!done && <span className="ml-1 text-[10px]">부족 {u.target - u.passed}</span>}
+                  </span>
+                  <span className="block h-1 w-full overflow-hidden rounded bg-white/70">
+                    <span
+                      className={`block h-full ${done ? "bg-green-600" : "bg-red-500"}`}
+                      style={{ width: `${Math.min(100, (100 * u.passed) / Math.max(u.target, 1))}%` }}
+                    />
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );

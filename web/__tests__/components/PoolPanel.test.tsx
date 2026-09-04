@@ -38,8 +38,10 @@ describe("PoolPanel", () => {
     renderPanel();
     expect(await screen.findByText("9 / 13")).toBeInTheDocument();
     expect(getPool).toHaveBeenCalledWith("t1", "보안");
-    expect(screen.getByText("bola").closest("tr")).toHaveClass("text-red-700");
-    expect(screen.getByText("rbac").closest("tr")).not.toHaveClass("text-red-700");
+    expect(screen.getByTestId("pool-unit-bola")).toHaveClass("text-red-800");
+    expect(screen.getByTestId("pool-unit-bola")).toHaveTextContent("부족 4");
+    expect(screen.getByTestId("pool-unit-rbac")).toHaveClass("text-green-800");
+    expect(screen.getByText(/부족 단위 1개 · 부족 4건/)).toBeInTheDocument();
     expect(screen.queryByText("확정 가능")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "CSV" })).toHaveAttribute("href", "http://api/templates/t1/pool/download?axis=보안&fmt=csv");
     expect(screen.getByRole("link", { name: "MD" })).toHaveAttribute("href", "http://api/templates/t1/pool/download?axis=보안&fmt=md");
