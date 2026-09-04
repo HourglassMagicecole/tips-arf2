@@ -442,6 +442,7 @@ async def recommend_round(
     semaphore = asyncio.Semaphore(5)
 
     async def _one(item) -> tuple[int, dict]:
+        judge.measurement_id, judge.scenario_id = str(round_id), item.scenario_id  # 증적 로그 상관용
         rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
         rubric += " 그 뒤에 왜 그런지 한 문장을 덧붙인다."
         async with semaphore:
