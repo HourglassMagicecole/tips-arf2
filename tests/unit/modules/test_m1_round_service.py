@@ -119,7 +119,7 @@ class TestPrepare:
         assert rnd.allocation["units"] == {u: plan.units.count(u) for u in dict.fromkeys(plan.units)}
         assert rnd.allocation["order"] == plan.units
         assert rnd.allocation["axis_kind"] == "answer_key" and rnd.allocation["verdict_text"].startswith(
-            "1. 기대 답변이"
+            "1. 기대 답변의"
         )
         assert "고객 말투" in rnd.allocation["prose"]
         # 문서는 돌아가며(§6) — 첫 문서에서만 뽑히면 안 된다
