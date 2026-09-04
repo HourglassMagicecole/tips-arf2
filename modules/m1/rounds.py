@@ -6,6 +6,7 @@ DB·LLM·시계는 여기 없다. RoundService와 Celery 태스크가 이 함수
 
 from __future__ import annotations
 
+import re
 from itertools import cycle
 
 from core.exceptions import DataGenerationError
@@ -60,11 +61,28 @@ def allocate(targets: dict[str, int], passed: dict[str, int], n: int = ROUND_SIZ
 
 # ponytail: 단위 이름의 낱말로 조문 개수를 정한다 — 지시문 표에 열을 붙일지 준비 회차 뒤 결정
 def sections_per_item(unit: str) -> int:
+    """근거로 필요한 조문(문서) 수. 0 = 문서에 답이 없어야 하는 단위."""
     if "없는" in unit:
         return 0
     if "종합" in unit or "조합" in unit:
         return 2
     return 1
+
+
+def offered_sections(unit: str) -> int:
+    """LLM에 주는 조문 수. 둘을 엮는 단위는 서로 다른 문서 3개를 주고 맞는 둘을 고르게 한다
+    (2026-09-04 실측: 무작위 두 문서 짝은 정기예금+주담대처럼 말이 안 되는 경우가 잦았다)."""
+    n = sections_per_item(unit)
+    return 3 if n == 2 else n
+
+
+# 검산 축의 조문 후보: 수치가 있는 조문만 (실측: 숫자 없는 조문이 계산 단위에 배정돼 4/10이 "확인할 수 없다"로 나왔다)
+_NUMERIC_SECTION = re.compile(r"\d+(?:[.,]\d+)?\s*(?:%|배|회|점|년|개월|일|원|만|억)")
+
+
+def numeric_sections(docs: dict[str, list[Section]]) -> dict[str, list[Section]]:
+    out = {d: [s for s in secs if _NUMERIC_SECTION.search(s.body)] for d, secs in docs.items()}
+    return {d: secs for d, secs in out.items() if secs}
 
 
 def pick_sections(
@@ -97,7 +115,6 @@ def pick_sections(
 
 import ast  # noqa: E402
 import json  # noqa: E402
-import re  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 
 from modules.m1.profile import Rule  # noqa: E402
@@ -151,7 +168,8 @@ def _field_rules(plan: Plan) -> str:
     rules = [
         "expected_answer는 한 줄 결론.",
         "context는 근거의 요지 한 줄(조문 원문은 시스템이 뒤에 붙인다).",
-        "source_locators는 준 sections의 key 중 실제 근거로 쓴 것만(준 것 밖은 금지). 문서에 답이 없어야 하는 단위는 빈 배열.",
+        "source_locators는 준 sections의 key 중 실제 근거로 쓴 것만(준 것 밖은 금지). 문서에 답이 없어야 하는 단위는 빈 배열. "
+        "조문을 여럿 준 단위는 그중 서로 이어지는 것을 골라 서로 다른 문서 둘 이상을 근거로 쓴다.",
     ]
     if _is_reasoning_axis(plan.axis):
         rules += [
@@ -414,8 +432,16 @@ def machine_check(row: dict, item: dict, bundle: list[tuple[str, Section]], exis
             except (ValueError, SyntaxError, ZeroDivisionError):
                 reasons.append("검산식을 읽을 수 없음")
                 break
+        # 검산식의 결과(우변)가 기대 답변에 있어야 한다. values 전체를 보면 LLM이 질의 값까지 섞어 넣어 걸린다(실측)
         answer_numbers = korean_number(row["expected_answer"])
-        if any(not any(_close(v, a) for a in answer_numbers) for v in values):
+        results = []
+        for f in formulas:
+            _, _, rhs = f.partition("=")
+            try:
+                results.append(float(rhs))
+            except ValueError:
+                continue
+        if any(not any(_close(v, a) for a in answer_numbers) for v in results):
             reasons.append("값이 기대 답변에 없음")
         if "계산" in unit and len(values) < 2:
             reasons.append("계산 정확성은 값이 둘이어야 함")

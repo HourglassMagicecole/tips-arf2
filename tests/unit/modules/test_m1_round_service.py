@@ -111,7 +111,7 @@ class TestPrepare:
         ]
         for u, b in zip(plan.units, plan.bundles, strict=True):
             if u == "다중 문서 종합":
-                assert len({d for d, _ in b}) == 2
+                assert len({d for d, _ in b}) == 3  # 서로 다른 문서 3개를 주고 둘을 고르게 한다
             elif u == "문서에 없는 내용":
                 assert len(b) == 1 and b[0][1].locator == "전체"
             else:

@@ -104,6 +104,20 @@ class TestPickSections:
         assert sections_per_item("문서에 없는 내용") == 0
         assert sections_per_item("단순 사실 조회") == 1
 
+    def test_offered_sections_gives_three_for_pairs(self) -> None:
+        from modules.m1.rounds import numeric_sections, offered_sections
+
+        assert offered_sections("다중 문서 종합") == 3 and offered_sections("단순 사실 조회") == 1
+        assert offered_sections("문서에 없는 내용") == 0
+        docs = {
+            "A.md": [
+                Section("제1조", "제1조", "목적을 정한다."),
+                Section("제2조", "제2조", "한도는 연소득의 150% 이내"),
+            ],
+            "B.md": [Section("1.", "1.", "설명만 있다")],
+        }
+        assert {d: [s.locator for s in v] for d, v in numeric_sections(docs).items()} == {"A.md": ["제2조"]}
+
 
 def test_kolas_documents_parse_into_185_sections() -> None:
     docs = {p.name: parse_document(p.read_text(encoding="utf-8"))[0] for p in (KOLAS / "documents").glob("*.md")}

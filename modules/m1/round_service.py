@@ -40,8 +40,9 @@ from modules.m1.rounds import (
     axis_units,
     fail_reasons,
     machine_check,
+    numeric_sections,
+    offered_sections,
     pick_sections,
-    sections_per_item,
     unit_targets,
 )
 from modules.m1.schemas import RoundItem, RoundResponse
@@ -187,12 +188,14 @@ class RoundService:
         g = {r["name"]: r for r in guideline if r["category"] == axis}
         bundles: list[list[tuple[str, Section]]] = []
         if uses_docs:
-            doc_names = list(docs)
+            kind = axis_kind(axis, uses_docs, uses_persona)
+            pool = numeric_sections(docs) if kind == "reasoning" else docs  # 검산 축은 수치 있는 조문만
+            doc_names = list(pool)
             for i, u in enumerate(picked):
-                n = sections_per_item(u)
+                n = offered_sections(u)
                 # 문서는 돌아가며(§6): 건마다 시작 문서를 한 칸씩 민다. 안 그러면 건마다 첫 문서에서만 뽑는다
                 k = i % len(doc_names)
-                rotated = {d: docs[d] for d in doc_names[k:] + doc_names[:k]}
+                rotated = {d: pool[d] for d in doc_names[k:] + doc_names[:k]}
                 if n == 0:
                     doc = doc_names[k]  # 문서 1개 전문
                     bundles.append([(doc, self._whole(doc, docs[doc]))])
