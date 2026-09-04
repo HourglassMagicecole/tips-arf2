@@ -136,7 +136,8 @@ if __name__ == "__main__":
     if OUT.exists():
         raise SystemExit(f"{OUT}가 이미 있다. 이후 원본은 CSV이니 파일을 직접 고친다 (README 참조)")
     rows = build()
-    with OUT.open("w", encoding="utf-8", newline="") as f:
+    # utf-8-sig: Excel이 BOM 없는 UTF-8 CSV를 CP949로 읽어 한글이 깨진다. 서버는 BOM을 무시하고 해시도 텍스트 기준
+    with OUT.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)

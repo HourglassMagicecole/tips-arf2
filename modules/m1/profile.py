@@ -94,7 +94,8 @@ def parse_persona(text: str) -> list[Rule]:
 
 def parse_guideline(csv_text: str) -> list[dict[str, str]]:
     """열 5개 정확히, (category, name) 유일, 축마다 시나리오 판정 1행 (§4.3)."""
-    reader = csv.DictReader(io.StringIO(csv_text))
+    # 텍스트로 바로 들어와도 BOM(Excel용)을 걷는다 — 서비스 경로는 utf-8-sig로 디코딩하지만 스크립트·테스트는 아니다
+    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
     if reader.fieldnames != GUIDELINE_FIELDS:
         missing = [f for f in GUIDELINE_FIELDS if f not in (reader.fieldnames or [])]
         raise _reject(
@@ -269,13 +270,14 @@ class ProfileService:
             delete(AgentProfileFile).where(AgentProfileFile.template_id == template_id, AgentProfileFile.kind == kind)
         )
         now = datetime.now(timezone.utc)
-        for (name, data), text in zip(files, texts, strict=True):
+        for (name, _data), text in zip(files, texts, strict=True):
             self._session.add(
                 AgentProfileFile(
                     template_id=template_id,
                     kind=kind,
                     filename=name,
-                    sha256=sha256_of(data),
+                    # 해시는 읽어 들인 텍스트 기준 — Excel용 BOM을 붙여도 같은 파일로 본다(회차·계획의 해시 고정에 영향 없음)
+                    sha256=sha256_of(text.encode("utf-8")),
                     content=text,
                     created_at=now,
                     updated_at=now,

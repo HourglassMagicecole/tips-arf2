@@ -252,3 +252,13 @@ class TestProfileService:
                 template.id, "persona", [("p.md", "## 언어\n- 한국어\n".encode("cp949"))]
             )
         assert "UTF-8" in e.value.message
+
+
+async def test_bom_does_not_change_hash(session, template):
+    """Excel용 BOM을 붙인 파일도 같은 해시 — 회차·계획이 기억하는 해시가 안 바뀐다."""
+    svc = ProfileService(session)
+    name, data = _kolas("guideline")[0]
+    plain = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
+    a = (await svc.replace(template.id, "guideline", [(name, plain)])).kinds["guideline"].files[0].sha256
+    b = (await svc.replace(template.id, "guideline", [(name, b"\xef\xbb\xbf" + plain)])).kinds["guideline"].files[0].sha256
+    assert a == b == sha256_of(plain)
