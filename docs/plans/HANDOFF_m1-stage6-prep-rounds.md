@@ -26,6 +26,7 @@
 4. 그 뒤 7단계(풀에서 축별 100건 CSV 확정·내려받기), 8단계(해시 고정 후 인증 회차 100회).
 
 ## 운영 메모
+- 합성 데이터 생성 페이지의 옛 탭(데이터 생성·성능 평가)은 숨김(09-05). `web/app/data-generation/page.tsx`의 `LEGACY_TABS`(테스트 환경에서만 true)로 되살릴 수 있고, 관련 컴포넌트·인수 테스트(fe-1.1·3.x·5.x·9.1)는 그대로다. 프론트 vitest 기준선은 여전히 39건 실패.
 - **CSV는 BOM 붙여 쓴다(09-05)**: Excel이 BOM 없는 UTF-8 CSV를 CP949로 읽어 한글이 깨진다. 가이드라인·시나리오 CSV 5개·M1 회차/풀 내려받기·M2 증적 CSV·생성 스크립트(`build.py`, `guideline.py`) 모두 BOM. 읽는 쪽(M1 프로필, M2 업로드, MD 변환, m3 스크립트)은 `utf-8-sig`/`lstrip("\ufeff")`. **M1 프로필 해시는 텍스트 기준**(`sha256(text.encode())`)이라 BOM 유무로 해시가 안 바뀐다. 가이드라인 읽기용 MD: `python scripts/kolas_guideline_to_md.py` → `seed-data/kolas/grading_guideline.md`(CSV 고치면 다시 돌린다).
 - **1-1(300ms) 판정 기준 정정(09-05)**: 회차(생성 수행 1회)의 시스템 시간(전체 − LLM 합집합) < 300ms. 시나리오 건당 평균은 참고. 로그 `m1_round_done`의 `system_ms`·`nfr_300ms_ok`, 회차 표 '시스템 ms' 열(초록/빨강). 실측 회차당 약 50ms. 회차 생성 로그는 `m1_round_start/step/done`·`m1_llm_call_start/end`(토큰 포함).
 - **M1 시스템 판정 추론 강도 `M1_JUDGE_EFFORT=low`**(.env·코드 기본). 실측(09-05, RAG R001 7번 '문서에 없는 내용'): none은 5회 중 pass 2·fail 3, low·medium은 5회 모두 같은 fail, 건당 2.4초 동일. M2 채점기 `KOLAS_GRADER_EFFORT=none`은 그대로. .env를 바꾸면 `docker compose up -d worker worker-eval`(restart로는 안 읽힘). 시스템 판정·추천 reason은 '<이유> — <근거 한 문장>' 꼴, 근거 없는 fail은 1회 재시도.
