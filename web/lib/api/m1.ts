@@ -2,7 +2,7 @@
  * M1 API 함수 (11개 엔드포인트)
  */
 
-import { apiFetch } from "./client";
+import { apiFetch, getBaseUrl } from "./client";
 import type {
   Template,
   CreateTemplateRequest,
@@ -16,6 +16,7 @@ import type {
   BatchProgress,
   ProfileKind,
   ProfileResponse,
+  Round,
 } from "../types/m1";
 
 /** GET /api/v1/m1/templates */
@@ -254,4 +255,28 @@ export async function uploadProfileFiles(
     method: "PUT",
     body: form,
   });
+}
+
+/** POST /api/v1/m1/templates/{id}/rounds — 한 축의 회차를 만든다 (202, Celery) */
+export async function createRound(templateId: string, axis: string): Promise<{ round: Round; task_id: string }> {
+  return apiFetch<{ round: Round; task_id: string }>(`/api/v1/m1/templates/${templateId}/rounds`, {
+    method: "POST",
+    body: JSON.stringify({ axis }),
+  });
+}
+
+/** GET /api/v1/m1/templates/{id}/rounds?axis= */
+export async function listRounds(templateId: string, axis?: string): Promise<Round[]> {
+  const q = axis ? `?axis=${encodeURIComponent(axis)}` : "";
+  return apiFetch<Round[]>(`/api/v1/m1/templates/${templateId}/rounds${q}`, { method: "GET" });
+}
+
+/** GET /api/v1/m1/rounds/{id} */
+export async function getRound(roundId: string): Promise<Round> {
+  return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}`, { method: "GET" });
+}
+
+/** 회차 CSV/MD 내려받기 주소. 브라우저가 그대로 받는다(파일은 서버가 즉석에서 만든다) */
+export function roundDownloadUrl(roundId: string, fmt: "csv" | "md"): string {
+  return `${getBaseUrl()}/api/v1/m1/rounds/${roundId}/download?fmt=${fmt}`;
 }

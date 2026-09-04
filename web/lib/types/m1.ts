@@ -121,3 +121,39 @@ export interface ProfileResponse {
   kinds: Record<ProfileKind, ProfileKindItem | null>;
   complete: boolean;
 }
+
+/** M1 회차 (PLAN_m1-stage3.md) */
+export interface RoundItem {
+  seq: number;
+  scenario_id: string;
+  category: string;
+  sub_category: string;
+  unit: string;
+  query: string;
+  context: string;
+  expected_answer: string;
+  source_document: string;
+  source_locator: string;
+  assertions: unknown[];
+  machine_ok: boolean;
+  machine_reasons: string[];
+  expert_verdict: string | null;
+}
+
+export interface Round {
+  id: UUID;
+  template_id: UUID;
+  axis: string;
+  round_no: number;
+  status: "generating" | "generated" | "failed" | string;
+  allocation: { units?: Record<string, number>; order?: string[] } & Record<string, unknown>;
+  profile_hashes: Record<string, string[]>;
+  item_count: number;
+  total_ms: number | null;
+  llm_ms: number | null;
+  per_item_ms: number | null;
+  task_id: string | null;
+  error: string | null;
+  created_at: Timestamp;
+  items: RoundItem[];
+}

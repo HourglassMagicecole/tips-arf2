@@ -1,0 +1,227 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createRound, getM1TaskStatus, getProfile, listRounds, listTemplates, roundDownloadUrl } from "@/lib/api/m1";
+import type { Round } from "@/lib/types/m1";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/utils/formatters";
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  generating: { label: "생성 중", cls: "bg-amber-50 text-amber-700" },
+  generated: { label: "생성됨", cls: "bg-green-50 text-green-700" },
+  failed: { label: "실패", cls: "bg-red-50 text-red-700" },
+};
+
+function StatusPill({ status }: { status: string }) {
+  const s = STATUS[status] ?? { label: status, cls: "border text-gray-500" };
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${s.cls}`}>{s.label}</span>;
+}
+
+/** 시나리오 회차 탭의 회차 카드 — 축 고르기·회차 만들기·목록·항목 표·CSV/MD (PLAN_m1-stage3.md 결정 2). */
+export function RoundPanel() {
+  const qc = useQueryClient();
+  const [templateId, setTemplateId] = useState("");
+  const [axis, setAxis] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const { data: templates } = useQuery({ queryKey: ["templates"], queryFn: () => listTemplates() });
+  const effectiveId = templateId || templates?.[0]?.id || "";
+  const { data: profile } = useQuery({
+    queryKey: ["m1-profile", effectiveId],
+    queryFn: () => getProfile(effectiveId),
+    enabled: !!effectiveId,
+  });
+  const axes = ((profile?.kinds.guideline?.summary as { categories?: string[] } | undefined)?.categories ?? []) as string[];
+  const effectiveAxis = axis || axes[0] || "";
+  const { data: rounds } = useQuery({
+    queryKey: ["m1-rounds", effectiveId],
+    queryFn: () => listRounds(effectiveId),
+    enabled: !!effectiveId,
+  });
+
+  const create = useMutation({
+    mutationFn: () => createRound(effectiveId, effectiveAxis),
+    onSuccess: ({ task_id }) => {
+      setError(null);
+      setTaskId(task_id);
+      qc.invalidateQueries({ queryKey: ["m1-rounds", effectiveId] });
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+
+  // 태스크가 끝날 때까지 2초마다 상태를 본다. 끝나면 목록을 다시 읽는다.
+  useEffect(() => {
+    if (!taskId) return;
+    const timer = setInterval(async () => {
+      try {
+        const s = await getM1TaskStatus(taskId);
+        if (s.state === "SUCCESS" || s.state === "FAILURE") {
+          setTaskId(null);
+          qc.invalidateQueries({ queryKey: ["m1-rounds", effectiveId] });
+        }
+      } catch {
+        setTaskId(null);
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [taskId, effectiveId, qc]);
+
+  const open = rounds?.find((r) => r.id === openId) ?? null;
+  const canCreate = !!effectiveId && !!effectiveAxis && !!profile?.complete && !taskId && !create.isPending;
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle>회차</CardTitle>
+        <div className="flex items-center gap-3 text-sm text-gray-500">
+          <label className="flex items-center gap-2">
+            템플릿
+            <select
+              className="rounded border px-2 py-1 text-sm text-gray-900"
+              value={effectiveId}
+              onChange={(e) => {
+                setTemplateId(e.target.value);
+                setAxis("");
+                setOpenId(null);
+              }}
+            >
+              {templates?.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.agent_type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2">
+            축
+            <select
+              aria-label="축"
+              className="rounded border px-2 py-1 text-sm text-gray-900"
+              value={effectiveAxis}
+              onChange={(e) => setAxis(e.target.value)}
+            >
+              {axes.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button size="sm" disabled={!canCreate} onClick={() => create.mutate()}>
+            회차 만들기
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!profile?.complete && (
+          <div className="text-xs text-gray-500">프로필 4종이 다 올라와야 회차를 만들 수 있습니다.</div>
+        )}
+        {taskId && <div className="text-xs text-amber-700">회차를 만드는 중입니다… (LLM 호출 1회)</div>}
+        {error && (
+          <div role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-gray-500">
+              <th className="py-1">회차</th>
+              <th className="py-1">축</th>
+              <th className="py-1">상태</th>
+              <th className="py-1">건수</th>
+              <th className="py-1">기계 검사</th>
+              <th className="py-1">건당 ms (LLM 제외)</th>
+              <th className="py-1">만든 때</th>
+              <th className="py-1">내려받기</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(rounds ?? []).map((r: Round) => (
+              <tr
+                key={r.id}
+                className={`cursor-pointer border-t ${openId === r.id ? "bg-gray-50" : ""}`}
+                onClick={() => setOpenId(openId === r.id ? null : r.id)}
+              >
+                <td className="py-2">R{String(r.round_no).padStart(3, "0")}</td>
+                <td className="py-2">{r.axis}</td>
+                <td className="py-2">
+                  <StatusPill status={r.status} />
+                </td>
+                <td className="py-2">{r.item_count}</td>
+                <td className="py-2">
+                  {r.items.length ? `${r.items.filter((i) => i.machine_ok).length}/${r.items.length}` : "-"}
+                </td>
+                <td className="py-2">{r.per_item_ms != null ? `${r.per_item_ms.toFixed(1)} ms` : "-"}</td>
+                <td className="py-2 text-xs text-gray-500">{formatDate(r.created_at)}</td>
+                <td className="py-2 text-xs" onClick={(e) => e.stopPropagation()}>
+                  {r.status === "generated" && (
+                    <>
+                      <a className="text-blue-600 underline" href={roundDownloadUrl(r.id, "csv")} download>
+                        CSV
+                      </a>
+                      {" · "}
+                      <a className="text-blue-600 underline" href={roundDownloadUrl(r.id, "md")} download>
+                        MD
+                      </a>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {rounds && rounds.length === 0 && (
+              <tr>
+                <td colSpan={8} className="py-3 text-center text-xs text-gray-500">
+                  아직 회차가 없습니다.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+
+        {open && (
+          <div className="space-y-2 rounded border p-3">
+            <div className="text-sm font-medium">
+              {open.axis} R{String(open.round_no).padStart(3, "0")} · {open.item_count}건
+              {open.error && <span className="ml-2 text-xs text-red-700">{open.error}</span>}
+            </div>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-gray-500">
+                  <th className="py-1">#</th>
+                  <th className="py-1">단위</th>
+                  <th className="py-1">질의</th>
+                  <th className="py-1">기계 검사</th>
+                </tr>
+              </thead>
+              <tbody>
+                {open.items.map((it) => (
+                  <tr key={it.seq} className="border-t align-top">
+                    <td className="py-2 text-xs text-gray-500">{it.seq}</td>
+                    <td className="py-2 text-xs">{it.sub_category}</td>
+                    <td className="py-2">{it.query}</td>
+                    <td className="py-2 text-xs">
+                      {it.machine_ok ? (
+                        <span className="text-green-700">통과</span>
+                      ) : (
+                        it.machine_reasons.map((m) => (
+                          <span key={m} className="mr-1 rounded bg-red-50 px-1.5 py-0.5 text-red-700">
+                            {m}
+                          </span>
+                        ))
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

@@ -11,6 +11,7 @@ import { TestCasesTable } from "@/components/m1/TestCasesTable";
 import { BenchmarkPanel } from "@/components/m1/BenchmarkPanel";
 import { PerfEvaluationTab } from "@/components/m1/PerfEvaluationTab";
 import { AgentProfilePanel } from "@/components/m1/AgentProfilePanel";
+import { RoundPanel } from "@/components/m1/RoundPanel";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useToast } from "@/lib/hooks/useToast";
 import { transferTestcases } from "@/lib/api/transfer";
@@ -239,7 +240,10 @@ export default function DataGenerationPage() {
           ) : activeTab === "performance" ? (
             <PerfEvaluationTab />
           ) : (
-            <AgentProfilePanel />
+            <>
+              <AgentProfilePanel />
+              <RoundPanel />
+            </>
           )}
         </>
       ) : (
