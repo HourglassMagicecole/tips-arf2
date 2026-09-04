@@ -58,6 +58,10 @@ export function RoundVerdictList({
   const canApprove = pending.some((i) => i.recommendation);
   // "문서에 없는 내용" 항목은 근거 문맥이 생성기의 요지뿐이라 문서 전체를 펼쳐 확인한다 — 시스템 판정도 같은 것을 본다
   const hasAbsent = round.items.some((i) => i.source_locator === ABSENT_LOCATOR);
+  // 정답형 축(RAG·사고 과정)은 카드마다 채점 문장이 같다 — 회차 위에 한 번만 보이고 카드에선 뺀다
+  const sharedRubric = round.items.length > 0 && round.items.every((i) => rubricOf(i) === rubricOf(round.items[0]))
+    ? rubricOf(round.items[0])
+    : null;
   const { data: documents } = useQuery({
     queryKey: ["m1-documents", round.template_id],
     queryFn: () => getTemplateDocuments(round.template_id),
@@ -161,6 +165,17 @@ export function RoundVerdictList({
           </div>
         )}
       </div>
+      {/* 회차 공통 — 카드마다 되풀이하지 않는다 */}
+      <details className="rounded border px-2 py-1">
+        <summary className="cursor-pointer text-xs text-gray-600">
+          이 축의 시나리오 판정 문장 · 지시문 요약{sharedRubric ? " · 채점 문장(모든 카드 공통)" : ""}
+        </summary>
+        <div className="mt-1 space-y-2 whitespace-pre-wrap text-xs text-gray-600">
+          <div>{round.allocation.verdict_text}</div>
+          {round.allocation.prose && <div>지시문: {round.allocation.prose}</div>}
+          {sharedRubric && <div>채점 문장: {sharedRubric}</div>}
+        </div>
+      </details>
       {round.status === "locked" && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-green-50 p-2 text-xs text-green-700">
           <span>
@@ -283,9 +298,11 @@ export function RoundVerdictList({
                 </Field>
               </>
             )}
-            <Field label="채점 문장" className="text-xs">
-              {rubricOf(item)}
-            </Field>
+            {!sharedRubric && (
+              <Field label="채점 문장" className="text-xs">
+                {rubricOf(item)}
+              </Field>
+            )}
             {item.source_locator === ABSENT_LOCATOR && (
               <details>
                 <summary className="cursor-pointer text-xs text-blue-700">
@@ -300,14 +317,6 @@ export function RoundVerdictList({
                 </div>
               </details>
             )}
-            <details>
-              <summary className="cursor-pointer text-xs text-gray-500">이 축의 시나리오 판정 문장 · 지시문 요약</summary>
-              <div className="mt-1 whitespace-pre-wrap text-xs text-gray-600">
-                {round.allocation.verdict_text}
-                {round.allocation.prose ? `\n\n지시문: ${round.allocation.prose}` : ""}
-              </div>
-            </details>
-
             {item.recommendation && (
               <div
                 className={`rounded px-2 py-1 text-xs ${

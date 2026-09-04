@@ -221,4 +221,13 @@ describe("RoundVerdictList", () => {
     renderList(base);
     expect(getTemplateDocuments).not.toHaveBeenCalled();
   });
+
+  it("카드마다 채점 문장이 같으면 회차 위에 한 번만 보이고 카드에선 뺀다", () => {
+    const same = base.items.map((i) => ({ ...i, assertions: [{ type: "llm-rubric", value: "공통 규약" }] }));
+    renderList({ ...base, items: same });
+    expect(screen.getAllByText(/공통 규약/)).toHaveLength(1);
+    expect(screen.getByText(/채점 문장\(모든 카드 공통\)/)).toBeInTheDocument();
+    // 판정 문장 접힘도 회차에 하나뿐
+    expect(screen.getAllByText(/이 축의 시나리오 판정 문장/)).toHaveLength(1);
+  });
 });
