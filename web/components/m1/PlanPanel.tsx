@@ -10,7 +10,7 @@ export const planQueryKey = (templateId: string, axis: string) => ["m1-plan", te
 
 function summary(items: PlanItem[]): string {
   const counts = new Map<string, number>();
-  for (const i of items) counts.set(i.unit ?? "예비", (counts.get(i.unit ?? "예비") ?? 0) + 1);
+  for (const i of items) counts.set(i.unit, (counts.get(i.unit) ?? 0) + 1);
   return [...counts.entries()].map(([u, n]) => `${u} ${n}`).join(" · ");
 }
 
@@ -111,7 +111,11 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
       {hasRounds && !plan?.stale && (
         <p className="text-xs text-gray-500">이미 만든 회차가 있어 다시 만들 수 없습니다. 회차가 모자라면 연장합니다.</p>
       )}
-      {shortage > 0 && <div className="rounded bg-amber-50 p-2 text-xs text-amber-800">부족 {shortage}건 — 예비 슬롯이 바닥났습니다. 계획을 연장하세요.</div>}
+      {shortage > 0 && (
+        <div className="rounded bg-amber-50 p-2 text-xs text-amber-800">
+          부족 {shortage}건 — FAIL을 메울 여유 자리가 뒤 회차에 없습니다. 계획을 연장하세요.
+        </div>
+      )}
       {error && (
         <div role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">
           {error}
@@ -137,14 +141,7 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
                   >
                     <td className="py-1">R{String(r.round_no).padStart(3, "0")}</td>
                     <td className="py-1">{status(r)}</td>
-                    <td className="py-1">
-                      {summary(r.items)}
-                      {r.items.some((i) => i.unit === null) && (
-                        <span className="ml-2 text-gray-400">
-                          (예비 = FAIL 보충용 빈 자리. 앞 회차가 잠기면 FAIL 난 단위로 채워진다)
-                        </span>
-                      )}
-                    </td>
+                    <td className="py-1">{summary(r.items)}</td>
                   </tr>
                   {openRound === r.round_no && (
                     <tr>
@@ -153,14 +150,17 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
                           {r.items.map((i, slot) => (
                             <li key={slot} className="flex flex-wrap items-center gap-2">
                               <span className="w-6 text-gray-400">{slot + 1}</span>
-                              <span className="font-medium">{i.unit ?? "예비"}</span>
+                              <span className="font-medium">{i.unit}</span>
+                              {i.rebalanced_from != null && (
+                                <span className="text-purple-700">(R{String(i.rebalanced_from).padStart(3, "0")} FAIL 보충)</span>
+                              )}
                               {i.reused && <span className="text-amber-700">(조문 재사용)</span>}
                               {i.picks?.map((p) => (
                                 <code key={`${p.doc}|${p.locator}`} className="text-gray-600">
                                   {p.doc} {p.locator}
                                 </code>
                               ))}
-                              {i.unit && !i.picks && (
+                              {!i.picks && (
                                 <input
                                   aria-label={`힌트 R${r.round_no}-${slot}`}
                                   type="text"
@@ -195,7 +195,7 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
                 {Object.entries(h.fails)
                   .map(([u, n]) => `${u} ${n}`)
                   .join(", ")}{" "}
-                → 옮김 {h.moved.map((m) => `${m.unit}→R${String(m.to_round).padStart(3, "0")}`).join(", ") || "없음"}
+                → 바꿈 {h.moved.map((m) => `R${String(m.to_round).padStart(3, "0")} ${m.was ?? "?"}→${m.unit}`).join(", ") || "없음"}
                 {Object.keys(h.shortage).length ? ` · 부족 ${JSON.stringify(h.shortage)}` : ""}
               </li>
             ))}

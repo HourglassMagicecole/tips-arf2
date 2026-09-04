@@ -235,8 +235,9 @@ class TestPrepareFromPlan:
         p = await PlanService(session).get(template.id, "보안")
         assert len(p.history) == 1 and sum(p.history[0]["fails"].values()) == 2 and len(p.history[0]["moved"]) == 2
         assert {m["unit"] for m in p.history[0]["moved"]} == {plan.units[0], plan.units[1]}
-        filled = [i for r in p.schedule for i in r["items"] if i.get("rebalanced_from") == 1]
-        assert len(filled) == 2 and all(i.get("hint") for i in filled) and p.shortage == {}
+        swapped = [i for r in p.schedule for i in r["items"] if i.get("rebalanced_from") == 1]
+        assert len(swapped) == 2 and all(i.get("hint") for i in swapped) and p.shortage == {}
+        assert all(i["unit"] for r in p.schedule for i in r["items"])  # 바꿔치기라 빈 자리는 없다
 
 
 class TestRecordVerdict:

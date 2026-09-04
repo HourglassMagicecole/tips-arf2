@@ -76,19 +76,20 @@ class TestCreate:
         p = await PlanService(session, llm).create(template.id, "보안", rounds=12, per_round=10)
         assert p.rounds == 12 and p.total_target == 100 and not p.sample and llm.calls == 1
         items = [i for r in p.schedule for i in r["items"]]
-        assert sum(1 for i in items if i["unit"] is None) == 20  # 예비
-        hints = [i["hint"] for i in items if i["unit"]]
-        assert len(hints) == 100 and len(set(hints)) == 100
+        assert len(items) == 120 and all(i["unit"] for i in items)  # 예비 없음 — 자리 전부 단위
+        hints = [i["hint"] for i in items]
+        assert len(hints) == 120 and len(set(hints)) == 120
+        assert sum(len(v) for v in p.hint_pool.values()) > 0  # 바꿔치기용 여유 힌트
         assert p.next_round_no == 1 and not p.stale and p.shortage == {}
 
     async def test_sample_plan_scales_targets(self, session, template):
         p = await PlanService(session, _FakeHintLLM()).create(template.id, "보안", rounds=2, per_round=10)
         assert p.sample and p.total_target == 20 and sum(p.targets.values()) == 20
-        assert all(i["unit"] for r in p.schedule for i in r["items"])  # 예비 없음
+        assert all(i["unit"] for r in p.schedule for i in r["items"])
 
     async def test_rag_plan_assigns_sections_without_overlap(self, session, template):
         p = await PlanService(session, _FakeHintLLM()).create(template.id, "RAG", rounds=3, per_round=10)
-        entries = [i for r in p.schedule for i in r["items"] if i["unit"]]
+        entries = [i for r in p.schedule for i in r["items"]]
         assert all(i.get("picks") for i in entries) and not any(i.get("hint") for i in entries)
         flat = [(x["doc"], x["locator"]) for i in entries for x in i["picks"] if x["locator"] != "전체"]
         reused = [i for i in entries if i.get("reused")]
@@ -150,7 +151,7 @@ class TestUse:
         svc = PlanService(session, _FakeHintLLM())
         await svc.create(template.id, "보안", 1, 10)
         p = await svc.extend(template.id, "보안", 2)
-        assert p.rounds == 2 and all(i["unit"] is None for i in p.schedule[1]["items"])
+        assert p.rounds == 2 and all(i["unit"] and i.get("hint") for i in p.schedule[1]["items"])  # 예비 아님
         with pytest.raises(DataGenerationError) as e:
             await svc.extend(template.id, "보안", 2)
         assert e.value.error_code == "PLAN_EXTEND_INVALID"

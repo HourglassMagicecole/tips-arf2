@@ -167,7 +167,7 @@ export type AxisKind = "answer_key" | "reasoning" | "persona" | "attack";
 
 /** 축별 생성 계획(SPEC_m1-generation-plan) — 회차별 재료를 미리 짜고 잠길 때 재배분 */
 export interface PlanItem {
-  unit: string | null; // null = 예비 슬롯
+  unit: string;
   hint?: string;
   picks?: { doc: string; locator: string }[];
   reused?: boolean;
@@ -188,7 +188,7 @@ export interface PlanResponse {
   targets: Record<string, number>;
   schedule: PlanRound[];
   hint_pool: Record<string, string[]>;
-  history: { at: string; from_round: number; fails: Record<string, number>; moved: { unit: string; to_round: number; slot: number }[]; shortage: Record<string, number> }[];
+  history: { at: string; from_round: number; fails: Record<string, number>; moved: { unit: string; to_round: number; slot: number; was?: string }[]; shortage: Record<string, number> }[];
   created_at: Timestamp;
   total_target: number;
   sample: boolean;

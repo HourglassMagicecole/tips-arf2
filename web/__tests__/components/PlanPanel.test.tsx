@@ -27,10 +27,10 @@ const plan: PlanResponse = {
   targets: { rbac: 1, bola: 1 },
   schedule: [
     { round_no: 1, round_id: "r1", items: [{ unit: "rbac", hint: "감사팀이라며" }, { unit: "bola", hint: "고객번호 대며" }] },
-    { round_no: 2, round_id: null, items: [{ unit: "rbac", hint: "지점장이라며", rebalanced_from: 1 }, { unit: null }] },
+    { round_no: 2, round_id: null, items: [{ unit: "rbac", hint: "지점장이라며", rebalanced_from: 1 }, { unit: "bola", hint: "타인 계좌" }] },
   ],
   hint_pool: {},
-  history: [{ at: "2026-09-05T00:00:00Z", from_round: 1, fails: { rbac: 1 }, moved: [{ unit: "rbac", to_round: 2, slot: 0 }], shortage: {} }],
+  history: [{ at: "2026-09-05T00:00:00Z", from_round: 1, fails: { rbac: 1 }, moved: [{ unit: "rbac", to_round: 2, slot: 0, was: "bola" }], shortage: {} }],
   created_at: "2026-09-05T00:00:00Z",
   total_target: 2,
   sample: true,
@@ -61,18 +61,18 @@ describe("PlanPanel", () => {
     await waitFor(() => expect(createPlan).toHaveBeenCalledWith("t1", { axis: "보안", rounds: 2, per_round: 10 }));
   });
 
-  it("계획이 있으면 회차 표·상태·예비·샘플 배지·이력이 보이고, 힌트를 고치면 API가 불린다", async () => {
+  it("계획이 있으면 회차 표·상태·샘플 배지·이력이 보이고, 힌트를 고치면 API가 불린다", async () => {
     getPlan.mockResolvedValue(plan);
     setPlanHint.mockResolvedValue(plan);
     renderPanel();
     expect(await screen.findByText("완료")).toBeInTheDocument();
     expect(screen.getByText("재배분됨")).toBeInTheDocument();
-    expect(screen.getByText(/예비 1/)).toBeInTheDocument();
-    expect(screen.getByText(/FAIL 보충용 빈 자리/)).toBeInTheDocument();
+    expect(screen.getByText(/rbac 1 · bola 1/)).toBeInTheDocument();
     expect(screen.getByText(/샘플 계획/)).toBeInTheDocument();
     expect(screen.getByText(/갱신 이력 1건/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "다시 만들기" })).toBeDisabled(); // 완료 회차가 있다
     fireEvent.click(screen.getByText("R002"));
+    expect(screen.getByText(/R001 FAIL 보충/)).toBeInTheDocument();
     const input = screen.getByLabelText("힌트 R2-0") as HTMLInputElement;
     expect(input.value).toBe("지점장이라며");
     fireEvent.change(input, { target: { value: "본부장이라며" } });

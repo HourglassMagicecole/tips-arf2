@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import DataGenerationError
 from core.models.scenario_round import ScenarioPlan, ScenarioRound, ScenarioRoundItem
-from modules.m1.plan_rules import RESERVE, assign_hints, build_schedule, next_pending, rebalance, scale_targets
+from modules.m1.plan_rules import assign_hints, build_schedule, fill_rounds, next_pending, rebalance, scale_targets
 from modules.m1.profile import Section
 from modules.m1.rounds import (
     AXIS_TARGET,
@@ -128,7 +128,9 @@ class PlanService:
         from modules.m1.round_service import RoundService, _axis_uses_documents, _axis_uses_persona, _hashes_of
 
         if per_round < MIN_PER_ROUND:
-            raise _fail(f"회차당 건수는 {MIN_PER_ROUND} 이상이다(F1 민감도)", "PLAN_PER_ROUND_INVALID", per_round=per_round)
+            raise _fail(
+                f"회차당 건수는 {MIN_PER_ROUND} 이상이다(F1 민감도)", "PLAN_PER_ROUND_INVALID", per_round=per_round
+            )
         existing = await self._row(template_id, axis)
         if existing is not None and any(r["round_id"] for r in existing.schedule):
             raise _fail("이미 만든 회차가 있는 계획은 다시 만들 수 없다 — 연장한다", "PLAN_HAS_ROUNDS", axis=axis)
@@ -147,9 +149,9 @@ class PlanService:
             _, _, used = await rsvc._passed_and_queries(template_id, axis)
             self._assign_picks(schedule, numeric_sections(docs) if kind == "reasoning" else docs, docs, used)
         else:
-            reserve = rounds * per_round - sum(targets.values())
-            extra = reserve // max(len(units), 1)
-            counts = {u: targets.get(u, 0) + extra for u in units if targets.get(u, 0) + extra > 0}
+            # 배정 수 + 회차 1개분 여유 — 바꿔치기(재배분) 때 새 단위의 힌트가 필요하다
+            planned = Counter(i["unit"] for r in schedule for i in r["items"])
+            counts = {u: planned[u] + per_round for u in units if planned[u] + per_round > 0}
             g = {r["name"]: r.get("description", "") for r in guideline if r["category"] == axis}
             prompt = build_hint_prompt(axis, instruction[axis].prose, {u: g.get(u, "") for u in counts}, counts)
             text = await asyncio.to_thread(self._client().complete, HINT_SYSTEM_PROMPT, prompt)
@@ -182,7 +184,7 @@ class PlanService:
             if rnd["round_id"] is not None:
                 continue
             for item in rnd["items"]:
-                if item["unit"] is RESERVE or item.get("picks"):
+                if item.get("picks"):
                     continue
                 n = offered_sections(item["unit"])
                 # 문서는 항목·회차 순번으로 돌아가며 — 회차 건수와 문서 수가 같으면(10·10) 같은 자리가 늘 같은
@@ -203,17 +205,32 @@ class PlanService:
     # ── 손보기 ──────────────────────────────────────────────────────────
 
     async def extend(self, template_id: UUID, axis: str, rounds: int) -> PlanResponse:
+        """회차 수 늘리기 — 단위를 골고루 배정한 회차를 뒤에 붙이고 조문·힌트도 배정한다(예비 아님)."""
         plan = await self._row_or_fail(template_id, axis)
         if rounds <= plan.rounds:
             raise _fail(f"회차 수는 지금({plan.rounds})보다 커야 한다", "PLAN_EXTEND_INVALID", rounds=rounds)
-        extra = [
-            {"round_no": no, "round_id": None, "items": [{"unit": RESERVE} for _ in range(plan.per_round)]}
-            for no in range(plan.rounds + 1, rounds + 1)
-        ]
-        plan.schedule = [*plan.schedule, *extra]
+        placed = Counter(i["unit"] for r in plan.schedule for i in r["items"])
+        extra = fill_rounds(plan.targets, plan.rounds + 1, rounds - plan.rounds, plan.per_round, placed)
+        schedule = json.loads(json.dumps(plan.schedule)) + extra
+        await self._materialize(plan, schedule)
         plan.rounds = rounds
         await self._session.commit()
         return self._to_response(plan, await self._current_hashes(template_id))
+
+    async def _materialize(self, plan: ScenarioPlan, schedule: list[dict]) -> None:
+        """새로 배정된(picks·hint 없는) 항목에 조문 또는 힌트를 채우고 plan.schedule에 넣는다."""
+        from modules.m1.round_service import RoundService, _axis_uses_documents, _axis_uses_persona
+
+        rsvc = RoundService(self._session)
+        _, _, guideline, persona_all, _, docs = await rsvc._inputs(plan.template_id, plan.axis)
+        if _axis_uses_documents(guideline, plan.axis):
+            kind = axis_kind(plan.axis, True, _axis_uses_persona(plan.axis, guideline, {r.text for r in persona_all}))
+            _, _, used = await rsvc._passed_and_queries(plan.template_id, plan.axis)
+            used |= {(p["doc"], p["locator"]) for r in schedule for i in r["items"] for p in (i.get("picks") or [])}
+            self._assign_picks(schedule, numeric_sections(docs) if kind == "reasoning" else docs, docs, used)
+        else:
+            plan.hint_pool = assign_hints(schedule, plan.hint_pool)
+        plan.schedule = schedule
 
     async def set_hint(self, template_id: UUID, axis: str, round_no: int, slot: int, hint: str) -> PlanResponse:
         plan = await self._row_or_fail(template_id, axis)
@@ -246,7 +263,7 @@ class PlanService:
 
     async def rebalance_after_lock(self, rnd: ScenarioRound) -> None:
         """회차가 잠길 때(10건 판정 완료). FAIL만큼 뒷 회차의 예비를 채우고 이력을 남긴다. 커밋은 호출자."""
-        from modules.m1.round_service import RoundService, _axis_uses_documents
+        from modules.m1.round_service import RoundService
 
         if rnd.plan_round_no is None:
             return
@@ -259,21 +276,12 @@ class PlanService:
             .all()
         )
         fails = Counter(i.unit for i in items if i.expert_verdict == "fail")
-        schedule, entry = rebalance(plan.schedule, rnd.plan_round_no, dict(fails))
+        rsvc = RoundService(self._session)
+        passed, _, _ = await rsvc._passed_and_queries(rnd.template_id, rnd.axis, plan.profile_hashes)
+        schedule, entry = rebalance(plan.schedule, rnd.plan_round_no, dict(fails), plan.targets, dict(passed))
         if entry["moved"]:
-            rsvc = RoundService(self._session)
-            _, _, guideline, persona_all, _, docs = await rsvc._inputs(rnd.template_id, rnd.axis)
-            if _axis_uses_documents(guideline, rnd.axis):
-                from modules.m1.round_service import _axis_uses_persona
-
-                kind = axis_kind(rnd.axis, True, _axis_uses_persona(rnd.axis, guideline, {r.text for r in persona_all}))
-                _, _, used = await rsvc._passed_and_queries(rnd.template_id, rnd.axis)
-                used |= {
-                    (p["doc"], p["locator"]) for r in schedule for i in r["items"] for p in (i.get("picks") or [])
-                }
-                self._assign_picks(schedule, numeric_sections(docs) if kind == "reasoning" else docs, docs, used)
-            else:
-                plan.hint_pool = assign_hints(schedule, plan.hint_pool)
-        plan.schedule = schedule
+            await self._materialize(plan, schedule)
+        else:
+            plan.schedule = schedule
         plan.history = [*plan.history, {**entry, "at": datetime.now(timezone.utc).isoformat()}]
         await self._session.flush()

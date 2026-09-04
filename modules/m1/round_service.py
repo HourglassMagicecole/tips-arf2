@@ -215,12 +215,6 @@ class RoundService:
         files, instruction, guideline, persona_all, common_prose, docs = await self._inputs(template_id, axis)
         psvc = PlanService(self._session)
         plan_row, entry = await psvc.next_round(template_id, axis)
-        if any(i["unit"] is None for i in entry["items"]):
-            raise DataGenerationError(
-                message="이 회차는 예비 슬롯이 남아 있다 — 앞 회차에서 FAIL이 나야 채워진다",
-                error_code="PLAN_RESERVE_UNFILLED",
-                details={"round_no": entry["round_no"]},
-            )
         picked = [i["unit"] for i in entry["items"]]
         hints = [i.get("hint") for i in entry["items"]]
         bundles = self._bundles_from_picks([i.get("picks") or [] for i in entry["items"]], docs)
