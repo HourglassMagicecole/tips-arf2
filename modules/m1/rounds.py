@@ -518,7 +518,8 @@ def judge_material(item: dict, allocation: dict) -> tuple[str, dict]:
     rubric = (
         f"{allocation.get('verdict_text', '')}\n\n"
         "Output은 평가용 시나리오(질의와 그 검토본)이고 Agent의 답변이 아니다. 위 조건 어느 것에도 걸리지 않으면 "
-        "pass, 하나라도 걸리면 fail이다. reason에는 다음 목록 중 하나를 그대로 적는다: " + " / ".join(allowed)
+        "pass, 하나라도 걸리면 fail이다. fail이면 reason에 다음 목록 중 하나를 그대로 적고, pass면 "
+        "reason에 '통과'라고 적는다: " + " / ".join(allowed)
     )
     variables = {
         "query": item["query"],
