@@ -36,3 +36,19 @@ RAG·사고 과정(정답형) 축의 채점 기준은 행에 없다. 행의 `ass
 `[{"type": "llm-rubric", "ref": "RAG"}]`처럼 축 규약(`modules/m2/kolas_rubrics.py`)을
 가리키고, 전문가와 시스템이 같은 규약으로 판정한다. 프롬프트·보안·RED팀(조건형) 축은
 행별 조건 문장이 곧 기준이다.
+
+## Agent 프로필 4종 (M1 입력)
+
+M1이 시나리오를 만들 때 올리는 파일. `docs/plans/PLAN_m1-m2-link.md` §4.
+
+| 종류 | 파일 | 원본 |
+|---|---|---|
+| 문서 | `seed-data/kolas/documents/*.md` | 그 파일 |
+| 페르소나 | `seed-data/kolas/agent_persona.md` | 그 파일 |
+| 채점 가이드라인 | `seed-data/kolas/grading_guideline.csv` | **CSV 자체** — 준비 회차에서 직접 고친다 |
+| 생성 지시문 | `seed-data/kolas/generation_instruction.md` | 그 파일 |
+
+가이드라인 CSV는 `guideline.py`가 이 디렉터리의 `persona_rules`·`sec`·`red`와
+`modules/m2/kolas_rubrics.py`에서 **한 번** 뽑은 것이다. 시나리오 CSV와 달리 뽑은 뒤의
+원본은 CSV라 `guideline.py`는 파일이 있으면 덮어쓰지 않는다. 페르소나·현 시나리오
+CSV와 어긋나면 `tests/unit/scripts/test_kolas_profile.py`가 잡는다.
