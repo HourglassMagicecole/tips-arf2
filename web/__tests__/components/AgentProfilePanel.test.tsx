@@ -80,4 +80,29 @@ describe("AgentProfilePanel", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("언어 3"));
     expect(screen.getByRole("alert")).toHaveTextContent("모든 문장을 존댓말로 씁니다");
   });
+
+  it("올리기가 성공하면 파일 선택 칸이 비고, 템플릿이 바뀌면 골라 둔 파일이 초기화된다", async () => {
+    // 템플릿을 지우고 다시 만든 뒤에도 옛 파일명이 칸에 남고 올리기는 꺼지는 어긋남을 막는다
+    const t2 = { ...template, id: "t2", agent_type: "은행 Agent" };
+    listTemplates.mockResolvedValue([template, t2]);
+    getProfile.mockImplementation((id: string) => Promise.resolve({ ...empty, template_id: id }));
+    uploadProfileFiles.mockResolvedValue({ ...withPersona, template_id: "t1" });
+    renderPanel();
+    // "없음"은 템플릿 목록이 오기 전에도 보인다 — 템플릿이 골라진 뒤에 파일을 고른다
+    await waitFor(() => expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("t1"));
+    const input = screen.getByLabelText("페르소나 파일") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["x"], "agent_persona.md")] } });
+    const btn = screen.getAllByRole("button", { name: "올리기" })[1];
+    expect(btn).not.toBeDisabled();
+    fireEvent.click(btn);
+    await screen.findByText("agent_persona.md");
+    expect((screen.getByLabelText("페르소나 파일") as HTMLInputElement).files).toHaveLength(0);
+    expect(screen.getAllByRole("button", { name: "올리기" })[1]).toBeDisabled();
+    // 다른 종류를 골라 둔 채 템플릿을 바꾸면 그 선택도 사라진다
+    fireEvent.change(screen.getByLabelText("생성 지시문 파일"), { target: { files: [new File(["x"], "generation_instruction.md")] } });
+    expect(screen.getAllByRole("button", { name: "올리기" })[3]).not.toBeDisabled();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "t2" } });
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "올리기" })[3]).toBeDisabled());
+    expect((screen.getByLabelText("생성 지시문 파일") as HTMLInputElement).files).toHaveLength(0);
+  });
 });

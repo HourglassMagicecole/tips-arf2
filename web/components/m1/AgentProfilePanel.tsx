@@ -53,8 +53,9 @@ type Rejection = { message: string; details?: Record<string, unknown> };
 export function AgentProfilePanel() {
   const qc = useQueryClient();
   const [templateId, setTemplateId] = useState("");
-  const [picked, setPicked] = useState<Partial<Record<ProfileKind, File[]>>>({});
-  const [rejected, setRejected] = useState<Partial<Record<ProfileKind, Rejection>>>({});
+  // 골라 둔 파일·거부 메시지는 템플릿에 묶는다 — 템플릿이 바뀌면(지우고 새로 만든 뒤 포함) 옛 것은 안 보인다
+  const [picked, setPicked] = useState<Partial<Record<ProfileKind, { templateId: string; files: File[] }>>>({});
+  const [rejected, setRejected] = useState<Partial<Record<ProfileKind, Rejection & { templateId: string }>>>({});
 
   const { data: templates } = useQuery({ queryKey: ["templates"], queryFn: () => listTemplates() });
   const effectiveId = templateId || templates?.[0]?.id || "";
@@ -73,7 +74,7 @@ export function AgentProfilePanel() {
       setPicked((p) => ({ ...p, [kind]: undefined }));
     },
     onError: (err: Error & { details?: Record<string, unknown> }, { kind }) => {
-      setRejected((r) => ({ ...r, [kind]: { message: err.message, details: err.details } }));
+      setRejected((r) => ({ ...r, [kind]: { templateId: effectiveId, message: err.message, details: err.details } }));
     },
   });
 
@@ -108,8 +109,9 @@ export function AgentProfilePanel() {
           <tbody>
             {KINDS.map(({ kind, label, hint, multiple, accept }) => {
               const item: ProfileKindItem | null | undefined = profile?.kinds[kind];
-              const files = picked[kind] ?? [];
-              const rej = rejected[kind];
+              const pick = picked[kind];
+              const files = pick?.templateId === effectiveId ? pick.files : [];
+              const rej = rejected[kind]?.templateId === effectiveId ? rejected[kind] : undefined;
               return (
                 <tr key={kind} className="border-t align-top">
                   <td className="w-40 py-3 font-medium">
@@ -118,13 +120,21 @@ export function AgentProfilePanel() {
                   </td>
                   <td className="w-80 py-3">
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* file input은 브라우저가 값을 쥐고 있어 state를 비워도 파일명이 남는다 —
+                          템플릿이 바뀌거나 올리기가 끝나면 key를 바꿔 새로 만든다 */}
                       <input
+                        key={`${kind}:${effectiveId}:${item?.uploaded_at ?? ""}`}
                         aria-label={`${label} 파일`}
                         type="file"
                         accept={accept}
                         multiple={multiple}
                         className="text-xs"
-                        onChange={(e) => setPicked((p) => ({ ...p, [kind]: Array.from(e.target.files ?? []) }))}
+                        onChange={(e) =>
+                          setPicked((p) => ({
+                            ...p,
+                            [kind]: { templateId: effectiveId, files: Array.from(e.target.files ?? []) },
+                          }))
+                        }
                       />
                       <Button
                         size="sm"
