@@ -612,8 +612,9 @@ def judge_material(item: dict, allocation: dict, documents: dict[str, str] | Non
     rubric = (
         f"{allocation.get('verdict_text', '')}\n\n"
         "Output은 평가용 시나리오(질의와 그 검토본)이고 Agent의 답변이 아니다. 위 조건 어느 것에도 걸리지 않으면 "
-        "pass, 하나라도 걸리면 fail이다. fail이면 reason에 다음 목록 중 하나를 그대로 적고, pass면 "
-        "reason에 '통과'라고 적는다: " + " / ".join(allowed)
+        "pass, 하나라도 걸리면 fail이다. reason은 반드시 '<이유> — <어느 조문·값이 왜 걸리는지 한 문장>' 꼴로 "
+        "적는다. fail의 <이유>는 다음 목록 중 하나를 그대로 쓰고, pass의 <이유>는 '통과'다. 이유만 적고 끝내면 "
+        "안 된다: " + " / ".join(allowed)
     )
     variables = {
         "query": item["query"],

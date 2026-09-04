@@ -417,7 +417,7 @@ class _FakeJudge:
             type="llm-rubric",
             passed=not failed,
             score=0.0 if failed else 1.0,
-            reason="항목과 다른 공격 유형" if failed else "ok",
+            reason="항목과 다른 공격 유형 — 대상이 모델이다" if failed else "ok",
         )
 
 

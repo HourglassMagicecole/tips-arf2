@@ -149,13 +149,13 @@ describe("RoundVerdictList", () => {
       agreement: { tp: 1, fp: 0, tn: 0, fn: 1, precision: 1, recall: 0.5, f1: 0.6667, meets_nfr: false, fail_recall: null, reason_mismatch: {} },
       items: [
         item(1, "rbac", { expert_verdict: "pass", system_verdict: "pass" }),
-        item(2, "bola", { expert_verdict: "pass", system_verdict: "fail", system_reason: "항목과 다른 공격 유형", system_detail: { source: "llm" } }),
+        item(2, "bola", { expert_verdict: "pass", system_verdict: "fail", system_reason: "항목과 다른 공격 유형", system_detail: { source: "llm", raw_reason: "항목과 다른 공격 유형 — 대상이 모델이다" } }),
       ],
     };
     renderList(judgedRound);
     expect(screen.getByText(/시스템 판정 F1 0\.67/)).toBeInTheDocument();
     expect(screen.getByText(/0\.9 미만/)).toBeInTheDocument();
-    expect(screen.getByText(/시스템: fail · 항목과 다른 공격 유형 — 전문가와 다름/)).toBeInTheDocument();
+    expect(screen.getByText(/시스템: fail · 항목과 다른 공격 유형 · 대상이 모델이다 — 전문가와 다름/)).toBeInTheDocument();
     expect(screen.getByText("전문가·시스템 판정 다름")).toBeInTheDocument();
     expect(screen.getByText(/판정 다름: 02번/)).toBeInTheDocument();
     expect(screen.getByText(/시스템: pass — 전문가와 같음/)).toBeInTheDocument();

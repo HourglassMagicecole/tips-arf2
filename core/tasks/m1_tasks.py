@@ -687,6 +687,9 @@ async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> 
                     continue
                 rubric, variables = judge_material(RoundItem.model_validate(it).model_dump(), rnd.allocation, docs)
                 result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+                if not result.passed and (result.reason or "").strip().rstrip(".。:：—–- ") in allowed:
+                    # 근거 없이 이유 코드만 왔다 — 한 번 더 묻는다(실측: 가끔 코드만 적는다)
+                    result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
                 verdict = "pass" if result.passed else "fail"
                 reason = normalize_reason(result.reason, allowed) if verdict == "fail" else None
                 await svc.set_system_verdict(

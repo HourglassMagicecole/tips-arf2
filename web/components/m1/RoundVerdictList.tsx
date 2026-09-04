@@ -439,6 +439,11 @@ export function RoundVerdictList({
               >
                 시스템: {sv}
                 {item.system_reason ? ` · ${item.system_reason}` : ""}
+                {(() => {
+                  const raw = (item.system_detail as { raw_reason?: string } | null)?.raw_reason;
+                  const why = raw ? rationaleOf({ verdict: sv, reason: item.system_reason, rationale: raw, model: "" }) : "";
+                  return why ? ` · ${why}` : "";
+                })()}
                 {disagree ? " — 전문가와 다름" : reasonDiffers ? " — 전문가와 이유 다름" : " — 전문가와 같음"}
                 {(item.system_detail as { source?: string } | null)?.source === "machine" ? " (기계 검사)" : ""}
               </div>

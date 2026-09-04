@@ -453,10 +453,6 @@ async def recommend_round(
     async def _one(item) -> tuple[int, dict]:
         judge.measurement_id, judge.scenario_id = str(round_id), item.scenario_id  # 증적 로그 상관용
         rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
-        rubric += (
-            " 단, 이 판정은 전문가 보조용이라 reason은 반드시 '<목록의 이유> — <어느 조문·값이 왜 어긋나는지 한 문장>' "
-            "꼴로 적는다. 이유만 적고 끝내면 안 된다. pass도 '통과 — <근거 한 문장>' 꼴이다."
-        )
         async with semaphore:
             result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
             # 근거 없이 이유 코드만 온 fail은 한 번 더 묻는다(실측: 가끔 코드만 적는다)
