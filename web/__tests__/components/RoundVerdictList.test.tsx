@@ -6,10 +6,12 @@ import React from "react";
 const recordRoundVerdict = vi.fn();
 const runRoundJudge = vi.fn();
 const recommendRound = vi.fn();
+const getTemplateDocuments = vi.fn();
 vi.mock("@/lib/api/m1", () => ({
   recordRoundVerdict: (...a: unknown[]) => recordRoundVerdict(...a),
   runRoundJudge: (...a: unknown[]) => runRoundJudge(...a),
   recommendRound: (...a: unknown[]) => recommendRound(...a),
+  getTemplateDocuments: (...a: unknown[]) => getTemplateDocuments(...a),
 }));
 
 import { RoundVerdictList } from "@/components/m1/RoundVerdictList";
@@ -188,5 +190,26 @@ describe("RoundVerdictList", () => {
     renderList({ ...base, items: [item(1, "rbac", { recommendation: rec })] });
     fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
     expect((screen.getByLabelText("이유") as HTMLSelectElement).value).toBe("항목과 다른 공격 유형");
+  });
+  it("'문서에 없는 내용' 항목(출처 위치 = 해당 조항 없음)에만 올린 문서 전체 펼침이 붙는다", async () => {
+    getTemplateDocuments.mockResolvedValue({ "a.md": "## 제1조\n본문 A", "b.md": "## 제2조\n본문 B" });
+    const round: Round = {
+      ...base,
+      allocation: { ...base.allocation, axis_kind: "answer_key" },
+      items: [
+        item(1, "문서에 없는 내용", { expected_answer: "문서에 없다.", source_document: "a.md", source_locator: "해당 조항 없음" }),
+        item(2, "단순 사실 조회", { expected_answer: "답", source_document: "a.md", source_locator: "a 제1조" }),
+      ],
+    };
+    renderList(round);
+    expect(await screen.findByText(/올린 문서 전체/)).toBeInTheDocument();
+    expect(screen.getAllByText(/올린 문서 전체/)).toHaveLength(1);
+    expect(getTemplateDocuments).toHaveBeenCalledWith("t1");
+    expect(await screen.findByText(/=== b.md ===/)).toBeInTheDocument();
+  });
+
+  it("'문서에 없는 내용' 항목이 없으면 문서를 읽지 않는다", () => {
+    renderList(base);
+    expect(getTemplateDocuments).not.toHaveBeenCalled();
   });
 });

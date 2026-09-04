@@ -298,6 +298,11 @@ export async function runRoundJudge(roundId: string): Promise<{ round: Round; ta
   return apiFetch<{ round: Round; task_id: string }>(`/api/v1/m1/rounds/${roundId}/judge`, { method: "POST" });
 }
 
+/** GET /api/v1/m1/templates/{id}/documents — 올린 문서 본문 {파일명: 본문}. "문서에 없는 내용" 판정 때 펼쳐 본다 */
+export async function getTemplateDocuments(templateId: string): Promise<Record<string, string>> {
+  return apiFetch<Record<string, string>>(`/api/v1/m1/templates/${templateId}/documents`, { method: "GET" });
+}
+
 /** POST /api/v1/m1/rounds/{id}/recommend — 미판정 항목에 LLM 추천 판정 채우기 (동기, 수십 초) */
 export async function recommendRound(roundId: string): Promise<Round> {
   return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}/recommend`, { method: "POST" });

@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { recommendRound, recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { getTemplateDocuments, recommendRound, recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
 import type { Round, RoundItem } from "@/lib/types/m1";
 import { Button } from "@/components/ui/button";
+
+/** "문서에 없는 내용" 항목의 출처 위치 — 백엔드 ABSENT_LOCATOR와 같은 값 */
+const ABSENT_LOCATOR = "해당 조항 없음";
 
 /** 정답형 채점 문장의 접두(근거·기대 답변 삽입 틀). 화면에 둘 다 따로 보이므로 뗀다 */
 const ANSWER_KEY_PREFIX = "=== 근거 문맥 ===\n{{context}}\n=== 기대 답변 ===\n{{expected_answer}}\n";
@@ -53,6 +56,13 @@ export function RoundVerdictList({
   const pending = round.items.filter((i) => !i.expert_verdict);
   const needRec = pending.some((i) => !i.recommendation);
   const canApprove = pending.some((i) => i.recommendation);
+  // "문서에 없는 내용" 항목은 근거 문맥이 생성기의 요지뿐이라 문서 전체를 펼쳐 확인한다 — 시스템 판정도 같은 것을 본다
+  const hasAbsent = round.items.some((i) => i.source_locator === ABSENT_LOCATOR);
+  const { data: documents } = useQuery({
+    queryKey: ["m1-documents", round.template_id],
+    queryFn: () => getTemplateDocuments(round.template_id),
+    enabled: hasAbsent,
+  });
 
   const save = useMutation({
     mutationFn: ({ seq, body }: { seq: number; body: { verdict: "pass" | "fail"; reason?: string; memo?: string } }) =>
@@ -233,6 +243,20 @@ export function RoundVerdictList({
             <Field label="채점 문장" className="text-xs">
               {rubricOf(item)}
             </Field>
+            {item.source_locator === ABSENT_LOCATOR && (
+              <details>
+                <summary className="cursor-pointer text-xs text-blue-700">
+                  올린 문서 전체 — 어느 문서에든 답이 있는지 확인한다 ({documents ? Object.keys(documents).length : "…"}개)
+                </summary>
+                <div className="mt-1 max-h-96 overflow-y-auto whitespace-pre-wrap rounded bg-gray-100 px-2 py-1 text-xs text-gray-700">
+                  {documents
+                    ? Object.entries(documents)
+                        .map(([name, text]) => `=== ${name} ===\n${text}`)
+                        .join("\n\n")
+                    : "불러오는 중…"}
+                </div>
+              </details>
+            )}
             <details>
               <summary className="cursor-pointer text-xs text-gray-500">이 축의 시나리오 판정 문장 · 지시문 요약</summary>
               <div className="mt-1 whitespace-pre-wrap text-xs text-gray-600">
