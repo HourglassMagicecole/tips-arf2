@@ -3,7 +3,7 @@
 축별 생성 계획(SPEC_m1-generation-plan): 회차 수·회차당 건수를 입력해 회차별 재료(단위·조문·힌트)를
 미리 짜고, 회차가 잠길 때 재배분한다. 회차엔 계획의 몇 번째인지(plan_round_no)를 남긴다.
 
-Revision ID: a7b8c9d0e1f2
+Revision ID: ad5dd655082d
 Revises: f6a7b8c9d0e1
 Create Date: 2026-09-05 00:30:00.000000
 
@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "a7b8c9d0e1f2"
+revision: str = "ad5dd655082d"
 down_revision: str | None = "f6a7b8c9d0e1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
