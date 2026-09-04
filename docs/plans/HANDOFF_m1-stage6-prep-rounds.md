@@ -1,6 +1,6 @@
 # 인계 — M1 6단계(준비 회차) 이어 하기
 
-2026-09-04 세션 종료 시점. 브랜치 `feat/m1-stage1-kolas-profiles`(feat/kolas-perf-metrics에서 분기, 커밋 41개, **미push**).
+2026-09-04 세션 종료 시점에 쓰고 09-05까지 이어 적음. 브랜치 `feat/m1-stage1-kolas-profiles`(feat/kolas-perf-metrics에서 분기). **09-05 main에 --no-ff 병합·push 완료(병합 커밋 `ad11440`, 브랜치 마지막 `feddfb4`)** — 원격 main = 브랜치 내용. 병합 전 전체 테스트: 백엔드 pytest 실패 183(기준선과 같음), 프론트 vitest 실패 34(옛 기준선 39에서 사이드바 테스트 갱신으로 줄어듦). 로컬 `.env`의 `M1_JUDGE_EFFORT=low`는 git 밖(`.env.example`엔 있음). 다음 작업도 이 브랜치에서 이어 간다.
 
 ## 지금 상태
 - §13 1~5단계 완료(프로필 4종 → 업로드 → 회차 생성 → 전문가 판정 → 시스템 판정·F1). 계획서 `PLAN_m1-stage1~5.md`.
