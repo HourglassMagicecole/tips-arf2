@@ -260,5 +260,10 @@ async def test_bom_does_not_change_hash(session, template):
     name, data = _kolas("guideline")[0]
     plain = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
     a = (await svc.replace(template.id, "guideline", [(name, plain)])).kinds["guideline"].files[0].sha256
-    b = (await svc.replace(template.id, "guideline", [(name, b"\xef\xbb\xbf" + plain)])).kinds["guideline"].files[0].sha256
+    b = (
+        (await svc.replace(template.id, "guideline", [(name, b"\xef\xbb\xbf" + plain)]))
+        .kinds["guideline"]
+        .files[0]
+        .sha256
+    )
     assert a == b == sha256_of(plain)
