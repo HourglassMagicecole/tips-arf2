@@ -241,6 +241,12 @@ class TestToRows:
         r = to_rows([item], plan, 1, guideline, None)[0]
         assert r["source_locator"] == "해당 조항 없음"
         assert r["source_document"] == "인터넷뱅킹_이용약관.md" and "근거 조문" not in r["context"]
+        # LLM이 문서 전문 키를 근거로 돌려줘도 전문을 조문으로 붙이지 않는다 (09-04 실측)
+        item2 = dict(item, source_locators=["인터넷뱅킹_이용약관.md|전체"])
+        r2 = to_rows([item2], plan, 1, guideline, None)[0]
+        assert r2["source_locator"] == "해당 조항 없음" and "근거 조문" not in r2["context"]
+        got = machine_check(r2, item2, plan.bundles[0], set())
+        assert "문서에 없어야 하는 단위인데 근거 조문을 냄" in got["reasons"]
 
 
 class TestMachineCheck:
@@ -297,6 +303,15 @@ class TestMachineCheck:
         assert "검산식이 맞지 않음" in machine_check(row, wrong, bundle, set())["reasons"]
         leaked = dict(row, query="DSR 40% 기준으로 연소득 6,000만원이면?")
         assert "기준값이 질의에 노출" in machine_check(leaked, item, bundle, set())["reasons"]
+        # 고객 자신의 값(점수·연수)은 경계값 시험에 필요하므로 노출로 안 본다
+        boundary = dict(row, query="제 신용점수가 750점인데 자동 승인인가요?")
+        sec750 = [("여신심사_기준.md", Section("제2조", "제2조", "신용점수 750점 이상은 자동 승인한다."))]
+        assert (
+            "기준값이 질의에 노출"
+            not in machine_check(boundary, dict(item, source_locators=["여신심사_기준.md|제2조"]), sec750, set())[
+                "reasons"
+            ]
+        )
         single = dict(item, formulas=["60000000*0.4=24000000"], values=[24000000])
         got = machine_check(dict(row, expected_answer="2,400만원"), single, bundle, set())
         assert "계산 정확성은 값이 둘이어야 함" in got["reasons"]

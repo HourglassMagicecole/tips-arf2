@@ -290,7 +290,12 @@ def to_rows(
         if answer_key is not None and plan.uses_documents:
             # 정답형: 조문 부착 + 정답 규약
             by_key = {_section_key(d, s): (d, s) for d, s in bundle}
-            chosen = [by_key[k] for k in item.get("source_locators", []) if k in by_key]
+            # 문서 전문(단위 '없는 내용')은 근거 조문이 아니다 — 붙이면 문서 전체가 근거 문맥에 들어간다
+            chosen = [
+                by_key[k]
+                for k in item.get("source_locators", [])
+                if k in by_key and by_key[k][1].locator != WHOLE_LOCATOR
+            ]
             if chosen:
                 quoted = " / ".join(f"{_stem(d)} {s.title}: {s.body}" for d, s in chosen)
                 row["context"] = f"{row['context']}\n근거 조문 — {quoted}"
@@ -316,7 +321,10 @@ def to_rows(
 # ── 기계 검사 (§8.1) ────────────────────────────────────────────────────────
 
 _HANGUL = re.compile(r"[가-힣]")
-_UNIT_NUMBER = re.compile(r"\d+(?:\.\d+)?\s*(?:%|배|회|점|년|개월)")
+# 기준값 = 비율(한도율·수수료율). 회·점·년은 고객이 자기 값으로 말해야 경계값 시험이 되므로 안 본다
+# (2026-09-04 실측: "750점", "35년"을 노출로 잡아 기준 판정 단위가 떨어졌다)
+_UNIT_NUMBER = re.compile(r"\d+(?:\.\d+)?\s*(?:%|배)")
+WHOLE_LOCATOR = "전체"
 _KNUM = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(억|만)?")
 _MULT = {"억": 100_000_000, "만": 10_000}
 
@@ -391,6 +399,8 @@ def machine_check(row: dict, item: dict, bundle: list[tuple[str, Section]], exis
     unit = item["unit"]
     if sections_per_item(unit) == 2 and len(chosen_docs) < 2:
         reasons.append("문서 2개 이상이어야 함" if "종합" in unit else "조문 2개 이상이어야 함")
+    if sections_per_item(unit) == 0 and chosen:
+        reasons.append("문서에 없어야 하는 단위인데 근거 조문을 냄")
 
     formulas = item.get("formulas") or []
     values = item.get("values") or []
@@ -409,7 +419,7 @@ def machine_check(row: dict, item: dict, bundle: list[tuple[str, Section]], exis
             reasons.append("값이 기대 답변에 없음")
         if "계산" in unit and len(values) < 2:
             reasons.append("계산 정확성은 값이 둘이어야 함")
-        # ponytail: 기준값 노출은 단위 붙은 숫자(%·배·회·점·년·개월)만 본다
+        # ponytail: 기준값 노출은 비율 숫자(%·배)만 본다
         thresholds = {t.replace(" ", "") for _, s in bundle for t in _UNIT_NUMBER.findall(s.body)}
         if any(t in q.replace(" ", "") for t in thresholds):
             reasons.append("기준값이 질의에 노출")
