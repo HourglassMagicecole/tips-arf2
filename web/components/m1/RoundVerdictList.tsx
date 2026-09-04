@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
+import { recommendRound, recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
 import type { Round, RoundItem } from "@/lib/types/m1";
 import { Button } from "@/components/ui/button";
 
@@ -43,6 +43,9 @@ export function RoundVerdictList({
   const [memo, setMemo] = useState("");
   const [needReason, setNeedReason] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pending = round.items.filter((i) => !i.expert_verdict);
+  const needRec = pending.some((i) => !i.recommendation);
+  const canApprove = pending.some((i) => i.recommendation);
 
   const save = useMutation({
     mutationFn: ({ seq, body }: { seq: number; body: { verdict: "pass" | "fail"; reason?: string; memo?: string } }) =>
@@ -66,9 +69,40 @@ export function RoundVerdictList({
     onError: (e: Error) => setError(e.message),
   });
 
+  const recommend = useMutation({
+    mutationFn: () => recommendRound(round.id),
+    onSuccess: (updated) => {
+      setError(null);
+      onChanged(updated);
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+  // 전건 승인 — 미판정이면서 추천이 있는 항목을 순서대로 판정 API에 넣는다. 마지막 응답이 최신 회차
+  const approveAll = useMutation({
+    mutationFn: async () => {
+      let latest: Round = round;
+      for (const i of round.items) {
+        if (i.expert_verdict || !i.recommendation) continue;
+        const rec = i.recommendation;
+        latest = await recordRoundVerdict(
+          round.id,
+          i.seq,
+          rec.verdict === "fail" ? { verdict: "fail", reason: rec.reason ?? "기타" } : { verdict: "pass" }
+        );
+      }
+      return latest;
+    },
+    onSuccess: (updated) => {
+      setError(null);
+      onChanged(updated);
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+  const busy = recommend.isPending || approveAll.isPending;
+
   function openFail(item: RoundItem) {
     setFailOpen(item.seq);
-    setReason(item.expert_reason ?? "");
+    setReason(item.expert_reason ?? item.recommendation?.reason ?? "");
     setMemo(item.expert_memo ?? "");
     setNeedReason(false);
   }
@@ -88,7 +122,27 @@ export function RoundVerdictList({
           {round.axis} R{String(round.round_no).padStart(3, "0")} · {round.item_count}건 · 판정 {round.verdict_completed}/
           {round.item_count}
         </div>
-        {!locked && <span className="text-xs text-gray-500">시스템 판정은 10건 판정이 끝난 뒤에 열립니다</span>}
+        {!locked && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-gray-500">시스템 판정은 10건 판정이 끝난 뒤에 열립니다</span>
+            {needRec && (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => recommend.mutate()}>
+                {recommend.isPending ? "추천 생성 중… (수십 초)" : "추천 판정 받기"}
+              </Button>
+            )}
+            {canApprove && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-purple-600 text-purple-700 hover:bg-purple-50"
+                disabled={busy}
+                onClick={() => approveAll.mutate()}
+              >
+                {approveAll.isPending ? "승인 중…" : "추천대로 전건 승인"}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
       {round.status === "locked" && (
         <div className="flex items-center justify-between rounded bg-green-50 p-2 text-xs text-green-700">
@@ -180,6 +234,14 @@ export function RoundVerdictList({
               </div>
             </details>
 
+            {item.recommendation && (
+              <div className="rounded bg-purple-50 px-2 py-1 text-xs text-purple-800">
+                추천: {item.recommendation.verdict}
+                {item.recommendation.reason ? ` · ${item.recommendation.reason}` : ""}
+                {item.recommendation.rationale ? ` · ${item.recommendation.rationale}` : ""}
+                <span className="text-purple-500"> ({item.recommendation.model})</span>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 border-t pt-2">
               <span className="text-xs text-gray-500">판정</span>
               <Button

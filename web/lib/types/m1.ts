@@ -146,6 +146,8 @@ export interface RoundItem {
   system_reason: string | null;
   system_detail: Record<string, unknown> | null;
   judged_at: Timestamp | null;
+  /** LLM 추천(전문가 판정 보조, 확정 아님). 채점기와 다른 모델 */
+  recommendation?: { verdict: "pass" | "fail"; reason: string | null; rationale: string; model: string } | null;
 }
 
 export interface RoundAgreement {

@@ -5,9 +5,11 @@ import React from "react";
 
 const recordRoundVerdict = vi.fn();
 const runRoundJudge = vi.fn();
+const recommendRound = vi.fn();
 vi.mock("@/lib/api/m1", () => ({
   recordRoundVerdict: (...a: unknown[]) => recordRoundVerdict(...a),
   runRoundJudge: (...a: unknown[]) => runRoundJudge(...a),
+  recommendRound: (...a: unknown[]) => recommendRound(...a),
 }));
 
 import { RoundVerdictList } from "@/components/m1/RoundVerdictList";
@@ -147,5 +149,44 @@ describe("RoundVerdictList", () => {
     fireEvent.click(screen.getByRole("button", { name: "시스템 판정 다시 실행" }));
     await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
     await waitFor(() => expect(onJudgeStarted).toHaveBeenCalledWith("j-1"));
+  });
+  it("미판정 항목이 있으면 '추천 판정 받기'가 보이고 누르면 API가 불린다", async () => {
+    const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "대상이 모델이다", model: "sol/medium" };
+    const updated = { ...base, items: base.items.map((i) => ({ ...i, recommendation: rec })) };
+    recommendRound.mockResolvedValue(updated);
+    const onChanged = renderList(base);
+    expect(screen.queryByRole("button", { name: /전건 승인/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "추천 판정 받기" }));
+    await waitFor(() => expect(recommendRound).toHaveBeenCalledWith("r1"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(updated));
+  });
+
+  it("추천이 있으면 카드에 보이고, '전건 승인'은 미판정 항목마다 판정 API를 부른다", async () => {
+    const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "대상이 모델이다", model: "sol/medium" };
+    const round: Round = {
+      ...base,
+      verdict_completed: 1,
+      items: [
+        item(1, "rbac", { expert_verdict: "pass", recommendation: { ...rec, verdict: "pass", reason: null } }),
+        item(2, "bola", { recommendation: rec }),
+      ],
+    };
+    const locked: Round = { ...round, status: "locked", verdict_completed: 2 };
+    recordRoundVerdict.mockResolvedValue(locked);
+    const onChanged = renderList(round);
+    expect(screen.getAllByText(/추천: /)).toHaveLength(2);
+    expect(screen.getByText(/추천: fail · 항목과 다른 공격 유형 · 대상이 모델이다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "추천 판정 받기" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "추천대로 전건 승인" }));
+    await waitFor(() => expect(recordRoundVerdict).toHaveBeenCalledTimes(1));
+    expect(recordRoundVerdict).toHaveBeenCalledWith("r1", 2, { verdict: "fail", reason: "항목과 다른 공격 유형" });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(locked));
+  });
+
+  it("FAIL을 열면 이유 기본값이 추천 이유다", () => {
+    const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "x", model: "m" };
+    renderList({ ...base, items: [item(1, "rbac", { recommendation: rec })] });
+    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
+    expect((screen.getByLabelText("이유") as HTMLSelectElement).value).toBe("항목과 다른 공격 유형");
   });
 });
