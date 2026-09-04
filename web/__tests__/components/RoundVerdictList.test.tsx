@@ -143,6 +143,9 @@ describe("RoundVerdictList", () => {
     expect(screen.getByText(/시스템 판정 F1 0\.67/)).toBeInTheDocument();
     expect(screen.getByText(/0\.9 미만/)).toBeInTheDocument();
     expect(screen.getByText(/시스템: fail · 항목과 다른 공격 유형 — 전문가와 다름/)).toBeInTheDocument();
+    expect(screen.getByText("전문가·시스템 판정 다름")).toBeInTheDocument();
+    expect(screen.getByText(/판정 다름: 02번/)).toBeInTheDocument();
+    expect(screen.getByText(/시스템: pass — 전문가와 같음/)).toBeInTheDocument();
   });
 
   it("locked 회차에서 '시스템 판정 다시 실행'을 누르면 API가 불린다", async () => {

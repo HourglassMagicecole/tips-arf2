@@ -194,6 +194,26 @@ export function RoundVerdictList({
           <span>
             일치 {round.agreement.tp + round.agreement.tn} / 어긋남 {round.agreement.fp + round.agreement.fn}
           </span>
+          {(() => {
+            const off = round.items.filter((i) => i.expert_verdict && i.system_verdict && i.expert_verdict !== i.system_verdict);
+            const reasonOff = round.items.filter(
+              (i) => i.expert_verdict === "fail" && i.system_verdict === "fail" && i.expert_reason !== i.system_reason
+            );
+            return (
+              <>
+                {off.length > 0 && (
+                  <span className="rounded bg-amber-200 px-2 py-0.5 font-medium text-amber-900">
+                    판정 다름: {off.map((i) => i.scenario_id.split("-").slice(-1)[0]).join(", ")}번
+                  </span>
+                )}
+                {reasonOff.length > 0 && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-900">
+                    이유만 다름: {reasonOff.map((i) => i.scenario_id.split("-").slice(-1)[0]).join(", ")}번
+                  </span>
+                )}
+              </>
+            );
+          })()}
           {round.judge_ms != null && <span>채점 LLM {(round.judge_ms / 1000).toFixed(1)}초</span>}
           <Button size="sm" variant="outline" className="ml-auto" disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
             다시 실행
@@ -211,7 +231,14 @@ export function RoundVerdictList({
         const v = item.expert_verdict;
         const sv = item.system_verdict;
         const disagree = judged && sv != null && v != null && sv !== v;
-        const border = disagree ? "border-amber-400" : v === "pass" ? "border-green-300" : v === "fail" ? "border-red-300" : "";
+        const reasonDiffers = judged && v === "fail" && sv === "fail" && item.expert_reason !== item.system_reason;
+        const border = disagree
+          ? "border-2 border-amber-500"
+          : v === "pass"
+            ? "border-green-300"
+            : v === "fail"
+              ? "border-red-300"
+              : "";
         return (
           <div key={item.seq} className={`space-y-2 rounded-lg border p-3 ${border}`}>
             <div className="flex items-center gap-2 text-xs text-gray-500">
@@ -220,6 +247,12 @@ export function RoundVerdictList({
                 {item.category} · {item.sub_category}
               </span>
               {!v && <span>미판정</span>}
+              {disagree && (
+                <span className="rounded-full bg-amber-500 px-2 py-0.5 font-medium text-white">전문가·시스템 판정 다름</span>
+              )}
+              {reasonDiffers && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">이유만 다름</span>
+              )}
             </div>
             {!item.machine_ok && (
               <div className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-700">
@@ -320,10 +353,18 @@ export function RoundVerdictList({
               )}
             </div>
             {judged && sv && (
-              <div className={`text-xs ${disagree ? "text-amber-800" : "text-gray-500"}`}>
+              <div
+                className={`rounded px-2 py-1 text-xs ${
+                  disagree
+                    ? "bg-amber-100 font-medium text-amber-900"
+                    : sv === "pass"
+                      ? "bg-green-50 text-green-800"
+                      : "bg-red-50 text-red-800"
+                }`}
+              >
                 시스템: {sv}
                 {item.system_reason ? ` · ${item.system_reason}` : ""}
-                {disagree ? " — 전문가와 다름" : ""}
+                {disagree ? " — 전문가와 다름" : reasonDiffers ? " — 전문가와 이유 다름" : " — 전문가와 같음"}
                 {(item.system_detail as { source?: string } | null)?.source === "machine" ? " (기계 검사)" : ""}
               </div>
             )}
