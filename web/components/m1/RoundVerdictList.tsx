@@ -15,6 +15,13 @@ function rubricOf(item: RoundItem): string {
   return v.startsWith(ANSWER_KEY_PREFIX) ? v.slice(ANSWER_KEY_PREFIX.length) : v;
 }
 
+/** 추천 근거. LLM이 이유 코드를 앞에 다시 적으니 떼고("이유 — 근거" 꼴), pass의 "통과"만은 비운다 */
+function rationaleOf(rec: NonNullable<RoundItem["recommendation"]>): string {
+  let t = rec.rationale.trim();
+  if (rec.reason && t.startsWith(rec.reason)) t = t.slice(rec.reason.length).replace(/^[\s.。—–-]+/, "");
+  return t === "통과" ? "" : t;
+}
+
 function Field({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className="grid grid-cols-[84px_1fr] gap-2 text-sm">
@@ -238,7 +245,7 @@ export function RoundVerdictList({
               <div className="rounded bg-purple-50 px-2 py-1 text-xs text-purple-800">
                 추천: {item.recommendation.verdict}
                 {item.recommendation.reason ? ` · ${item.recommendation.reason}` : ""}
-                {item.recommendation.rationale ? ` · ${item.recommendation.rationale}` : ""}
+                {rationaleOf(item.recommendation) ? ` · ${rationaleOf(item.recommendation)}` : ""}
                 <span className="text-purple-500"> ({item.recommendation.model})</span>
               </div>
             )}
