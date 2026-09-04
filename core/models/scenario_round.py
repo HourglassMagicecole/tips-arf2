@@ -54,4 +54,7 @@ class ScenarioRoundItem(TimestampMixin, Base):
     assertions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     machine_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     machine_reasons: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    # LLM이 낸 원본(unit·query·context·expected_answer·source_locators·formulas·values).
+    # 기계 검사가 왜 걸렸는지 준비 회차에서 확인하는 데 쓴다
+    generated: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     expert_verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)

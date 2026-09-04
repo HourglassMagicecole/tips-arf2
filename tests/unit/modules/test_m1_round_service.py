@@ -118,6 +118,9 @@ class TestPrepare:
                 assert len(b) == 1
         assert rnd.allocation["units"] == {u: plan.units.count(u) for u in dict.fromkeys(plan.units)}
         assert rnd.allocation["order"] == plan.units
+        # 문서는 돌아가며(§6) — 첫 문서에서만 뽑히면 안 된다
+        single_docs = {b[0][0] for u, b in zip(plan.units, plan.bundles, strict=True) if len(b) == 1}
+        assert len(single_docs) >= 3, single_docs
         assert inputs.persona is None and inputs.existing_queries == set()
 
     async def test_prompt_round_carries_persona(self, session, template):
@@ -151,6 +154,7 @@ class TestPrepare:
         listed = await svc.list(template.id, "RED팀")
         assert len(listed) == 1 and listed[0].per_item_ms == pytest.approx(23.4)
         assert listed[0].items[0].machine_ok is True
+        assert listed[0].items[0].generated["unit"] == plan.units[0]
         dl = await svc.rows_for_download(rnd.id)
         assert list(dl[0].keys()) == [
             "scenario_id",

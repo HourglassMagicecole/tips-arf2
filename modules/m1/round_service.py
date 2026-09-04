@@ -179,15 +179,16 @@ class RoundService:
         bundles: list[list[tuple[str, Section]]] = []
         if _axis_uses_documents(guideline, axis):
             doc_names = list(docs)
-            whole_cursor = 0
-            for u in picked:
+            for i, u in enumerate(picked):
                 n = sections_per_item(u)
+                # 문서는 돌아가며(§6): 건마다 시작 문서를 한 칸씩 민다. 안 그러면 건마다 첫 문서에서만 뽑는다
+                k = i % len(doc_names)
+                rotated = {d: docs[d] for d in doc_names[k:] + doc_names[:k]}
                 if n == 0:
-                    doc = doc_names[whole_cursor % len(doc_names)]  # 문서 1개 전문, 돌아가며
-                    whole_cursor += 1
+                    doc = doc_names[k]  # 문서 1개 전문
                     bundles.append([(doc, self._whole(doc, docs[doc]))])
                 else:
-                    bundle = pick_sections(docs, used, 1, n)[0]
+                    bundle = pick_sections(rotated, used, 1, n)[0]
                     used |= {(d, s.locator) for d, s in bundle}
                     bundles.append(bundle)
         else:
@@ -272,6 +273,7 @@ class RoundService:
                     assertions=json.loads(row["assertions"]),
                     machine_ok=check["ok"],
                     machine_reasons=check["reasons"],
+                    generated=item,
                 )
             )
         rnd.status = "generated"

@@ -61,6 +61,7 @@ def upgrade() -> None:
         sa.Column("assertions", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("machine_ok", sa.Boolean(), nullable=False),
         sa.Column("machine_reasons", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("generated", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("expert_verdict", sa.String(length=10), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),

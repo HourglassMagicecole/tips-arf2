@@ -587,6 +587,7 @@ class RoundItem(BaseModel):
     assertions: list
     machine_ok: bool
     machine_reasons: list[str]
+    generated: dict
     expert_verdict: str | None
 
 
