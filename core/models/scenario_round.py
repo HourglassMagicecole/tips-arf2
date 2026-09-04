@@ -40,6 +40,8 @@ class ScenarioRound(TimestampMixin, Base):
     judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 생성 태스크 안 단계별 ms {deps, prep, llm, convert, save} — 튀는 값이 어디서 새는지 보려고(§9)
     timing: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # 생성 계획(SPEC_m1-generation-plan)의 몇 번째 회차인지. 계획 없이 만든 옛 회차는 null
+    plan_round_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class ScenarioRoundItem(TimestampMixin, Base):
@@ -76,3 +78,25 @@ class ScenarioRoundItem(TimestampMixin, Base):
     judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # LLM 추천(전문가 판정 보조, 확정 아님) {verdict, reason, rationale, model}
     recommendation: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+
+class ScenarioPlan(TimestampMixin, Base):
+    """축별 생성 계획(SPEC_m1-generation-plan) — 템플릿·축마다 하나. 회차가 잠길 때 재배분해 갱신한다.
+
+    schedule = [{round_no, round_id|null, items:[{unit|null, picks?, hint?, reused?, rebalanced_from?}]}].
+    unit null = 예비 슬롯. history = [{at, from_round, fails, moved, shortage}]."""
+
+    __tablename__ = "scenario_plans"
+    __table_args__ = (UniqueConstraint("template_id", "axis", name="uq_scenario_plans_template_axis"),)
+
+    template_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("templates.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    axis: Mapped[str] = mapped_column(String(50), nullable=False)
+    rounds: Mapped[int] = mapped_column(Integer, nullable=False)
+    per_round: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_hashes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    targets: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    schedule: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    hint_pool: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    history: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)

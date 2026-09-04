@@ -645,4 +645,48 @@ class RoundResponse(BaseModel):
     judge_ms: float | None = None
     judged_at: datetime | None = None
     timing: dict | None = None
+    plan_round_no: int | None = None
     items: list[RoundItem]
+
+
+# ── 축별 생성 계획 (SPEC_m1-generation-plan) ─────────────────────────────
+
+
+class PlanCreateRequest(BaseModel):
+    """회차 수 N·회차당 건수 K. K는 10 이상(F1 민감도). N×K가 축 목표(100) 미만이면 샘플 계획."""
+
+    axis: str = Field(..., min_length=1, max_length=50)
+    rounds: int = Field(20, ge=1, le=200)
+    per_round: int = Field(10, ge=10, le=50)
+
+
+class PlanExtendRequest(BaseModel):
+    rounds: int = Field(..., ge=1, le=200)
+
+
+class PlanHintRequest(BaseModel):
+    round_no: int = Field(..., ge=1)
+    slot: int = Field(..., ge=0)
+    hint: str = Field(..., max_length=500)
+
+
+class PlanResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    template_id: UUID
+    axis: str
+    rounds: int
+    per_round: int
+    profile_hashes: dict
+    targets: dict
+    schedule: list[dict]
+    hint_pool: dict
+    history: list[dict]
+    created_at: datetime
+    # 조회 때 계산
+    total_target: int = 0
+    sample: bool = False
+    stale: bool = False
+    next_round_no: int | None = None
+    shortage: dict = {}
