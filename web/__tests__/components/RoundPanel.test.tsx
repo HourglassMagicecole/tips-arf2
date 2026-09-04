@@ -95,7 +95,8 @@ describe("RoundPanel", () => {
     listRounds.mockResolvedValue([round]);
     renderPanel();
     expect(await screen.findByText("생성됨")).toBeInTheDocument();
-    expect(screen.getByText(/50\.0 ms/)).toBeInTheDocument();
+    expect(screen.getByText(/500\.0 ms/)).toBeInTheDocument(); // 8500 − 8000 = 회차 시스템 시간
+    expect(screen.getByText(/건당 50\.0/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "CSV" })).toHaveAttribute("href", "http://api/rounds/r1/download?fmt=csv");
   });
 

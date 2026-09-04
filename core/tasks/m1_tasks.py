@@ -628,7 +628,8 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_
             total_ms, llm_ms = round(total_s * 1000, 3), round(llm_s * 1000, 3)
             steps["llm"] = llm_ms
             await svc.set_timing(rnd.id, total_ms=total_ms, llm_ms=llm_ms, steps=steps)
-            # 1-1 요건: (전체 − LLM 구간 합집합) ÷ 건수 < 300ms. 여기 한 줄로 회차마다 판별한다
+            # 1-1 요건: 회차(생성 수행 1건)의 시스템 시간 = 전체 − LLM 구간 합집합 < 300ms (09-05 결정 — 기준서의
+            # "1건당"을 시나리오가 아니라 수행 1회로 읽는다, 더 엄격한 쪽). 건당 평균은 참고값
             system_ms = round(total_ms - llm_ms, 3)
             per_item_ms = round(system_ms / max(len(rows), 1), 3)
             logger.info(
@@ -638,7 +639,7 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_
                 llm_ms=llm_ms,
                 system_ms=system_ms,
                 per_item_ms=per_item_ms,
-                nfr_300ms_ok=per_item_ms < 300,
+                nfr_300ms_ok=system_ms < 300,
                 steps=steps,
                 **ctx,
             )
