@@ -5,7 +5,6 @@ import {
   Database,
   TestTube2,
   Settings2,
-  FlaskConical,
   BarChart3,
 } from 'lucide-react';
 import { useM1Store } from '@/lib/store/m1Store';
