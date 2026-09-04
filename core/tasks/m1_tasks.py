@@ -623,3 +623,71 @@ def _union_seconds(windows: list[tuple[float, float]]) -> float:
     if cur_e is not None:
         total += cur_e - cur_s
     return total
+
+
+# ==============================================================================
+# M1 시스템 판정 (PLAN_m1-stage5.md)
+# ==============================================================================
+
+
+@celery_app.task(bind=True, name="m1.judge", max_retries=0)
+def run_judge(self, round_id: str) -> dict:
+    """잠긴 회차의 10건을 시스템이 판정하고 F1을 적는다. 워커 공유 루프(m1.round와 같다)."""
+    from core.adapters.kolas_judge import KolasJudge
+    from core.tasks.worker_deps import get_worker_event_loop
+
+    self.update_state(state="PROGRESS", meta={"step": "judging", "completed": 0, "total": 10})
+    deps = init_m1_worker_deps()
+    return get_worker_event_loop().run_until_complete(
+        _async_run_judge(self, round_id, deps["session_factory"], KolasJudge())
+    )
+
+
+async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> dict:
+    """judge.grade(assertion, variables) -> AssertionResult(passed, reason, score). judge.intervals에 (시작, 끝)이 쌓인다."""
+    from uuid import UUID as _UUID
+
+    from modules.m1.round_service import RoundService
+    from modules.m1.rounds import fail_reasons, judge_material, machine_reason, normalize_reason
+    from modules.m1.schemas import RoundItem
+
+    rid = _UUID(round_id)
+    async with session_factory() as session:
+        svc = RoundService(session)
+        try:
+            rnd, items = await svc.judge_inputs(rid)
+            allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
+            judge.measurement_id = round_id
+            for it in items:
+                judge.scenario_id = it.scenario_id
+                if not it.machine_ok:
+                    # §8.1: 기계 검사에 떨어지면 LLM을 부르지 않는다
+                    await svc.set_system_verdict(
+                        rnd.id,
+                        it.seq,
+                        "fail",
+                        machine_reason(it.machine_reasons, allowed),
+                        {"source": "machine", "machine_reasons": it.machine_reasons},
+                    )
+                    continue
+                rubric, variables = judge_material(RoundItem.model_validate(it).model_dump(), rnd.allocation)
+                result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+                verdict = "pass" if result.passed else "fail"
+                reason = normalize_reason(result.reason, allowed) if verdict == "fail" else None
+                await svc.set_system_verdict(
+                    rnd.id,
+                    it.seq,
+                    verdict,
+                    reason,
+                    {"source": "llm", "raw_reason": result.reason, "score": result.score, "model": judge.model},
+                )
+                if task_self is not None:
+                    task_self.update_state(
+                        state="PROGRESS", meta={"step": "judging", "completed": it.seq, "total": len(items)}
+                    )
+            judge_ms = round(_union_seconds(list(judge.intervals)) * 1000, 3)
+            res = await svc.finish_judging(rnd.id, judge_ms)
+            return {"round_id": round_id, "f1": res.agreement["f1"], "judge_ms": judge_ms}
+        except Exception as e:
+            await svc.judge_failed(rid, f"{type(e).__name__}: {e}")
+            raise

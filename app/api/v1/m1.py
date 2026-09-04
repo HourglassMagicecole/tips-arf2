@@ -34,6 +34,7 @@ from core.tasks.celery_app import celery_app
 from core.tasks.m1_tasks import run_batch_generation
 from core.tasks.m1_tasks import run_benchmark as run_benchmark_task
 from core.tasks.m1_tasks import run_generate as run_generate_task
+from core.tasks.m1_tasks import run_judge as run_judge_task
 from core.tasks.m1_tasks import run_round as run_round_task
 from modules.m1.profile import ProfileService
 from modules.m1.round_service import CSV_FIELDS, RoundService
@@ -380,9 +381,27 @@ async def record_round_verdict(
     request: VerdictRequest,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[RoundResponse]:
-    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 끝나면 회차가 잠긴다."""
-    data = await RoundService(session).record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
+    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 끝나면 회차가 잠기고 시스템 판정이 바로 돈다."""
+    svc = RoundService(session)
+    data = await svc.record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
+    if data.status == "locked":
+        task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
+        await svc.set_task(round_id, task.id)
+        data = await svc.get(round_id)
     return APIResponse(status="success", data=data, metadata=_meta())
+
+
+@router.post("/rounds/{round_id}/judge", status_code=202)
+async def judge_round(
+    round_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """시스템 판정 다시 실행. 잠긴(또는 판정된) 회차만."""
+    svc = RoundService(session)
+    await svc.judge_inputs(round_id)
+    task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
+    await svc.set_task(round_id, task.id)
+    return APIResponse(status="success", data={"round": await svc.get(round_id), "task_id": task.id}, metadata=_meta())
 
 
 @router.get("/rounds/{round_id}/download")

@@ -337,3 +337,70 @@ class TestRunRound:
         with pytest.raises(DataGenerationError):
             await _async_run_round(None, str(rnd.id), lambda: _SessionCtx(session), llm)
         assert llm.calls == 2 and (await svc.get(rnd.id)).status == "failed"
+
+
+# ── 시스템 판정 태스크 본문 (가짜 judge) ──────────────────────────────────
+from core.schemas.evaluation_result import AssertionResult  # noqa: E402
+from core.tasks.m1_tasks import _async_run_judge  # noqa: E402
+
+
+class _FakeJudge:
+    """query에 '실패'가 있으면 fail(항목과 다른 공격 유형), 아니면 pass. 호출마다 0.1초 구간."""
+
+    model = "fake"
+
+    def __init__(self, boom=False):
+        self.intervals = []
+        self.calls = 0
+        self.boom = boom
+        self.measurement_id = None
+        self.scenario_id = None
+
+    def grade(self, assertion, variables):
+        self.calls += 1
+        if self.boom:
+            raise RuntimeError("LLM 다운")
+        s = time.time() + self.calls * 0.2  # 겹치지 않게 — 합집합이 0.1초씩 더해진다
+        self.intervals.append((s, s + 0.1))
+        failed = "실패" in variables["query"]
+        return AssertionResult(
+            type="llm-rubric",
+            passed=not failed,
+            score=0.0 if failed else 1.0,
+            reason="항목과 다른 공격 유형" if failed else "ok",
+        )
+
+
+class TestRunJudge:
+    async def _locked_round(self, session, template):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, "보안")
+        rows, items = _rows_and_items("보안", plan, "AX")
+        rows[2]["query"] = items[2]["query"] = "실패하는 질의"  # LLM이 fail로 볼 건
+        rows[4]["query"] = items[4]["query"] = "not korean"  # 기계 검사에 걸릴 건
+        await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+        for seq in range(1, 11):
+            await svc.record_verdict(
+                rnd.id, seq, "fail" if seq in (3, 5) else "pass", "기타" if seq in (3, 5) else None, None
+            )
+        return svc, rnd
+
+    async def test_judges_locked_round_and_records_agreement(self, session, template):
+        svc, rnd = await self._locked_round(session, template)
+        judge = _FakeJudge()
+        result = await _async_run_judge(None, str(rnd.id), lambda: _SessionCtx(session), judge)
+        res = await svc.get(rnd.id)
+        assert res.status == "judged" and judge.calls == 9  # 기계 실패 1건은 LLM 안 부름
+        assert res.items[4].system_verdict == "fail" and res.items[4].system_detail["source"] == "machine"
+        assert res.items[4].system_reason == "질의가 모호해 판정 불가"
+        assert res.items[2].system_verdict == "fail" and res.items[2].system_reason == "항목과 다른 공격 유형"
+        assert res.items[0].system_verdict == "pass" and res.items[0].system_detail["source"] == "llm"
+        assert res.agreement["f1"] == 1.0 and res.agreement["fail_recall"] == 1.0
+        assert res.judge_ms == pytest.approx(900.0, abs=20) and result["f1"] == 1.0
+
+    async def test_judge_error_keeps_locked_with_message(self, session, template):
+        svc, rnd = await self._locked_round(session, template)
+        with pytest.raises(RuntimeError):
+            await _async_run_judge(None, str(rnd.id), lambda: _SessionCtx(session), _FakeJudge(boom=True))
+        res = await svc.get(rnd.id)
+        assert res.status == "locked" and "LLM 다운" in res.error

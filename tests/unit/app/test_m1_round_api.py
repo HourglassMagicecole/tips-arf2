@@ -55,6 +55,10 @@ async def client(monkeypatch):
     from core.tasks import m1_tasks
 
     monkeypatch.setattr(m1_tasks.run_round, "apply_async", lambda **kw: type("T", (), {"id": "t-1"})())
+    judge_calls: list[dict] = []
+    monkeypatch.setattr(
+        m1_tasks.run_judge, "apply_async", lambda **kw: (judge_calls.append(kw), type("T", (), {"id": "j-1"})())[1]
+    )
 
     settings = Settings(
         database_url="postgresql+asyncpg://test:test@localhost:5432/test_db",
@@ -70,6 +74,7 @@ async def client(monkeypatch):
     with TestClient(app) as c:
         c.full_id = full_id  # type: ignore[attr-defined]
         c.empty_id = empty_id  # type: ignore[attr-defined]
+        c.judge_calls = judge_calls  # type: ignore[attr-defined]
         yield c
     await engine.dispose()
 
@@ -178,3 +183,16 @@ async def test_round_response_has_fail_reasons_and_snapshot(client):
     assert d["fail_reasons"][-1] == "항목과 다른 공격 유형" and d["allocation"]["axis_kind"] == "attack"
     assert all(d["allocation"]["unit_descriptions"][u] for u in d["allocation"]["units"])
     assert d["allocation"]["verdict_text"].startswith("1. 항목 설명과")
+
+
+@pytest.mark.asyncio
+async def test_lock_enqueues_judge_and_manual_rerun(client):
+    rid = await _generated_round(client)
+    r = client.post(f"/api/v1/m1/rounds/{rid}/judge")
+    assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_NOT_LOCKED"
+    for seq in range(1, 11):
+        r = client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
+    assert r.json()["data"]["status"] == "locked" and r.json()["data"]["task_id"] == "j-1"
+    assert len(client.judge_calls) == 1 and client.judge_calls[0]["args"] == [rid]
+    r = client.post(f"/api/v1/m1/rounds/{rid}/judge")
+    assert r.status_code == 202 and r.json()["data"]["task_id"] == "j-1" and len(client.judge_calls) == 2
