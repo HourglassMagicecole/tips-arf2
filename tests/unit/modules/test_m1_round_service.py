@@ -330,6 +330,7 @@ class TestRunRound:
         assert got.status == "generated" and got.item_count == 10 and llm.calls == 1
         assert got.llm_ms == pytest.approx(500.0, abs=5) and got.per_item_ms is not None
         assert result["round_id"] == str(rnd.id) and result["item_count"] == 10
+        assert set(got.timing) == {"deps", "prep", "llm", "convert", "save"} and got.timing["llm"] == got.llm_ms
 
     async def test_bad_json_retries_once_then_fails(self, session, template):
         svc = RoundService(session)

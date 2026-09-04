@@ -85,6 +85,15 @@ def _init_common_deps() -> dict:
     }
 
 
+def get_common_worker_deps() -> dict:
+    """공통 의존성(session_factory·storage_adapter·cost_tracker)만. 사전 초기화 캐시가 있으면 그것.
+
+    회차 생성·시스템 판정(m1.round·m1.judge)은 DB 세션만 쓴다 — init_m1_worker_deps처럼 AutoRAG
+    어댑터까지 만들면 boto3 import(실측 4.1초)가 태스크 창에 들어올 수 있다(2026-09-04).
+    """
+    return _common_deps_cache if _common_deps_cache is not None else _init_common_deps()
+
+
 def init_m1_worker_deps() -> dict:
     """M1 Worker 의존성: 공통 + AutoRAG + Settings.
 

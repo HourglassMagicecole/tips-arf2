@@ -311,11 +311,12 @@ class RoundService:
         await self._session.refresh(rnd)
         return rnd
 
-    async def set_timing(self, round_id: UUID, total_ms: float, llm_ms: float) -> None:
+    async def set_timing(self, round_id: UUID, total_ms: float, llm_ms: float, steps: dict | None = None) -> None:
         rnd = await self._session.get(ScenarioRound, round_id)
         if rnd is None:
             raise _not_found(round_id)
         rnd.total_ms, rnd.llm_ms = total_ms, llm_ms
+        rnd.timing = steps
         rnd.per_item_ms = round(max(total_ms - llm_ms, 0.0) / max(rnd.item_count, 1), 3)
         await self._session.commit()
 
@@ -467,6 +468,7 @@ class RoundService:
             agreement=rnd.agreement,
             judge_ms=rnd.judge_ms,
             judged_at=rnd.judged_at,
+            timing=rnd.timing,
             fail_reasons=fail_reasons(rnd.allocation.get("axis_kind", "answer_key")),
             items=[RoundItem.model_validate(i) for i in items],
         )

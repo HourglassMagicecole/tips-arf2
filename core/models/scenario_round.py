@@ -38,6 +38,8 @@ class ScenarioRound(TimestampMixin, Base):
     agreement: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     judge_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 생성 태스크 안 단계별 ms {deps, prep, llm, convert, save} — 튀는 값이 어디서 새는지 보려고(§9)
+    timing: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
 
 class ScenarioRoundItem(TimestampMixin, Base):

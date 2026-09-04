@@ -626,4 +626,5 @@ class RoundResponse(BaseModel):
     agreement: dict | None = None
     judge_ms: float | None = None
     judged_at: datetime | None = None
+    timing: dict | None = None
     items: list[RoundItem]

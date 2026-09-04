@@ -555,18 +555,24 @@ def run_round(self, round_id: str) -> dict:
     asyncio.run()으로 새 루프를 만들면 공유 루프에서 워밍업된 DB 풀 커넥션과 충돌한다
     (2026-09-04 실측: asyncpg "another operation is in progress").
     """
+    import time as _time
+
     from core.adapters.text_llm import M1_SCENARIO_EFFORT, M1_SCENARIO_MODEL, TextLLMClient
-    from core.tasks.worker_deps import get_worker_event_loop
+    from core.tasks.worker_deps import get_common_worker_deps, get_worker_event_loop
 
     self.update_state(state="PROGRESS", meta={"step": "generating", "completed": 0, "total": 1})
-    deps = init_m1_worker_deps()
+    t0 = _time.monotonic()
+    deps = get_common_worker_deps()  # DB 세션만 쓴다 — AutoRAG·S3 어댑터는 만들지 않는다
     llm = TextLLMClient(model=M1_SCENARIO_MODEL, reasoning_effort=M1_SCENARIO_EFFORT, timeout=300.0)
+    deps_ms = round((_time.monotonic() - t0) * 1000, 3)
     loop = get_worker_event_loop()
-    return loop.run_until_complete(_async_run_round(self, round_id, deps["session_factory"], llm))
+    return loop.run_until_complete(_async_run_round(self, round_id, deps["session_factory"], llm, deps_ms))
 
 
-async def _async_run_round(task_self, round_id: str, session_factory, llm) -> dict:
-    """태스크 본문. llm은 complete_timed(system, user) -> (text, start, end)를 가진 객체(테스트는 가짜)."""
+async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_ms: float = 0.0) -> dict:
+    """태스크 본문. llm은 complete_timed(system, user) -> (text, start, end)를 가진 객체(테스트는 가짜).
+
+    단계별 ms(deps·prep·llm·convert·save)를 회차에 남긴다 — 건당 시간이 튈 때 어디서 새는지 보려고."""
     import time as _time
     from uuid import UUID as _UUID
 
@@ -576,14 +582,17 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm) -> di
 
     started = _time.monotonic()
     llm_windows: list[tuple[float, float]] = []
+    steps: dict[str, float] = {"deps": deps_ms}
     rid = _UUID(round_id)
     async with session_factory() as session:
         svc = RoundService(session)
         try:
+            t = _time.monotonic()
             rnd, plan, inputs = await svc.load_plan(rid)
             system, user = build_prompt(
                 plan, inputs.instruction, inputs.common_prose, inputs.guideline_rows, inputs.persona, inputs.outline
             )
+            steps["prep"] = round((_time.monotonic() - t) * 1000, 3)
             items = None
             for attempt in range(2):
                 text, s, e = await asyncio.to_thread(llm.complete_timed, system, user)
@@ -594,15 +603,20 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm) -> di
                 except DataGenerationError:
                     if attempt == 1:
                         raise
+            t = _time.monotonic()
             rows = to_rows(items, plan, rnd.round_no, inputs.guideline_rows, inputs.persona_filename)
+            steps["convert"] = round((_time.monotonic() - t) * 1000, 3)
+            t = _time.monotonic()
             await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+            steps["save"] = round((_time.monotonic() - t) * 1000, 3)
             task_id = getattr(getattr(task_self, "request", None), "id", None)
             total_s = get_task_runtime_seconds(task_id) if task_id else None
             if total_s is None:
                 total_s = _time.monotonic() - started
             llm_s = _union_seconds(llm_windows)
             total_ms, llm_ms = round(total_s * 1000, 3), round(llm_s * 1000, 3)
-            await svc.set_timing(rnd.id, total_ms=total_ms, llm_ms=llm_ms)
+            steps["llm"] = llm_ms
+            await svc.set_timing(rnd.id, total_ms=total_ms, llm_ms=llm_ms, steps=steps)
             return {"round_id": round_id, "item_count": len(rows), "total_ms": total_ms, "llm_ms": llm_ms}
         except Exception as e:
             await svc.fail(rid, f"{type(e).__name__}: {e}")
@@ -634,10 +648,10 @@ def _union_seconds(windows: list[tuple[float, float]]) -> float:
 def run_judge(self, round_id: str) -> dict:
     """잠긴 회차의 10건을 시스템이 판정하고 F1을 적는다. 워커 공유 루프(m1.round와 같다)."""
     from core.adapters.kolas_judge import KolasJudge
-    from core.tasks.worker_deps import get_worker_event_loop
+    from core.tasks.worker_deps import get_common_worker_deps, get_worker_event_loop
 
     self.update_state(state="PROGRESS", meta={"step": "judging", "completed": 0, "total": 10})
-    deps = init_m1_worker_deps()
+    deps = get_common_worker_deps()
     return get_worker_event_loop().run_until_complete(
         _async_run_judge(self, round_id, deps["session_factory"], KolasJudge())
     )
