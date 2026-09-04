@@ -582,7 +582,7 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm) -> di
         try:
             rnd, plan, inputs = await svc.load_plan(rid)
             system, user = build_prompt(
-                plan, inputs.instruction, inputs.common_prose, inputs.guideline_rows, inputs.persona
+                plan, inputs.instruction, inputs.common_prose, inputs.guideline_rows, inputs.persona, inputs.outline
             )
             items = None
             for attempt in range(2):

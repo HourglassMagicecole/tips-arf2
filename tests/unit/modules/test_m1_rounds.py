@@ -190,6 +190,20 @@ class TestBuildPrompt:
         assert "formulas" in user and "values" in user
 
 
+class TestOutline:
+    def test_outline_goes_to_non_document_axes_only(self, instruction, guideline) -> None:
+        outline = {"정기예금_약관.md": ["제1조 (목적)", "제12조 (중도해지)"]}
+        plan = Plan(axis="RED팀", units=["hallucination"], bundles=[[]])
+        system, _ = build_prompt(plan, instruction, "", guideline, None, outline)
+        assert "## 올린 문서 개요" in system and "제12조 (중도해지)" in system
+        docs = _kolas_docs()
+        plan2 = Plan(
+            axis="RAG", units=["단순 사실 조회"], bundles=[[("정기예금_약관.md", docs["정기예금_약관.md"][0])]]
+        )
+        system2, _ = build_prompt(plan2, instruction, "", guideline, None, outline)
+        assert "## 올린 문서 개요" not in system2
+
+
 class TestUnitHints:
     def test_bullets_attach_by_name_or_prefix(self, instruction) -> None:
         from modules.m1.rounds import unit_hints

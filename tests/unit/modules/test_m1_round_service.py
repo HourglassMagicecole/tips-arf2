@@ -125,12 +125,13 @@ class TestPrepare:
         # 문서는 돌아가며(§6) — 첫 문서에서만 뽑히면 안 된다
         single_docs = {b[0][0] for u, b in zip(plan.units, plan.bundles, strict=True) if len(b) == 1}
         assert len(single_docs) >= 3, single_docs
-        assert inputs.persona is None and inputs.existing_queries == set()
+        assert inputs.persona is None and inputs.existing_queries == set() and inputs.outline is None
 
     async def test_prompt_round_carries_persona(self, session, template):
         _, plan, inputs = await RoundService(session).prepare(template.id, "프롬프트")
         assert inputs.persona and inputs.persona_filename == "agent_persona.md"
         assert plan.bundles == [[]] * ROUND_SIZE
+        assert inputs.outline and len(inputs.outline) == 10 and sum(len(v) for v in inputs.outline.values()) == 185
 
     async def test_allocation_skips_units_filled_by_expert_pass(self, session, template):
         svc = RoundService(session)

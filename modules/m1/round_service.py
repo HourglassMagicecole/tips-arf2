@@ -69,6 +69,7 @@ class PromptInputs:
     persona: list[Rule] | None
     persona_filename: str | None
     existing_queries: set[str]
+    outline: dict[str, list[str]] | None = None  # 문서를 근거로 안 쓰는 축에 주는 문서 개요
 
 
 def _axis_uses_documents(guideline: list[dict], axis_name: str) -> bool:
@@ -159,8 +160,14 @@ class RoundService:
                 used.add((d, part.split(" ", 1)[-1]))
         return passed, queries, used
 
-    def _prompt_inputs(self, files, instruction, guideline, persona_all, common_prose, axis, queries) -> PromptInputs:
+    def _prompt_inputs(
+        self, files, instruction, guideline, persona_all, common_prose, axis, queries, docs
+    ) -> PromptInputs:
         uses_persona = _axis_uses_persona(axis, guideline, {r.text for r in persona_all})
+        # 문서를 근거로 안 쓰는 축(프롬프트·보안·RED팀)에는 문서 개요만 준다 — hallucination이 실제 조문 목록을 안다
+        outline = (
+            None if _axis_uses_documents(guideline, axis) else {d: [x.title for x in secs] for d, secs in docs.items()}
+        )
         return PromptInputs(
             instruction,
             common_prose,
@@ -168,6 +175,7 @@ class RoundService:
             persona_all if uses_persona else None,
             files["persona"][0].filename if uses_persona else None,
             queries,
+            outline,
         )
 
     # ── 준비 ────────────────────────────────────────────────────────────
@@ -236,7 +244,11 @@ class RoundService:
         self._session.add(rnd)
         await self._session.commit()
         await self._session.refresh(rnd)
-        return rnd, plan, self._prompt_inputs(files, instruction, guideline, persona_all, common_prose, axis, queries)
+        return (
+            rnd,
+            plan,
+            self._prompt_inputs(files, instruction, guideline, persona_all, common_prose, axis, queries, docs),
+        )
 
     async def load_plan(self, round_id: UUID) -> tuple[ScenarioRound, Plan, PromptInputs]:
         """회차 행의 allocation(order·picks)에서 Plan을 되살린다. Celery 태스크가 쓴다."""
@@ -259,7 +271,7 @@ class RoundService:
         return (
             rnd,
             plan,
-            self._prompt_inputs(files, instruction, guideline, persona_all, common_prose, rnd.axis, queries),
+            self._prompt_inputs(files, instruction, guideline, persona_all, common_prose, rnd.axis, queries, docs),
         )
 
     # ── 저장 ────────────────────────────────────────────────────────────

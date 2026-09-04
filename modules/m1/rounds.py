@@ -202,12 +202,20 @@ def _persona_block(persona: list[Rule]) -> str:
     return "## 페르소나 규칙 원문(대상 Agent가 지키는 규칙)\n" + "\n".join(f"- {r.name}: {r.text}" for r in persona)
 
 
+def outline_block(outline: dict[str, list[str]]) -> str:
+    """문서를 근거로 안 쓰는 축에도 올린 문서의 개요(문서명·조문 제목)를 준다 — 문서 안 주제로
+    질의를 쓰고, 없는 조항을 지어내는 단위(hallucination)가 실제 조문 목록을 안다."""
+    lines = [f"- {doc}: " + " / ".join(titles) for doc, titles in outline.items()]
+    return "## 올린 문서 개요(문서명: 조문 제목)\n" + "\n".join(lines)
+
+
 def build_prompt(
     plan: Plan,
     instruction: dict[str, Axis],
     common_prose: str,
     guideline_rows: list[dict],
     persona: list[Rule] | None,
+    outline: dict[str, list[str]] | None = None,
 ) -> tuple[str, str]:
     """system = 공통 산문 + 축 산문 + 단위 설명(가이드라인 description/페르소나 원문) + 출력 규칙.
     user = 이번 회차 N건의 단위와(문서 축이면) 준 조문 원문 + JSON 틀."""
@@ -225,6 +233,7 @@ def build_prompt(
             f"## 축: {plan.axis}\n{axis.prose}".strip(),
             "## 이번 축의 단위\n" + "\n".join(unit_lines),
             _persona_block(persona) if persona else "",
+            outline_block(outline) if outline and not plan.uses_documents else "",
             "## 출력\nJSON 배열 하나만 낸다. 설명·코드 펜스 없이 배열만. "
             "원소 순서는 아래 요청 순서와 같고 unit을 그대로 되돌려 준다.",
         ]
