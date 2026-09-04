@@ -162,8 +162,18 @@ export function RoundVerdictList({
         )}
       </div>
       {round.status === "locked" && (
-        <div className="flex items-center justify-between rounded bg-green-50 p-2 text-xs text-green-700">
-          <span>10건 판정이 끝나 회차가 잠겼습니다. 판정은 더 바꿀 수 없습니다. 시스템 판정을 돌리는 중이거나 아직 결과가 없습니다.</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-green-50 p-2 text-xs text-green-700">
+          <span>
+            10건 판정이 끝나 회차가 잠겼습니다. 판정은 더 바꿀 수 없습니다.{" "}
+            <b>시스템 판정 진행 {round.items.filter((i) => i.system_verdict).length}/{round.item_count}</b>
+            <span className="ml-2 inline-block h-1.5 w-24 overflow-hidden rounded bg-green-100 align-middle">
+              <span
+                className="block h-full bg-green-600"
+                style={{ width: `${(100 * round.items.filter((i) => i.system_verdict).length) / Math.max(round.item_count, 1)}%` }}
+              />
+            </span>
+            {round.items.some((i) => i.system_verdict) ? "" : " — 아직 결과가 없으면 다시 실행할 수 있습니다"}
+          </span>
           <Button size="sm" variant="outline" disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
             시스템 판정 다시 실행
           </Button>

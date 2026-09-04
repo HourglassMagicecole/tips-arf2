@@ -116,8 +116,14 @@ describe("RoundVerdictList", () => {
   });
 
   it("잠긴 회차는 버튼이 꺼지고 잠김 문구가 보인다", () => {
-    renderList({ ...base, status: "locked", verdict_completed: 2, items: base.items.map((i) => ({ ...i, expert_verdict: "pass" })) });
+    renderList({
+      ...base,
+      status: "locked",
+      verdict_completed: 2,
+      items: base.items.map((i, k) => ({ ...i, expert_verdict: "pass", system_verdict: k === 0 ? "pass" : null })),
+    });
     expect(screen.getByText(/잠겼습니다/)).toBeInTheDocument();
+    expect(screen.getByText(/시스템 판정 진행 1\/2/)).toBeInTheDocument();
     screen.getAllByRole("button", { name: "PASS" }).forEach((b) => expect(b).toBeDisabled());
   });
 

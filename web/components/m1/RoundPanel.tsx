@@ -71,10 +71,9 @@ export function RoundPanel() {
     const timer = setInterval(async () => {
       try {
         const s = await getM1TaskStatus(taskId);
-        if (s.state === "SUCCESS" || s.state === "FAILURE") {
-          setTaskId(null);
-          qc.invalidateQueries({ queryKey: ["m1-rounds", effectiveId] });
-        }
+        // 도는 동안에도 회차 목록을 다시 읽는다 — 시스템 판정 도장이 카드에 하나씩 붙는 게 보이도록
+        qc.invalidateQueries({ queryKey: ["m1-rounds", effectiveId] });
+        if (s.state === "SUCCESS" || s.state === "FAILURE") setTaskId(null);
       } catch {
         setTaskId(null);
       }
@@ -83,6 +82,13 @@ export function RoundPanel() {
   }, [taskId, effectiveId, qc]);
 
   const open = rounds?.find((r) => r.id === openId) ?? null;
+  // 지금 도는 작업이 어느 회차의 무엇인지 — 회차 생성(generating)인지 시스템 판정(locked)인지, 몇 건 됐는지
+  const working = taskId ? rounds?.find((r) => r.task_id === taskId) : null;
+  const workingText = !working
+    ? "작업 중입니다…"
+    : working.status === "generating"
+      ? `${working.axis} R${String(working.round_no).padStart(3, "0")} 회차 생성 중… (LLM 한 번, 수십 초)`
+      : `${working.axis} R${String(working.round_no).padStart(3, "0")} 시스템 판정 중 ${working.items.filter((i) => i.system_verdict).length}/${working.item_count}`;
   const nextNo = plan && !plan.stale ? plan.next_round_no : null;
   const canCreate =
     !!effectiveId && !!effectiveAxis && !!profile?.complete && !taskId && !create.isPending && nextNo != null;
@@ -135,7 +141,11 @@ export function RoundPanel() {
           <div className="text-xs text-gray-500">프로필 4종이 다 올라와야 회차를 만들 수 있습니다.</div>
         )}
         {effectiveId && effectiveAxis && <PlanPanel templateId={effectiveId} axis={effectiveAxis} />}
-        {taskId && <div className="text-xs text-amber-700">작업 중입니다… (회차 생성 또는 시스템 판정)</div>}
+        {taskId && (
+          <div role="status" className="text-xs text-amber-700">
+            {workingText}
+          </div>
+        )}
         {error && (
           <div role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">
             {error}
