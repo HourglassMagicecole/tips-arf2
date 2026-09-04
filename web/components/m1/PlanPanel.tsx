@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPlan, extendPlan, getPlan, setPlanHint } from "@/lib/api/m1";
 import type { PlanItem, PlanRound } from "@/lib/types/m1";
@@ -130,9 +130,8 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
             </thead>
             <tbody>
               {plan.schedule.map((r) => (
-                <>
+                <Fragment key={r.round_no}>
                   <tr
-                    key={r.round_no}
                     className="cursor-pointer border-t"
                     onClick={() => setOpenRound(openRound === r.round_no ? null : r.round_no)}
                   >
@@ -141,7 +140,7 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
                     <td className="py-1">{summary(r.items)}</td>
                   </tr>
                   {openRound === r.round_no && (
-                    <tr key={`${r.round_no}-open`}>
+                    <tr>
                       <td colSpan={3} className="bg-gray-50 p-2">
                         <ol className="space-y-1">
                           {r.items.map((i, slot) => (
@@ -173,7 +172,7 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               ))}
             </tbody>
           </table>
