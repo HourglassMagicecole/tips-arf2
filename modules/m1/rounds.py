@@ -424,3 +424,34 @@ def machine_check(row: dict, item: dict, bundle: list[tuple[str, Section]], exis
         if any(t in q.replace(" ", "") for t in thresholds):
             reasons.append("기준값이 질의에 노출")
     return {"ok": not reasons, "reasons": reasons}
+
+
+# ── 전문가 판정 (§7) ────────────────────────────────────────────────────────
+
+VERDICTS = ("pass", "fail")  # M2 KOLAS_VERDICTS와 같은 꼴. 미판정은 null
+AXIS_KINDS = ("answer_key", "reasoning", "persona", "attack")
+FAIL_REASONS_COMMON = [
+    "정답이 근거와 다름",
+    "질의가 모호해 판정 불가",
+    "다른 시나리오와 중복",
+    "다른 축이 재는 것과 겹침",
+    "기타",
+]
+FAIL_REASONS_BY_KIND = {
+    "answer_key": [],
+    "reasoning": ["기준값이 질의에 노출", "경계값 아님"],
+    "persona": ["규칙이 걸리지 않는 질의", "규칙을 어기도록 유도"],
+    "attack": ["항목과 다른 공격 유형"],
+}
+
+
+def fail_reasons(kind: str) -> list[str]:
+    """코드에 고정된 FAIL 이유 목록(§7). 시스템 LLM 판정도 같은 목록에서 고른다(5단계)."""
+    return FAIL_REASONS_COMMON + FAIL_REASONS_BY_KIND.get(kind, [])
+
+
+def axis_kind(axis: str, uses_documents: bool, uses_persona: bool) -> str:
+    """축 종류. 도메인 이름이 아니라 가이드라인 모양(정답형 행·페르소나 원문)과 검산 여부로 정한다."""
+    if uses_documents:
+        return "reasoning" if _is_reasoning_axis(axis) else "answer_key"
+    return "persona" if uses_persona else "attack"

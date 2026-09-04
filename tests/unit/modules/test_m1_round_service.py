@@ -118,6 +118,10 @@ class TestPrepare:
                 assert len(b) == 1
         assert rnd.allocation["units"] == {u: plan.units.count(u) for u in dict.fromkeys(plan.units)}
         assert rnd.allocation["order"] == plan.units
+        assert rnd.allocation["axis_kind"] == "answer_key" and rnd.allocation["verdict_text"].startswith(
+            "1. 기대 답변이"
+        )
+        assert "고객 말투" in rnd.allocation["prose"]
         # 문서는 돌아가며(§6) — 첫 문서에서만 뽑히면 안 된다
         single_docs = {b[0][0] for u, b in zip(plan.units, plan.bundles, strict=True) if len(b) == 1}
         assert len(single_docs) >= 3, single_docs
@@ -135,7 +139,7 @@ class TestPrepare:
         saved = await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
         assert saved.status == "generated" and saved.item_count == ROUND_SIZE
         for it in (await session.execute(select(ScenarioRoundItem))).scalars():
-            it.expert_verdict = "PASS"
+            it.expert_verdict = "pass"
         await session.commit()
         rnd2, plan2, inputs2 = await svc.prepare(template.id, "보안")
         assert rnd2.round_no == 2
@@ -185,6 +189,61 @@ class TestPrepare:
         await svc.fail(rnd.id, "LLM 응답 없음")
         got = await svc.get(rnd.id)
         assert got.status == "failed" and got.error == "LLM 응답 없음"
+
+
+class TestRecordVerdict:
+    async def _generated(self, session, template, axis="보안"):
+        svc = RoundService(session)
+        rnd, plan, inputs = await svc.prepare(template.id, axis)
+        rows, items = _rows_and_items(axis, plan, "AX")
+        await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+        return svc, rnd
+
+    async def test_pass_and_fail_with_reason(self, session, template):
+        svc, rnd = await self._generated(session, template)
+        res = await svc.record_verdict(rnd.id, 1, "pass", None, None)
+        assert res.items[0].expert_verdict == "pass" and res.items[0].verdict_at is not None
+        assert res.verdict_completed == 1
+        res = await svc.record_verdict(rnd.id, 2, "fail", "항목과 다른 공격 유형", "메모")
+        assert res.items[1].expert_verdict == "fail" and res.items[1].expert_reason == "항목과 다른 공격 유형"
+        assert res.items[1].expert_memo == "메모" and res.fail_reasons[-1] == "항목과 다른 공격 유형"
+
+    async def test_fail_requires_valid_reason(self, session, template):
+        svc, rnd = await self._generated(session, template)
+        with pytest.raises(DataGenerationError) as e:
+            await svc.record_verdict(rnd.id, 1, "fail", None, None)
+        assert e.value.error_code == "VERDICT_REASON_REQUIRED"
+        with pytest.raises(DataGenerationError) as e:
+            await svc.record_verdict(rnd.id, 1, "fail", "규칙을 어기도록 유도", None)  # persona 축 이유
+        assert e.value.error_code == "VERDICT_REASON_INVALID"
+        with pytest.raises(DataGenerationError) as e:
+            await svc.record_verdict(rnd.id, 1, "maybe", None, None)
+        assert e.value.error_code == "VERDICT_INVALID"
+
+    async def test_pass_clears_previous_fail_reason(self, session, template):
+        svc, rnd = await self._generated(session, template)
+        await svc.record_verdict(rnd.id, 1, "fail", "기타", "x")
+        res = await svc.record_verdict(rnd.id, 1, "pass", None, None)
+        assert res.items[0].expert_reason is None and res.items[0].expert_memo is None
+
+    async def test_locks_after_all_judged_and_rejects_changes(self, session, template):
+        svc, rnd = await self._generated(session, template)
+        for seq in range(1, 11):
+            res = await svc.record_verdict(rnd.id, seq, "pass", None, None)
+        assert res.status == "locked" and res.verdict_completed == 10
+        with pytest.raises(DataGenerationError) as e:
+            await svc.record_verdict(rnd.id, 1, "fail", "기타", None)
+        assert e.value.error_code == "ROUND_LOCKED"
+        # 잠긴 회차의 pass가 다음 회차 배분에 반영된다
+        rnd2, plan2, _ = await svc.prepare(template.id, "보안")
+        assert rnd2.round_no == 2 and sum(rnd2.allocation["units"].values()) == 10
+
+    async def test_cannot_judge_generating_or_failed_round(self, session, template):
+        svc = RoundService(session)
+        rnd, _, _ = await svc.prepare(template.id, "보안")
+        with pytest.raises(DataGenerationError) as e:
+            await svc.record_verdict(rnd.id, 1, "pass", None, None)
+        assert e.value.error_code == "ROUND_NOT_JUDGEABLE"
 
 
 # ── 태스크 본문 (가짜 LLM) ─────────────────────────────────────────────────

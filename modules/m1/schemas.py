@@ -589,6 +589,17 @@ class RoundItem(BaseModel):
     machine_reasons: list[str]
     generated: dict
     expert_verdict: str | None
+    expert_reason: str | None = None
+    expert_memo: str | None = None
+    verdict_at: datetime | None = None
+
+
+class VerdictRequest(BaseModel):
+    """전문가 판정. fail이면 reason 필수(RoundResponse.fail_reasons 중 하나), memo 선택."""
+
+    verdict: str = Field(..., description="pass 또는 fail")
+    reason: str | None = None
+    memo: str | None = None
 
 
 class RoundResponse(BaseModel):
@@ -606,4 +617,6 @@ class RoundResponse(BaseModel):
     task_id: str | None
     error: str | None
     created_at: datetime
+    verdict_completed: int = 0
+    fail_reasons: list[str] = []
     items: list[RoundItem]

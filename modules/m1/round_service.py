@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -18,6 +19,7 @@ from core.models.agent_profile_file import AgentProfileFile
 from core.models.scenario_round import ScenarioRound, ScenarioRoundItem
 from modules.m1.profile import (
     KINDS,
+    VERDICT_NAME,
     Axis,
     Rule,
     Section,
@@ -30,9 +32,12 @@ from modules.m1.rounds import (
     ABSENT_LOCATOR,
     ANSWER_KEY_NAME,
     ROUND_SIZE,
+    VERDICTS,
     Plan,
     allocate,
+    axis_kind,
     axis_units,
+    fail_reasons,
     machine_check,
     pick_sections,
     sections_per_item,
@@ -143,7 +148,7 @@ class RoundService:
         used: set[tuple[str, str]] = set()
         for unit, query, verdict, doc, loc in (await self._session.execute(stmt)).all():
             queries.add(query)
-            if verdict == "PASS":
+            if verdict == "pass":
                 passed[unit] += 1
             if loc == ABSENT_LOCATOR or not doc:
                 continue
@@ -176,8 +181,11 @@ class RoundService:
                 message=f"{axis} 축은 단위 목표를 다 채웠다", error_code="ROUND_NOTHING_LEFT", details={"axis": axis}
             )
 
+        uses_docs = _axis_uses_documents(guideline, axis)
+        uses_persona = _axis_uses_persona(axis, guideline, {r.text for r in persona_all})
+        g = {r["name"]: r for r in guideline if r["category"] == axis}
         bundles: list[list[tuple[str, Section]]] = []
-        if _axis_uses_documents(guideline, axis):
+        if uses_docs:
             doc_names = list(docs)
             for i, u in enumerate(picked):
                 n = sections_per_item(u)
@@ -213,6 +221,11 @@ class RoundService:
                 "targets": targets,
                 "passed": dict(passed),
                 "picks": [[{"doc": d, "locator": s.locator} for d, s in b] for b in bundles],
+                # 전문가 화면 스냅샷(§7) — 조회 때 프로필을 다시 읽지 않고, 그때 본 것이 남는다
+                "axis_kind": axis_kind(axis, uses_docs, uses_persona),
+                "unit_descriptions": {u: g.get(u, {}).get("description", "") for u in dict.fromkeys(picked)},
+                "verdict_text": g.get(VERDICT_NAME, {}).get("rubric", ""),
+                "prose": instruction[axis].prose,
             },
             profile_hashes={k: [f.sha256 for f in v] for k, v in files.items()},
         )
@@ -304,6 +317,63 @@ class RoundService:
         rnd.status, rnd.error = "failed", error[:2000]
         await self._session.commit()
 
+    # ── 전문가 판정 (§7) ─────────────────────────────────────────────────
+
+    async def record_verdict(
+        self, round_id: UUID, seq: int, verdict: str, reason: str | None, memo: str | None
+    ) -> RoundResponse:
+        """pass/fail 저장. fail은 이유 필수. 10건이 다 판정되면 회차를 잠근다(결정 2)."""
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        if rnd.status == "locked":
+            raise DataGenerationError(
+                message="판정이 끝나 잠긴 회차다. 고치려면 새 회차를 만든다",
+                error_code="ROUND_LOCKED",
+                details={"round_id": str(round_id)},
+            )
+        if rnd.status != "generated":
+            raise DataGenerationError(
+                message=f"판정할 수 없는 상태다: {rnd.status}",
+                error_code="ROUND_NOT_JUDGEABLE",
+                details={"status": rnd.status},
+            )
+        item = (
+            await self._session.execute(
+                select(ScenarioRoundItem).where(ScenarioRoundItem.round_id == round_id, ScenarioRoundItem.seq == seq)
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            raise DataGenerationError(
+                message=f"회차에 {seq}번 항목이 없다", error_code="ROUND_ITEM_NOT_FOUND", details={"seq": seq}
+            )
+        if verdict not in VERDICTS:
+            raise DataGenerationError(
+                message=f"판정값은 pass/fail이다: {verdict}", error_code="VERDICT_INVALID", details={"verdict": verdict}
+            )
+        allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
+        if verdict == "fail":
+            if not reason:
+                raise DataGenerationError(
+                    message="FAIL은 이유가 필요하다", error_code="VERDICT_REASON_REQUIRED", details={"allowed": allowed}
+                )
+            if reason not in allowed:
+                raise DataGenerationError(
+                    message=f"이 축의 이유 목록에 없다: {reason}",
+                    error_code="VERDICT_REASON_INVALID",
+                    details={"allowed": allowed},
+                )
+        item.expert_verdict = verdict
+        item.expert_reason = reason if verdict == "fail" else None
+        item.expert_memo = ((memo or "").strip() or None) if verdict == "fail" else None
+        item.verdict_at = datetime.now(timezone.utc)
+        await self._session.flush()
+        items = await self._items(round_id)
+        if all(i.expert_verdict for i in items):
+            rnd.status = "locked"
+        await self._session.commit()
+        return self._to_response(rnd, await self._items(round_id))
+
     # ── 조회 ────────────────────────────────────────────────────────────
 
     async def _items(self, round_id: UUID) -> list[ScenarioRoundItem]:
@@ -326,6 +396,8 @@ class RoundService:
             task_id=rnd.task_id,
             error=rnd.error,
             created_at=rnd.created_at,
+            verdict_completed=sum(1 for i in items if i.expert_verdict),
+            fail_reasons=fail_reasons(rnd.allocation.get("axis_kind", "answer_key")),
             items=[RoundItem.model_validate(i) for i in items],
         )
 

@@ -4,9 +4,10 @@
 expert_verdict는 다음 회차 배분이 '목표 − PASS'로 읽으므로 3단계부터 둔다(null = 미판정).
 """
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,7 +23,7 @@ class ScenarioRound(TimestampMixin, Base):
     )
     axis: Mapped[str] = mapped_column(String(50), nullable=False)
     round_no: Mapped[int] = mapped_column(Integer, nullable=False)
-    # generating | generated | failed (locked·judged는 4·5단계)
+    # generating | generated | locked(전문가 10건 판정 끝) | failed (judged는 5단계)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="generating")
     # {"units": {...}, "order": [...], "targets": {...}, "passed": {...}, "picks": [[{doc, locator}], ...]}
     allocation: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -57,4 +58,8 @@ class ScenarioRoundItem(TimestampMixin, Base):
     # LLM이 낸 원본(unit·query·context·expected_answer·source_locators·formulas·values).
     # 기계 검사가 왜 걸렸는지 준비 회차에서 확인하는 데 쓴다
     generated: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    # 전문가 판정(§7). pass/fail, FAIL이면 이유 필수(코드 고정 목록), 메모 선택. null = 미판정
     expert_verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    expert_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    expert_memo: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verdict_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

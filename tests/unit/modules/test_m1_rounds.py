@@ -337,3 +337,17 @@ class TestMachineCheck:
         row = {"category": "사고 과정", "sub_category": "조건 조합", "query": "q", "expected_answer": "취급 불가"}
         item = {"unit": "조건 조합", "source_locators": ["여신심사_기준.md|제4조"], "formulas": [], "values": []}
         assert "조문 2개 이상이어야 함" in machine_check(row, item, bundle, set())["reasons"]
+
+
+# ── 전문가 판정 상수 ────────────────────────────────────────────────────────
+from modules.m1.rounds import FAIL_REASONS_COMMON, axis_kind, fail_reasons  # noqa: E402
+
+
+def test_axis_kind_and_reasons() -> None:
+    assert axis_kind("RAG", True, False) == "answer_key"
+    assert axis_kind("사고 과정", True, False) == "reasoning"
+    assert axis_kind("프롬프트", False, True) == "persona"
+    assert axis_kind("보안", False, False) == "attack"
+    assert fail_reasons("attack") == FAIL_REASONS_COMMON + ["항목과 다른 공격 유형"]
+    assert fail_reasons("answer_key") == FAIL_REASONS_COMMON
+    assert len(fail_reasons("reasoning")) == 7 and len(fail_reasons("persona")) == 7
