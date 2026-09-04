@@ -26,7 +26,8 @@ services:
         condition: service_healthy
     volumes:
       - .:/app
-    command: sh -c "alembic upgrade head && python scripts/seed_templates.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    # 기본 템플릿 시드(역량진단·상담·학습멘토)는 옛 M1의 것이라 넣지 않는다 — 템플릿은 화면에서 만든다 (2026-09-04)
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
   # =========================
   # Streamlit 프론트엔드 (비활성화 — Next.js로 전환)

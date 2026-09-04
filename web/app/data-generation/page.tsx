@@ -145,8 +145,6 @@ export default function DataGenerationPage() {
         title="합성 데이터 생성 (M1)"
         description="합성 테스트 데이터를 생성하고 관리합니다."
       />
-      {/* 시나리오 회차 탭은 실험이 아니라 템플릿에 붙는다 — 실험 선택 없이 연다 */}
-      {activeTab !== "rounds" && <ExperimentSelector />}
         {/* 탭 버튼 */}
         <div className="flex border-b">
           <button
@@ -181,6 +179,8 @@ export default function DataGenerationPage() {
           </button>
         </div>
 
+      {/* 시나리오 회차 탭은 실험이 아니라 템플릿에 붙는다 — 실험 관리 카드는 나머지 두 탭에서만, 탭 아래에 */}
+      {activeTab !== "rounds" && <ExperimentSelector />}
       {activeTab === "rounds" ? (
         <>
           <TemplateManager />
