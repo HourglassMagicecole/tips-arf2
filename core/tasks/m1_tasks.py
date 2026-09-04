@@ -549,13 +549,20 @@ async def _async_run_benchmark(
 
 @celery_app.task(bind=True, name="m1.round", max_retries=0)
 def run_round(self, round_id: str) -> dict:
-    """한 축의 회차 10건을 만든다. asyncio.run 1회(메모리 worker-single-asyncio-run)."""
+    """한 축의 회차 10건을 만든다.
+
+    비동기 본문은 하나이고 워커 공유 루프(get_worker_event_loop)로 돌린다 — m1.generate와 같다.
+    asyncio.run()으로 새 루프를 만들면 공유 루프에서 워밍업된 DB 풀 커넥션과 충돌한다
+    (2026-09-04 실측: asyncpg "another operation is in progress").
+    """
     from core.adapters.text_llm import M1_SCENARIO_EFFORT, M1_SCENARIO_MODEL, TextLLMClient
+    from core.tasks.worker_deps import get_worker_event_loop
 
     self.update_state(state="PROGRESS", meta={"step": "generating", "completed": 0, "total": 1})
     deps = init_m1_worker_deps()
     llm = TextLLMClient(model=M1_SCENARIO_MODEL, reasoning_effort=M1_SCENARIO_EFFORT, timeout=300.0)
-    return asyncio.run(_async_run_round(self, round_id, deps["session_factory"], llm))
+    loop = get_worker_event_loop()
+    return loop.run_until_complete(_async_run_round(self, round_id, deps["session_factory"], llm))
 
 
 async def _async_run_round(task_self, round_id: str, session_factory, llm) -> dict:
