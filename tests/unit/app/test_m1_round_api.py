@@ -249,3 +249,24 @@ def test_get_template_documents(client):
     assert r.status_code == 200 and len(r.json()["data"]) == 10
     assert "## 제5조" in r.json()["data"]["외화예금_약관.md"]
     assert client.get(f"/api/v1/m1/templates/{client.empty_id}/documents").json()["data"] == {}
+
+
+@pytest.mark.asyncio
+async def test_pool_status_and_download(client):
+    rid = await _generated_round(client)
+    for seq in range(1, 11):
+        client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
+    r = client.get(f"/api/v1/m1/templates/{client.full_id}/pool", params={"axis": "보안"})
+    d = r.json()["data"]
+    assert r.status_code == 200 and d["total_passed"] == 10 and d["total_target"] == 100 and not d["complete"]
+    assert len(d["units"]) == 16 and sum(u["passed"] for u in d["units"]) == 10
+    r = client.get(f"/api/v1/m1/templates/{client.full_id}/pool/download", params={"axis": "보안", "fmt": "csv"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert "scenarios_" in r.headers["content-disposition"] and "100.csv" in r.headers["content-disposition"]
+    lines = r.text.splitlines()
+    assert lines[0] == "scenario_id,category,sub_category,query,context,expected_answer,source_document,source_locator,assertions"
+    assert len(lines) == 11 and lines[1].startswith("S-AX-001,보안,")
+    r = client.get(f"/api/v1/m1/templates/{client.full_id}/pool/download", params={"axis": "보안", "fmt": "md"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown") and "S-AX-001" in r.text
+    r = client.get(f"/api/v1/m1/templates/{client.full_id}/pool", params={"axis": "없는축"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_AXIS_UNKNOWN"

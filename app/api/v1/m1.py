@@ -47,6 +47,7 @@ from modules.m1.schemas import (
     BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
+    PoolStatus,
     ProfileResponse,
     RoundCreateRequest,
     RoundItem,
@@ -321,9 +322,7 @@ async def get_template_documents(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[dict[str, str]]:
     """올린 문서 본문 {파일명: 본문} — 전문가가 "문서에 없는 내용" 항목을 판정할 때 펼쳐 본다."""
-    return APIResponse(
-        status="success", data=await RoundService(session).documents_text(template_id), metadata=_meta()
-    )
+    return APIResponse(status="success", data=await RoundService(session).documents_text(template_id), metadata=_meta())
 
 
 @router.put("/templates/{template_id}/profile/{kind}")
@@ -456,17 +455,8 @@ async def recommend_round(
     return APIResponse(status="success", data=await svc.get(round_id), metadata=_meta())
 
 
-@router.get("/rounds/{round_id}/download")
-async def download_round(
-    round_id: UUID,
-    fmt: str = "csv",
-    session: AsyncSession = Depends(get_db_session),  # noqa: B008
-) -> Response:
-    """회차 CSV/MD. 파일은 저장하지 않고 여기서 만든다(PLAN_m1-stage3 결정 1)."""
-    svc = RoundService(session)
-    rnd = await svc.get(round_id)
-    rows = await svc.rows_for_download(round_id)
-    name = f"{rnd.axis}-R{rnd.round_no:03d}"
+def _file_response(rows: list[dict], name: str, fmt: str) -> Response:
+    """CSV/MD 응답. 파일은 저장하지 않고 여기서 만든다(PLAN_m1-stage3 결정 1)."""
     if fmt == "md":
         # app 계층에서만 부른다 — 렌더러가 modules/m2 규약을 import한다
         from scripts.kolas_scenarios_to_md import render
@@ -483,6 +473,42 @@ async def download_round(
         media_type=f"{media}; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}.{ext}"},
     )
+
+
+@router.get("/templates/{template_id}/pool")
+async def get_pool(
+    template_id: UUID,
+    axis: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PoolStatus]:
+    """7단계 — 축 풀 현황(지금 프로필 해시와 같은 회차의 전문가 PASS, 단위별 목표 대비)."""
+    return APIResponse(
+        status="success", data=await RoundService(session).pool_status(template_id, axis), metadata=_meta()
+    )
+
+
+@router.get("/templates/{template_id}/pool/download")
+async def download_pool(
+    template_id: UUID,
+    axis: str,
+    fmt: str = "csv",
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """7단계 — 축별 확정 CSV/MD(scenarios_<축>100). 부족해도 있는 만큼 낸다(M2에 미리 올려 경로 확인용)."""
+    rows = await RoundService(session).pool_rows(template_id, axis)
+    return _file_response(rows, f"scenarios_{axis}100", fmt)
+
+
+@router.get("/rounds/{round_id}/download")
+async def download_round(
+    round_id: UUID,
+    fmt: str = "csv",
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """회차 CSV/MD. 파일은 저장하지 않고 여기서 만든다(PLAN_m1-stage3 결정 1)."""
+    svc = RoundService(session)
+    rnd = await svc.get(round_id)
+    return _file_response(await svc.rows_for_download(round_id), f"{rnd.axis}-R{rnd.round_no:03d}", fmt)
 
 
 @router.post("/validate")
