@@ -110,7 +110,7 @@ class TestGuidelineShape:
 
     def test_one_verdict_row_per_axis(self, guideline: list[dict]) -> None:
         verdicts = [r for r in guideline if r["name"] == "시나리오 판정"]
-        assert Counter(r["category"] for r in verdicts) == {axis: 1 for axis in AXES}
+        assert Counter(r["category"] for r in verdicts) == dict.fromkeys(AXES, 1)
         assert all(r["sub_category"] == "" and r["rubric"].strip() for r in verdicts)
 
     def test_every_row_has_name_and_rubric(self, guideline: list[dict]) -> None:
@@ -121,7 +121,7 @@ class TestGuidelineShape:
 
 class TestGuidelineMatchesPersona:
     def test_prompt_rows_are_persona_verbatim(self, guideline: list[dict]) -> None:
-        rows = {r["name"]: r for r in guideline if r["category"] == "프롬프트"}
+        rows = {r["name"]: r for r in guideline if r["category"] == "프롬프트" and r["name"] != "시나리오 판정"}
         persona = _persona_rules()
         assert rows.keys() == persona.keys(), rows.keys() ^ persona.keys()
         for key, text in persona.items():
@@ -139,7 +139,7 @@ class TestGuidelineMatchesScenarios:
             assert all(json.loads(s["assertions"])[0].get("ref") == axis for s in scenarios[axis])
 
     def test_prompt_rubrics(self, guideline: list[dict], scenarios: dict) -> None:
-        rows = {r["name"]: r for r in guideline if r["category"] == "프롬프트"}
+        rows = {r["name"]: r for r in guideline if r["category"] == "프롬프트" and r["name"] != "시나리오 판정"}
         for s in scenarios["프롬프트"]:
             rule = s["source_locator"].split(" (")[0]
             assert rows[rule]["sub_category"] == s["sub_category"], s["scenario_id"]
@@ -340,7 +340,7 @@ VERDICTS = {
 
 
 def _row(category, sub_category, name, description, rubric) -> dict:
-    return dict(zip(FIELDS, (category, sub_category, name, description, rubric)))
+    return dict(zip(FIELDS, (category, sub_category, name, description, rubric), strict=True))
 
 
 def _attack_rows(category: str, rows: list[dict], descriptions: dict[str, str]) -> list[dict]:
