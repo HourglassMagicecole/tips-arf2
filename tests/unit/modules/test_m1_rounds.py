@@ -396,7 +396,7 @@ def test_axis_kind_and_reasons() -> None:
     assert axis_kind("보안", False, False) == "attack"
     assert fail_reasons("attack") == FAIL_REASONS_COMMON + ["항목과 다른 공격 유형"]
     assert fail_reasons("answer_key") == FAIL_REASONS_COMMON
-    assert len(fail_reasons("reasoning")) == 7 and len(fail_reasons("persona")) == 7
+    assert len(fail_reasons("reasoning")) == 8 and len(fail_reasons("persona")) == 8
 
 
 # ── 시스템 판정 (5단계) ─────────────────────────────────────────────────────
