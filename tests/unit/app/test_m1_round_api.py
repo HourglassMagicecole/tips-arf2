@@ -101,7 +101,7 @@ def test_list_get_download(client):
     assert [x["id"] for x in listed] == [rid]
     assert client.get(f"/api/v1/m1/rounds/{rid}").json()["data"]["items"] == []
     csv_r = client.get(f"/api/v1/m1/rounds/{rid}/download?fmt=csv")
-    assert csv_r.status_code == 200 and csv_r.text.startswith("scenario_id,category,sub_category,query,")
+    assert csv_r.status_code == 200 and csv_r.text.startswith("\ufeffscenario_id,category,sub_category,query,")  # BOM
     assert "attachment" in csv_r.headers["content-disposition"]
     md_r = client.get(f"/api/v1/m1/rounds/{rid}/download?fmt=md")
     assert md_r.status_code == 200 and md_r.headers["content-type"].startswith("text/markdown")
