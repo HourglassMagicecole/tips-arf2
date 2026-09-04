@@ -145,45 +145,52 @@ export default function DataGenerationPage() {
         title="합성 데이터 생성 (M1)"
         description="합성 테스트 데이터를 생성하고 관리합니다."
       />
-      <ExperimentSelector />
-      {selectedExperimentId ? (
+      {/* 시나리오 회차 탭은 실험이 아니라 템플릿에 붙는다 — 실험 선택 없이 연다 */}
+      {activeTab !== "rounds" && <ExperimentSelector />}
+        {/* 탭 버튼 */}
+        <div className="flex border-b">
+          <button
+            className={`px-4 py-2 text-sm font-medium ${
+              activeTab === "generation"
+                ? "border-b-2 border-blue-600 text-blue-600"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+            onClick={() => setActiveTab("generation")}
+          >
+            데이터 생성
+          </button>
+          <button
+            className={`px-4 py-2 text-sm font-medium ${
+              activeTab === "performance"
+                ? "border-b-2 border-blue-600 text-blue-600"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+            onClick={() => setActiveTab("performance")}
+          >
+            성능 평가
+          </button>
+          <button
+            className={`px-4 py-2 text-sm font-medium ${
+              activeTab === "rounds"
+                ? "border-b-2 border-blue-600 text-blue-600"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+            onClick={() => setActiveTab("rounds")}
+          >
+            시나리오 회차
+          </button>
+        </div>
+
+      {activeTab === "rounds" ? (
         <>
           <TemplateManager />
-          {activeTab !== "rounds" && <SeedDataUploader />}
-
-          {/* 탭 버튼 */}
-          <div className="flex border-b">
-            <button
-              className={`px-4 py-2 text-sm font-medium ${
-                activeTab === "generation"
-                  ? "border-b-2 border-blue-600 text-blue-600"
-                  : "text-gray-500 hover:text-gray-700"
-              }`}
-              onClick={() => setActiveTab("generation")}
-            >
-              데이터 생성
-            </button>
-            <button
-              className={`px-4 py-2 text-sm font-medium ${
-                activeTab === "performance"
-                  ? "border-b-2 border-blue-600 text-blue-600"
-                  : "text-gray-500 hover:text-gray-700"
-              }`}
-              onClick={() => setActiveTab("performance")}
-            >
-              성능 평가
-            </button>
-            <button
-              className={`px-4 py-2 text-sm font-medium ${
-                activeTab === "rounds"
-                  ? "border-b-2 border-blue-600 text-blue-600"
-                  : "text-gray-500 hover:text-gray-700"
-              }`}
-              onClick={() => setActiveTab("rounds")}
-            >
-              시나리오 회차
-            </button>
-          </div>
+          <AgentProfilePanel />
+          <RoundPanel />
+        </>
+      ) : selectedExperimentId ? (
+        <>
+          <TemplateManager />
+          <SeedDataUploader />
 
           {/* 탭 콘텐츠 */}
           {activeTab === "generation" ? (
@@ -237,13 +244,8 @@ export default function DataGenerationPage() {
                 </Button>
               </div>
             </>
-          ) : activeTab === "performance" ? (
-            <PerfEvaluationTab />
           ) : (
-            <>
-              <AgentProfilePanel />
-              <RoundPanel />
-            </>
+            <PerfEvaluationTab />
           )}
         </>
       ) : (
