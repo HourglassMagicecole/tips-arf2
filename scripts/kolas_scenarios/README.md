@@ -52,3 +52,5 @@ M1이 시나리오를 만들 때 올리는 파일. `docs/plans/PLAN_m1-m2-link.m
 `modules/m2/kolas_rubrics.py`에서 **한 번** 뽑은 것이다. 시나리오 CSV와 달리 뽑은 뒤의
 원본은 CSV라 `guideline.py`는 파일이 있으면 덮어쓰지 않는다. 페르소나·현 시나리오
 CSV와 어긋나면 `tests/unit/scripts/test_kolas_profile.py`가 잡는다.
+
+- `kolas_guideline_to_md.py` — 가이드라인 CSV → 읽기용 MD(`seed-data/kolas/grading_guideline.md`). CSV를 고치면 다시 돌린다.
