@@ -157,3 +157,149 @@ def check_guideline_against_instruction(rows: list[dict[str, str]], axes: dict[s
             only_in_guideline=sorted(g - i),
             only_in_instruction=sorted(i - g),
         )
+
+
+# ── 저장 ────────────────────────────────────────────────────────────────────
+from collections import Counter  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+from uuid import UUID  # noqa: E402
+
+from sqlalchemy import delete, select  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
+
+from core.models.agent_profile_file import AgentProfileFile  # noqa: E402
+from core.models.template import Template  # noqa: E402
+from modules.m1.schemas import ProfileFileItem, ProfileKindItem, ProfileResponse  # noqa: E402
+
+_SINGLE = ("persona", "guideline", "instruction")
+
+
+def _decode(filename: str, data: bytes) -> str:
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as e:
+        raise _reject(f"{filename}: UTF-8 텍스트가 아니다", filename=filename) from e
+
+
+def _summary(kind: str, texts: list[str]) -> dict:
+    """종류별 파싱 요약. 화면 상태 칸과 3단계 배분이 읽는다. 파싱 실패는 그대로 올린다(거부)."""
+    if kind == "documents":
+        parsed = [parse_document(t) for t in texts]
+        return {
+            "files": len(texts),
+            "sections": sum(len(s) for s, _ in parsed),
+            "warnings": [w for _, ws in parsed for w in ws],
+        }
+    if kind == "persona":
+        rules = parse_persona(texts[0])
+        return {"rules": len(rules), "sections": dict(Counter(r.section for r in rules))}
+    if kind == "guideline":
+        rows = parse_guideline(texts[0])
+        return {
+            "rows": len(rows),
+            "categories": list(dict.fromkeys(r["category"] for r in rows)),
+            "verdict_rows": sum(1 for r in rows if r["name"] == VERDICT_NAME),
+        }
+    axes = parse_instruction(texts[0])
+    return {"axes": {name: a.units for name, a in axes.items()}}
+
+
+class ProfileService:
+    """템플릿 하나의 프로필 파일 4종. 한 종류를 통째로 바꾸고, 검사에 걸리면 아무것도 쓰지 않는다."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def _template(self, template_id: UUID) -> Template:
+        template = await self._session.get(Template, template_id)
+        if template is None:
+            raise DataGenerationError(
+                message=f"템플릿을 찾을 수 없습니다: {template_id}",
+                error_code="TEMPLATE_NOT_FOUND",
+                details={"template_id": str(template_id)},
+            )
+        return template
+
+    async def _rows(self, template_id: UUID) -> list[AgentProfileFile]:
+        stmt = (
+            select(AgentProfileFile)
+            .where(AgentProfileFile.template_id == template_id)
+            .order_by(AgentProfileFile.filename)
+        )
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def get(self, template_id: UUID) -> ProfileResponse:
+        await self._template(template_id)
+        return self._response(template_id, await self._rows(template_id))
+
+    async def replace(self, template_id: UUID, kind: str, files: list[tuple[str, bytes]]) -> ProfileResponse:
+        if kind not in KINDS:
+            raise DataGenerationError(
+                message=f"모르는 프로필 종류다: {kind}. 가능: {list(KINDS)}",
+                error_code="PROFILE_KIND_INVALID",
+                details={"kind": kind, "known": list(KINDS)},
+            )
+        await self._template(template_id)
+        if not files:
+            raise _reject("파일이 없다", kind=kind)
+        if kind in _SINGLE and len(files) != 1:
+            raise _reject(f"{kind}는 파일 1개만 올린다 (받은 것: {len(files)}개)", kind=kind, count=len(files))
+        names = [name for name, _ in files]
+        if len(set(names)) != len(names):
+            raise _reject(
+                "같은 이름의 파일이 두 번 있다", kind=kind, duplicates=sorted({n for n in names if names.count(n) > 1})
+            )
+
+        texts = [_decode(name, data) for name, data in files]
+        _summary(kind, texts)  # 단독 검사 — 걸리면 여기서 올라간다
+
+        # 교차 검사: 이번 파일 + 이미 있는 다른 종류
+        existing = await self._rows(template_id)
+        current = {r.kind: r.content for r in existing if r.kind in _SINGLE}
+        if kind in _SINGLE:
+            current[kind] = texts[0]
+        if current.get("persona") and current.get("guideline"):
+            check_persona_against_guideline(parse_persona(current["persona"]), parse_guideline(current["guideline"]))
+        if current.get("guideline") and current.get("instruction"):
+            check_guideline_against_instruction(
+                parse_guideline(current["guideline"]), parse_instruction(current["instruction"])
+            )
+
+        await self._session.execute(
+            delete(AgentProfileFile).where(AgentProfileFile.template_id == template_id, AgentProfileFile.kind == kind)
+        )
+        now = datetime.now(timezone.utc)
+        for (name, data), text in zip(files, texts, strict=True):
+            self._session.add(
+                AgentProfileFile(
+                    template_id=template_id,
+                    kind=kind,
+                    filename=name,
+                    sha256=sha256_of(data),
+                    content=text,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        await self._session.commit()
+        return self._response(template_id, await self._rows(template_id))
+
+    def _response(self, template_id: UUID, rows: list[AgentProfileFile]) -> ProfileResponse:
+        kinds: dict[str, ProfileKindItem | None] = {}
+        for kind in KINDS:
+            mine = [r for r in rows if r.kind == kind]
+            if not mine:
+                kinds[kind] = None
+                continue
+            kinds[kind] = ProfileKindItem(
+                kind=kind,
+                files=[
+                    ProfileFileItem(filename=r.filename, sha256=r.sha256, size=len(r.content.encode("utf-8")))
+                    for r in mine
+                ],
+                summary=_summary(kind, [r.content for r in mine]),
+                uploaded_at=max(r.created_at for r in mine),
+            )
+        return ProfileResponse(
+            template_id=template_id, kinds=kinds, complete=all(v is not None for v in kinds.values())
+        )

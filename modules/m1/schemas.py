@@ -534,3 +534,29 @@ class FeedbackGenerationResponse(BaseModel):
     artifact_path: str
     total_generated: int
     generation_sources: list[str] = Field(default_factory=list)
+
+
+# =============================================================================
+# Agent 프로필 (PLAN_m1-m2-link.md §4, PLAN_m1-stage2.md)
+# =============================================================================
+
+
+class ProfileFileItem(BaseModel):
+    filename: str
+    sha256: str
+    size: int
+
+
+class ProfileKindItem(BaseModel):
+    kind: str
+    files: list[ProfileFileItem]
+    summary: dict
+    uploaded_at: datetime
+
+
+class ProfileResponse(BaseModel):
+    """kinds의 키는 4종 전부. 아직 안 올린 종류는 None."""
+
+    template_id: UUID
+    kinds: dict[str, ProfileKindItem | None]
+    complete: bool

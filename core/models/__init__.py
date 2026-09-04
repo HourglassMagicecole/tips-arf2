@@ -4,6 +4,7 @@ Base, TimestampMixin, Experiment, EvaluationRunRecord, LLMCostRecord,
 OptimizationRunRecord, PipelineRunRecord, Template, TestSuiteRecord를 re-export한다.
 """
 
+from core.models.agent_profile_file import AgentProfileFile
 from core.models.base import Base, TimestampMixin
 from core.models.cost import LLMCostRecord
 from core.models.evaluation_run import EvaluationRunRecord
@@ -37,4 +38,5 @@ __all__ = [
     "PipelineRunRecord",
     "Template",
     "TestSuiteRecord",
+    "AgentProfileFile",
 ]
