@@ -21,6 +21,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
+import { ACTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 // ---------- recharts mock ----------
 
@@ -75,9 +76,9 @@ interface Measurement {
 
 /** 현재 UI에 맞는 라벨 (scoringUtils.ts METRIC_DEFINITIONS 기준) */
 const METRIC_LABELS: Record<MetricKey, string> = {
-  m1_generation_speed: "합성데이터 생성 소요 시간(시스템)",
+  m1_generation_speed: "합성데이터 생성 소요 시간",
   m1_validation_accuracy: "합성데이터 검증 정확도(F1 Score)",
-  m2_processing_speed: "테스트프레임워크 처리 속도(시스템)",
+  m2_processing_speed: "테스트프레임워크 처리 속도",
   m2_accuracy: "테스트프레임워크 정확도(F1 Score)",
   m3_optimization_speed: "Trial 최적화 실행 시간",
   m3_improvement_rate: "LLM/RAG 최적화 개선도",
@@ -975,7 +976,7 @@ describe("FE-7.1 AC-2: M1 합성데이터 생성 반복 실행", () => {
     expect(suiteBody!.test_suite).toBeDefined();
   });
 
-  it("M1 속도 측정: generation_time_seconds * 1000 = 전체 시스템 처리 시간(ms)", async () => {
+  it("M1 속도 측정: generation_time_seconds * 1000 = 전체 소요 시간(ms)", async () => {
     // generation_time_seconds=5.0
     // 속도 = 5.0 * 1000 = 5000 ms
     const { fetchMock } = createScoringFetchMock();
@@ -1071,7 +1072,7 @@ describe("FE-7.1 AC-3: M2 자동 연결 + 평가 반복 실행", () => {
     }, { timeout: 10000 });
   });
 
-  it("M2 속도: system_time_ms 전체 시스템 처리 시간", async () => {
+  it("M2 속도: system_time_ms 전체 소요 시간", async () => {
     // system_time_ms=5000
     // 속도 = 5000 ms (전체)
     const { fetchMock } = createScoringFetchMock();
@@ -1134,13 +1135,14 @@ describe("FE-7.1 AC-4: M3 시나리오 설정 + 최적화 + Trial 수집", () =>
     });
   });
 
-  it("평가 메트릭: 4개 기본 선택 (faithfulness, answer_relevancy, context_precision, context_recall)", async () => {
+  it(`평가 메트릭: 활성 프리셋 ${ACTIVE_METRIC_KEYS.length}개 기본 선택 (${ACTIVE_METRIC_KEYS.join(", ")})`, async () => {
     const { fetchMock } = createScoringFetchMock();
     await renderScoringPage(fetchMock);
 
     await waitFor(() => {
-      const faithCbs = screen.getAllByText(/faithfulness/i);
-      expect(faithCbs.length).toBeGreaterThanOrEqual(1);
+      for (const metric of ACTIVE_METRIC_KEYS) {
+        expect(screen.getAllByText(new RegExp(metric, "i")).length).toBeGreaterThanOrEqual(1);
+      }
     });
   });
 

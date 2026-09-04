@@ -36,6 +36,7 @@ import type { MetricKey, MeasurementPhase, SeedDataRow } from "@/lib/types/scori
 import type { Experiment } from "@/lib/types/experiments";
 import type { Template } from "@/lib/types/m1";
 import type { PipelineRegistry, NodeSelection, ModuleSelection } from "@/lib/types/m3";
+import { ACTIVE_METRIC_KEYS, DEFAULT_OBJECTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 type TabValue = "overview" | "M1" | "M2" | "M3";
 
@@ -47,7 +48,8 @@ const TABS: { value: TabValue; label: string }[] = [
 ];
 
 const DOMAIN_OPTIONS = ["", "금융", "의료", "교육", "기술", "심리", "기타"];
-const DEFAULT_METRICS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"];
+/** M2 성능 평가와 동일한 프리셋을 쓴다 (lib/constants/metricPresets.ts). */
+const DEFAULT_METRICS = ACTIVE_METRIC_KEYS;
 
 export default function ScoringPage() {
   const store = useScoringStore();
@@ -140,7 +142,7 @@ export default function ScoringPage() {
           setM3Config({
             nodes: defaultNodes,
             metrics: [...DEFAULT_METRICS],
-            objectiveMetrics: [...DEFAULT_METRICS],
+            objectiveMetrics: [...DEFAULT_OBJECTIVE_METRIC_KEYS],
             targetTrials: 100,
           });
         }
@@ -172,7 +174,7 @@ export default function ScoringPage() {
   const m3Cfg = m3Config ?? {
     nodes: [] as NodeSelection[],
     metrics: [...DEFAULT_METRICS],
-    objectiveMetrics: [...DEFAULT_METRICS],
+    objectiveMetrics: [...DEFAULT_OBJECTIVE_METRIC_KEYS],
     targetTrials: 100,
   };
 

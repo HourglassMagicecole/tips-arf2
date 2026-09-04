@@ -262,12 +262,29 @@ describe("9.1-UNIT: m1PerfUtils 순수 함수", () => {
     });
 
     it("9.1-UNIT-011: 헤더 행 포함 (회차, 생성 소요 시간, F1 Score)", async () => {
-      const { measurementsToCsv } = await import("@/lib/utils/m1PerfUtils");
+      const { measurementsToCsv, M1_SPEED_LABEL } = await import("@/lib/utils/m1PerfUtils");
       const csv = measurementsToCsv([], []);
       const lines = csv.replace("\uFEFF", "").split("\n");
       expect(lines[0]).toContain("회차");
-      expect(lines[0]).toContain("생성 소요 시간(시스템,ms)");
+      expect(lines[0]).toContain(M1_SPEED_LABEL);
       expect(lines[0]).toContain("F1 Score");
+    });
+
+    it("9.1-UNIT-011b: 속도 라벨이 LLM 제외임을 명시한다", async () => {
+      const { M1_SPEED_LABEL } = await import("@/lib/utils/m1PerfUtils");
+      // 기술목표 1-1은 "LLM 호출시간 제외" 기준이므로 라벨만 봐도 정의가 드러나야 한다.
+      expect(M1_SPEED_LABEL).toContain("LLM 제외");
+    });
+
+    it("9.1-UNIT-011c: 라벨에 쉼표가 있어도 CSV 컬럼 수가 3개로 유지된다", async () => {
+      const { measurementsToCsv } = await import("@/lib/utils/m1PerfUtils");
+      const csv = measurementsToCsv([{ round: 1, value: 250.12 }], [{ round: 1, value: 0.95 }]);
+      const lines = csv.replace("\uFEFF", "").split("\n");
+      // 따옴표로 감싼 필드 안의 쉼표는 구분자가 아니다 → 헤더도 데이터도 3컬럼
+      const splitCsvRow = (row: string) =>
+        row.match(/("([^"]*)"|[^,]*)(,|$)/g)!.filter((t, i, arr) => i < arr.length - 1 || t !== "");
+      expect(splitCsvRow(lines[0])).toHaveLength(3);
+      expect(splitCsvRow(lines[1])).toHaveLength(3);
     });
 
     it("9.1-UNIT-012: 데이터 행 올바른 포맷", async () => {

@@ -48,32 +48,6 @@ SEED_TEMPLATES: list[dict] = [
 ]
 
 
-async def remove_legacy_templates() -> int:
-    """DB에서 레거시 기본 템플릿을 삭제한다.
-
-    기존 기본 템플릿을 전부 삭제하고 재삽입 방식으로 변경.
-    is_default=True인 기존 템플릿을 모두 삭제한다.
-
-    Returns:
-        삭제된 템플릿 수.
-    """
-    from sqlalchemy import delete
-
-    from core.database import get_async_session
-    from core.models.template import Template
-
-    removed = 0
-    async for session in get_async_session():
-        stmt = delete(Template).where(
-            Template.is_default.is_(True),
-        )
-        result = await session.execute(stmt)
-        removed = result.rowcount
-        await session.commit()
-
-    return removed
-
-
 async def seed_templates() -> tuple[int, int]:
     """기본 템플릿을 DB에 삽입한다.
 
@@ -124,10 +98,8 @@ def main() -> None:
     from core.database import init_db
 
     async def _run_all() -> None:
-        removed = await remove_legacy_templates()
-        if removed > 0:
-            print(f"레거시 템플릿 {removed}건 삭제")
-
+        # 있으면 그대로 둔다. 예전엔 기본 템플릿을 지우고 다시 넣어 api 재시작마다 id가 바뀌었고,
+        # 거기 붙은 프로필·회차가 CASCADE로 함께 사라졌다 (2026-09-04 실측, PLAN_m1-stage4).
         inserted, skipped = await seed_templates()
         print(f"시드 데이터 삽입 완료: {inserted}건 삽입, {skipped}건 스킵")
 

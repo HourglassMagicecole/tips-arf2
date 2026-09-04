@@ -147,6 +147,13 @@ AVAILABLE_METRICS: list[AvailableMetric] = [
         source="ragas",
         description="응답의 사실 충실도",
     ),
+    AvailableMetric(
+        name="semantic_similarity",
+        display_name="Semantic Similarity",
+        category=MetricCategory.GENERATION,
+        source="ragas",
+        description="정답과 응답의 의미 유사도 (LLM 호출 없이 임베딩만 사용)",
+    ),
     # Security (Promptfoo — Story 3.4 범위, 미리 정의만)
     AvailableMetric(
         name="security_redteam",
@@ -609,7 +616,9 @@ class AsyncEvaluationRequest(BaseModel):
     metric_names: list[str] = Field(..., min_length=1)
     agent_endpoint: str = Field(default="async", description="평가 대상 Agent URL")
     actual_responses: list[str] | None = Field(default=None, description="전문가 평가에서 수집한 Agent 응답 목록")
-    retrieved_contexts: list[list[str]] | None = Field(default=None, description="Agent가 검색한 context 목록 (케이스별)")
+    retrieved_contexts: list[list[str]] | None = Field(
+        default=None, description="Agent가 검색한 context 목록 (케이스별)"
+    )
 
 
 class AsyncRedTeamRequest(BaseModel):

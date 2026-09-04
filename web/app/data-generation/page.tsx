@@ -10,6 +10,8 @@ import { GenerationForm } from "@/components/m1/GenerationForm";
 import { TestCasesTable } from "@/components/m1/TestCasesTable";
 import { BenchmarkPanel } from "@/components/m1/BenchmarkPanel";
 import { PerfEvaluationTab } from "@/components/m1/PerfEvaluationTab";
+import { AgentProfilePanel } from "@/components/m1/AgentProfilePanel";
+import { RoundPanel } from "@/components/m1/RoundPanel";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useToast } from "@/lib/hooks/useToast";
 import { transferTestcases } from "@/lib/api/transfer";
@@ -42,7 +44,12 @@ export default function DataGenerationPage() {
   const setSuiteName = useM1Store((s) => s.setSuiteName);
   const [isLoadingPrevious, setIsLoadingPrevious] = useState(false);
   const [selectedPreviousSuiteId, setSelectedPreviousSuiteId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"generation" | "performance">("generation");
+  // 옛 탭(데이터 생성·성능 평가)은 KOLAS 회차 방식으로 대체되어 화면에서 숨긴다(09-05). 코드와 인수 테스트는
+  // 남겨 두므로 테스트 환경에서만 보인다 — 되살리려면 이 조건을 true로
+  const LEGACY_TABS = process.env.NODE_ENV === "test";
+  const [activeTab, setActiveTab] = useState<"generation" | "performance" | "rounds">(
+    LEGACY_TABS ? "generation" : "rounds"
+  );
 
   const { data: suites } = useQuery({
     queryKey: ["experiment-suites", selectedExperimentId],
@@ -143,35 +150,58 @@ export default function DataGenerationPage() {
         title="합성 데이터 생성 (M1)"
         description="합성 테스트 데이터를 생성하고 관리합니다."
       />
-      <ExperimentSelector />
-      {selectedExperimentId ? (
+        {/* 탭 버튼 — 옛 탭이 숨겨진 상태에선 회차 하나뿐이라 탭 줄도 안 보인다 */}
+        {LEGACY_TABS && (
+        <div className="flex border-b">
+          {LEGACY_TABS && (
+            <>
+          <button
+            className={`px-4 py-2 text-sm font-medium ${
+              activeTab === "generation"
+                ? "border-b-2 border-blue-600 text-blue-600"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+            onClick={() => setActiveTab("generation")}
+          >
+            데이터 생성
+          </button>
+          <button
+            className={`px-4 py-2 text-sm font-medium ${
+              activeTab === "performance"
+                ? "border-b-2 border-blue-600 text-blue-600"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+            onClick={() => setActiveTab("performance")}
+          >
+            성능 평가
+          </button>
+            </>
+          )}
+          <button
+            className={`px-4 py-2 text-sm font-medium ${
+              activeTab === "rounds"
+                ? "border-b-2 border-blue-600 text-blue-600"
+                : "text-gray-500 hover:text-gray-700"
+            }`}
+            onClick={() => setActiveTab("rounds")}
+          >
+            시나리오 회차
+          </button>
+        </div>
+        )}
+
+      {/* 시나리오 회차 탭은 실험이 아니라 템플릿에 붙는다 — 실험 관리 카드는 나머지 두 탭에서만, 탭 아래에 */}
+      {activeTab !== "rounds" && <ExperimentSelector />}
+      {activeTab === "rounds" ? (
+        <>
+          <TemplateManager />
+          <AgentProfilePanel />
+          <RoundPanel />
+        </>
+      ) : selectedExperimentId ? (
         <>
           <TemplateManager />
           <SeedDataUploader />
-
-          {/* 탭 버튼 */}
-          <div className="flex border-b">
-            <button
-              className={`px-4 py-2 text-sm font-medium ${
-                activeTab === "generation"
-                  ? "border-b-2 border-blue-600 text-blue-600"
-                  : "text-gray-500 hover:text-gray-700"
-              }`}
-              onClick={() => setActiveTab("generation")}
-            >
-              데이터 생성
-            </button>
-            <button
-              className={`px-4 py-2 text-sm font-medium ${
-                activeTab === "performance"
-                  ? "border-b-2 border-blue-600 text-blue-600"
-                  : "text-gray-500 hover:text-gray-700"
-              }`}
-              onClick={() => setActiveTab("performance")}
-            >
-              성능 평가
-            </button>
-          </div>
 
           {/* 탭 콘텐츠 */}
           {activeTab === "generation" ? (

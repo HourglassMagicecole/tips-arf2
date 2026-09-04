@@ -143,6 +143,37 @@ class M2Evaluator:
         return unique
 
     @staticmethod
+    def _semsim_gate_threshold() -> float | None:
+        """semantic_similarity 게이트 임계값. 0 이하이거나 파싱 실패면 게이트 비활성.
+
+        experiment_20260814_semsim: semantic_similarity를 평균에 넣기만 하면
+        오답을 놓친다. 실측(케이스 12): context_recall 1.0 + answer_relevancy 0.727
+        + semantic_similarity 0.754 → 평균 0.870 PASS. 높은 점수들이 낮은 점수를
+        희석시키기 때문이다. 반면 오답 3건(0.754~0.761)과 정상 17건(0.868~0.978)은
+        겹치지 않으므로, 평균과 별개로 하한선을 거는 편이 확실하다.
+        """
+        import os
+
+        try:
+            th = float(os.getenv("M2_SEMSIM_GATE", "0.80"))
+        except ValueError:
+            return None
+        return th if th > 0 else None
+
+    @classmethod
+    def _apply_semsim_gate(cls, pass_status: bool, metrics_dict: dict, selected: list[str] | None) -> bool:
+        """semantic_similarity가 선택된 경우 평균 판정 위에 하한선을 추가한다."""
+        if not pass_status or not selected or "semantic_similarity" not in selected:
+            return pass_status
+        threshold = cls._semsim_gate_threshold()
+        if threshold is None:
+            return pass_status
+        score = metrics_dict.get("semantic_similarity")
+        if isinstance(score, (int, float)) and score < threshold:
+            return False
+        return pass_status
+
+    @staticmethod
     def _get_metric_source(metric_name: str) -> str:
         """메트릭 이름으로 source를 조회한다.
 
@@ -224,9 +255,9 @@ class M2Evaluator:
         if custom_metrics:
             per_case_scores = CustomMetrics.compute_all(test_suite.test_cases, per_case_scores)
 
-        # 7. 성능 측정 종료 — system_time = 전체 - evaluate() 시간
+        # 7. 성능 측정 종료 — 전체 소요 시간 (change_20260814_elapsed).
         total_end = time.monotonic()
-        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
+        system_time_ms = (total_end - total_start) * 1000
 
         # 8. LLM 비용 추적 (RAGAS 메트릭이 있을 때만 — 커스텀 메트릭 전용 경로는 LLM 미사용)
         if ragas_metrics:
@@ -348,8 +379,10 @@ class M2Evaluator:
             )
 
         total_end = time.monotonic()
-        # system_time = 전체 - evaluate() 시간
-        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000) * 1000)
+        # 전체 소요 시간 (change_20260814_elapsed). Agent 응답 수집은 이 함수
+        # 진입 전에 끝나므로 agent_time_ms를 더해야 "시작~완료" 전체가 된다.
+        # task 경로에서는 postrun이 Celery runtime 전체로 덮어쓰므로 이 값은 fallback이다.
+        system_time_ms = (total_end - total_start) * 1000 + agent_time_ms
 
         if ragas_metrics:
             try:
@@ -672,9 +705,10 @@ class M2Evaluator:
         if custom_metrics:
             per_case_scores = CustomMetrics.compute_all([single_case], per_case_scores)
 
-        # 9. 성능 측정 종료 — system_time = 전체 - evaluate() 시간 - agent 시간
+        # 9. 성능 측정 종료 — 이 구간 전체 소요 시간 (change_20260814_elapsed).
+        #    Agent 호출 시간도 포함한다 (체감 소요 시간).
         total_end = time.monotonic()
-        system_time_ms = abs((total_end - total_start - llm_time_ms / 1000 - agent_time_ms / 1000) * 1000)
+        system_time_ms = (total_end - total_start) * 1000
 
         # 10. LLM 비용 추적
         if ragas_metrics:
@@ -696,14 +730,12 @@ class M2Evaluator:
         scores = per_case_scores[0]
         metrics_dict = scores.model_dump(exclude_none=True)
         if metric_names:
-            metric_values = [
-                v for k, v in metrics_dict.items()
-                if k in metric_names and isinstance(v, (int, float))
-            ]
+            metric_values = [v for k, v in metrics_dict.items() if k in metric_names and isinstance(v, (int, float))]
         else:
             metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
         # 4개 메트릭 평균 >= 0.7이면 Pass (hotfix_20260327)
         pass_status = (sum(metric_values) / len(metric_values)) >= 0.7 - 1e-9 if metric_values else True
+        pass_status = self._apply_semsim_gate(pass_status, metrics_dict, metric_names)
 
         return SingleCaseEvaluationResponse(
             case_index=case_index,
@@ -790,12 +822,12 @@ class M2Evaluator:
             # pass_status: 선택된 메트릭 평균 >= 0.7이면 PASS (hotfix_20260327)
             if selected_metric_names:
                 metric_values = [
-                    v for k, v in metrics_dict.items()
-                    if k in selected_metric_names and isinstance(v, (int, float))
+                    v for k, v in metrics_dict.items() if k in selected_metric_names and isinstance(v, (int, float))
                 ]
             else:
                 metric_values = [v for v in metrics_dict.values() if isinstance(v, (int, float))]
             pass_status = (sum(metric_values) / len(metric_values)) >= 0.7 - 1e-9 if metric_values else True
+            pass_status = M2Evaluator._apply_semsim_gate(pass_status, metrics_dict, selected_metric_names)
 
             results.append(
                 {

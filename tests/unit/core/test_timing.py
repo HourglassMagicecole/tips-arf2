@@ -1,7 +1,7 @@
 """Celery task runtime 측정 공통 헬퍼 단위 테스트.
 
 hotfix_20260415_system_time Story AC-5, AC-6 관련 regression test:
-    - compute_system_time 산술 검증 (AC-6 기반)
+    - 기록 시간 정의 검증: 태스크 런타임 전체 (change_20260814_elapsed)
     - task_prerun/task_postrun signal이 runtime을 올바르게 기록하는지 검증
     - get_task_runtime_seconds: prerun 이후 "현재까지 경과 시간" 반환 (task 본문 내 호출 시점)
     - fallback 동작: runtime이 None이면 호출자가 대체 가능해야 함
@@ -27,31 +27,22 @@ def _reset_timing_state():
     timing.reset_runtime_state()
 
 
-class TestComputeSystemTime:
-    """compute_system_time 산술 헬퍼 검증."""
+class TestElapsedDefinition:
+    """change_20260814_elapsed: 기록 값은 태스크 런타임 전체다 (LLM 시간을 빼지 않는다)."""
 
-    def test_basic_subtraction(self) -> None:
-        """task_runtime - llm_time 결과가 절대값으로 반환된다."""
-        result = timing.compute_system_time(task_runtime_sec=2.82, llm_time_sec=2.7153)
-        assert result == pytest.approx(0.1047, abs=1e-4)
+    def test_compute_system_time_removed(self) -> None:
+        """뺄셈 헬퍼는 제거됐다 — 호출자는 runtime을 그대로 쓴다."""
+        assert not hasattr(timing, "compute_system_time")
 
-    def test_negative_difference_uses_abs(self) -> None:
-        """LLM 시간이 task runtime보다 크면 절대값으로 반환한다.
+    def test_runtime_is_full_elapsed(self) -> None:
+        """runtime은 시작 기록 시점부터 조회 시점까지 전체 구간이다."""
+        timing._on_task_prerun(task_id="elapsed-1")
+        timing._task_starts["elapsed-1"] = 100.0
 
-        (측정 노이즈로 인해 drift가 발생할 수 있는 경우를 방어적으로 처리.)
-        """
-        result = timing.compute_system_time(task_runtime_sec=1.0, llm_time_sec=1.05)
-        assert result == pytest.approx(0.05, abs=1e-9)
+        with patch("core.tasks.timing.time.monotonic", return_value=102.82):
+            runtime_s = timing.get_task_runtime_seconds("elapsed-1")
 
-    def test_zero_llm_time(self) -> None:
-        """LLM 시간이 0이면 task runtime 전체가 system_time이다."""
-        result = timing.compute_system_time(task_runtime_sec=1.5, llm_time_sec=0.0)
-        assert result == pytest.approx(1.5, abs=1e-9)
-
-    def test_none_runtime_returns_none(self) -> None:
-        """runtime이 None이면 None을 반환해 호출자 fallback을 허용한다."""
-        result = timing.compute_system_time(task_runtime_sec=None, llm_time_sec=0.5)
-        assert result is None
+        assert runtime_s == pytest.approx(2.82, abs=1e-9)
 
 
 class TestRuntimeSignalLifecycle:
@@ -102,9 +93,7 @@ class TestRuntimeSignalLifecycle:
             timing._on_task_received(sender=None, request=request)
             timing._on_task_prerun(task_id="recv-task-1")  # setdefault라 무시됨
             timing._on_task_postrun(task_id="recv-task-1")
-        assert timing.get_finalized_runtime_seconds("recv-task-1") == pytest.approx(
-            60.0, abs=1e-9
-        )
+        assert timing.get_finalized_runtime_seconds("recv-task-1") == pytest.approx(60.0, abs=1e-9)
 
     def test_prerun_fallback_when_received_not_fired(self) -> None:
         """task_received가 발화하지 않으면 prerun이 fallback 시작점으로 사용된다."""
@@ -113,9 +102,7 @@ class TestRuntimeSignalLifecycle:
             # received 생략
             timing._on_task_prerun(task_id="fb-task-1")
             timing._on_task_postrun(task_id="fb-task-1")
-        assert timing.get_finalized_runtime_seconds("fb-task-1") == pytest.approx(
-            1.5, abs=1e-9
-        )
+        assert timing.get_finalized_runtime_seconds("fb-task-1") == pytest.approx(1.5, abs=1e-9)
 
     def test_signal_handlers_accept_celery_kwargs(self) -> None:
         """Celery signal 핸들러가 sender/task 등 추가 kwargs를 허용한다.
@@ -125,9 +112,7 @@ class TestRuntimeSignalLifecycle:
         with patch("core.tasks.timing.time.monotonic") as mock_mono:
             mock_mono.side_effect = [50.0, 50.5]
             timing._on_task_prerun(sender=None, task_id="task-4", task=None, args=(), kwargs={})
-            timing._on_task_postrun(
-                sender=None, task_id="task-4", task=None, retval=None, state="SUCCESS"
-            )
+            timing._on_task_postrun(sender=None, task_id="task-4", task=None, retval=None, state="SUCCESS")
         assert timing.pop_finalized_runtime_seconds("task-4") == pytest.approx(0.5, abs=1e-9)
 
 
@@ -151,9 +136,7 @@ class TestRegisterRuntimeSignals:
                 state="SUCCESS",
             )
 
-        assert timing.pop_finalized_runtime_seconds("signal-test-1") == pytest.approx(
-            1.5, abs=1e-9
-        )
+        assert timing.pop_finalized_runtime_seconds("signal-test-1") == pytest.approx(1.5, abs=1e-9)
 
     def test_register_idempotent(self) -> None:
         """register_runtime_signals를 2회 호출해도 핸들러가 중복 연결되지 않는다."""
@@ -190,36 +173,38 @@ class TestM1TaskUsesTimingHelper:
 
         src = inspect.getsource(m1_tasks._async_run_generate)
         assert "get_task_runtime_seconds" in src
-        assert "compute_system_time" in src
         # 기존 구현의 _task_start/_task_end monotonic 쌍 제거 확인
         assert "_task_end = _time.monotonic()" not in src
 
-    def test_m1_system_time_matches_story_example(self) -> None:
-        """Story 예시: runtime=2.82, llm=2.7153 → system_time≈0.1047."""
+    def test_m1_task_runtime_is_full_elapsed(self) -> None:
+        """timing 헬퍼는 task 전체 구간(2.82s)을 그대로 돌려준다.
+
+        change_20260818_llm_excluded: m1_tasks는 이 값을 total_time_seconds로 쓰고,
+        generation_time_seconds에는 여기서 llm_time_seconds를 뺀 값을 넣는다.
+        이 테스트가 검증하는 것은 뺄셈 이전의 헬퍼 반환값이다.
+        """
         timing._on_task_prerun(task_id="m1-task-abc")
         timing._task_starts["m1-task-abc"] = 100.0
 
         with patch("core.tasks.timing.time.monotonic", return_value=102.82):
             runtime_s = timing.get_task_runtime_seconds("m1-task-abc")
 
-        system_time = timing.compute_system_time(runtime_s, 2.7153)
-        assert system_time == pytest.approx(0.1047, abs=1e-4)
+        assert runtime_s == pytest.approx(2.82, abs=1e-9)
 
     def test_m1_fallback_when_signal_did_not_fire(self) -> None:
-        """prerun이 호출되지 않으면 runtime=None → compute_system_time도 None.
+        """prerun이 호출되지 않으면 runtime=None.
 
-        호출자(m1_tasks)는 이 경우 service 계산값(generation_time_seconds)을 그대로 둔다.
+        호출자(m1_tasks)는 이 경우 service 계산값(이미 LLM 제외)을 그대로 두고,
+        total_time_seconds는 None으로 남긴다.
         """
-        runtime_s = timing.get_task_runtime_seconds("m1-no-prerun")
-        assert runtime_s is None
-        assert timing.compute_system_time(runtime_s, 2.0) is None
+        assert timing.get_task_runtime_seconds("m1-no-prerun") is None
 
 
 class TestM2TaskUsesTimingHelper:
     """M2 run_evaluation이 timing 헬퍼로 system_time_ms를 계산한다 (AC-2)."""
 
-    def test_system_time_ms_equals_runtime_x1000_minus_llm_ms(self) -> None:
-        """runtime=2.82s, llm_time_ms=2715.3 → system_time_ms≈104.7."""
+    def test_system_time_ms_equals_full_runtime_x1000(self) -> None:
+        """runtime=2.82s → system_time_ms=2820 (LLM 시간을 빼지 않는다)."""
         # _async_run_evaluation는 DB/S3 의존이 많으므로 timing 로직만 격리 검증.
         timing._on_task_prerun(task_id="m2-task-xyz")
         timing._task_starts["m2-task-xyz"] = 100.0
@@ -227,11 +212,7 @@ class TestM2TaskUsesTimingHelper:
         with patch("core.tasks.timing.time.monotonic", return_value=102.82):
             runtime_s = timing.get_task_runtime_seconds("m2-task-xyz")
 
-        llm_time_ms = 2715.3
-        system_time_s = timing.compute_system_time(runtime_s, llm_time_ms / 1000.0)
-        system_time_ms = system_time_s * 1000
-
-        assert system_time_ms == pytest.approx(104.7, abs=0.5)
+        assert runtime_s * 1000 == pytest.approx(2820.0, abs=0.5)
 
     def test_m2_task_uses_helper_in_source(self) -> None:
         """m2_tasks._async_run_evaluation이 timing 헬퍼를 import한다."""
@@ -241,7 +222,6 @@ class TestM2TaskUsesTimingHelper:
 
         src = inspect.getsource(m2_tasks._async_run_evaluation)
         assert "get_task_runtime_seconds" in src
-        assert "compute_system_time" in src
         # 기존 _time.monotonic() 쌍이 제거되었는지
         assert "_task_end = _time.monotonic()" not in src
 
@@ -257,20 +237,16 @@ class TestM3TaskUsesTimingHelper:
 
         src = inspect.getsource(m3_tasks.run_combination)
         assert "get_task_runtime_seconds" in src
-        assert "compute_system_time" in src
 
-    def test_m3_system_time_equals_runtime_minus_autorag(self) -> None:
-        """runtime=120s, autorag=100s → system_time=20s."""
+    def test_m3_runtime_is_full_task_elapsed(self) -> None:
+        """runtime=120s (AutoRAG 구간을 빼지 않는다)."""
         timing._on_task_prerun(task_id="m3-task-1")
         timing._task_starts["m3-task-1"] = 50.0
 
         with patch("core.tasks.timing.time.monotonic", return_value=170.0):
             runtime_s = timing.get_task_runtime_seconds("m3-task-1")
 
-        autorag_elapsed = 100.0
-        system_time = timing.compute_system_time(runtime_s, autorag_elapsed)
-
-        assert system_time == pytest.approx(20.0, abs=1e-6)
+        assert runtime_s == pytest.approx(120.0, abs=1e-6)
 
     def test_m3_trial_duration_equals_celery_runtime(self) -> None:
         """hotfix_20260415_m3_duration: trial.duration_seconds = Celery runtime 전체.
@@ -287,3 +263,55 @@ class TestM3TaskUsesTimingHelper:
         assert 'update={"duration_seconds": round(_task_runtime_s' in src
         # 교체 전(system overhead) 코드가 남아있지 않아야 함
         assert 'update={"duration_seconds": round(_system_time_s' not in src
+
+
+class TestReceivedOverwritesStaleStart:
+    """같은 task id가 다시 received되면(chain replace로 id 재사용) 새 시각으로 잰다."""
+
+    def test_first_delivery_overwrites_stale_start(self) -> None:
+        from unittest.mock import MagicMock
+
+        request = MagicMock()
+        request.id = "reused-id"
+        request.request_dict = {"retries": 0}
+        with patch("core.tasks.timing.time.monotonic", return_value=100.0):
+            timing._on_task_received(sender=None, request=request)
+        with patch("core.tasks.timing.time.monotonic", return_value=1800.0):
+            timing._on_task_received(sender=None, request=request)
+        with patch("core.tasks.timing.time.monotonic", return_value=1804.0):
+            assert timing.get_task_runtime_seconds("reused-id") == pytest.approx(4.0)
+        timing._task_starts.pop("reused-id", None)
+
+    def test_retry_keeps_first_received(self) -> None:
+        from unittest.mock import MagicMock
+
+        request = MagicMock()
+        request.id = "retried-id"
+        request.request_dict = {"retries": 0}
+        with patch("core.tasks.timing.time.monotonic", return_value=100.0):
+            timing._on_task_received(sender=None, request=request)
+        request.request_dict = {"retries": 1}
+        with patch("core.tasks.timing.time.monotonic", return_value=160.0):
+            timing._on_task_received(sender=None, request=request)
+        with patch("core.tasks.timing.time.monotonic", return_value=170.0):
+            assert timing.get_task_runtime_seconds("retried-id") == pytest.approx(70.0)
+        timing._task_starts.pop("retried-id", None)
+
+
+class TestRuntimePrefersRequestReceivedAt:
+    """자식 프로세스의 _task_starts가 낡아도 request_dict의 received 시각으로 잰다."""
+
+    def test_stale_local_start_is_ignored_when_request_carries_received_at(self) -> None:
+        from unittest.mock import MagicMock
+
+        timing._task_starts["fresh-id"] = 100.0  # fork 전 스냅샷에 남은 옛 기록
+        request = MagicMock()
+        request.id = "fresh-id"
+        request.get.side_effect = lambda k, d=None: 1800.0 if k == timing.RECEIVED_AT_KEY else d
+        current = MagicMock(request=request)
+        with (
+            patch("celery.current_task", current),
+            patch("core.tasks.timing.time.monotonic", return_value=1803.0),
+        ):
+            assert timing.get_task_runtime_seconds("fresh-id") == pytest.approx(3.0)
+        timing._task_starts.pop("fresh-id", None)

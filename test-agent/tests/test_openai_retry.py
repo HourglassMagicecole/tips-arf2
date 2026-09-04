@@ -149,9 +149,7 @@ class TestCallWithRetryMaxRetriesExceeded:
         engine = RagEngine()
 
         mock_func = MagicMock()
-        mock_func.side_effect = [
-            _make_api_status_error(500) for _ in range(MAX_RETRIES)
-        ]
+        mock_func.side_effect = [_make_api_status_error(500) for _ in range(MAX_RETRIES)]
 
         with pytest.raises(openai.APIStatusError) as exc_info:
             engine._call_with_retry(mock_func, param="test")
@@ -332,9 +330,7 @@ class TestChatFallbackIntegration:
         choice.message.content = "1차 모델 답변"
         success_response.choices = [choice]
 
-        engine._openai.chat.completions.create = MagicMock(
-            return_value=success_response
-        )
+        engine._openai.chat.completions.create = MagicMock(return_value=success_response)
 
         result = engine.chat("테스트 질문")
 
@@ -451,9 +447,7 @@ class TestEmbeddingsRetryIntegration:
         engine = RagEngine()
 
         engine._openai.embeddings.create = MagicMock(
-            side_effect=[
-                _make_api_status_error(500) for _ in range(MAX_RETRIES)
-            ]
+            side_effect=[_make_api_status_error(500) for _ in range(MAX_RETRIES)]
         )
 
         with pytest.raises(openai.APIStatusError) as exc_info:

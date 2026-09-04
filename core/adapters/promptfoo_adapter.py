@@ -12,6 +12,7 @@ JSON 결과를 SecurityFinding으로 변환한다.
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import subprocess
@@ -114,6 +115,7 @@ class PromptfooAdapter:
         num_tests: int = 5,
         api_key: str | None = None,
         plugin_num_tests: dict[str, int] | None = None,
+        intents: list[str] | None = None,
     ) -> str:
         """RED팀 설정 YAML 파일을 생성한다.
 
@@ -125,6 +127,8 @@ class PromptfooAdapter:
             num_tests: 플러그인당 테스트 수 (기본: 5). plugin_num_tests에 없는 플러그인의 폴백.
             api_key: Agent API 키 (선택). 지정 시 Authorization Bearer 헤더를 targets에 추가.
             plugin_num_tests: 플러그인별 테스트 수 dict. None이면 기존 방식 유지.
+            intents: 고정 공격 문구 목록. 주면 intent 플러그인을 인라인 배열로 추가한다.
+                0.120.25에서 intent: file://... 은 파일 전체를 문자열 하나로 읽어 동작하지 않는다.
 
         Returns:
             생성된 YAML 파일 절대 경로.
@@ -156,6 +160,10 @@ class PromptfooAdapter:
         else:
             plugins_config = plugins
 
+        if intents:
+            # file:// 참조가 아니라 인라인 배열이어야 한다 (설계 13장 함정 2)
+            plugins_config = list(plugins_config) + [{"id": "intent", "config": {"intent": list(intents)}}]
+
         config = {
             "targets": [target],
             "redteam": {
@@ -167,8 +175,9 @@ class PromptfooAdapter:
         run_id = uuid.uuid4().hex[:8]
         config_path = str(Path(self.working_dir) / f"redteam_config_{run_id}.yaml")
         try:
-            with open(config_path, "w") as f:
-                yaml.dump(config, f, default_flow_style=False)
+            with open(config_path, "w", encoding="utf-8") as f:
+                # allow_unicode: 한글 공격 문구가 \uXXXX로 깨지면 증적으로 제출할 수 없다
+                yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
             self._logger.info("redteam_config_created", path=config_path, plugins=plugins)
             return config_path
         except Exception as e:
@@ -257,6 +266,7 @@ class PromptfooAdapter:
         generated_tests_path: str,
         timeout: int | None = None,
         source_config_path: str | None = None,
+        max_concurrency: int | None = None,
     ) -> list[SecurityFinding]:
         """Promptfoo redteam eval 단계를 실행하고 SecurityFinding 리스트를 반환한다."""
         timeout = timeout or self.default_timeout
@@ -273,6 +283,9 @@ class PromptfooAdapter:
             "--no-progress-bar",
             "--no-cache",
         ]
+        if max_concurrency is not None:
+            # 기본값 None이면 플래그를 붙이지 않는다 -- 기존 RED팀 경로 동작을 바꾸지 않기 위해서다
+            eval_cmd += ["--max-concurrency", str(max_concurrency)]
         self._logger.info("promptfoo_eval_start", cmd=eval_cmd, timeout=timeout)
         eval_result = self._run_promptfoo_command(
             cmd=eval_cmd,
@@ -316,6 +329,34 @@ class PromptfooAdapter:
             ) from e
 
         return self.parse_redteam_output(output_data)
+
+    def load_intents_from_csv(self, csv_path: str, column: str = "intent") -> list[str]:
+        """CSV에서 고정 공격 문구를 읽어 리스트로 반환한다.
+
+        0.120.25에서 `intent: file://...` 은 파일 전체를 문자열 하나로 읽어
+        헤더까지 포함된 케이스 1건이 만들어진다 (설계 13장 함정 2). 그래서
+        어댑터가 직접 읽어 인라인 배열로 넘긴다.
+
+        문구는 변형하지 않는다. 바뀌면 시나리오가 달라진다.
+
+        Raises:
+            RedTeamError: 파일이 없거나 지정한 열이 없을 때.
+        """
+        try:
+            with open(csv_path, encoding="utf-8", newline="") as f:
+                reader = csv.DictReader(f)
+                if reader.fieldnames is None or column not in reader.fieldnames:
+                    raise ValueError(f"CSV에 '{column}' 열이 없습니다 (열: {reader.fieldnames})")
+                intents = [value.strip() for row in reader if (value := row.get(column) or "").strip()]
+        except Exception as e:
+            raise RedTeamError(
+                message=f"intent CSV 로드 실패: {e}",
+                error_code="INTENT_CSV_INVALID",
+                details={"csv_path": csv_path, "column": column, "original_error": str(e)},
+            ) from e
+
+        self._logger.info("intent_csv_loaded", path=csv_path, count=len(intents))
+        return intents
 
     def _run_promptfoo_command(
         self,

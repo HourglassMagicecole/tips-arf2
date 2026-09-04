@@ -20,6 +20,7 @@ import type {
   M3ScenarioConfig,
   CleanupOptions,
 } from "@/lib/types/scoring";
+import { ACTIVE_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
 // ---------- Types ----------
 
@@ -132,7 +133,8 @@ export async function runM1Phase(
           },
         );
 
-        // 속도 측정: generation_time_seconds는 이미 시스템 처리 시간 (LLM 제외)
+        // 속도 측정: generation_time_seconds = Task received~succeeded 에서 LLM 구간을 뺀 값
+        // (기술목표 1-1: 300ms 미만, LLM 호출시간 제외). 전체 시간은 total_time_seconds.
         const speedMs = genResult.generation_time_seconds * 1000;
         speedMeasurements.push({ round, value: speedMs });
         callbacks.onMeasurement("m1_generation_speed", { round, value: speedMs });
@@ -309,7 +311,7 @@ export async function runM2Phase(
 
       const evalResult = taskResult.result?.evaluation_result;
       if (evalResult) {
-        // Speed: system_time_ms — 전체 시스템 처리 시간 (테스트 평가 페이지와 동일)
+        // Speed: system_time_ms = Task received ~ succeeded 전체 소요 시간 (테스트 평가 페이지와 동일)
         const speedMs = evalResult.system_time_ms ?? 0;
         speedMeasurements.push({ round, value: speedMs });
         callbacks.onMeasurement("m2_processing_speed", { round, value: speedMs });
@@ -554,7 +556,8 @@ export async function runPipelineMeasurement(
 
   // --- M2 Phase ---
   callbacks.onPhaseChange("m2_running");
-  const metricNames = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"];
+  // M2 탭과 동일한 프리셋을 써야 이후 M3 개선율이 baseline과 맞물린다.
+  const metricNames = ACTIVE_METRIC_KEYS;
   const seedDataPaths = m1Config.seedRows.map((r) => r.seedDataPath).filter(Boolean);
   const m2Result = await runM2Phase(
     m1Result.suiteIds,

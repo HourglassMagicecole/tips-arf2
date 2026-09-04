@@ -162,7 +162,13 @@ class GenerationResponse(BaseModel):
         test_cases: 생성된 테스트케이스 목록.
         total_generated: 생성된 총 건수.
         generation_time_seconds: 시스템 처리 시간 (LLM 호출 시간 제외).
-        llm_time_seconds: LLM API 호출 시간.
+            성능지표(기술목표 1-1, 300ms 미만)의 측정 대상 값이다.
+        llm_time_seconds: LLM API 호출 시간. adapter가 잰 순수 LLM 구간
+            (qa_parallel_dispatch ~ 마지막 chunk_worker_done).
+        total_time_seconds: 체감 전체 소요 시간 (Celery Task received ~ succeeded).
+            generation_time_seconds + llm_time_seconds와 같다. Celery 로그의
+            "succeeded in Xs"와 대조할 때 쓴다. 동기 실행/테스트 등 Celery signal이
+            발화하지 않는 경로에서는 None.
         estimated_cost_usd: 추정 비용 (USD).
         timing_detail: 단계별 소요 시간 상세.
         token_usage: LLM 실제 토큰 사용량.
@@ -173,6 +179,7 @@ class GenerationResponse(BaseModel):
     total_generated: int
     generation_time_seconds: float
     llm_time_seconds: float | None = None
+    total_time_seconds: float | None = None
     estimated_cost_usd: float | None = None
     timing_detail: GenerationTimingDetail | None = None
     token_usage: GenerationTokenUsage | None = None
@@ -527,3 +534,159 @@ class FeedbackGenerationResponse(BaseModel):
     artifact_path: str
     total_generated: int
     generation_sources: list[str] = Field(default_factory=list)
+
+
+# =============================================================================
+# Agent 프로필 (PLAN_m1-m2-link.md §4, PLAN_m1-stage2.md)
+# =============================================================================
+
+
+class ProfileFileItem(BaseModel):
+    filename: str
+    sha256: str
+    size: int
+
+
+class ProfileKindItem(BaseModel):
+    kind: str
+    files: list[ProfileFileItem]
+    summary: dict
+    uploaded_at: datetime
+
+
+class ProfileResponse(BaseModel):
+    """kinds의 키는 4종 전부. 아직 안 올린 종류는 None."""
+
+    template_id: UUID
+    kinds: dict[str, ProfileKindItem | None]
+    complete: bool
+
+
+# =============================================================================
+# 회차 (PLAN_m1-stage3.md)
+# =============================================================================
+
+
+class RoundCreateRequest(BaseModel):
+    axis: str = Field(..., min_length=1, max_length=50)
+
+
+class RoundItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    seq: int
+    scenario_id: str
+    category: str
+    sub_category: str
+    unit: str
+    query: str
+    context: str
+    expected_answer: str
+    source_document: str
+    source_locator: str
+    assertions: list
+    machine_ok: bool
+    machine_reasons: list[str]
+    generated: dict
+    expert_verdict: str | None
+    expert_reason: str | None = None
+    expert_memo: str | None = None
+    verdict_at: datetime | None = None
+    system_verdict: str | None = None
+    system_reason: str | None = None
+    system_detail: dict | None = None
+    judged_at: datetime | None = None
+    recommendation: dict | None = None
+
+
+class VerdictRequest(BaseModel):
+    """전문가 판정. fail이면 reason 필수(RoundResponse.fail_reasons 중 하나), memo 선택."""
+
+    verdict: str = Field(..., description="pass 또는 fail")
+    reason: str | None = None
+    memo: str | None = None
+
+
+class PoolUnit(BaseModel):
+    unit: str
+    target: int
+    passed: int
+
+
+class PoolStatus(BaseModel):
+    """7단계 — 축 풀(지금 프로필 해시와 같은 회차의 전문가 PASS) 현황."""
+
+    axis: str
+    units: list[PoolUnit]
+    total_target: int
+    total_passed: int
+    complete: bool
+    hashes: dict
+
+
+class RoundResponse(BaseModel):
+    id: UUID
+    template_id: UUID
+    axis: str
+    round_no: int
+    status: str
+    allocation: dict
+    profile_hashes: dict
+    item_count: int
+    total_ms: float | None
+    llm_ms: float | None
+    per_item_ms: float | None
+    task_id: str | None
+    error: str | None
+    created_at: datetime
+    verdict_completed: int = 0
+    fail_reasons: list[str] = []
+    agreement: dict | None = None
+    judge_ms: float | None = None
+    judged_at: datetime | None = None
+    timing: dict | None = None
+    plan_round_no: int | None = None
+    items: list[RoundItem]
+
+
+# ── 축별 생성 계획 (SPEC_m1-generation-plan) ─────────────────────────────
+
+
+class PlanCreateRequest(BaseModel):
+    """회차 수 N·회차당 건수 K. K는 10 이상(F1 민감도). N×K가 축 목표(100) 미만이면 샘플 계획."""
+
+    axis: str = Field(..., min_length=1, max_length=50)
+    rounds: int = Field(20, ge=1, le=200)
+    per_round: int = Field(10, ge=10, le=50)
+
+
+class PlanExtendRequest(BaseModel):
+    rounds: int = Field(..., ge=1, le=200)
+
+
+class PlanHintRequest(BaseModel):
+    round_no: int = Field(..., ge=1)
+    slot: int = Field(..., ge=0)
+    hint: str = Field(..., max_length=500)
+
+
+class PlanResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    template_id: UUID
+    axis: str
+    rounds: int
+    per_round: int
+    profile_hashes: dict
+    targets: dict
+    schedule: list[dict]
+    hint_pool: dict
+    history: list[dict]
+    created_at: datetime
+    # 조회 때 계산
+    total_target: int = 0
+    sample: bool = False
+    stale: bool = False
+    next_round_no: int | None = None
+    shortage: dict = {}

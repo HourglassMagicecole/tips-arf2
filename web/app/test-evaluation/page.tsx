@@ -11,6 +11,7 @@ import { AutoEvalTab } from "@/components/m2/AutoEvalTab";
 import { RedTeamTab } from "@/components/m2/RedTeamTab";
 import { MetricCharts } from "@/components/m2/MetricCharts";
 import { M2PerfEvaluationTab } from "@/components/m2/M2PerfEvaluationTab";
+import { KolasTab } from "@/components/kolas/KolasTab";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useM2Store as m2Store } from "@/lib/store/m2Store";
 import { listSuites, listEvaluationRuns, getEvaluationRunResults } from "@/lib/api/m2";
@@ -67,7 +68,8 @@ export default function TestEvaluationPage() {
   const setExpertResults = m2Store((s) => s.setExpertResults);
   const setExpertCollectionStatus = m2Store((s) => s.setExpertCollectionStatus);
 
-  const [pageTab, setPageTab] = useState<"evaluation" | "performance">("evaluation");
+  // 2026-08-31: KOLAS 인증 측정만 노출. Agent 테스트·성능 평가 탭은 UI에서만 숨김 — 되살리려면 setPageTab과 상위 탭 버튼(git 이력 참조)을 복원한다.
+  const [pageTab] = useState<"evaluation" | "performance" | "kolas">("kolas");
   const [activeTab, setActiveTab] = useState<EvalTabKey>("expert");
   const [runCompletion, setRunCompletion] = useState<RunCompletionState>({
     status: "idle",
@@ -286,36 +288,13 @@ export default function TestEvaluationPage() {
         description="테스트 실행 결과를 평가하고 분석합니다."
       />
 
+      {pageTab === "evaluation" ? (
+      <>
+      {/* 실험 선택은 실험에 묶인 탭 안에 둔다. KOLAS 인증 측정은 데이터셋·측정이 단위라 없다 */}
       <section className="space-y-2 rounded-lg border border-gray-200 p-4">
         <ExperimentSelector allowCreate={false} title="실험 선택" />
       </section>
 
-      {/* 상위 탭 버튼 */}
-      <div className="flex border-b border-gray-200">
-        <button
-          className={`px-4 py-2 text-sm font-medium ${
-            pageTab === "evaluation"
-              ? "border-b-2 border-blue-600 text-blue-600"
-              : "text-gray-500 hover:text-gray-700"
-          }`}
-          onClick={() => setPageTab("evaluation")}
-        >
-          Agent 테스트
-        </button>
-        <button
-          className={`px-4 py-2 text-sm font-medium ${
-            pageTab === "performance"
-              ? "border-b-2 border-blue-600 text-blue-600"
-              : "text-gray-500 hover:text-gray-700"
-          }`}
-          onClick={() => setPageTab("performance")}
-        >
-          성능 평가
-        </button>
-      </div>
-
-      {pageTab === "evaluation" ? (
-      <>
       <SuiteSelector />
 
       {completedRuns.length > 0 && (
@@ -444,8 +423,15 @@ export default function TestEvaluationPage() {
         </div>
       </div>
       </>
+      ) : pageTab === "performance" ? (
+        <>
+          <section className="space-y-2 rounded-lg border border-gray-200 p-4">
+            <ExperimentSelector allowCreate={false} title="실험 선택" />
+          </section>
+          <M2PerfEvaluationTab />
+        </>
       ) : (
-        <M2PerfEvaluationTab />
+        <KolasTab />
       )}
     </div>
   );

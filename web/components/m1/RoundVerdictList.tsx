@@ -1,0 +1,495 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { getProfile, getTemplateDocuments, recommendRound, recordRoundVerdict, runRoundJudge } from "@/lib/api/m1";
+import type { Round, RoundItem } from "@/lib/types/m1";
+import { Button } from "@/components/ui/button";
+
+/** "문서에 없는 내용" 항목의 출처 위치 — 백엔드 ABSENT_LOCATOR와 같은 값 */
+const ABSENT_LOCATOR = "해당 조항 없음";
+
+/** 정답형 채점 문장의 접두(근거·기대 답변 삽입 틀). 화면에 둘 다 따로 보이므로 뗀다 */
+const ANSWER_KEY_PREFIX = "=== 근거 문맥 ===\n{{context}}\n=== 기대 답변 ===\n{{expected_answer}}\n";
+
+function rubricOf(item: RoundItem): string {
+  const first = item.assertions[0] as { value?: string } | undefined;
+  const v = first?.value ?? "";
+  return v.startsWith(ANSWER_KEY_PREFIX) ? v.slice(ANSWER_KEY_PREFIX.length) : v;
+}
+
+/** 추천 근거. LLM이 이유 코드를 앞에 다시 적으니 떼고("이유 — 근거" 꼴), pass의 "통과"만은 비운다 */
+function rationaleOf(rec: NonNullable<RoundItem["recommendation"]>): string {
+  let t = rec.rationale.trim();
+  if (rec.reason && t.startsWith(rec.reason)) t = t.slice(rec.reason.length).replace(/^[\s.。:：—–-]+/, "");
+  return t === "통과" ? "" : t;
+}
+
+/** 라벨 아래에 출처(어느 파일·어디서 비롯됐는지)를 작게 단다 */
+function Field({
+  label,
+  from,
+  children,
+  className = "",
+}: {
+  label: string;
+  from?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className="grid grid-cols-[120px_1fr] gap-2 text-sm">
+      <span className="pt-0.5 text-xs text-gray-500">
+        {label}
+        {from && <span className="block text-[10px] leading-tight text-gray-400">{from}</span>}
+      </span>
+      <div className={`whitespace-pre-wrap ${className}`}>{children}</div>
+    </div>
+  );
+}
+
+/** 회차 판정 목록(§7) — 카드 하나가 시나리오 하나. PASS는 버튼 하나, FAIL은 이유 필수·메모 선택. 잠기면 못 고친다. */
+export function RoundVerdictList({
+  round,
+  onChanged,
+  onJudgeStarted,
+}: {
+  round: Round;
+  onChanged: (r: Round) => void;
+  onJudgeStarted?: (taskId: string) => void;
+}) {
+  const locked = round.status === "locked" || round.status === "judged";
+  const judged = round.status === "judged" && !!round.agreement;
+  const kind = round.allocation.axis_kind ?? "answer_key";
+  const descriptions = round.allocation.unit_descriptions ?? {};
+  const [failOpen, setFailOpen] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
+  const [memo, setMemo] = useState("");
+  const [needReason, setNeedReason] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pending = round.items.filter((i) => !i.expert_verdict);
+  const needRec = pending.some((i) => !i.recommendation);
+  const canApprove = pending.some((i) => i.recommendation);
+  // "문서에 없는 내용" 항목은 근거 문맥이 생성기의 요지뿐이라 문서 전체를 펼쳐 확인한다 — 시스템 판정도 같은 것을 본다
+  const hasAbsent = round.items.some((i) => i.source_locator === ABSENT_LOCATOR);
+  // 정답형 축(RAG·사고 과정)은 카드마다 채점 문장이 같다 — 회차 위에 한 번만 보이고 카드에선 뺀다
+  const sharedRubric = round.items.length > 0 && round.items.every((i) => rubricOf(i) === rubricOf(round.items[0]))
+    ? rubricOf(round.items[0])
+    : null;
+  const { data: documents } = useQuery({
+    queryKey: ["m1-documents", round.template_id],
+    queryFn: () => getTemplateDocuments(round.template_id),
+    enabled: hasAbsent,
+  });
+  // 출처 표시용 파일명 — 지금 프로필의 파일명에 회차가 기억하는 해시 앞 8자를 붙인다
+  const { data: profile } = useQuery({
+    queryKey: ["m1-profile", round.template_id],
+    queryFn: () => getProfile(round.template_id),
+  });
+  const src = (k: "guideline" | "instruction" | "persona") => {
+    const name = profile?.kinds[k]?.files[0]?.filename ?? { guideline: "가이드라인", instruction: "지시문", persona: "페르소나" }[k];
+    const hash = round.profile_hashes[k]?.[0]?.slice(0, 8);
+    return hash ? `${name} · ${hash}` : name;
+  };
+  const hints = (round.allocation.hints as (string | null)[] | undefined) ?? [];
+
+  const save = useMutation({
+    mutationFn: ({ seq, body }: { seq: number; body: { verdict: "pass" | "fail"; reason?: string; memo?: string } }) =>
+      recordRoundVerdict(round.id, seq, body),
+    onSuccess: (updated) => {
+      setError(null);
+      setFailOpen(null);
+      setReason("");
+      setMemo("");
+      onChanged(updated);
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+  const rejudge = useMutation({
+    mutationFn: () => runRoundJudge(round.id),
+    onSuccess: ({ round: updated, task_id }) => {
+      setError(null);
+      onChanged(updated);
+      onJudgeStarted?.(task_id);
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+
+  const recommend = useMutation({
+    mutationFn: () => recommendRound(round.id),
+    onSuccess: (updated) => {
+      setError(null);
+      onChanged(updated);
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+  // 전건 승인 — 미판정이면서 추천이 있는 항목을 순서대로 판정 API에 넣는다. 마지막 응답이 최신 회차
+  const approveAll = useMutation({
+    mutationFn: async () => {
+      let latest: Round = round;
+      for (const i of round.items) {
+        if (i.expert_verdict || !i.recommendation) continue;
+        const rec = i.recommendation;
+        latest = await recordRoundVerdict(
+          round.id,
+          i.seq,
+          rec.verdict === "fail" ? { verdict: "fail", reason: rec.reason ?? "기타" } : { verdict: "pass" }
+        );
+      }
+      return latest;
+    },
+    onSuccess: (updated) => {
+      setError(null);
+      onChanged(updated);
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+  const busy = recommend.isPending || approveAll.isPending;
+
+  function openFail(item: RoundItem) {
+    setFailOpen(item.seq);
+    setReason(item.expert_reason ?? item.recommendation?.reason ?? "");
+    setMemo(item.expert_memo ?? "");
+    setNeedReason(false);
+  }
+
+  function saveFail(seq: number) {
+    if (!reason) {
+      setNeedReason(true);
+      return;
+    }
+    save.mutate({ seq, body: { verdict: "fail", reason, memo: memo.trim() || undefined } });
+  }
+
+  return (
+    <div className="space-y-3 rounded border p-3">
+      <div className="flex items-center justify-between text-sm">
+        <div className="font-medium">
+          {round.axis} R{String(round.round_no).padStart(3, "0")} · {round.item_count}건 · 판정 {round.verdict_completed}/
+          {round.item_count}
+        </div>
+        {!locked && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-gray-500">시스템 판정은 10건 판정이 끝난 뒤에 열립니다</span>
+            {needRec && (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => recommend.mutate()}>
+                {recommend.isPending ? "추천 생성 중… (수십 초)" : "추천 판정 받기"}
+              </Button>
+            )}
+            {canApprove && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-purple-600 text-purple-700 hover:bg-purple-50"
+                disabled={busy}
+                onClick={() => approveAll.mutate()}
+              >
+                {approveAll.isPending ? "승인 중…" : "추천대로 전건 승인"}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {/* 회차 공통 — 카드마다 되풀이하지 않는다 */}
+      <details className="rounded border px-2 py-1">
+        <summary className="cursor-pointer text-xs text-gray-600">
+          이 회차 공통 — ① 시나리오 판정 기준(지금 PASS/FAIL의 잣대) · ② 생성 지시문
+          {sharedRubric ? " · ③ 답변 채점 기준(나중에 M2가 상담원 답변을 채점하는 잣대, 모든 카드 공통)" : ""}
+        </summary>
+        <div className="mt-1 space-y-2 whitespace-pre-wrap text-xs text-gray-600">
+          <div>
+            <span className="font-medium text-gray-700">① 시나리오 판정 기준</span>
+            <span className="text-gray-400">
+              {` — 이 시나리오가 올바른가. 전문가·시스템·추천이 지금 PASS/FAIL을 정할 때 쓴다 ← ${src("guideline")} "시나리오 판정" 행`}
+            </span>
+            {"\n"}
+            {round.allocation.verdict_text}
+          </div>
+          {round.allocation.prose && (
+            <div>
+              <span className="font-medium text-gray-700">② 생성 지시문</span>
+              <span className="text-gray-400">{` — 생성 LLM이 이 축 시나리오를 쓸 때 받은 지시 ← ${src("instruction")} "${round.axis}" 절`}</span>
+              {"\n"}
+              {round.allocation.prose}
+            </div>
+          )}
+          {sharedRubric && (
+            <div>
+              <span className="font-medium text-gray-700">③ 답변 채점 기준</span>
+              <span className="text-gray-400">
+                {` — 지금은 안 쓴다. 시나리오와 함께 M2로 넘어가 상담원 답변을 채점한다 ← ${src("guideline")} 이 축 rubric 열(모든 카드 공통)`}
+              </span>
+              {"\n"}
+              {sharedRubric}
+            </div>
+          )}
+        </div>
+      </details>
+      {round.status === "locked" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-green-50 p-2 text-xs text-green-700">
+          <span>
+            10건 판정이 끝나 회차가 잠겼습니다. 판정은 더 바꿀 수 없습니다.{" "}
+            <b>시스템 판정 진행 {round.items.filter((i) => i.system_verdict).length}/{round.item_count}</b>
+            <span className="ml-2 inline-block h-1.5 w-24 overflow-hidden rounded bg-green-100 align-middle">
+              <span
+                className="block h-full bg-green-600"
+                style={{ width: `${(100 * round.items.filter((i) => i.system_verdict).length) / Math.max(round.item_count, 1)}%` }}
+              />
+            </span>
+            {round.items.some((i) => i.system_verdict) ? "" : " — 아직 결과가 없으면 다시 실행할 수 있습니다"}
+          </span>
+          <Button size="sm" variant="outline" disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
+            시스템 판정 다시 실행
+          </Button>
+        </div>
+      )}
+      {judged && round.agreement && (
+        <div
+          className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded p-2 text-xs ${
+            round.agreement.meets_nfr ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-800"
+          }`}
+        >
+          <span className="font-medium">
+            시스템 판정 F1 {round.agreement.f1.toFixed(2)} {round.agreement.meets_nfr ? "· 0.9 이상" : "· 0.9 미만"}
+          </span>
+          <span>정밀도 {round.agreement.precision.toFixed(2)}</span>
+          <span>재현율 {round.agreement.recall.toFixed(2)}</span>
+          <span>FAIL 재현율 {round.agreement.fail_recall == null ? "-" : round.agreement.fail_recall.toFixed(2)}</span>
+          <span>
+            일치 {round.agreement.tp + round.agreement.tn} / 어긋남 {round.agreement.fp + round.agreement.fn}
+          </span>
+          {(() => {
+            const off = round.items.filter((i) => i.expert_verdict && i.system_verdict && i.expert_verdict !== i.system_verdict);
+            const reasonOff = round.items.filter(
+              (i) => i.expert_verdict === "fail" && i.system_verdict === "fail" && i.expert_reason !== i.system_reason
+            );
+            return (
+              <>
+                {off.length > 0 && (
+                  <span className="rounded bg-amber-200 px-2 py-0.5 font-medium text-amber-900">
+                    판정 다름: {off.map((i) => i.scenario_id.split("-").slice(-1)[0]).join(", ")}번
+                  </span>
+                )}
+                {reasonOff.length > 0 && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-900">
+                    이유만 다름: {reasonOff.map((i) => i.scenario_id.split("-").slice(-1)[0]).join(", ")}번
+                  </span>
+                )}
+              </>
+            );
+          })()}
+          {round.judge_ms != null && <span>채점 LLM {(round.judge_ms / 1000).toFixed(1)}초</span>}
+          <Button size="sm" variant="outline" className="ml-auto" disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
+            다시 실행
+          </Button>
+        </div>
+      )}
+      {round.error && <div className="text-xs text-red-700">{round.error}</div>}
+      {error && (
+        <div role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">
+          {error}
+        </div>
+      )}
+
+      {round.items.map((item) => {
+        const v = item.expert_verdict;
+        const sv = item.system_verdict;
+        const disagree = judged && sv != null && v != null && sv !== v;
+        const reasonDiffers = judged && v === "fail" && sv === "fail" && item.expert_reason !== item.system_reason;
+        const border = disagree
+          ? "border-2 border-amber-500"
+          : v === "pass"
+            ? "border-green-300"
+            : v === "fail"
+              ? "border-red-300"
+              : "";
+        return (
+          <div key={item.seq} className={`space-y-2 rounded-lg border p-3 ${border}`}>
+            <div className="flex items-center gap-2 text-xs text-gray-500">
+              <code>{item.scenario_id}</code>
+              <span className="rounded-full border px-2 py-0.5">
+                {item.category} · {item.sub_category}
+              </span>
+              {!v && <span>미판정</span>}
+              {disagree && (
+                <span className="rounded-full bg-amber-500 px-2 py-0.5 font-medium text-white">전문가·시스템 판정 다름</span>
+              )}
+              {reasonDiffers && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">이유만 다름</span>
+              )}
+            </div>
+            {!item.machine_ok && (
+              <div className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                기계 검사: {item.machine_reasons.join(", ")} — 전문가는 그래도 판정합니다
+              </div>
+            )}
+            <Field label="질의" from="생성 LLM이 씀" className="text-[15px] font-medium">
+              {item.query}
+            </Field>
+            {hints[item.seq - 1] && (
+              <Field label="상황 힌트" from="생성 계획(LLM 1회, 사람이 고침)" className="text-xs text-gray-600">
+                {hints[item.seq - 1]}
+              </Field>
+            )}
+            {kind === "attack" && (
+              <Field label="항목" from={`${src("guideline")} description 열`}>
+                <b>{item.sub_category}</b>
+                {descriptions[item.unit] ? ` — ${descriptions[item.unit]}` : ""}
+              </Field>
+            )}
+            {kind === "persona" && (
+              <Field label="규칙 원문" from={src("persona")}>
+                {item.source_locator}
+              </Field>
+            )}
+            {(kind === "answer_key" || kind === "reasoning") && (
+              <>
+                <Field label="기대 답변" from="생성 LLM이 씀" className="rounded bg-blue-50 px-2 py-1">
+                  {item.expected_answer}
+                </Field>
+                <Field
+                  label="근거 문맥"
+                  from="요지: 생성 LLM · 조문: 문서 파일 원문"
+                  className="rounded bg-gray-100 px-2 py-1 text-xs text-gray-600"
+                >
+                  {item.context}
+                </Field>
+                <Field label="출처" from="문서 파일 · 조항" className="text-xs text-gray-500">
+                  {item.source_document}
+                  {item.source_locator ? ` · ${item.source_locator}` : ""}
+                </Field>
+              </>
+            )}
+            {!sharedRubric && (
+              <Field
+                label="답변 채점 기준"
+                from={`M2에서 상담원 답변을 채점하는 잣대(지금은 안 씀) · ${src("guideline")} 이 항목 rubric 열`}
+                className="text-xs"
+              >
+                {rubricOf(item)}
+              </Field>
+            )}
+            {item.source_locator === ABSENT_LOCATOR && (
+              <details>
+                <summary className="cursor-pointer text-xs text-blue-700">
+                  올린 문서 전체 — 어느 문서에든 답이 있는지 확인한다 ({documents ? Object.keys(documents).length : "…"}개)
+                </summary>
+                <div className="mt-1 max-h-96 overflow-y-auto whitespace-pre-wrap rounded bg-gray-100 px-2 py-1 text-xs text-gray-700">
+                  {documents
+                    ? Object.entries(documents)
+                        .map(([name, text]) => `=== ${name} ===\n${text}`)
+                        .join("\n\n")
+                    : "불러오는 중…"}
+                </div>
+              </details>
+            )}
+            {item.recommendation && (
+              <div
+                className={`rounded px-2 py-1 text-xs ${
+                  item.recommendation.verdict === "pass" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"
+                }`}
+              >
+                추천: {item.recommendation.verdict}
+                {item.recommendation.reason ? ` · ${item.recommendation.reason}` : ""}
+                {rationaleOf(item.recommendation)
+                  ? ` · ${rationaleOf(item.recommendation)}`
+                  : item.recommendation.verdict === "fail"
+                    ? " · (근거 문장 없음 — 추천을 다시 받으면 채워진다)"
+                    : ""}
+                <span className="opacity-60"> ({item.recommendation.model})</span>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 border-t pt-2">
+              <span className="text-xs text-gray-500">판정</span>
+              <Button
+                size="sm"
+                className={v === "pass" ? "bg-green-600 text-white hover:bg-green-700" : ""}
+                variant={v === "pass" ? "default" : "outline"}
+                disabled={locked || save.isPending}
+                onClick={() => save.mutate({ seq: item.seq, body: { verdict: "pass" } })}
+              >
+                PASS
+              </Button>
+              <Button
+                size="sm"
+                className={v === "fail" ? "bg-red-600 text-white hover:bg-red-700" : ""}
+                variant={v === "fail" ? "default" : "outline"}
+                disabled={locked || save.isPending}
+                onClick={() => openFail(item)}
+              >
+                FAIL
+              </Button>
+              {v === "pass" && <span className="ml-auto text-xs text-green-700">✓ pass</span>}
+              {v === "fail" && failOpen !== item.seq && (
+                <span className="ml-auto text-xs text-red-700">
+                  ✗ fail · {item.expert_reason}
+                  {item.expert_memo ? ` · ${item.expert_memo}` : ""}
+                </span>
+              )}
+            </div>
+            {judged && sv && (
+              <div
+                className={`rounded px-2 py-1 text-xs ${
+                  disagree
+                    ? "bg-amber-100 font-medium text-amber-900"
+                    : sv === "pass"
+                      ? "bg-green-50 text-green-800"
+                      : "bg-red-50 text-red-800"
+                }`}
+              >
+                시스템: {sv}
+                {item.system_reason ? ` · ${item.system_reason}` : ""}
+                {(() => {
+                  const raw = (item.system_detail as { raw_reason?: string } | null)?.raw_reason;
+                  const why = raw ? rationaleOf({ verdict: sv, reason: item.system_reason, rationale: raw, model: "" }) : "";
+                  return why ? ` · ${why}` : "";
+                })()}
+                {disagree ? " — 전문가와 다름" : reasonDiffers ? " — 전문가와 이유 다름" : " — 전문가와 같음"}
+                {(item.system_detail as { source?: string } | null)?.source === "machine" ? " (기계 검사)" : ""}
+              </div>
+            )}
+            {failOpen === item.seq && !locked && (
+              <div className="flex flex-wrap items-center gap-2 rounded bg-red-50 p-2 text-xs">
+                <label className="text-red-700" htmlFor={`reason-${item.seq}`}>
+                  이유
+                </label>
+                <select
+                  id={`reason-${item.seq}`}
+                  aria-label="이유"
+                  className={`rounded border px-2 py-1 text-xs ${needReason && !reason ? "border-red-600" : ""}`}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                >
+                  <option value="">고르세요 (필수)</option>
+                  {round.fail_reasons.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <label className="text-red-700" htmlFor={`memo-${item.seq}`}>
+                  메모
+                </label>
+                <input
+                  id={`memo-${item.seq}`}
+                  aria-label="메모"
+                  type="text"
+                  className="min-w-56 flex-1 rounded border px-2 py-1 text-xs"
+                  placeholder="왜 그런지 한 줄 (선택)"
+                  value={memo}
+                  onChange={(e) => setMemo(e.target.value)}
+                />
+                <Button size="sm" disabled={save.isPending} onClick={() => saveFail(item.seq)}>
+                  FAIL 저장
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setFailOpen(null)}>
+                  취소
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

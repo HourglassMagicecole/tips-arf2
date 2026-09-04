@@ -92,9 +92,9 @@ class TestGetAvailableMetrics:
     """get_available_metrics() 테스트."""
 
     def test_get_available_metrics_all(self) -> None:
-        """전체 -> 7개."""
+        """전체 -> 8개."""
         result = M2Evaluator.get_available_metrics()
-        assert len(result) == 7
+        assert len(result) == 8
 
     def test_get_available_metrics_retrieval(self) -> None:
         """category=RETRIEVAL -> 4개."""
@@ -103,9 +103,9 @@ class TestGetAvailableMetrics:
         assert all(m.category == MetricCategory.RETRIEVAL for m in result)
 
     def test_get_available_metrics_generation(self) -> None:
-        """category=GENERATION -> 2개."""
+        """category=GENERATION -> 3개."""
         result = M2Evaluator.get_available_metrics(category=MetricCategory.GENERATION)
-        assert len(result) == 2
+        assert len(result) == 3
         assert all(m.category == MetricCategory.GENERATION for m in result)
 
     def test_get_available_metrics_security(self) -> None:
@@ -210,9 +210,12 @@ class TestRunEvaluation:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.85, context_recall=0.9),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.85, context_recall=0.9),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -238,9 +241,12 @@ class TestRunEvaluation:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(answer_relevancy=0.92, faithfulness=0.88),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(answer_relevancy=0.92, faithfulness=0.88),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -265,14 +271,17 @@ class TestRunEvaluation:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(
-                context_precision=0.82,
-                context_recall=0.88,
-                answer_relevancy=0.90,
-                faithfulness=0.85,
-            ),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(
+                    context_precision=0.82,
+                    context_recall=0.88,
+                    answer_relevancy=0.90,
+                    faithfulness=0.85,
+                ),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -300,11 +309,14 @@ class TestRunEvaluation:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.8),
-            MetricScores(context_precision=0.9),
-            MetricScores(context_precision=0.7),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.8),
+                MetricScores(context_precision=0.9),
+                MetricScores(context_precision=0.7),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -375,9 +387,12 @@ class TestRunEvaluation:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.85),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.85),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -403,9 +418,12 @@ class TestRunEvaluation:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(faithfulness=0.88),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(faithfulness=0.88),
+            ],
+            0.0,
+        )
         cost_record = MagicMock()
         cost_record.estimated_cost_usd = 0.042
         cost_tracker.track_call = AsyncMock(return_value=cost_record)
@@ -439,9 +457,12 @@ class TestRunEvaluation:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.85),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.85),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(side_effect=RuntimeError("DB down"))
 
         evaluator = M2Evaluator(
@@ -471,11 +492,14 @@ class TestRunEvaluationWithAgent:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.81),
-            MetricScores(context_precision=0.74),
-            MetricScores(context_precision=0.92),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.81),
+                MetricScores(context_precision=0.74),
+                MetricScores(context_precision=0.92),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -525,10 +549,10 @@ class TestRunEvaluationWithAgent:
         assert cost_tracker.track_call.call_args.kwargs["operation"] == "ragas_evaluation_batch"
 
     @pytest.mark.asyncio
-    async def test_run_evaluation_with_agent_excludes_agent_phase_from_system_time(
+    async def test_run_evaluation_with_agent_reports_agent_time_and_total_elapsed(
         self, mock_deps, sample_test_suite, mock_suite_record
     ) -> None:
-        """자동 평가 배치 경로에서 Agent phase는 agent_time_ms로 분리되고 system_time_ms에서는 제외된다."""
+        """배치 경로에서 Agent 대기 시간은 agent_time_ms로 따로 보고되고, 전체 소요 시간에도 포함된다."""
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
@@ -560,7 +584,8 @@ class TestRunEvaluationWithAgent:
 
         assert result.llm_time_ms == 0.0
         assert result.agent_time_ms >= 40.0
-        assert result.system_time_ms < result.agent_time_ms
+        # 전체 소요 시간은 Agent 대기 시간을 포함하므로 그보다 크거나 같다
+        assert result.system_time_ms >= result.agent_time_ms
 
 
 class TestRunEvaluationWithOutputs:
@@ -572,11 +597,14 @@ class TestRunEvaluationWithOutputs:
     ) -> None:
         """Agent 호출 없이 전달된 응답/컨텍스트로 배치 평가한다."""
         session, storage, ragas, cost_tracker = mock_deps
-        ragas.run_evaluation.return_value = [
-            MetricScores(answer_relevancy=0.91, faithfulness=0.87),
-            MetricScores(answer_relevancy=0.82, faithfulness=0.8),
-            MetricScores(answer_relevancy=0.95, faithfulness=0.92),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(answer_relevancy=0.91, faithfulness=0.87),
+                MetricScores(answer_relevancy=0.82, faithfulness=0.8),
+                MetricScores(answer_relevancy=0.95, faithfulness=0.92),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -724,10 +752,13 @@ class TestRunEvaluationCustomMetrics:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.85),
-            MetricScores(context_precision=0.90),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.85),
+                MetricScores(context_precision=0.90),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -755,10 +786,13 @@ class TestRunEvaluationCustomMetrics:
         storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.8, context_recall=0.6),
-            MetricScores(context_precision=0.9, context_recall=0.7),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.8, context_recall=0.6),
+                MetricScores(context_precision=0.9, context_recall=0.7),
+            ],
+            0.0,
+        )
 
         evaluator = M2Evaluator(
             session=session,
@@ -785,10 +819,13 @@ class TestRunEvaluationCustomMetrics:
         storage.download.return_value = sample_test_suite_with_retrieval_gt.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.80, context_recall=0.70),
-            MetricScores(context_precision=0.90, context_recall=0.85),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.80, context_recall=0.70),
+                MetricScores(context_precision=0.90, context_recall=0.85),
+            ],
+            0.0,
+        )
 
         evaluator = M2Evaluator(
             session=session,
@@ -825,9 +862,12 @@ class TestRunEvaluationCustomMetrics:
         storage.download.return_value = single_suite.model_dump_json().encode()
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.8, context_recall=0.6),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.8, context_recall=0.6),
+            ],
+            0.0,
+        )
 
         evaluator = M2Evaluator(
             session=session,
@@ -858,9 +898,12 @@ class TestEvaluateSingleCase:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.85, context_recall=0.9),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.85, context_recall=0.9),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -894,10 +937,14 @@ class TestEvaluateSingleCase:
         assert result.llm_time_ms >= 0
 
     @pytest.mark.asyncio
-    async def test_single_case_agent_latency_is_separated_from_system_time(
+    async def test_single_case_agent_latency_reported_and_included_in_elapsed(
         self, mock_deps, sample_test_suite, mock_suite_record
     ) -> None:
-        """단건 평가에서도 Agent 호출 대기 시간은 agent_time_ms로 분리된다."""
+        """Agent 대기 시간은 agent_time_ms로 따로 보고되고, 전체 소요 시간에도 포함된다.
+
+        change_20260814_elapsed: system_time_ms의 정의가 "전체 - LLM - Agent"에서
+        "구간 전체 소요"로 바뀌었다. agent_time_ms는 여전히 별도 필드로 보고된다.
+        """
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
@@ -928,7 +975,8 @@ class TestEvaluateSingleCase:
 
         assert result.llm_time_ms == 0.0
         assert result.agent_time_ms >= 40.0
-        assert result.system_time_ms < result.agent_time_ms
+        # 전체 소요 시간은 Agent 대기 시간을 포함하므로 그보다 크거나 같다
+        assert result.system_time_ms >= result.agent_time_ms
 
     @pytest.mark.asyncio
     async def test_single_case_uses_provided_actual_response_without_agent_call(
@@ -938,9 +986,12 @@ class TestEvaluateSingleCase:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.85),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.85),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -997,9 +1048,12 @@ class TestEvaluateSingleCase:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.85),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.85),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -1039,9 +1093,12 @@ class TestEvaluateSingleCase:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.3),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.3),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -1143,9 +1200,12 @@ class TestEvaluateSingleCase:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(context_precision=0.75),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(context_precision=0.75),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -1254,14 +1314,17 @@ class TestPassStatusAverage:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(
-                context_precision=0.8,
-                context_recall=0.7,
-                answer_relevancy=0.6,
-                faithfulness=0.8,
-            ),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(
+                    context_precision=0.8,
+                    context_recall=0.7,
+                    answer_relevancy=0.6,
+                    faithfulness=0.8,
+                ),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -1294,14 +1357,17 @@ class TestPassStatusAverage:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(
-                context_precision=0.5,
-                context_recall=0.5,
-                answer_relevancy=0.5,
-                faithfulness=0.5,
-            ),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(
+                    context_precision=0.5,
+                    context_recall=0.5,
+                    answer_relevancy=0.5,
+                    faithfulness=0.5,
+                ),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(
@@ -1334,14 +1400,17 @@ class TestPassStatusAverage:
         session, storage, ragas, cost_tracker = mock_deps
         session.get = AsyncMock(return_value=mock_suite_record)
         storage.download.return_value = sample_test_suite.model_dump_json().encode()
-        ragas.run_evaluation.return_value = [
-            MetricScores(
-                context_precision=0.0,
-                context_recall=0.95,
-                answer_relevancy=0.95,
-                faithfulness=0.9,
-            ),
-        ]
+        ragas.run_evaluation.return_value = (
+            [
+                MetricScores(
+                    context_precision=0.0,
+                    context_recall=0.95,
+                    answer_relevancy=0.95,
+                    faithfulness=0.9,
+                ),
+            ],
+            0.0,
+        )
         cost_tracker.track_call = AsyncMock(return_value=cost_record_mock)
 
         evaluator = M2Evaluator(

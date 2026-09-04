@@ -41,17 +41,17 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="query_decompose",
                 description="LLM으로 복잡한 질의를 단순 질의로 분해",
-                default_parameters={"llm": "openai", "model": "gpt-5-nano", "temperature": 0.7},
+                default_parameters={"llm": "openai", "model": "gpt-5.6-luna", "temperature": 0.7},
             ),
             ModuleInfo(
                 module_type="hyde",
                 description="가상 문서 생성으로 검색 품질 향상",
-                default_parameters={"llm": "openai", "model": "gpt-5-nano", "max_token": 512},
+                default_parameters={"llm": "openai", "model": "gpt-5.6-luna", "max_token": 512},
             ),
             ModuleInfo(
                 module_type="multi_query_expansion",
                 description="여러 변형 질의 생성",
-                default_parameters={"llm": "openai", "model": "gpt-5-nano", "temperature": 0.7},
+                default_parameters={"llm": "openai", "model": "gpt-5.6-luna", "temperature": 0.7},
             ),
             ModuleInfo(
                 module_type="pass_query_expansion",
@@ -130,7 +130,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="rankgpt",
                 description="GPT 기반 Listwise Reranker",
-                default_parameters={"llm": "openai", "model": "gpt-5-nano"},
+                default_parameters={"llm": "openai", "model": "gpt-5.6-luna"},
             ),
             ModuleInfo(
                 module_type="jina_reranker",
@@ -221,7 +221,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="tree_summarize",
                 description="LlamaIndex 기반 재귀 요약",
-                default_parameters={"llm": "openai", "chat_model": "gpt-5-nano"},
+                default_parameters={"llm": "openai", "chat_model": "gpt-5.6-luna"},
             ),
             ModuleInfo(
                 module_type="pass_compressor",
@@ -231,7 +231,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="refine",
                 description="반복 정제 기반 압축",
-                default_parameters={"llm": "openai", "model": "gpt-5-nano"},
+                default_parameters={"llm": "openai", "model": "gpt-5.6-luna"},
             ),
             ModuleInfo(
                 module_type="longllmlingua",
@@ -276,7 +276,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="llama_index_llm",
                 description="LlamaIndex 기반 LLM",
-                default_parameters={"llm": "openai", "model": "gpt-5-nano"},
+                default_parameters={"llm": "openai", "model": "gpt-5.6-luna"},
             ),
             ModuleInfo(
                 module_type="vllm",
@@ -286,7 +286,7 @@ class PipelineNodeRegistry:
             ModuleInfo(
                 module_type="openai_llm",
                 description="OpenAI API",
-                default_parameters={"llm": "gpt-5-nano", "batch": 4},
+                default_parameters={"llm": "gpt-5.6-luna", "batch": 4},
             ),
             ModuleInfo(
                 module_type="vllm_api",
@@ -517,8 +517,13 @@ class MetricRegistry:
     """RAGAS + 커스텀 평가 지표 레지스트리.
 
     2개 카테고리(ragas, custom)의 지표를 관리한다.
-    RAGAS 4대 메트릭과 M2 커스텀 메트릭(context_f1, ndcg)을 포함하며,
+    RAGAS 5개 메트릭과 M2 커스텀 메트릭(context_f1, ndcg)을 포함하며,
     모든 메트릭이 M2와 직접 비교 가능하다.
+
+    NOTE: 여기 목록은 "허용 목록"이지 "기본 선택"이 아니다. 실제로 어떤 조합을
+    쓰는지는 프론트의 메트릭 프리셋(web/lib/constants/metricPresets.ts)이 정하며,
+    프리셋을 baseline/semsim3/semsim2 중 무엇으로 바꿔도 백엔드가 받아들이도록
+    구 메트릭도 남겨둔다.
     """
 
     _METRICS: dict[str, list[str]] = {
@@ -527,6 +532,7 @@ class MetricRegistry:
             "answer_relevancy",
             "context_precision",
             "context_recall",
+            "semantic_similarity",
         ],
         "custom": [
             "context_f1",

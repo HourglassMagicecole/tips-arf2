@@ -1,6 +1,15 @@
 """Celery task runtime 측정 공통 헬퍼.
 
-hotfix_20260415_system_time: M1/M2/M3 task에서 DB에 저장하는 system_time이
+change_20260814_elapsed: 화면과 DB에 기록하는 시간의 정의를
+    "태스크 런타임 - LLM 시간" → "태스크 런타임 전체(Task received ~ Task succeeded)"
+로 바꿨다. 이전에는 LLM 대기 시간을 빼서 프레임워크 오버헤드만 재고 있었는데,
+사용자가 체감하는 시간은 전체 소요 시간이라 정의를 일치시킨다.
+그에 따라 뺄셈 헬퍼(compute_system_time)는 제거했다 — 이제 호출자는
+get_task_runtime_seconds()가 준 값을 그대로 쓴다.
+필드 이름(system_time_ms, generation_time_seconds 등)은 기존 데이터·API 호환을
+위해 유지한다.
+
+hotfix_20260415_system_time: M1/M2/M3 task에서 DB에 저장하는 값이
 Celery가 로그에 찍는 'succeeded in Xs' 값과 어긋나는 문제를 해결하기 위해 도입.
 
 hotfix_20260415_m3_duration (round 2): 측정 시작점을 task_prerun → task_received로
@@ -17,6 +26,9 @@ task_prerun은 task_received가 발화하지 않는 환경(동기 Task.apply(), 
     --max-tasks-per-child=1(예: M3용 worker)은 매 task마다 fork되므로 부모의
     dict가 복사되어 task_received가 시작점이 된다.
     실측상 task_received ~ task_prerun 간격은 약 1ms 수준이다.
+    단, 풀이 교체용 자식을 미리 fork해 두면 다음 task의 received가 fork 뒤에 와서
+    dict 복사에 안 실린다. 그래서 get_task_runtime_seconds는 request_dict에 실어
+    보낸 received 시각(RECEIVED_AT_KEY)을 먼저 본다 (2026-09-02).
 
 hotfix_20260811_system_time_finalize: task 본문에서 get_task_runtime_seconds()로
 측정하면 Celery가 결과를 backend에 저장하는 시간(mark_as_done)이 빠져
@@ -34,8 +46,7 @@ task_postrun 시점에 pop_finalized_runtime_seconds()로 재계산한다
     - get_task_runtime_seconds(task_id): task 본문 내부에서 "지금까지 경과된" runtime 조회.
       received(또는 prerun) 이후 ~ postrun 이전 시점 호출용. task 반환값 직전에
       호출하면 Celery가 보고하는 'Task received ~ succeeded' 구간과 ±수ms 내로 일치.
-    - compute_system_time(runtime, llm_time): abs(runtime - llm_time)을 반환하는 산술 헬퍼.
-      runtime이 None(signal 미발화 환경)이면 None 반환해 호출자 fallback을 허용.
+      runtime이 None이면(signal 미발화 환경) 호출자가 자체 fallback을 쓴다.
 
 Thread-safety:
     - worker_max_tasks_per_child=1 설정에서도 Redis publish/ack는 별도 thread에서
@@ -86,17 +97,25 @@ def _on_task_received(sender=None, request=None, **_kwargs) -> None:
     time.monotonic()은 CLOCK_MONOTONIC(시스템 전역)이라 부모/자식 프로세스에서
     같은 기준으로 비교할 수 있다.
 
-    이미 기록되어 있으면 유지(setdefault) — retry 시에도 최초 received 시점이 보존된다.
+    retry(request_dict['retries'] > 0)면 유지(setdefault) — 최초 received 시점이 보존된다.
+    첫 전달이면 덮어쓴다 — Celery의 self.replace(chain)은 체인 마지막 task에 원래
+    request id를 물려주는데, 부모 프로세스의 _task_starts에는 원래 task의 received
+    기록이 남아 있어(postrun은 자식에서만 발화) setdefault로는 그 옛 시각을 물려받는다.
+    실측: m3.finalize_llm이 'succeeded in 1709s'로 찍힘 (판 시작 시각 기준).
     """
     task_id = getattr(request, "id", None) if request is not None else None
     if not task_id:
         return
     now = time.monotonic()
+    request_dict = getattr(request, "request_dict", None)
+    is_retry = isinstance(request_dict, dict) and bool(request_dict.get("retries"))
     with _lock:
-        _task_starts.setdefault(task_id, now)
+        if is_retry:
+            _task_starts.setdefault(task_id, now)
+        else:
+            _task_starts[task_id] = now
 
     # prefork 자식 프로세스로 전달 (실패해도 _task_starts fallback이 동작)
-    request_dict = getattr(request, "request_dict", None)
     if isinstance(request_dict, dict):
         request_dict.setdefault(RECEIVED_AT_KEY, now)
 
@@ -166,11 +185,34 @@ def get_task_runtime_seconds(task_id: str | None) -> float | None:
     """
     if not task_id:
         return None
-    with _lock:
-        start = _task_starts.get(task_id)
+    start = _received_at_from_current_request(task_id)
+    if start is None:
+        with _lock:
+            start = _task_starts.get(task_id)
     if start is None:
         return None
     return time.monotonic() - start
+
+
+def _received_at_from_current_request(task_id: str) -> float | None:
+    """현재 실행 중인 task의 request에 실린 received 시각을 읽는다.
+
+    _task_starts는 프로세스 로컬이라 자식 프로세스에서는 fork 시점의 스냅샷이다.
+    prefork 풀은 교체용 자식을 이전 task 직후에 미리 fork하므로, 다음 task의
+    received가 그 뒤에 오면 자식은 그 기록을 못 보고(같은 id가 재사용되면 옛 기록을
+    본다 — chain replace). request_dict는 메시지마다 새로 만들어져 dispatch 때 자식으로
+    전달되므로 이쪽이 항상 이번 전달의 received 시각이다.
+    """
+    try:
+        from celery import current_task
+
+        request = getattr(current_task, "request", None) if current_task else None
+        if request is None or getattr(request, "id", None) != task_id:
+            return None
+        received_at = request.get(RECEIVED_AT_KEY)
+    except Exception:
+        return None
+    return float(received_at) if isinstance(received_at, (int, float)) else None
 
 
 def get_finalized_runtime_seconds(task_id: str) -> float | None:
@@ -186,24 +228,6 @@ def pop_finalized_runtime_seconds(task_id: str) -> float | None:
     """확정 runtime을 조회하고 dict에서 제거한다 (메모리 누수 방지)."""
     with _lock:
         return _task_runtimes.pop(task_id, None)
-
-
-def compute_system_time(
-    task_runtime_sec: float | None,
-    llm_time_sec: float,
-) -> float | None:
-    """abs(task_runtime - llm_time)을 반환한다. runtime이 None이면 None 반환.
-
-    Args:
-        task_runtime_sec: Celery task_prerun~현재 구간 (초). None이면 signal 미발화.
-        llm_time_sec: LLM/외부 라이브러리 소요 시간 (초).
-
-    Returns:
-        시스템 처리 시간(초). runtime이 None이면 None (호출자 fallback 필요).
-    """
-    if task_runtime_sec is None:
-        return None
-    return abs(task_runtime_sec - (llm_time_sec or 0.0))
 
 
 def register_runtime_signals() -> None:

@@ -342,3 +342,127 @@ class TestFileLogging:
         if log_file.exists():
             content = log_file.read_text(encoding="utf-8")
             assert "should not appear in file" not in content
+
+
+class TestSetupLoggingWorkerOptions:
+    """Celery worker용 옵션 (change_20260818_worker_logging).
+
+    worker는 Celery가 이미 콘솔 핸들러를 붙여둔 상태라, 기본값으로 호출하면
+    handlers.clear()가 그걸 지운다. clear_existing / console 인자로 이를 피한다.
+    """
+
+    def teardown_method(self) -> None:
+        logging.getLogger().handlers.clear()
+
+    def test_clear_existing_false_preserves_handlers(self, tmp_path) -> None:
+        """clear_existing=False면 기존 핸들러가 살아남는다."""
+        from core.logging import setup_logging
+
+        sentinel = logging.NullHandler()
+        root = logging.getLogger()
+        root.handlers.clear()
+        root.addHandler(sentinel)
+
+        setup_logging(log_dir=str(tmp_path / "logs"), clear_existing=False)
+
+        assert sentinel in root.handlers
+
+    def test_clear_existing_true_removes_handlers(self, tmp_path) -> None:
+        """기본값(clear_existing=True)은 기존 동작대로 핸들러를 비운다."""
+        from core.logging import setup_logging
+
+        sentinel = logging.NullHandler()
+        root = logging.getLogger()
+        root.handlers.clear()
+        root.addHandler(sentinel)
+
+        setup_logging(log_dir=str(tmp_path / "logs"))
+
+        assert sentinel not in root.handlers
+
+    def test_console_false_adds_no_stream_handler(self, tmp_path) -> None:
+        """console=False면 stdout 핸들러를 붙이지 않는다."""
+        from core.logging import setup_logging
+
+        logging.getLogger().handlers.clear()
+        setup_logging(log_dir=str(tmp_path / "logs"), console=False)
+
+        stream_only = [
+            h
+            for h in logging.getLogger().handlers
+            if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler)
+        ]
+        assert stream_only == []
+
+    def test_file_handler_still_attached_when_console_false(self, tmp_path) -> None:
+        """console=False여도 파일 핸들러는 붙는다 — worker 파일 로깅의 목적."""
+        from core.logging import setup_logging
+
+        logging.getLogger().handlers.clear()
+        setup_logging(log_dir=str(tmp_path / "logs"), console=False)
+
+        file_handlers = [h for h in logging.getLogger().handlers if isinstance(h, logging.FileHandler)]
+        assert len(file_handlers) == 1
+
+    def test_repeated_calls_do_not_stack_file_handlers(self, tmp_path) -> None:
+        """clear_existing=False로 여러 번 불러도 파일 핸들러가 누적되지 않는다.
+
+        worker_init과 worker_process_init 양쪽에서 호출되므로 중복 방지가 필요하다.
+        """
+        from core.logging import setup_logging
+
+        logging.getLogger().handlers.clear()
+        for _ in range(3):
+            setup_logging(log_dir=str(tmp_path / "logs"), clear_existing=False, console=False)
+
+        file_handlers = [h for h in logging.getLogger().handlers if isinstance(h, logging.FileHandler)]
+        assert len(file_handlers) == 1
+
+
+class TestWorkerLoggingHooks:
+    """celery_app이 두 signal에 로깅 초기화를 연결했는지 검증한다."""
+
+    def test_both_signals_connected(self) -> None:
+        """worker_init과 worker_process_init 양쪽에 연결되어 있다."""
+        import weakref
+
+        from celery.signals import worker_init, worker_process_init
+
+        from core.tasks.celery_app import (
+            init_child_process_logging,
+            init_main_process_logging,
+        )
+
+        def connected(signal) -> set[str]:
+            """signal.receivers는 (lookup_key, weakref | 함수) 튜플 목록이다."""
+            names = set()
+            for _key, ref in signal.receivers:
+                fn = ref() if isinstance(ref, weakref.ReferenceType) else ref
+                name = getattr(fn, "__name__", None)
+                if name:
+                    names.add(name)
+            return names
+
+        assert init_main_process_logging.__name__ in connected(worker_init)
+        assert init_child_process_logging.__name__ in connected(worker_process_init)
+
+    def test_hook_uses_worker_safe_options(self) -> None:
+        """_init_worker_logging이 clear_existing=False, console=False로 호출한다."""
+        import inspect
+
+        from core.tasks.celery_app import _init_worker_logging
+
+        src = inspect.getsource(_init_worker_logging)
+        assert "clear_existing=False" in src
+        assert "console=False" in src
+
+    def test_hook_survives_failure(self, monkeypatch) -> None:
+        """setup_logging이 실패해도 예외를 밖으로 내보내지 않는다."""
+        import core.logging as logging_mod
+        from core.tasks.celery_app import _init_worker_logging
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(logging_mod, "setup_logging", boom)
+        _init_worker_logging()  # 예외가 나면 테스트 실패

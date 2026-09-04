@@ -13,6 +13,7 @@ RAGAS v0.4.3의 평가 기능을 래핑하여
 from __future__ import annotations
 
 import math
+import os
 
 import structlog
 
@@ -28,6 +29,111 @@ from core.schemas.test_case import TestCase
 SingleTurnSample = None  # type: ignore[assignment]
 EvaluationDataset = None  # type: ignore[assignment]
 evaluate = None  # type: ignore[assignment]
+
+# ==============================================================================
+# perf_20260813_eval_latency: 평가 지연 단축
+#
+# 동시 실행 상한. RAGAS 기본 RunConfig는 max_workers=16이라 (케이스 x 메트릭)
+# 잡이 16개를 넘으면 파도로 나뉘어 실행된다. 10케이스 x 3메트릭 = 30잡을
+# 한 파도로 처리하기 위해 상향한다.
+# ==============================================================================
+DEFAULT_MAX_WORKERS = 32
+
+# faithfulness는 RAGAS 원본 그대로 쓴다 (perf_20260813_eval_latency).
+# 두 가지를 시도했다가 모두 되돌렸다 — 속도는 벌지만 판정이 망가진다:
+#   - 프롬프트 슬림화(few-shot/reason 제거): 3.6s->2.0s, 그러나 명백한 오답 3건의
+#     점수가 [0,0,0]x3회(원본) -> [0.92,0.57,0] [0.53,1.0,0] [0.23,1.0,1.0]로 무너짐.
+#     reason 필드가 chain-of-thought 역할을 하고 있었다.
+#   - statement 분해 + NLI 판정을 LLM 1회로 합치기: 9.9s->7.4s, 그러나 같은 오답의
+#     faithfulness가 5회 중 2회 1.0으로 뒤집힘(원본은 5회 모두 0.0).
+# 2단 호출은 RAGAS의 설계 의도이며 그럴 이유가 있었다. 건드리지 말 것.
+
+
+def _resolve_max_workers() -> int:
+    """RAGAS 동시 실행 상한을 환경변수에서 읽는다."""
+    try:
+        return int(os.getenv("RAGAS_MAX_WORKERS", str(DEFAULT_MAX_WORKERS)))
+    except ValueError:
+        return DEFAULT_MAX_WORKERS
+
+
+def _nonblocking_embeddings_enabled() -> bool:
+    """answer_relevancy 임베딩 비블로킹화 여부 (RAGAS_ASYNC_EMBEDDINGS=0으로 비활성)."""
+    return os.getenv("RAGAS_ASYNC_EMBEDDINGS", "1").lower() not in ("0", "false", "no")
+
+
+# 임베딩 오프로딩 전용 스레드풀.
+#
+# asyncio.to_thread()는 이벤트 루프의 기본 executor를 쓰는데, 그 크기가
+# min(32, os.cpu_count() + 4)로 CPU 수에 묶인다. 로컬(10 vCPU)에서는 14개지만
+# 배포 대상인 Azure D4s v3(4 vCPU)에서는 8개로 줄어, 케이스가 8개를 넘으면
+# 임베딩이 다시 파도로 나뉜다. 이 작업은 HTTP 대기라 CPU와 무관하므로
+# 전용 풀을 명시 크기로 두어 환경 간 동작을 일치시킨다.
+DEFAULT_EMBED_THREADS = 32
+_embed_executor = None
+
+
+def _get_embed_executor():
+    """임베딩 호출용 스레드풀을 반환한다 (프로세스당 1개, RAGAS_EMBED_THREADS로 조정)."""
+    global _embed_executor  # noqa: PLW0603
+    if _embed_executor is None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        try:
+            size = int(os.getenv("RAGAS_EMBED_THREADS", str(DEFAULT_EMBED_THREADS)))
+        except ValueError:
+            size = DEFAULT_EMBED_THREADS
+        _embed_executor = ThreadPoolExecutor(max_workers=max(1, size), thread_name_prefix="ragas-embed")
+    return _embed_executor
+
+
+def _build_nonblocking_answer_relevancy_cls():
+    """임베딩 호출로 이벤트 루프를 막지 않는 AnswerRelevancy 서브클래스를 만든다.
+
+    문제 (perf_20260813_eval_latency):
+        ResponseRelevancy.calculate_similarity()는 embed_query()/embed_documents()를
+        동기(블로킹) 호출한다. 이 코드는 async인 _ascore 안에서 실행되므로 asyncio
+        이벤트 루프 전체가 그 HTTP 왕복 동안 멈추고, 같은 루프에 올라있는 다른
+        메트릭 잡까지 전부 정지한다. 그 결과 max_workers를 아무리 올려도
+        임베딩 호출이 케이스 수만큼 순차 실행된다.
+
+        실측(10케이스, max_workers=32): answer_relevancy 단독 10.4~15.2s
+        (같은 조건에서 context_recall 단독은 2.5s).
+
+    대응:
+        점수 계산부(임베딩 호출 포함)만 전용 스레드풀로 넘겨 이벤트 루프를
+        해제한다. LLM 질문 생성은 원래대로 async 경로를 탄다. 점수 계산식
+        (_calculate_score)은 RAGAS 원본을 그대로 호출한다.
+        기본 executor 대신 _get_embed_executor()를 쓰는 이유는 그 주석 참조
+        (CPU 수에 따라 풀이 좁아지는 것을 막는다).
+
+    Returns:
+        AnswerRelevancy 서브클래스.
+    """
+    import asyncio
+
+    from ragas.metrics._answer_relevance import AnswerRelevancy, ResponseRelevanceInput
+
+    class NonBlockingAnswerRelevancy(AnswerRelevancy):
+        """_calculate_score(동기 임베딩 호출)를 워커 스레드로 넘긴다."""
+
+        async def _ascore(self, row: dict, callbacks) -> float:  # noqa: ANN001
+            prompt_input = ResponseRelevanceInput(response=row["response"])
+            responses = await self.question_generation.generate_multiple(
+                data=prompt_input,
+                llm=self.llm,
+                callbacks=callbacks,
+                n=self.strictness,
+            )
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(
+                _get_embed_executor(),
+                self._calculate_score,
+                responses,
+                row,
+            )
+
+    return NonBlockingAnswerRelevancy
 
 
 class RAGASAdapter:
@@ -46,6 +152,9 @@ class RAGASAdapter:
         "answer_relevancy": ("ragas.metrics", "AnswerRelevancy"),
         "context_precision": ("ragas.metrics", "ContextPrecision"),
         "context_recall": ("ragas.metrics", "ContextRecall"),
+        # LLM 호출 없이 임베딩만 쓴다 (정답 임베딩 vs 답변 임베딩의 코사인 유사도).
+        # embeddings는 _set_embeddings()가 주입한다.
+        "semantic_similarity": ("ragas.metrics", "SemanticSimilarity"),
     }
 
     # 기본 메트릭 세트 (M1 품질 검증용)
@@ -197,6 +306,7 @@ class RAGASAdapter:
                     answer_relevancy=self._sanitize_score(score_dict.get("answer_relevancy")),
                     context_precision=self._sanitize_score(score_dict.get("context_precision")),
                     context_recall=self._sanitize_score(score_dict.get("context_recall")),
+                    semantic_similarity=self._sanitize_score(score_dict.get("semantic_similarity")),
                     context_f1=None,  # RAGAS에서 미지원
                     ndcg=None,  # RAGAS에서 미지원
                 )
@@ -256,6 +366,8 @@ class RAGASAdapter:
             try:
                 module = importlib.import_module(module_path)
                 metric_cls = getattr(module, class_name)
+                if name == "answer_relevancy" and _nonblocking_embeddings_enabled():
+                    metric_cls = _build_nonblocking_answer_relevancy_cls()
                 metrics.append(metric_cls())
             except (ImportError, AttributeError) as e:
                 self._logger.warning(
@@ -270,7 +382,7 @@ class RAGASAdapter:
         cases: list[TestCase],
         metrics: list[str] | None = None,
         actual_responses: list[str] | None = None,
-    ) -> list[MetricScores]:
+    ) -> tuple[list[MetricScores], float]:
         """TestCase 리스트에 대해 RAGAS 평가를 실행한다.
 
         Args:
@@ -279,7 +391,8 @@ class RAGASAdapter:
             actual_responses: Agent의 실제 응답 리스트. None이면 expected_output 사용 (폴백).
 
         Returns:
-            MetricScores 리스트
+            tuple: (MetricScores 리스트, ragas evaluate() 소요 시간 ms).
+                호출부는 두 번째 값을 llm_time_ms로 쓴다 (M2Evaluator 참조).
 
         Raises:
             DataGenerationError: 평가 실패 시
@@ -351,6 +464,16 @@ class RAGASAdapter:
 
             self._logger.info("ragas_evaluate_call")
 
+            # perf_20260813_eval_latency: 동시 실행 상한 상향.
+            # 미지정 시 RAGAS 기본값 16이라 (케이스 x 메트릭) 잡이 파도로 나뉜다.
+            _run_config = None
+            try:
+                from ragas.run_config import RunConfig
+
+                _run_config = RunConfig(max_workers=_resolve_max_workers())
+            except Exception as e:
+                self._logger.warning("run_config_init_failed", error=str(e))
+
             import time as _time
 
             _eval_start = _time.monotonic()
@@ -358,6 +481,7 @@ class RAGASAdapter:
                 dataset=dataset,
                 metrics=metric_instances,
                 llm=self._ragas_llm,
+                run_config=_run_config,
             )
             _eval_end = _time.monotonic()
             _eval_time_ms = (_eval_end - _eval_start) * 1000
@@ -374,4 +498,4 @@ class RAGASAdapter:
             raise
         except Exception as e:
             self._handle_error("EVALUATION", e)
-            return []  # unreachable, for type checker
+            return [], 0.0  # unreachable, for type checker

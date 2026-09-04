@@ -7,6 +7,11 @@
 import type { ModuleSelection } from "@/lib/types/m3";
 
 // ---------- 추천 기준 메트릭 그룹 ----------
+//
+// 이 목록은 "선택 대상"이 아니라 "영역 분류표"다. M2 aggregate_metrics에 실제로
+// 들어있는 메트릭만 매칭되므로, 활성 프리셋에 없는 메트릭이 남아 있어도 무해하며
+// 프리셋을 baseline/semsim3으로 되돌릴 때 그대로 동작한다.
+// modules/m3/analyzer.py의 RETRIEVAL_METRICS/GENERATION_METRICS와 동기화할 것.
 
 const RETRIEVAL_RECOMMENDATION_METRICS = [
   "context_precision",
@@ -18,6 +23,7 @@ const RETRIEVAL_RECOMMENDATION_METRICS = [
 const GENERATION_RECOMMENDATION_METRICS = [
   "answer_relevancy",
   "faithfulness",
+  "semantic_similarity",
 ];
 
 // ---------- Public API ----------
@@ -393,4 +399,125 @@ export function getPipelineAutoAdjustInfo(
 
   if (adjustments.length === 0) return null;
   return adjustments.join(" / ");
+}
+
+const MIDDLE_NODE_TYPES = new Set(["passage_augmenter", "passage_reranker", "passage_filter", "passage_compressor"]);
+const HYBRID_RETRIEVAL = new Set(["hybrid_rrf", "hybrid_cc"]);
+
+/**
+ * RAG 판 조합 수 — 서버 전개(rag_optimize의 expand_parameter_grid + build_combination_requests)와 같은 셈 (PLAN §14).
+ * 값마다 조합 하나: 노드 안은 (모듈마다 파라미터 값 개수의 곱)을 더하고, 노드끼리 곱한다.
+ * 중간 노드가 있으면 retrieval은 hybrid 모듈만 조합이 되고, hybrid가 없으면 1(빌더가 hybrid를 주입).
+ * 입력은 serializeNodeSelections 결과(파라미터가 배열).
+ */
+export function countPipelineCombos(
+  nodes: Array<{ node_type: string; modules: ModuleSelection[] }>
+): { total: number; perNode: Array<{ node_type: string; count: number }> } {
+  const hasMiddle = nodes.some((n) => MIDDLE_NODE_TYPES.has(n.node_type) && n.modules.length > 0);
+  const perNode: Array<{ node_type: string; count: number }> = [];
+  let total = 1;
+  for (const node of nodes) {
+    let modules = node.modules;
+    if (node.node_type === "retrieval" && hasMiddle) {
+      modules = modules.filter((m) => HYBRID_RETRIEVAL.has(m.module_type));
+      if (modules.length === 0) {
+        perNode.push({ node_type: node.node_type, count: 1 });
+        continue;
+      }
+    }
+    if (modules.length === 0) continue;
+    const count = modules.reduce(
+      (sum, m) =>
+        sum +
+        Object.values(m.parameters).reduce<number>(
+          (prod, v) => prod * Math.max(Array.isArray(v) ? v.length : 1, 1),
+          1
+        ),
+      0
+    );
+    perNode.push({ node_type: node.node_type, count });
+    total *= count;
+  }
+  return { total, perNode };
+}
+
+type RagComboNode = { node_type: string; modules: { module_type: string; parameters: Record<string, unknown> }[] };
+
+/** 노드를 대표하는 모듈 — retrieval은 hybrid가 있으면 hybrid(bm25·vectordb는 선행 모듈), 아니면 첫 모듈 */
+function representativeModule(node: RagComboNode) {
+  return node.modules.find((m) => m.module_type.startsWith("hybrid")) ?? node.modules[0];
+}
+
+/**
+ * RAG 판 조합 표의 열 — combo_config가 파이프라인 노드 JSON이라 LLM 판의 평평한 키(top_k·model)가 없다 (PLAN §14).
+ * 조합끼리 갈리는 노드만 열로 만들고(조합이 하나면 전부), 값에는 대표 모듈 + 갈리는 파라미터만 붙인다. prompt는 뺀다.
+ */
+export function buildRagComboColumns(configs: Record<string, unknown>[]): {
+  columns: { key: string; label: string }[];
+  cells: Record<string, string>[];
+} {
+  const nodeLists = configs.map((c) => (Array.isArray(c.nodes) ? (c.nodes as RagComboNode[]) : null));
+  if (nodeLists.some((n) => n == null) || configs.length === 0) return { columns: [], cells: [] };
+
+  const nodeTypes: string[] = [];
+  for (const nodes of nodeLists as RagComboNode[][])
+    for (const n of nodes) if (!nodeTypes.includes(n.node_type)) nodeTypes.push(n.node_type);
+
+  const columns: { key: string; label: string }[] = [];
+  const cells: Record<string, string>[] = configs.map(() => ({}));
+  for (const nodeType of nodeTypes) {
+    const reps = (nodeLists as RagComboNode[][]).map((nodes) => {
+      const node = nodes.find((n) => n.node_type === nodeType);
+      return node ? representativeModule(node) : undefined;
+    });
+    const paramKeys = new Set<string>();
+    for (const r of reps) for (const k of Object.keys(r?.parameters ?? {})) if (k !== "prompt") paramKeys.add(k);
+    const varying = [...paramKeys].filter(
+      (k) => new Set(reps.map((r) => JSON.stringify(r?.parameters?.[k] ?? null))).size > 1
+    );
+    const texts = reps.map((r) =>
+      r ? [r.module_type, ...varying.map((k) => `${k}=${String(r.parameters?.[k] ?? "")}`)].join(" ") : "—"
+    );
+    if (configs.length > 1 && new Set(texts).size === 1) continue;
+    columns.push({ key: `node:${nodeType}`, label: nodeType });
+    texts.forEach((t, i) => (cells[i][nodeType] = t));
+  }
+  return { columns, cells };
+}
+
+/** 조합당 실측 (PLAN §12, 100건 기준) — 예상 소요 시간 표시용 */
+export const SECONDS_PER_COMBO = 74.3;
+/**
+ * generator 밖에서 LLM을 부르는 모듈 — 조합당 더 드는 시간(초). 서버 rag_plan_suggester.SLOW_MODULE_SECONDS와 같은 값.
+ * 2026-09-03 실측(100건, 기준 138초 대비): query_decompose +4, rankgpt +40, refine +38. 나머지는 같은 호출 패턴으로 추정.
+ */
+const SLOW_MODULE_SECONDS: Record<string, number> = {
+  "query_expansion/query_decompose": 10,
+  "query_expansion/hyde": 10,
+  "query_expansion/multi_query_expansion": 10,
+  "passage_reranker/rankgpt": 40,
+  "passage_compressor/refine": 40,
+  "passage_compressor/tree_summarize": 40,
+};
+
+export function slowModuleSeconds(nodeType: string, moduleType: string): number {
+  return SLOW_MODULE_SECONDS[`${nodeType}/${moduleType}`] ?? 0;
+}
+
+/** 예상 소요(초) = 조합 수 × 기준 + 느린 모듈이 든 조합 수(전체 × 모듈 크기/노드 합) × 가중치 */
+export function estimatePipelineSeconds(nodes: Array<{ node_type: string; modules: ModuleSelection[] }>): number {
+  const { total, perNode } = countPipelineCombos(nodes);
+  let seconds = total * SECONDS_PER_COMBO;
+  const size = (m: ModuleSelection) =>
+    Object.values(m.parameters).reduce<number>((p, v) => p * Math.max(Array.isArray(v) ? v.length : 1, 1), 1);
+  for (const node of nodes) {
+    const counted = perNode.find((n) => n.node_type === node.node_type);
+    if (!counted) continue;
+    const nodeTotal = node.modules.reduce((s, m) => s + size(m), 0) || 1;
+    for (const m of node.modules) {
+      const extra = slowModuleSeconds(node.node_type, m.module_type);
+      if (extra) seconds += (total * size(m)) / nodeTotal * extra;
+    }
+  }
+  return seconds;
 }

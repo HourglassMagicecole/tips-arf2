@@ -4,12 +4,15 @@
 M1Service, TemplateService는 요청별 AsyncSession에서 직접 생성한다.
 """
 
+import csv
+import io
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from celery.result import AsyncResult
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, File, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import (
@@ -31,6 +34,10 @@ from core.tasks.celery_app import celery_app
 from core.tasks.m1_tasks import run_batch_generation
 from core.tasks.m1_tasks import run_benchmark as run_benchmark_task
 from core.tasks.m1_tasks import run_generate as run_generate_task
+from core.tasks.m1_tasks import run_judge as run_judge_task
+from core.tasks.m1_tasks import run_round as run_round_task
+from modules.m1.profile import ProfileService
+from modules.m1.round_service import CSV_FIELDS, RoundService
 from modules.m1.schemas import (
     BatchGenerationRequest,
     BatchGenerationResponse,
@@ -40,6 +47,15 @@ from modules.m1.schemas import (
     BenchmarkResult,
     GenerationRequest,
     GenerationResponse,
+    PlanCreateRequest,
+    PlanExtendRequest,
+    PlanHintRequest,
+    PlanResponse,
+    PoolStatus,
+    ProfileResponse,
+    RoundCreateRequest,
+    RoundItem,
+    RoundResponse,
     TemplateCreateRequest,
     TemplateDeleteResponse,
     TemplateListResponse,
@@ -47,6 +63,7 @@ from modules.m1.schemas import (
     TemplateUpdateRequest,
     ValidateRequest,
     ValidationResult,
+    VerdictRequest,
 )
 from modules.m1.service import M1Service
 from modules.m1.templates import TemplateService
@@ -288,6 +305,277 @@ async def upload_seed_data(
         data={"s3_path": s3_key},
         metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
     )
+
+
+@router.get("/templates/{template_id}/profile")
+async def get_profile(
+    template_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ProfileResponse]:
+    """템플릿의 Agent 프로필 파일 4종 — 이름·sha256·파싱 요약. 안 올린 종류는 null."""
+    return APIResponse(
+        status="success",
+        data=await ProfileService(session).get(template_id),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@router.get("/templates/{template_id}/documents")
+async def get_template_documents(
+    template_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict[str, str]]:
+    """올린 문서 본문 {파일명: 본문} — 전문가가 "문서에 없는 내용" 항목을 판정할 때 펼쳐 본다."""
+    return APIResponse(status="success", data=await RoundService(session).documents_text(template_id), metadata=_meta())
+
+
+@router.put("/templates/{template_id}/profile/{kind}")
+async def replace_profile_kind(
+    template_id: UUID,
+    kind: str,
+    files: list[UploadFile] = File(..., description="documents는 여러 개, 나머지는 1개"),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ProfileResponse]:
+    """프로필 한 종류를 통째로 바꾼다. 파싱·페르소나 대조에 걸리면 400이고 이전 파일은 그대로다.
+
+    종류마다 따로 올리는 이유: 준비 회차에서 가장 잦은 일이 가이드라인 CSV 한 장을 고쳐
+    다시 올리는 것이다. 4종을 한 번에 받으면 그때마다 문서 10개를 다시 골라야 한다.
+    """
+    payload = [(f.filename or "unknown", await f.read()) for f in files]
+    return APIResponse(
+        status="success",
+        data=await ProfileService(session).replace(template_id, kind, payload),
+        metadata={"requested_at": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+# =============================================================================
+# 회차 (PLAN_m1-stage3.md)
+# =============================================================================
+
+
+def _meta() -> dict:
+    return {"requested_at": datetime.now(timezone.utc).isoformat()}
+
+
+@router.post("/templates/{template_id}/rounds", status_code=202)
+async def create_round(
+    template_id: UUID,
+    request: RoundCreateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """한 축의 회차를 만든다. 배분·조문 고르기는 여기서(회차 행 생성), 생성은 Celery."""
+    svc = RoundService(session)
+    rnd, _, _ = await svc.prepare(template_id, request.axis)
+    task = run_round_task.apply_async(args=[str(rnd.id)], queue="generation")
+    await svc.set_task(rnd.id, task.id)
+    return APIResponse(status="success", data={"round": await svc.get(rnd.id), "task_id": task.id}, metadata=_meta())
+
+
+@router.get("/templates/{template_id}/rounds")
+async def list_rounds(
+    template_id: UUID,
+    axis: str | None = None,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[list[RoundResponse]]:
+    return APIResponse(status="success", data=await RoundService(session).list(template_id, axis), metadata=_meta())
+
+
+@router.get("/rounds/{round_id}")
+async def get_round(
+    round_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[RoundResponse]:
+    return APIResponse(status="success", data=await RoundService(session).get(round_id), metadata=_meta())
+
+
+@router.patch("/rounds/{round_id}/items/{seq}/verdict")
+async def record_round_verdict(
+    round_id: UUID,
+    seq: int,
+    request: VerdictRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[RoundResponse]:
+    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 끝나면 회차가 잠기고 시스템 판정이 바로 돈다."""
+    svc = RoundService(session)
+    data = await svc.record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
+    if data.status == "locked":
+        task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
+        await svc.set_task(round_id, task.id)
+        data = await svc.get(round_id)
+    return APIResponse(status="success", data=data, metadata=_meta())
+
+
+@router.post("/rounds/{round_id}/judge", status_code=202)
+async def judge_round(
+    round_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """시스템 판정 다시 실행. 잠긴(또는 판정된) 회차만."""
+    svc = RoundService(session)
+    await svc.judge_inputs(round_id)
+    task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
+    await svc.set_task(round_id, task.id)
+    return APIResponse(status="success", data={"round": await svc.get(round_id), "task_id": task.id}, metadata=_meta())
+
+
+def _no_rationale(reason: str, allowed: list[str]) -> bool:
+    """reason이 이유 코드(+구두점)뿐이면 참 — 근거 문장이 없다."""
+    text = (reason or "").strip().rstrip(".。:：—–- ")
+    return not text or text in allowed
+
+
+@router.post("/rounds/{round_id}/recommend")
+async def recommend_round(
+    round_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[RoundResponse]:
+    """미판정 항목에 LLM 추천 판정을 채운다 (전문가 판정 보조 — 확정 아님, M3 review/recommend와 같은 결정).
+
+    채점기와 같은 재료(judge_material)를 보되 모델은 채점기(terra)가 아닌 추천기(sol)를 쓴다 —
+    같으면 F1이 같은 모델끼리 비교가 된다. ponytail: 동기 호출을 to_thread로 병렬(5) — 10건에 수십 초.
+    """
+    import asyncio
+
+    from core.adapters.kolas_judge import KolasJudge
+    from core.adapters.text_llm import M3_REVIEW_RECOMMENDER_EFFORT, M3_REVIEW_RECOMMENDER_MODEL
+    from modules.m1.rounds import fail_reasons, judge_material, normalize_reason
+
+    svc = RoundService(session)
+    rnd, items = await svc.recommend_inputs(round_id)
+    docs = await svc.documents_text(rnd.template_id, rnd.profile_hashes.get("documents"))
+    targets = [i for i in items if not i.expert_verdict and not i.recommendation]
+    allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
+    judge = KolasJudge(model=M3_REVIEW_RECOMMENDER_MODEL, reasoning_effort=M3_REVIEW_RECOMMENDER_EFFORT)
+    model = f"{M3_REVIEW_RECOMMENDER_MODEL}/{M3_REVIEW_RECOMMENDER_EFFORT}"
+    semaphore = asyncio.Semaphore(5)
+
+    async def _one(item) -> tuple[int, dict]:
+        judge.measurement_id, judge.scenario_id = str(round_id), item.scenario_id  # 증적 로그 상관용
+        rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
+        async with semaphore:
+            result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+            # 근거 없이 이유 코드만 온 fail은 한 번 더 묻는다(실측: 가끔 코드만 적는다)
+            if not result.passed and _no_rationale(result.reason, allowed):
+                result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+        reason = None if result.passed else normalize_reason(result.reason, allowed)
+        verdict = "pass" if result.passed else "fail"
+        return item.seq, {"verdict": verdict, "reason": reason, "rationale": result.reason, "model": model}
+
+    for seq, rec in await asyncio.gather(*[_one(i) for i in targets]):
+        await svc.set_recommendation(round_id, seq, rec)
+    return APIResponse(status="success", data=await svc.get(round_id), metadata=_meta())
+
+
+def _file_response(rows: list[dict], name: str, fmt: str) -> Response:
+    """CSV/MD 응답. 파일은 저장하지 않고 여기서 만든다(PLAN_m1-stage3 결정 1)."""
+    if fmt == "md":
+        # app 계층에서만 부른다 — 렌더러가 modules/m2 규약을 import한다
+        from scripts.kolas_scenarios_to_md import render
+
+        body, media, ext = render(rows, name + ".csv"), "text/markdown", "md"
+    else:
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=CSV_FIELDS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+        # BOM: Excel이 UTF-8로 읽게. M2 업로드 파서는 BOM을 걷어 내므로 그대로 올려도 된다
+        body, media, ext = "\ufeff" + buf.getvalue(), "text/csv", "csv"
+    return Response(
+        content=body,
+        media_type=f"{media}; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}.{ext}"},
+    )
+
+
+@router.get("/templates/{template_id}/plans")
+async def get_plan(
+    template_id: UUID,
+    axis: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """축별 생성 계획(SPEC_m1-generation-plan). 없으면 400 PLAN_MISSING."""
+    from modules.m1.plan_service import PlanService
+
+    return APIResponse(status="success", data=await PlanService(session).get(template_id, axis), metadata=_meta())
+
+
+@router.post("/templates/{template_id}/plans", status_code=201)
+async def create_plan(
+    template_id: UUID,
+    request: PlanCreateRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """계획 만들기 — 회차 수·회차당 건수. 조문 없는 축은 힌트 LLM을 한 번 부른다(수십 초). 회차를 만든 계획은 못 덮어쓴다."""
+    from modules.m1.plan_service import PlanService
+
+    data = await PlanService(session).create(template_id, request.axis, request.rounds, request.per_round)
+    return APIResponse(status="success", data=data, metadata=_meta())
+
+
+@router.patch("/templates/{template_id}/plans/{axis}/extend")
+async def extend_plan(
+    template_id: UUID,
+    axis: str,
+    request: PlanExtendRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """회차 수 늘리기 — 예비 슬롯 회차를 뒤에 붙인다(FAIL 보충용)."""
+    from modules.m1.plan_service import PlanService
+
+    return APIResponse(
+        status="success", data=await PlanService(session).extend(template_id, axis, request.rounds), metadata=_meta()
+    )
+
+
+@router.patch("/templates/{template_id}/plans/{axis}/hint")
+async def set_plan_hint(
+    template_id: UUID,
+    axis: str,
+    request: PlanHintRequest,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PlanResponse]:
+    """예정 회차의 상황 힌트 한 줄 고치기."""
+    from modules.m1.plan_service import PlanService
+
+    data = await PlanService(session).set_hint(template_id, axis, request.round_no, request.slot, request.hint)
+    return APIResponse(status="success", data=data, metadata=_meta())
+
+
+@router.get("/templates/{template_id}/pool")
+async def get_pool(
+    template_id: UUID,
+    axis: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[PoolStatus]:
+    """7단계 — 축 풀 현황(지금 프로필 해시와 같은 회차의 전문가 PASS, 단위별 목표 대비)."""
+    return APIResponse(
+        status="success", data=await RoundService(session).pool_status(template_id, axis), metadata=_meta()
+    )
+
+
+@router.get("/templates/{template_id}/pool/download")
+async def download_pool(
+    template_id: UUID,
+    axis: str,
+    fmt: str = "csv",
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """7단계 — 축별 확정 CSV/MD(scenarios_<축>100). 부족해도 있는 만큼 낸다(M2에 미리 올려 경로 확인용)."""
+    rows = await RoundService(session).pool_rows(template_id, axis)
+    return _file_response(rows, f"scenarios_{axis}100", fmt)
+
+
+@router.get("/rounds/{round_id}/download")
+async def download_round(
+    round_id: UUID,
+    fmt: str = "csv",
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """회차 CSV/MD. 파일은 저장하지 않고 여기서 만든다(PLAN_m1-stage3 결정 1)."""
+    svc = RoundService(session)
+    rnd = await svc.get(round_id)
+    return _file_response(await svc.rows_for_download(round_id), f"{rnd.axis}-R{rnd.round_no:03d}", fmt)
 
 
 @router.post("/validate")

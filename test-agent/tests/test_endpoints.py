@@ -96,7 +96,7 @@ class TestStatusEndpoint:
         assert data["system_prompt"] == ""
         assert data["model"] == "gpt-4o-mini"
         assert data["embedding_model"] == "text-embedding-3-small"
-        assert data["top_k"] == 3
+        assert data["top_k"] == 5  # settings.top_k 기본값
 
     def test_status_after_configure(self, client):
         """/configure 후 /status -> 200, configured=True, document_count>0, chunk_count>0."""
@@ -185,3 +185,140 @@ class TestReconfigure:
         # chat이 새 설정으로 동작하는지 확인
         chat_resp = client.post("/chat", json={"query": "환경 안전 규정은?"})
         assert chat_resp.status_code == 200
+
+
+class TestRuntimeReconfigure:
+    """LLM 트랙: 문서 재적재 없이 프롬프트·모델·effort를 갈아끼운다."""
+
+    def test_prompt_only_update_changes_model_and_effort(self, client):
+        # 먼저 문서 포함 전체 설정
+        assert client.post("/configure", json=CONFIGURE_PAYLOAD).status_code == 200
+        before = client.get("/status").json()
+        assert before["chunk_count"] > 0
+
+        # 문서 경로 없이 프롬프트·모델·effort만 변경
+        resp = client.post(
+            "/configure",
+            json={
+                "system_prompt": "새 프롬프트",
+                "model": "gpt-5.4-nano",
+                "reasoning_effort": "low",
+            },
+        )
+        assert resp.status_code == 200
+
+        status = client.get("/status").json()
+        assert status["model"] == "gpt-5.4-nano"
+        assert status["reasoning_effort"] == "low"
+        assert status["system_prompt"] == "새 프롬프트"
+        # 문서·임베딩은 유지된다
+        assert status["chunk_count"] == before["chunk_count"]
+
+
+class TestChatConcurrency:
+    def test_chat_handler_is_threadpooled(self, client):
+        """async def 핸들러가 블로킹 엔진을 부르면 요청이 직렬화된다 — def여야 한다."""
+        import inspect
+
+        from app.main import chat
+
+        assert not inspect.iscoroutinefunction(chat)
+
+
+class TestTopK:
+    """M3 §13: 판마다 검색 개수(top_k)를 갈아끼운다."""
+
+    def test_runtime_update_changes_top_k_and_keeps_chunks(self, client):
+        """문서 경로 없이 top_k만 보내면 재인덱싱 없이 검색 개수만 바뀐다."""
+        assert client.post("/configure", json=CONFIGURE_PAYLOAD).status_code == 200
+        before = client.get("/status").json()
+
+        resp = client.post(
+            "/configure",
+            json={"system_prompt": CONFIGURE_PAYLOAD["system_prompt"], "top_k": 8},
+        )
+        assert resp.status_code == 200
+
+        status = client.get("/status").json()
+        assert status["top_k"] == 8
+        assert status["chunk_count"] == before["chunk_count"]
+
+    def test_runtime_update_without_top_k_keeps_previous_value(self, client):
+        """프롬프트만 바꿀 때 top_k를 안 보내면 이전 값을 유지한다 (model과 같은 규약)."""
+        client.post("/configure", json={**CONFIGURE_PAYLOAD, "top_k": 8})
+        client.post("/configure", json={"system_prompt": "새 프롬프트"})
+        assert client.get("/status").json()["top_k"] == 8
+
+    def test_full_reconfigure_without_top_k_resets_to_default(self, client):
+        """전체 재설정에 top_k가 없으면 서버 기본값으로 돌아간다."""
+        client.post("/configure", json={**CONFIGURE_PAYLOAD, "top_k": 8})
+        client.post("/configure", json=CONFIGURE_PAYLOAD)
+        assert client.get("/status").json()["top_k"] == 5
+
+    def test_top_k_out_of_range_is_rejected(self, client):
+        """0과 21은 422 -- 실험 조건을 잘못 넣으면 바로 거부한다."""
+        for bad in (0, 21):
+            resp = client.post("/configure", json={**CONFIGURE_PAYLOAD, "top_k": bad})
+            assert resp.status_code == 422, bad
+
+    def test_retrieval_uses_configured_top_k(self, client):
+        """검색이 설정값을 실제로 쓴다: top_k 1이면 청크 1개만 돌아온다."""
+        client.post("/configure", json={**CONFIGURE_PAYLOAD, "top_k": 1})
+        assert client.get("/status").json()["chunk_count"] >= 2
+
+        resp = client.post("/chat", json={"query": "안전모 규정은?"})
+        assert resp.status_code == 200
+        assert len(resp.json()["retrieved_contexts"]) == 1
+
+
+class TestStatusRetrievalSettings:
+    """M3 §13: 워커가 조합마다 '지금 청크 설정이 뭔지·재인덱싱할 문서가 어디인지'를 /status로 읽는다."""
+
+    def test_status_exposes_chunk_settings_and_document_paths(self, client):
+        client.post("/configure", json={**CONFIGURE_PAYLOAD, "chunk_size": 300, "chunk_overlap": 30})
+        data = client.get("/status").json()
+        assert data["chunk_size"] == 300
+        assert data["chunk_overlap"] == 30
+        assert data["document_paths"] == CONFIGURE_PAYLOAD["s3_document_paths"]
+
+    def test_runtime_update_keeps_chunk_settings(self, client):
+        """프롬프트·top_k만 바꾸면 청크 설정과 문서 경로는 그대로다."""
+        client.post("/configure", json={**CONFIGURE_PAYLOAD, "chunk_size": 300})
+        client.post("/configure", json={"system_prompt": "새 프롬프트", "top_k": 8})
+        data = client.get("/status").json()
+        assert data["chunk_size"] == 300
+        assert data["document_paths"] == CONFIGURE_PAYLOAD["s3_document_paths"]
+
+
+class TestBootstrapPersona:
+    """운영 페르소나의 출처: 기동 때 S3에서 읽은 원본. 판이 /configure로 갈아끼워도 이 값은 안 변한다."""
+
+    def test_bootstrap_persona_survives_reconfigure(self, client):
+        from app import main as main_module
+
+        main_module.rag_engine.bootstrap_system_prompt = "운영 페르소나"
+        client.post("/configure", json={**CONFIGURE_PAYLOAD, "system_prompt": "변형 프롬프트"})
+        client.post("/configure", json={"system_prompt": "변형 2", "top_k": 8})
+        data = client.get("/status").json()
+        assert data["system_prompt"] == "변형 2"
+        assert data["bootstrap_system_prompt"] == "운영 페르소나"
+
+    def test_bootstrap_persona_empty_when_not_bootstrapped(self, client):
+        assert client.get("/status").json()["bootstrap_system_prompt"] == ""
+
+    def test_startup_bootstrap_stores_persona(self, client, monkeypatch):
+        """기동 훅이 S3 원본을 bootstrap 값으로 남긴다."""
+        import asyncio
+
+        from app import main as main_module
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "agent_bootstrap_persona", "datasets/kolas/agent/persona.md")
+        monkeypatch.setattr(settings, "agent_bootstrap_documents", "datasets/kolas/documents/")
+        main_module.s3_client.download_text = lambda key: "S3 원본 페르소나"
+        asyncio.run(main_module.bootstrap())
+        data = client.get("/status").json()
+        assert data["configured"] is True
+        assert data["system_prompt"] == "S3 원본 페르소나"
+        assert data["bootstrap_system_prompt"] == "S3 원본 페르소나"
+        assert data["document_paths"] == ["datasets/kolas/documents/"]

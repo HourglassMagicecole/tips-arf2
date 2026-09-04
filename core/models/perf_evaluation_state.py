@@ -22,9 +22,7 @@ class PerfEvaluationState(TimestampMixin, Base):
     """
 
     __tablename__ = "perf_evaluation_states"
-    __table_args__ = (
-        UniqueConstraint("experiment_id", "module", name="uq_perf_eval_experiment_module"),
-    )
+    __table_args__ = (UniqueConstraint("experiment_id", "module", name="uq_perf_eval_experiment_module"),)
 
     experiment_id: Mapped[UUID] = mapped_column(
         Uuid,

@@ -90,7 +90,16 @@ export interface OptimizationRun {
   experiment_id?: UUID;
   evaluation_run_id?: string | null;
   status: string;
+  /** "llm" | "rag" | null(구 RAGAS) */
+  track?: string | null;
+  /** 평가 축 (KOLAS 판) */
+  category?: string | null;
+  /** not_started | in_review | completed */
+  review_status?: string | null;
+  meets_improvement_target?: boolean | null;
   total_trials?: number;
+  /** best 조합의 combo_index (KOLAS 판) */
+  best_trial_id?: number | null;
   improvement_rate?: number | null;
   best_config?: Record<string, unknown> | null;
   artifact_path?: string | null;
@@ -229,4 +238,174 @@ export interface SavedConfig {
   config_data: Record<string, unknown>;
   created_at: Timestamp;
   updated_at: Timestamp;
+}
+
+// ============================================================================
+// M3 LLM 트랙 (PLAN_m3-kolas-stage3.md 3b)
+// ============================================================================
+
+export interface LlmPromptVariant {
+  name: string;
+  system_prompt: string;
+}
+
+/** 검색 설정 하나 = (top_k, chunk_size). overlap은 50 고정 (PLAN §13) */
+export interface RetrievalSetting {
+  top_k: number;
+  chunk_size: number;
+}
+
+export interface LlmTrackConfig {
+  dataset_id: string;
+  /** 평가 축 — 판 식별용 */
+  category: string;
+  source_measurement_id: string | null;
+  models: string[];
+  efforts: string[];
+  /** 모델별 effort 명시 (행렬 셀 단위) — 있으면 models×efforts 곱 대신 이 쌍만 전개 */
+  model_efforts?: Record<string, string[]> | null;
+  prompt_variants: LlmPromptVariant[];
+  /** 생성 verbosity 축 (low/medium/high). null/생략이면 축 미사용 */
+  verbosities?: string[] | null;
+  security_mode?: string | null;
+  /** 검색 축 (top_k, chunk_size) 쌍 목록. null/생략이면 축 미사용 — test-agent 현재 값 유지 */
+  retrieval_settings?: RetrievalSetting[] | null;
+  /** 기본 조합(운영 구성 그대로) 반복 수 — 같은 날 기준선·잡음 폭 (기본 3) */
+  baseline_repeats?: number;
+}
+
+export interface VariantSuggestion {
+  name: string;
+  instruction: string;
+  /** 근거 실패 시나리오 ID */
+  based_on: string[];
+  rationale: string;
+  /** false면 계획이 100 근처를 맞추느라 보류한 후보 — 보이되 자동 채택하지 않는다 */
+  adopted?: boolean;
+}
+
+/** 실패 원인 갈래 하나 — 어떤 실패가, 어떤 손잡이로, 얼마나 강한 근거로 (PLAN §13) */
+export interface PlanBranch {
+  cause: "retrieval_miss" | "instruction" | "format" | "reasoning";
+  scenario_ids: string[];
+  /** LLM 트랙: retrieval·prompt·verbosity·model / RAG 판: retrieval·prompt_maker·generator */
+  knob: "retrieval" | "prompt" | "verbosity" | "model" | "prompt_maker" | "generator";
+  strength: "strong" | "medium" | "weak";
+  notes: string[];
+}
+
+/** 탐색 계획 — 판 구성을 자동으로 채우는 초기값. 사용자가 고쳐 확정한다 */
+export interface SearchPlan {
+  branches: PlanBranch[];
+  retrieval_settings: RetrievalSetting[] | null;
+  verbosities: string[] | null;
+  models: string[];
+  efforts: string[];
+  baseline_repeats: number;
+  estimated_combo_count: number;
+  notes: string[];
+  /** test-agent 운영 구성(/status) 요약 — 기준 표시용 */
+  current: Record<string, unknown>;
+}
+
+export interface SuggestVariantsResponse {
+  measurement_id: string;
+  category: string;
+  failure_count: number;
+  suggestions: VariantSuggestion[];
+  /** 탐색 계획 (PLAN §13). suggestions는 plan의 지시 후보와 같다 */
+  plan: SearchPlan | null;
+}
+
+// ---------- RAG 트랙 (KOLAS 판) ----------
+
+/** RAG 계획의 노드별 후보 — 모듈 + 파라미터별 시험할 값 목록 (값마다 조합 하나) */
+export interface RagPlanCandidate {
+  module_type: string;
+  parameters: Record<string, unknown[]>;
+  strength: "strong" | "medium" | "weak" | "baseline";
+  based_on: string[];
+  rationale: string;
+}
+
+export interface RagPlanNode {
+  node_type: string;
+  candidates: RagPlanCandidate[];
+}
+
+/** RAG 판 탐색 계획 (PLAN §14) — 8노드 폼을 자동으로 채우는 초기값 */
+export interface RagSearchPlan {
+  branches: PlanBranch[];
+  nodes: RagPlanNode[];
+  /** 조합 수를 100 근처로 맞추느라 뺀 후보 — 보이되 폼에는 넣지 않는다 */
+  deferred: (RagPlanCandidate & { node_type: string })[];
+  estimated_combo_count: number;
+  estimated_seconds: number;
+  notes: string[];
+}
+
+export interface RagSuggestResponse {
+  measurement_id: string;
+  category: string;
+  failure_count: number;
+  plan: RagSearchPlan;
+}
+
+/** POST /optimization/rag/start 요청 — qa/corpus 경로·메트릭은 자리표시(서버 setup이 덮어씀) */
+export interface RagTrackStartRequest {
+  dataset_id: string;
+  pipeline: PipelineConfigRequest;
+  experiment_id: string;
+  /** 개선도 기준선이 될 M2 측정 id (뒤집힘 재검토의 이전 판정 출처) */
+  source_measurement_id: string | null;
+  documents_dir?: string;
+}
+
+/** GET /optimization/{id}/trials 항목 — 조합별 결과 (LLM·RAG 공용, 프롬프트 원문 제외) */
+export interface M3TrialItem {
+  combo_index: number;
+  combo_config: Record<string, unknown>;
+  status: string;
+  pass_count: number | null;
+  fail_count: number | null;
+  duration_seconds: number | null;
+  error_message: string | null;
+  /** 기준(M2 전문가 판정) 대비 변화 — 근거 측정이 있는 판만 */
+  improved: number | null;
+  regressed: number | null;
+  net: number | null;
+  baseline_fail_count: number | null;
+  /** 기준 검색 설정 (판 공통). 새 판은 박제값(run), 옛 판은 M2 측정의 agent 박제(m2_measurement) */
+  baseline_agent: { top_k: number | null; chunk_size: number | null; chunk_count: number | null; embedding_model: string | null } | null;
+  baseline_source: "run" | "m2_measurement" | null;
+}
+
+// ---------- 뒤집힘 재검토 (개선도 확정) ----------
+
+export interface ReviewItem {
+  scenario_id: string;
+  direction: "fail_to_pass" | "pass_to_fail";
+  system_verdict: string;
+  expert_verdict: string | null;
+  decided_at: string | null;
+  /** LLM 추천 판정 — 확정 아님, 사람이 승인해야 expert_verdict가 된다 */
+  recommended_verdict: string | null;
+  recommendation_reason: string | null;
+  query: string | null;
+  criteria: string | null;
+  answer: string | null;
+  system_reason: string | null;
+}
+
+export interface ReviewStatus {
+  optimization_run_id: string;
+  status: "not_started" | "in_review" | "completed";
+  source_measurement_id: string | null;
+  flip_count: number;
+  decided_count: number;
+  items: ReviewItem[];
+  baseline_fail_count: number | null;
+  final_fail_count: number | null;
+  improvement_rate: number | null;
+  meets_improvement_target: boolean | null;
 }

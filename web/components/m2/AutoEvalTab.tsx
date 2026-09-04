@@ -15,9 +15,9 @@ import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
 import type { MetricInfo, EvaluationSnapshot } from "@/lib/types/m2";
+import { ACTIVE_METRIC_KEYS, HIDDEN_METRIC_KEYS } from "@/lib/constants/metricPresets";
 
-const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
-const FIXED_METRIC_KEYS = ["context_precision", "context_recall", "answer_relevancy", "faithfulness"];
+const FIXED_METRIC_KEYS: string[] = [...ACTIVE_METRIC_KEYS];
 
 type RunCompletionState = {
   status: "idle" | "pending" | "completed" | "failed";
@@ -83,7 +83,7 @@ export function AutoEvalTab({
     userTouchedMetrics.current = false;
   }, [selectedSuiteId]);
 
-  // 메트릭 4개 고정 설정
+  // 메트릭 고정 설정 (프리셋)
   useEffect(() => {
     if (!metrics || metrics.length === 0) return;
     if (selectedMetricKeys.length === FIXED_METRIC_KEYS.length &&
@@ -249,7 +249,9 @@ export function AutoEvalTab({
     <section className="space-y-4 rounded-lg border border-gray-200 p-4">
       <h2 className="text-lg font-semibold">자동 평가</h2>
 
-      <p className="text-sm text-gray-500">4개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
+      <p className="text-sm text-gray-500">
+            {FIXED_METRIC_KEYS.length}개 메트릭 고정 (평균 ≥ 0.7이면 Pass{FIXED_METRIC_KEYS.includes("semantic_similarity") ? ", 단 Semantic Similarity ≥ 0.80" : ""})
+          </p>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <h3 className="font-medium">Retrieval</h3>

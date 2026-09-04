@@ -36,6 +36,7 @@ def preload_common_deps(warmup_db: bool = False) -> None:
             async def _warmup():
                 async with _common_deps_cache["session_factory"]() as session:
                     from sqlalchemy import text
+
                     await session.execute(text("SELECT 1"))
 
             loop.run_until_complete(_warmup())
@@ -82,6 +83,15 @@ def _init_common_deps() -> dict:
         "storage_adapter": storage_adapter,
         "cost_tracker": cost_tracker,
     }
+
+
+def get_common_worker_deps() -> dict:
+    """공통 의존성(session_factory·storage_adapter·cost_tracker)만. 사전 초기화 캐시가 있으면 그것.
+
+    회차 생성·시스템 판정(m1.round·m1.judge)은 DB 세션만 쓴다 — init_m1_worker_deps처럼 AutoRAG
+    어댑터까지 만들면 boto3 import(실측 4.1초)가 태스크 창에 들어올 수 있다(2026-09-04).
+    """
+    return _common_deps_cache if _common_deps_cache is not None else _init_common_deps()
 
 
 def init_m1_worker_deps() -> dict:
@@ -163,12 +173,36 @@ def init_m3_worker_deps() -> dict:
             cost_tracker=common["cost_tracker"],
         )
 
+    # ---- LLM 트랙 의존 (PLAN_m3-kolas-stage3.md Task E) ----
+
+    def test_agent_client_factory():
+        """test-agent 클라이언트. base_url은 settings에서 (kolas 측정과 같은 대상)."""
+        from core.adapters.test_agent_client import TestAgentClient
+        from core.config import get_settings
+
+        return TestAgentClient(base_url=get_settings().test_agent_url)
+
+    def kolas_judge_factory():
+        """채점기. 스레드마다 하나씩 만들어 쓴다 (인스턴스 상태가 있어 공유 불가)."""
+        from core.adapters.kolas_judge import KolasJudge
+
+        return KolasJudge()
+
+    def resolve_assertion(assertion: dict) -> dict:
+        """축 규약 ref를 문장으로 푼다. modules/m2 import는 core(여기)에서만."""
+        from modules.m2.kolas_rubrics import resolve
+
+        return resolve(assertion)
+
     return {
         **common,
         "autorag_adapter": autorag_adapter,
         "ragas_adapter": ragas_adapter,
         "service": service,
         "m2_evaluator_factory": m2_evaluator_factory,
+        "test_agent_client_factory": test_agent_client_factory,
+        "kolas_judge_factory": kolas_judge_factory,
+        "resolve_assertion": resolve_assertion,
     }
 
 

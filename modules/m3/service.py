@@ -430,7 +430,11 @@ class M3Service:
             )
             candidate_modules: list[ModuleSelection] = []
             for module_type in expanded_module_types:
-                existing_module = module_lookup.get(module_type)
+                # 자기 자신은 자기 파라미터로 — 같은 모듈을 파라미터만 달리 여러 줄 넣으면 각각 조합이 된다 (PLAN §14).
+                # lookup은 hybrid 선행 모듈(bm25·vectordb)을 채울 때만 쓴다
+                existing_module = (
+                    selected_module if module_type == selected_module.module_type else module_lookup.get(module_type)
+                )
                 if existing_module is not None:
                     candidate_modules.append(existing_module)
                     continue

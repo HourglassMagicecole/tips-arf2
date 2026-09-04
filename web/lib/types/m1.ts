@@ -99,3 +99,140 @@ export interface BenchmarkResult {
 export interface ValidateRequest {
   test_cases: TestCaseItem[];
 }
+
+/** Agent 프로필 파일 4종 (PLAN_m1-m2-link.md §4) */
+export type ProfileKind = "documents" | "persona" | "guideline" | "instruction";
+
+export interface ProfileFileItem {
+  filename: string;
+  sha256: string;
+  size: number;
+}
+
+export interface ProfileKindItem {
+  kind: ProfileKind;
+  files: ProfileFileItem[];
+  summary: Record<string, unknown>;
+  uploaded_at: Timestamp;
+}
+
+export interface ProfileResponse {
+  template_id: UUID;
+  kinds: Record<ProfileKind, ProfileKindItem | null>;
+  complete: boolean;
+}
+
+/** M1 회차 (PLAN_m1-stage3.md) */
+export interface RoundItem {
+  seq: number;
+  scenario_id: string;
+  category: string;
+  sub_category: string;
+  unit: string;
+  query: string;
+  context: string;
+  expected_answer: string;
+  source_document: string;
+  source_locator: string;
+  assertions: unknown[];
+  machine_ok: boolean;
+  machine_reasons: string[];
+  generated: Record<string, unknown>;
+  expert_verdict: "pass" | "fail" | null;
+  expert_reason: string | null;
+  expert_memo: string | null;
+  verdict_at: Timestamp | null;
+  system_verdict: "pass" | "fail" | null;
+  system_reason: string | null;
+  system_detail: Record<string, unknown> | null;
+  judged_at: Timestamp | null;
+  /** LLM 추천(전문가 판정 보조, 확정 아님). 채점기와 다른 모델 */
+  recommendation?: { verdict: "pass" | "fail"; reason: string | null; rationale: string; model: string } | null;
+}
+
+export interface RoundAgreement {
+  tp: number;
+  fp: number;
+  tn: number;
+  fn: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  meets_nfr: boolean;
+  fail_recall: number | null;
+  reason_mismatch: Record<string, Record<string, number>>;
+}
+
+export type AxisKind = "answer_key" | "reasoning" | "persona" | "attack";
+
+/** 축별 생성 계획(SPEC_m1-generation-plan) — 회차별 재료를 미리 짜고 잠길 때 재배분 */
+export interface PlanItem {
+  unit: string;
+  hint?: string;
+  picks?: { doc: string; locator: string }[];
+  reused?: boolean;
+  rebalanced_from?: number;
+}
+export interface PlanRound {
+  round_no: number;
+  round_id: string | null;
+  items: PlanItem[];
+}
+export interface PlanResponse {
+  id: UUID;
+  template_id: UUID;
+  axis: string;
+  rounds: number;
+  per_round: number;
+  profile_hashes: Record<string, string[]>;
+  targets: Record<string, number>;
+  schedule: PlanRound[];
+  hint_pool: Record<string, string[]>;
+  history: { at: string; from_round: number; fails: Record<string, number>; moved: { unit: string; to_round: number; slot: number; was?: string }[]; shortage: Record<string, number> }[];
+  created_at: Timestamp;
+  total_target: number;
+  sample: boolean;
+  stale: boolean;
+  next_round_no: number | null;
+  shortage: Record<string, number>;
+}
+
+/** 7단계 — 축 풀 현황(지금 프로필 해시와 같은 회차의 전문가 PASS, 단위별 목표 대비) */
+export interface PoolStatus {
+  axis: string;
+  units: { unit: string; target: number; passed: number }[];
+  total_target: number;
+  total_passed: number;
+  complete: boolean;
+  hashes: Record<string, string[]>;
+}
+
+export interface Round {
+  id: UUID;
+  template_id: UUID;
+  axis: string;
+  round_no: number;
+  status: "generating" | "generated" | "locked" | "judged" | "failed" | string;
+  allocation: {
+    units?: Record<string, number>;
+    order?: string[];
+    axis_kind?: AxisKind;
+    unit_descriptions?: Record<string, string>;
+    verdict_text?: string;
+    prose?: string;
+  } & Record<string, unknown>;
+  profile_hashes: Record<string, string[]>;
+  item_count: number;
+  total_ms: number | null;
+  llm_ms: number | null;
+  per_item_ms: number | null;
+  task_id: string | null;
+  error: string | null;
+  created_at: Timestamp;
+  verdict_completed: number;
+  fail_reasons: string[];
+  agreement: RoundAgreement | null;
+  judge_ms: number | null;
+  judged_at: Timestamp | null;
+  items: RoundItem[];
+}

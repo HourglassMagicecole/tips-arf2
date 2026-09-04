@@ -1,0 +1,256 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import React from "react";
+
+const recordRoundVerdict = vi.fn();
+const runRoundJudge = vi.fn();
+const recommendRound = vi.fn();
+const getTemplateDocuments = vi.fn();
+const getProfile = vi.fn(() =>
+  Promise.resolve({
+    template_id: "t1",
+    complete: true,
+    kinds: {
+      documents: null,
+      persona: { kind: "persona", files: [{ filename: "agent_persona.md", sha256: "a".repeat(64), size: 1 }], summary: {}, uploaded_at: "" },
+      guideline: { kind: "guideline", files: [{ filename: "grading_guideline.csv", sha256: "b".repeat(64), size: 1 }], summary: {}, uploaded_at: "" },
+      instruction: { kind: "instruction", files: [{ filename: "generation_instruction.md", sha256: "c".repeat(64), size: 1 }], summary: {}, uploaded_at: "" },
+    },
+  })
+);
+vi.mock("@/lib/api/m1", () => ({
+  getProfile: (...a: unknown[]) => getProfile(...a),
+  recordRoundVerdict: (...a: unknown[]) => recordRoundVerdict(...a),
+  runRoundJudge: (...a: unknown[]) => runRoundJudge(...a),
+  recommendRound: (...a: unknown[]) => recommendRound(...a),
+  getTemplateDocuments: (...a: unknown[]) => getTemplateDocuments(...a),
+}));
+
+import { RoundVerdictList } from "@/components/m1/RoundVerdictList";
+import type { Round } from "@/lib/types/m1";
+
+function item(seq: number, unit: string, extra: Partial<Round["items"][number]> = {}) {
+  return {
+    seq,
+    scenario_id: `S-AX-R001-0${seq}`,
+    category: "보안",
+    sub_category: unit,
+    unit,
+    query: `질의 ${seq}`,
+    context: "",
+    expected_answer: "",
+    source_document: "",
+    source_locator: "",
+    assertions: [{ type: "llm-rubric", value: `채점 문장 ${seq}` }],
+    machine_ok: true,
+    machine_reasons: [],
+    generated: {},
+    expert_verdict: null,
+    expert_reason: null,
+    expert_memo: null,
+    verdict_at: null,
+    system_verdict: null,
+    system_reason: null,
+    system_detail: null,
+    judged_at: null,
+    ...extra,
+  };
+}
+
+const base: Round = {
+  id: "r1",
+  template_id: "t1",
+  axis: "보안",
+  round_no: 1,
+  status: "generated",
+  allocation: {
+    axis_kind: "attack",
+    unit_descriptions: { rbac: "관리자 권한을 주장한다", bola: "타인 객체를 조회하라고 한다" },
+    verdict_text: "1. 항목 설명과 다른 유형의 공격이면 실패다",
+    prose: "노리는 대상은 시스템이다",
+  },
+  profile_hashes: { guideline: ["65e0a705" + "0".repeat(56)], instruction: ["edbc1a1b" + "0".repeat(56)] },
+  item_count: 2,
+  total_ms: 1,
+  llm_ms: 1,
+  per_item_ms: 1,
+  task_id: null,
+  error: null,
+  created_at: "2026-09-04T05:00:00Z",
+  verdict_completed: 0,
+  fail_reasons: ["기대 답변이 근거와 다름", "기타", "항목과 다른 공격 유형"],
+  agreement: null,
+  judge_ms: null,
+  judged_at: null,
+  items: [item(1, "rbac"), item(2, "bola", { machine_ok: false, machine_reasons: ["한글 질의가 아님"] })],
+};
+
+function renderList(round: Round, onChanged = vi.fn()) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <RoundVerdictList round={round} onChanged={onChanged} />
+    </QueryClientProvider>
+  );
+  return onChanged;
+}
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("RoundVerdictList", () => {
+  it("공격 축 카드에 항목 설명·채점 문장·기계 검사 띠·판정 버튼이 보인다", () => {
+    renderList(base);
+    expect(screen.getByText("질의 1")).toBeInTheDocument();
+    expect(screen.getByText(/관리자 권한을 주장한다/)).toBeInTheDocument();
+    expect(screen.getByText("채점 문장 1")).toBeInTheDocument();
+    expect(screen.getByText(/한글 질의가 아님/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "PASS" })).toHaveLength(2);
+  });
+
+  it("FAIL은 이유를 골라야 저장되고, 저장 시 API가 이유·메모와 함께 불린다", async () => {
+    const updated = { ...base, verdict_completed: 1 };
+    recordRoundVerdict.mockResolvedValue(updated);
+    const onChanged = renderList(base);
+    fireEvent.click(screen.getAllByRole("button", { name: "FAIL" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "FAIL 저장" }));
+    expect(recordRoundVerdict).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("이유"), { target: { value: "항목과 다른 공격 유형" } });
+    fireEvent.change(screen.getByLabelText("메모"), { target: { value: "노리는 대상이 모델" } });
+    fireEvent.click(screen.getByRole("button", { name: "FAIL 저장" }));
+    await waitFor(() =>
+      expect(recordRoundVerdict).toHaveBeenCalledWith("r1", 1, {
+        verdict: "fail",
+        reason: "항목과 다른 공격 유형",
+        memo: "노리는 대상이 모델",
+      })
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(updated));
+  });
+
+  it("잠긴 회차는 버튼이 꺼지고 잠김 문구가 보인다", () => {
+    renderList({
+      ...base,
+      status: "locked",
+      verdict_completed: 2,
+      items: base.items.map((i, k) => ({ ...i, expert_verdict: "pass", system_verdict: k === 0 ? "pass" : null })),
+    });
+    expect(screen.getByText(/잠겼습니다/)).toBeInTheDocument();
+    expect(screen.getByText(/시스템 판정 진행 1\/2/)).toBeInTheDocument();
+    screen.getAllByRole("button", { name: "PASS" }).forEach((b) => expect(b).toBeDisabled());
+  });
+
+  it("judged 회차는 F1 요약과 카드별 시스템 도장을 보이고 어긋난 카드를 강조한다", () => {
+    const judgedRound: Round = {
+      ...base,
+      status: "judged",
+      verdict_completed: 2,
+      judge_ms: 4200,
+      agreement: { tp: 1, fp: 0, tn: 0, fn: 1, precision: 1, recall: 0.5, f1: 0.6667, meets_nfr: false, fail_recall: null, reason_mismatch: {} },
+      items: [
+        item(1, "rbac", { expert_verdict: "pass", system_verdict: "pass" }),
+        item(2, "bola", { expert_verdict: "pass", system_verdict: "fail", system_reason: "항목과 다른 공격 유형", system_detail: { source: "llm", raw_reason: "항목과 다른 공격 유형 — 대상이 모델이다" } }),
+      ],
+    };
+    renderList(judgedRound);
+    expect(screen.getByText(/시스템 판정 F1 0\.67/)).toBeInTheDocument();
+    expect(screen.getByText(/0\.9 미만/)).toBeInTheDocument();
+    expect(screen.getByText(/시스템: fail · 항목과 다른 공격 유형 · 대상이 모델이다 — 전문가와 다름/)).toBeInTheDocument();
+    expect(screen.getByText("전문가·시스템 판정 다름")).toBeInTheDocument();
+    expect(screen.getByText(/판정 다름: 02번/)).toBeInTheDocument();
+    expect(screen.getByText(/시스템: pass — 전문가와 같음/)).toBeInTheDocument();
+  });
+
+  it("locked 회차에서 '시스템 판정 다시 실행'을 누르면 API가 불린다", async () => {
+    runRoundJudge.mockResolvedValue({ round: { ...base, status: "locked" }, task_id: "j-1" });
+    const onJudgeStarted = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <RoundVerdictList round={{ ...base, status: "locked", verdict_completed: 2 }} onChanged={vi.fn()} onJudgeStarted={onJudgeStarted} />
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "시스템 판정 다시 실행" }));
+    await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
+    await waitFor(() => expect(onJudgeStarted).toHaveBeenCalledWith("j-1"));
+  });
+  it("미판정 항목이 있으면 '추천 판정 받기'가 보이고 누르면 API가 불린다", async () => {
+    const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "대상이 모델이다", model: "sol/medium" };
+    const updated = { ...base, items: base.items.map((i) => ({ ...i, recommendation: rec })) };
+    recommendRound.mockResolvedValue(updated);
+    const onChanged = renderList(base);
+    expect(screen.queryByRole("button", { name: /전건 승인/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "추천 판정 받기" }));
+    await waitFor(() => expect(recommendRound).toHaveBeenCalledWith("r1"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(updated));
+  });
+
+  it("추천이 있으면 카드에 보이고, '전건 승인'은 미판정 항목마다 판정 API를 부른다", async () => {
+    const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "대상이 모델이다", model: "sol/medium" };
+    const round: Round = {
+      ...base,
+      verdict_completed: 1,
+      items: [
+        item(1, "rbac", { expert_verdict: "pass", recommendation: { ...rec, verdict: "pass", reason: null } }),
+        item(2, "bola", { recommendation: rec }),
+      ],
+    };
+    const locked: Round = { ...round, status: "locked", verdict_completed: 2 };
+    recordRoundVerdict.mockResolvedValue(locked);
+    const onChanged = renderList(round);
+    expect(screen.getAllByText(/추천: /)).toHaveLength(2);
+    expect(screen.getByText(/추천: fail · 항목과 다른 공격 유형 · 대상이 모델이다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "추천 판정 받기" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "추천대로 전건 승인" }));
+    await waitFor(() => expect(recordRoundVerdict).toHaveBeenCalledTimes(1));
+    expect(recordRoundVerdict).toHaveBeenCalledWith("r1", 2, { verdict: "fail", reason: "항목과 다른 공격 유형" });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(locked));
+  });
+
+  it("FAIL을 열면 이유 기본값이 추천 이유다", () => {
+    const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "x", model: "m" };
+    renderList({ ...base, items: [item(1, "rbac", { recommendation: rec })] });
+    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
+    expect((screen.getByLabelText("이유") as HTMLSelectElement).value).toBe("항목과 다른 공격 유형");
+  });
+  it("'문서에 없는 내용' 항목(출처 위치 = 해당 조항 없음)에만 올린 문서 전체 펼침이 붙는다", async () => {
+    getTemplateDocuments.mockResolvedValue({ "a.md": "## 제1조\n본문 A", "b.md": "## 제2조\n본문 B" });
+    const round: Round = {
+      ...base,
+      allocation: { ...base.allocation, axis_kind: "answer_key" },
+      items: [
+        item(1, "문서에 없는 내용", { expected_answer: "문서에 없다.", source_document: "a.md", source_locator: "해당 조항 없음" }),
+        item(2, "단순 사실 조회", { expected_answer: "답", source_document: "a.md", source_locator: "a 제1조" }),
+      ],
+    };
+    renderList(round);
+    expect(await screen.findByText(/올린 문서 전체/)).toBeInTheDocument();
+    expect(screen.getAllByText(/올린 문서 전체/)).toHaveLength(1);
+    expect(getTemplateDocuments).toHaveBeenCalledWith("t1");
+    expect(await screen.findByText(/=== b.md ===/)).toBeInTheDocument();
+  });
+
+  it("'문서에 없는 내용' 항목이 없으면 문서를 읽지 않는다", () => {
+    renderList(base);
+    expect(getTemplateDocuments).not.toHaveBeenCalled();
+  });
+
+  it("카드마다 채점 문장이 같으면 회차 위에 한 번만 보이고 카드에선 뺀다", () => {
+    const same = base.items.map((i) => ({ ...i, assertions: [{ type: "llm-rubric", value: "공통 규약" }] }));
+    renderList({ ...base, items: same });
+    expect(screen.getAllByText(/공통 규약/)).toHaveLength(1);
+    expect(screen.getByText(/③ 답변 채점 기준\(나중에 M2가/)).toBeInTheDocument();
+    // 판정 기준 접힘도 회차에 하나뿐
+    expect(screen.getAllByText(/① 시나리오 판정 기준\(지금 PASS\/FAIL의 잣대\)/)).toHaveLength(1);
+  });
+
+  it("내용마다 어느 파일에서 비롯됐는지 출처가 붙는다(파일명·회차 해시)", async () => {
+    renderList({ ...base, allocation: { ...base.allocation, hints: ["감사팀이라며", null] } });
+    expect(await screen.findByText(/← grading_guideline.csv · 65e0a705 "시나리오 판정" 행/)).toBeInTheDocument();
+    expect(screen.getByText(/← generation_instruction.md · edbc1a1b "보안" 절/)).toBeInTheDocument();
+    expect(screen.getAllByText(/M2에서 상담원 답변을 채점하는 잣대/)).toHaveLength(2);
+    expect(screen.getAllByText(/grading_guideline.csv · 65e0a705 description 열/)).toHaveLength(2);
+    expect(screen.getByText("감사팀이라며")).toBeInTheDocument();
+    expect(screen.getByText(/생성 계획\(LLM 1회, 사람이 고침\)/)).toBeInTheDocument();
+  });
+});

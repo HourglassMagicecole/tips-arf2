@@ -9,7 +9,7 @@ import { generateTestCasesAsync, runBenchmarkAsync, getM1TaskStatus, listTemplat
 import { uploadSuite, listSuites, deleteSuite } from "@/lib/api/m2";
 import { useM1Store } from "@/lib/store/m1Store";
 import { useM1PerfStore } from "@/lib/store/m1PerfStore";
-import { getSeedForRound, exportPerfExcel } from "@/lib/utils/m1PerfUtils";
+import { getSeedForRound, exportPerfExcel, M1_SPEED_LABEL } from "@/lib/utils/m1PerfUtils";
 import { getPerfEvalState, savePerfEvalState } from "@/lib/api/perfEval";
 import type { Measurement } from "@/lib/types/scoring";
 import {
@@ -1080,7 +1080,7 @@ export function PerfEvaluationTab() {
                   </TableHeader>
                   <TableBody>
                     <TableRow>
-                      <TableCell>생성 소요 시간(시스템,ms)</TableCell>
+                      <TableCell>{M1_SPEED_LABEL}</TableCell>
                       <TableCell>{speedStats.mean.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.min.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.max.toFixed(1)} ms</TableCell>
@@ -1107,7 +1107,7 @@ export function PerfEvaluationTab() {
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-20">회차</TableHead>
-                          <TableHead>생성 소요 시간(시스템,ms) (ms)</TableHead>
+                          <TableHead>{M1_SPEED_LABEL}</TableHead>
                           <TableHead>F1 Score</TableHead>
                         </TableRow>
                       </TableHeader>

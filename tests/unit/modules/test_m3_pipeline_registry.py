@@ -262,13 +262,19 @@ class TestMetricRegistryCategories:
 class TestMetricRegistryByCategory:
     """Task 2: 카테고리별 지표 검증."""
 
-    def test_ragas_has_4_metrics(self) -> None:
+    def test_ragas_has_5_metrics(self) -> None:
         metrics = MetricRegistry.get_metrics_by_category("ragas")
-        assert len(metrics) == 4
+        assert len(metrics) == 5
 
     def test_ragas_metric_values(self) -> None:
         metrics = set(MetricRegistry.get_metrics_by_category("ragas"))
-        expected = {"faithfulness", "answer_relevancy", "context_precision", "context_recall"}
+        expected = {
+            "faithfulness",
+            "answer_relevancy",
+            "context_precision",
+            "context_recall",
+            "semantic_similarity",
+        }
         assert metrics == expected
 
     def test_custom_has_2_metrics(self) -> None:
@@ -296,8 +302,8 @@ class TestMetricRegistryByCategory:
 class TestMetricRegistryAllMetrics:
     """Task 2: 전체 지표 목록 검증."""
 
-    def test_returns_6_metrics(self) -> None:
-        assert len(MetricRegistry.get_all_metrics()) == 6
+    def test_returns_7_metrics(self) -> None:
+        assert len(MetricRegistry.get_all_metrics()) == 7
 
     def test_superset_of_all_categories(self) -> None:
         all_metrics = set(MetricRegistry.get_all_metrics())
@@ -313,6 +319,7 @@ class TestMetricRegistryAllMetrics:
             "answer_relevancy",
             "context_precision",
             "context_recall",
+            "semantic_similarity",
             "context_f1",
             "ndcg",
         }
@@ -395,3 +402,23 @@ class TestPipelineNodeRegistryGpuAvailability:
         assert info.is_available is True
         info = PipelineNodeRegistry.get_module_info("generator", "openai_llm")
         assert info.is_available is True
+
+
+class TestHelperLlmModelDefaults:
+    """generator 밖에서 LLM을 부르는 모듈(질의 확장·rankgpt·압축)과 openai_llm의 기본 모델은 운영 모델 하나로 통일한다
+    (2026-09-03 사용자 결정: 판 전체가 같은 모델로 돌아야 결과를 읽기 쉽다)."""
+
+    def test_every_helper_gpt_default_is_the_operating_model(self):
+        from modules.m3.pipeline_registry import PipelineNodeRegistry
+
+        seen = {}
+        # generator는 설정(M3_GENERATOR_LLM_MODEL / DEFAULT_LLM_MODEL)이 덮어쓰므로 여기서 안 본다
+        for node_type in (t for t in PipelineNodeRegistry.get_all_node_types() if t != "generator"):
+            for module_type in PipelineNodeRegistry.get_available_modules(node_type):
+                params = PipelineNodeRegistry.get_module_info(node_type, module_type).default_parameters
+                for key in ("model", "chat_model", "llm"):
+                    value = params.get(key)
+                    if isinstance(value, str) and value.startswith("gpt-"):
+                        seen[f"{node_type}/{module_type}.{key}"] = value
+        assert seen, "gpt 기본값이 하나도 없다 — 검사 대상이 사라졌다"
+        assert set(seen.values()) == {"gpt-5.6-luna"}, seen

@@ -285,15 +285,11 @@ async def delete_suite(
     opt_deleted = 0
     if eval_ids:
         opt_result = await session.execute(
-            delete(OptimizationRunRecord).where(
-                OptimizationRunRecord.evaluation_run_id.in_(eval_ids)
-            )
+            delete(OptimizationRunRecord).where(OptimizationRunRecord.evaluation_run_id.in_(eval_ids))
         )
         opt_deleted = opt_result.rowcount
 
-    eval_result = await session.execute(
-        delete(EvaluationRunRecord).where(EvaluationRunRecord.suite_id == suite_id)
-    )
+    eval_result = await session.execute(delete(EvaluationRunRecord).where(EvaluationRunRecord.suite_id == suite_id))
     await session.delete(suite)
     await session.commit()
 
@@ -744,9 +740,7 @@ async def delete_evaluation_run(
         )
     # optimization_runs가 evaluation_run_id를 FK로 참조하므로 먼저 삭제
     opt_result = await session.execute(
-        delete(OptimizationRunRecord).where(
-            OptimizationRunRecord.evaluation_run_id == evaluation_run_id
-        )
+        delete(OptimizationRunRecord).where(OptimizationRunRecord.evaluation_run_id == evaluation_run_id)
     )
     await session.delete(record)
     await session.commit()

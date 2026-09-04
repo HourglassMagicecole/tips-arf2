@@ -7,13 +7,16 @@ Mock 대상:
     - asyncio 모듈 (asyncio.run 호출 검증)
 """
 
-from unittest.mock import MagicMock, patch
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 
 from core.exceptions import DataGenerationError
 from core.tasks.celery_app import celery_app
-from core.tasks.m1_tasks import run_batch_generation
+from core.tasks.m1_tasks import _async_run_generate, run_batch_generation
+from modules.m1.schemas import GenerationResponse
 
 
 class TestRunBatchGenerationRegistration:
@@ -188,3 +191,140 @@ class TestRunBatchGenerationExecution:
             state="PROGRESS",
             meta={"completed": 0, "total": 5},
         )
+
+
+class TestGenerateTimeExcludesLLM:
+    """_async_run_generate의 소요 시간 분리 (change_20260818_llm_excluded).
+
+    기술목표 1-1이 "300ms 미만, LLM 호출시간 제외"로 정의되어 있으므로,
+    task 레이어가 기록하는 generation_time_seconds는 Celery runtime 전체에서
+    순수 LLM 구간(llm_time_seconds)을 뺀 값이어야 한다.
+    체감 전체 시간은 total_time_seconds로 따로 보존한다.
+    """
+
+    REQUEST_DATA = {
+        "template_id": str(uuid4()),
+        "num_questions": 5,
+        "seed_data_path": "seed/sample.pdf",
+    }
+
+    @staticmethod
+    def _make_deps() -> dict:
+        """session_factory가 async context manager로 동작하는 deps mock."""
+        session_cm = MagicMock()
+        session_cm.__aenter__ = AsyncMock(return_value=MagicMock())
+        session_cm.__aexit__ = AsyncMock(return_value=False)
+        return {
+            "session_factory": MagicMock(return_value=session_cm),
+            "autorag_adapter": MagicMock(),
+            "cost_tracker": MagicMock(),
+            "storage_adapter": MagicMock(),
+        }
+
+    @staticmethod
+    def _make_response(llm_time_seconds: float | None) -> GenerationResponse:
+        """service가 돌려주는 GenerationResponse (service 값은 task가 덮어쓴다)."""
+        return GenerationResponse(
+            test_cases=[],
+            total_generated=0,
+            generation_time_seconds=0.0,
+            llm_time_seconds=llm_time_seconds,
+        )
+
+    def _run(self, runtime_s: float | None, llm_time_seconds: float | None) -> dict:
+        service = MagicMock()
+        service.generate_test_cases = AsyncMock(return_value=self._make_response(llm_time_seconds))
+
+        with (
+            patch("core.tasks.worker_deps.init_m1_worker_deps", return_value=self._make_deps()),
+            patch("modules.m1.service.M1Service", return_value=service),
+            patch("core.tasks.timing.get_task_runtime_seconds", return_value=runtime_s),
+        ):
+            return asyncio.run(_async_run_generate(MagicMock(), self.REQUEST_DATA))
+
+    def test_llm_time_is_subtracted(self) -> None:
+        """runtime 2.5s, LLM 2.2s → generation_time_seconds=0.3s."""
+        result = self._run(runtime_s=2.5, llm_time_seconds=2.2)
+
+        assert result["generation_time_seconds"] == pytest.approx(0.3, abs=1e-9)
+
+    def test_total_time_preserves_full_runtime(self) -> None:
+        """total_time_seconds에는 runtime 전체가 남는다."""
+        result = self._run(runtime_s=2.5, llm_time_seconds=2.2)
+
+        assert result["total_time_seconds"] == pytest.approx(2.5, abs=1e-9)
+
+    def test_parts_sum_to_total(self) -> None:
+        """generation_time_seconds + llm_time_seconds == total_time_seconds."""
+        result = self._run(runtime_s=2.5, llm_time_seconds=2.2)
+
+        assert result["generation_time_seconds"] + result["llm_time_seconds"] == pytest.approx(
+            result["total_time_seconds"], abs=1e-9
+        )
+
+    def test_no_llm_time_keeps_full_runtime(self) -> None:
+        """llm_time_seconds가 None이면 뺄 값이 없으므로 runtime을 그대로 쓴다."""
+        result = self._run(runtime_s=2.5, llm_time_seconds=None)
+
+        assert result["generation_time_seconds"] == pytest.approx(2.5, abs=1e-9)
+        assert result["total_time_seconds"] == pytest.approx(2.5, abs=1e-9)
+
+    def test_never_negative(self) -> None:
+        """signal 타이밍 오차로 LLM > runtime이 되어도 0 미만으로 내려가지 않는다."""
+        result = self._run(runtime_s=1.0, llm_time_seconds=1.4)
+
+        assert result["generation_time_seconds"] == 0.0
+
+    def test_fallback_when_signal_did_not_fire(self) -> None:
+        """runtime이 None이면 service 계산값(이미 LLM 제외)을 그대로 두고 total은 None."""
+        result = self._run(runtime_s=None, llm_time_seconds=2.2)
+
+        assert result["generation_time_seconds"] == 0.0  # service가 준 값 그대로
+        assert result["total_time_seconds"] is None
+
+
+class TestFinalizerExcludesLLM:
+    """task_postrun finalizer(_apply_m1_generate)도 LLM 구간을 뺀다.
+
+    이 finalizer는 task 본문보다 나중에 실행되어 retval을 덮어쓰고, Celery
+    backend에 저장된 결과까지 교체한다(celery_app._overwrite_backend_result).
+    UI가 폴링으로 읽는 값이 이쪽이므로, task 본문과 같은 식이어야 한다.
+    """
+
+    @staticmethod
+    def _apply(retval: dict, elapsed_sec: float) -> dict:
+        from core.tasks.celery_app import _apply_m1_generate
+
+        _apply_m1_generate(retval, elapsed_sec)
+        return retval
+
+    def test_subtracts_llm_time(self) -> None:
+        """runtime 3.5s, LLM 3.2s → generation_time_seconds=0.3s."""
+        r = self._apply({"generation_time_seconds": 0.0, "llm_time_seconds": 3.2}, 3.5)
+
+        assert r["generation_time_seconds"] == pytest.approx(0.3, abs=1e-9)
+
+    def test_keeps_total(self) -> None:
+        """total_time_seconds에는 확정 runtime이 그대로 들어간다."""
+        r = self._apply({"generation_time_seconds": 0.0, "llm_time_seconds": 3.2}, 3.5)
+
+        assert r["total_time_seconds"] == pytest.approx(3.5, abs=1e-9)
+
+    def test_missing_llm_time_keeps_runtime(self) -> None:
+        """llm_time_seconds 키가 없거나 None이면 뺄 값이 없다."""
+        assert self._apply({}, 3.5)["generation_time_seconds"] == pytest.approx(3.5, abs=1e-9)
+        assert self._apply({"llm_time_seconds": None}, 3.5)["generation_time_seconds"] == pytest.approx(3.5, abs=1e-9)
+
+    def test_never_negative(self) -> None:
+        """LLM > runtime이어도 0 미만으로 내려가지 않는다."""
+        r = self._apply({"llm_time_seconds": 4.0}, 3.5)
+
+        assert r["generation_time_seconds"] == 0.0
+
+    def test_matches_task_body_formula(self) -> None:
+        """task 본문과 finalizer가 같은 값을 낸다 (두 경로가 어긋나면 안 된다)."""
+        runtime, llm = 2.5, 2.2
+        from_finalizer = self._apply({"llm_time_seconds": llm}, runtime)["generation_time_seconds"]
+        from_task_body = round(max(runtime - llm, 0.0), 3)
+
+        assert from_finalizer == from_task_body

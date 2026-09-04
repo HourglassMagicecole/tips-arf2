@@ -126,9 +126,9 @@ export function exportM2PerfExcel(params: {
   ];
   XLSX.utils.book_append_sheet(wb, wsDetail, "전문가 판정 상세");
 
-  // --- 시트 3: 처리 속도 및 검증 정확도 ---
+  // --- 시트 3: 처리 시간 및 검증 정확도 ---
   const metricsHeader = [
-    "회차", "Suite 이름", "처리 속도(ms)", "F1 Score", "Loss",
+    "회차", "Suite 이름", "처리 시간(ms)", "F1 Score", "Loss",
     "Precision", "Recall", "TP", "FP", "FN", "TN",
   ];
   const metricsRows = params.roundHistory.map((r) => [
@@ -167,7 +167,7 @@ export function exportM2PerfExcel(params: {
 
   const summaryRows = [
     [],
-    ["통계 요약", "", "처리 속도(ms)", "F1 Score", "Loss"],
+    ["통계 요약", "", "처리 시간(ms)", "F1 Score", "Loss"],
     ["평균", "", Number(speedSummary.mean.toFixed(2)), Number(f1Summary.mean.toFixed(4)), Number(lossSummary.mean.toFixed(4))],
     ["최솟값", "", Number(speedSummary.min.toFixed(2)), Number(f1Summary.min.toFixed(4)), Number(lossSummary.min.toFixed(4))],
     ["최댓값", "", Number(speedSummary.max.toFixed(2)), Number(f1Summary.max.toFixed(4)), Number(lossSummary.max.toFixed(4))],
@@ -180,7 +180,7 @@ export function exportM2PerfExcel(params: {
     { wch: 6 }, { wch: 25 }, { wch: 15 }, { wch: 10 }, { wch: 10 },
     { wch: 10 }, { wch: 10 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 6 },
   ];
-  XLSX.utils.book_append_sheet(wb, wsMetrics, "처리 속도 및 검증 정확도");
+  XLSX.utils.book_append_sheet(wb, wsMetrics, "처리 시간 및 검증 정확도");
 
   // --- 다운로드 ---
   const timestamp = new Date().toISOString().slice(0, 10);

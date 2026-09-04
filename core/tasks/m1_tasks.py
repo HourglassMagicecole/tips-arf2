@@ -13,6 +13,7 @@ Celery 작업을 정의한다.
 
 import asyncio
 import json as _json
+from collections import Counter
 
 import structlog
 
@@ -367,7 +368,7 @@ async def _async_run_generate(
     Returns:
         dict: GenerationResponse를 dict로 변환한 결과.
     """
-    from core.tasks.timing import compute_system_time, get_task_runtime_seconds
+    from core.tasks.timing import get_task_runtime_seconds
     from core.tasks.worker_deps import init_m1_worker_deps
     from modules.m1.schemas import GenerationRequest
     from modules.m1.service import M1Service
@@ -394,17 +395,32 @@ async def _async_run_generate(
         )
         result = await service.generate_test_cases(request)
 
-    # 4. system_time 재계산: Celery task_prerun~현재 runtime - LLM 시간.
-    #    signal 기반이므로 Celery 로그 "succeeded in Xs" 값과 ±1ms 내 일치.
+    # 4. 소요 시간 재계산.
+    #    total_time_seconds  = Celery [Task received ~ 현재] runtime 전체 (체감 시간).
+    #    generation_time_seconds = total - llm_time_seconds (LLM 호출 시간 제외).
+    #
+    #    change_20260818_llm_excluded: 성능지표(기술목표 1-1)가 "300ms 미만,
+    #    LLM 호출시간 제외"로 정의되어 있어, 화면·DB에 기록하는 생성 시간에서
+    #    LLM 구간을 다시 뺀다. change_20260814_elapsed가 체감 시간을 쓰려고
+    #    뺄셈을 없앴는데, 그 체감 시간은 total_time_seconds로 따로 보존한다.
+    #
+    #    llm_time_seconds는 adapter가 잰 순수 LLM 구간
+    #    (qa_parallel_dispatch ~ 마지막 chunk_worker_done)이다. RAGAS/AutoRAG
+    #    준비나 parquet 변환 같은 로컬 처리는 여기 포함되지 않으므로
+    #    generation_time_seconds에 그대로 남는다.
+    #
+    #    runtime은 task 전체 구간이므로 llm 구간을 포함한다. 음수는 나올 수
+    #    없지만, signal 타이밍 오차로 미세하게 역전될 경우를 대비해 0으로 막는다.
+    #    signal 기반이라 Celery 로그 "succeeded in Xs" 값과 ±1ms 내 일치.
     #    signal이 발화하지 않은 환경(동기 실행/테스트)에서는 fallback으로
     #    service 레이어가 계산한 generation_time_seconds를 그대로 사용한다.
     _task_id = getattr(getattr(task_self, "request", None), "id", None)
     _task_runtime_s = get_task_runtime_seconds(_task_id)
-    _llm_time_s = result.llm_time_seconds or 0.0
-    _system_time_s = compute_system_time(_task_runtime_s, _llm_time_s)
-    if _system_time_s is not None:
-        result.generation_time_seconds = round(_system_time_s, 3)
-    # else: fallback — service에서 계산한 값 유지
+    if _task_runtime_s is not None:
+        result.total_time_seconds = round(_task_runtime_s, 3)
+        _llm_s = result.llm_time_seconds or 0.0
+        result.generation_time_seconds = round(max(_task_runtime_s - _llm_s, 0.0), 3)
+    # else: fallback — service에서 계산한 값(이미 LLM 제외) 유지
 
     return result.model_dump(mode="json")
 
@@ -511,19 +527,212 @@ async def _async_run_benchmark(
     validator = M1Validator(ragas_adapter, cost_tracker)
     result = await validator.benchmark_accuracy(test_cases, gold_label_enums)
 
-    # 4. system_time = [Task received ~ Task succeeded] - RAGAS evaluate 구간
-    #    LLM 시간은 ragas_evaluate_call ~ ragas_evaluate_done (ragas_time_seconds).
-    #    이전에는 BenchmarkResult에 없는 validation_time_seconds를 hasattr로 찾다가
-    #    항상 0으로 잡혀 RAGAS 시간이 통째로 system_time에 포함됐다.
+    # 4. system_time_seconds = [Task received ~ Task succeeded] 전체 구간.
+    #    change_20260814_elapsed: 이전에는 RAGAS evaluate 구간을 빼서 프레임워크
+    #    오버헤드만 남겼으나, 화면에 표시할 값은 체감 소요 시간이므로 전체를 쓴다.
     #    최종 값은 task_postrun에서 확정 runtime으로 다시 계산된다
     #    (core/tasks/celery_app.py의 _finalize_system_time).
     import time as _time
 
     _task_end = _time.monotonic()
     _total_task_s = _task_end - task_start
-    _llm_time_s = result.ragas_time_seconds or 0.0
     result_dict = result.model_dump(mode="json")
-    result_dict["system_time_seconds"] = round(max(0.0, _total_task_s - _llm_time_s), 3)
+    result_dict["system_time_seconds"] = round(_total_task_s, 3)
     result_dict["total_task_seconds"] = round(_total_task_s, 3)
 
     return result_dict
+
+
+# ==============================================================================
+# M1 회차 생성 (PLAN_m1-stage3.md)
+# ==============================================================================
+
+
+@celery_app.task(bind=True, name="m1.round", max_retries=0)
+def run_round(self, round_id: str) -> dict:
+    """한 축의 회차 10건을 만든다.
+
+    비동기 본문은 하나이고 워커 공유 루프(get_worker_event_loop)로 돌린다 — m1.generate와 같다.
+    asyncio.run()으로 새 루프를 만들면 공유 루프에서 워밍업된 DB 풀 커넥션과 충돌한다
+    (2026-09-04 실측: asyncpg "another operation is in progress").
+    """
+    import time as _time
+
+    from core.adapters.text_llm import M1_SCENARIO_EFFORT, M1_SCENARIO_MODEL, TextLLMClient
+    from core.tasks.worker_deps import get_common_worker_deps, get_worker_event_loop
+
+    self.update_state(state="PROGRESS", meta={"step": "generating", "completed": 0, "total": 1})
+    t0 = _time.monotonic()
+    deps = get_common_worker_deps()  # DB 세션만 쓴다 — AutoRAG·S3 어댑터는 만들지 않는다
+    llm = TextLLMClient(model=M1_SCENARIO_MODEL, reasoning_effort=M1_SCENARIO_EFFORT, timeout=300.0)
+    deps_ms = round((_time.monotonic() - t0) * 1000, 3)
+    loop = get_worker_event_loop()
+    return loop.run_until_complete(_async_run_round(self, round_id, deps["session_factory"], llm, deps_ms))
+
+
+async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_ms: float = 0.0) -> dict:
+    """태스크 본문. llm은 complete_timed(system, user) -> (text, start, end)를 가진 객체(테스트는 가짜).
+
+    단계별 ms(deps·prep·llm·convert·save)를 회차에 남긴다 — 건당 시간이 튈 때 어디서 새는지 보려고."""
+    import time as _time
+    from uuid import UUID as _UUID
+
+    from core.tasks.timing import get_task_runtime_seconds
+    from modules.m1.round_service import RoundService
+    from modules.m1.rounds import build_prompt, parse_response, to_rows
+
+    started = _time.monotonic()
+    llm_windows: list[tuple[float, float]] = []
+    steps: dict[str, float] = {"deps": deps_ms}
+    rid = _UUID(round_id)
+    async with session_factory() as session:
+        svc = RoundService(session)
+        try:
+            t = _time.monotonic()
+            rnd, plan, inputs = await svc.load_plan(rid)
+            ctx = {"round_id": round_id, "axis": rnd.axis, "round_no": rnd.round_no, "plan_round_no": rnd.plan_round_no}
+            logger.info(
+                "m1_round_start", item_count=len(plan.units), units=dict(Counter(plan.units)), deps_ms=deps_ms, **ctx
+            )
+            if hasattr(llm, "context"):
+                llm.context = ctx
+            system, user = build_prompt(
+                plan, inputs.instruction, inputs.common_prose, inputs.guideline_rows, inputs.persona, inputs.outline
+            )
+            steps["prep"] = round((_time.monotonic() - t) * 1000, 3)
+            logger.info("m1_round_step", step="prep", ms=steps["prep"], prompt_chars=len(system) + len(user), **ctx)
+            items = None
+            for attempt in range(2):
+                text, s, e = await asyncio.to_thread(llm.complete_timed, system, user)
+                llm_windows.append((s, e))
+                logger.info("m1_round_step", step="llm", attempt=attempt + 1, ms=round((e - s) * 1000, 1), **ctx)
+                try:
+                    items = parse_response(text, plan)
+                    break
+                except DataGenerationError:
+                    if attempt == 1:
+                        raise
+            t = _time.monotonic()
+            rows = to_rows(items, plan, rnd.round_no, inputs.guideline_rows, inputs.persona_filename)
+            steps["convert"] = round((_time.monotonic() - t) * 1000, 3)
+            logger.info("m1_round_step", step="convert", ms=steps["convert"], rows=len(rows), **ctx)
+            t = _time.monotonic()
+            await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
+            steps["save"] = round((_time.monotonic() - t) * 1000, 3)
+            logger.info("m1_round_step", step="save", ms=steps["save"], **ctx)
+            task_id = getattr(getattr(task_self, "request", None), "id", None)
+            total_s = get_task_runtime_seconds(task_id) if task_id else None
+            if total_s is None:
+                total_s = _time.monotonic() - started
+            llm_s = _union_seconds(llm_windows)
+            total_ms, llm_ms = round(total_s * 1000, 3), round(llm_s * 1000, 3)
+            steps["llm"] = llm_ms
+            await svc.set_timing(rnd.id, total_ms=total_ms, llm_ms=llm_ms, steps=steps)
+            # 1-1 요건: 회차(생성 수행 1건)의 시스템 시간 = 전체 − LLM 구간 합집합 < 300ms (09-05 결정 — 기준서의
+            # "1건당"을 시나리오가 아니라 수행 1회로 읽는다, 더 엄격한 쪽). 건당 평균은 참고값
+            system_ms = round(total_ms - llm_ms, 3)
+            per_item_ms = round(system_ms / max(len(rows), 1), 3)
+            logger.info(
+                "m1_round_done",
+                item_count=len(rows),
+                total_ms=total_ms,
+                llm_ms=llm_ms,
+                system_ms=system_ms,
+                per_item_ms=per_item_ms,
+                nfr_300ms_ok=system_ms < 300,
+                steps=steps,
+                **ctx,
+            )
+            return {"round_id": round_id, "item_count": len(rows), "total_ms": total_ms, "llm_ms": llm_ms}
+        except Exception as e:
+            await svc.fail(rid, f"{type(e).__name__}: {e}")
+            raise
+
+
+def _union_seconds(windows: list[tuple[float, float]]) -> float:
+    """겹치는 구간을 합쳐 잰 LLM 시간(§9 '합집합')."""
+    total = 0.0
+    cur_s = cur_e = None
+    for s, e in sorted(windows):
+        if cur_e is None or s > cur_e:
+            if cur_e is not None:
+                total += cur_e - cur_s
+            cur_s, cur_e = s, e
+        else:
+            cur_e = max(cur_e, e)
+    if cur_e is not None:
+        total += cur_e - cur_s
+    return total
+
+
+# ==============================================================================
+# M1 시스템 판정 (PLAN_m1-stage5.md)
+# ==============================================================================
+
+
+@celery_app.task(bind=True, name="m1.judge", max_retries=0)
+def run_judge(self, round_id: str) -> dict:
+    """잠긴 회차의 10건을 시스템이 판정하고 F1을 적는다. 워커 공유 루프(m1.round와 같다)."""
+    from core.adapters.kolas_judge import KolasJudge
+    from core.adapters.text_llm import M1_JUDGE_EFFORT
+    from core.tasks.worker_deps import get_common_worker_deps, get_worker_event_loop
+
+    self.update_state(state="PROGRESS", meta={"step": "judging", "completed": 0, "total": 10})
+    deps = get_common_worker_deps()
+    return get_worker_event_loop().run_until_complete(
+        _async_run_judge(self, round_id, deps["session_factory"], KolasJudge(reasoning_effort=M1_JUDGE_EFFORT))
+    )
+
+
+async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> dict:
+    """judge.grade(assertion, variables) -> AssertionResult(passed, reason, score). judge.intervals에 (시작, 끝)이 쌓인다."""
+    from uuid import UUID as _UUID
+
+    from modules.m1.round_service import RoundService
+    from modules.m1.rounds import fail_reasons, judge_material, machine_reason, normalize_reason
+    from modules.m1.schemas import RoundItem
+
+    rid = _UUID(round_id)
+    async with session_factory() as session:
+        svc = RoundService(session)
+        try:
+            rnd, items = await svc.judge_inputs(rid)
+            allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
+            docs = await svc.documents_text(rnd.template_id, rnd.profile_hashes.get("documents"))
+            judge.measurement_id = round_id
+            for it in items:
+                judge.scenario_id = it.scenario_id
+                if not it.machine_ok:
+                    # §8.1: 기계 검사에 떨어지면 LLM을 부르지 않는다
+                    await svc.set_system_verdict(
+                        rnd.id,
+                        it.seq,
+                        "fail",
+                        machine_reason(it.machine_reasons, allowed),
+                        {"source": "machine", "machine_reasons": it.machine_reasons},
+                    )
+                    continue
+                rubric, variables = judge_material(RoundItem.model_validate(it).model_dump(), rnd.allocation, docs)
+                result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+                if not result.passed and (result.reason or "").strip().rstrip(".。:：—–- ") in allowed:
+                    # 근거 없이 이유 코드만 왔다 — 한 번 더 묻는다(실측: 가끔 코드만 적는다)
+                    result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+                verdict = "pass" if result.passed else "fail"
+                reason = normalize_reason(result.reason, allowed) if verdict == "fail" else None
+                await svc.set_system_verdict(
+                    rnd.id,
+                    it.seq,
+                    verdict,
+                    reason,
+                    {"source": "llm", "raw_reason": result.reason, "score": result.score, "model": judge.model},
+                )
+                if task_self is not None:
+                    task_self.update_state(
+                        state="PROGRESS", meta={"step": "judging", "completed": it.seq, "total": len(items)}
+                    )
+            judge_ms = round(_union_seconds(list(judge.intervals)) * 1000, 3)
+            res = await svc.finish_judging(rnd.id, judge_ms)
+            return {"round_id": round_id, "f1": res.agreement["f1"], "judge_ms": judge_ms}
+        except Exception as e:
+            await svc.judge_failed(rid, f"{type(e).__name__}: {e}")
+            raise

@@ -66,7 +66,6 @@ services:
     # --reload 제거. 마이그레이션과 시드는 API 기동 전에 1회 수행한다.
     command: >
       sh -c "alembic upgrade head &&
-             python scripts/seed_templates.py &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
     volumes:
       # 소스는 마운트하지 않는다. AutoRAG 작업 산출물만 영속화한다.

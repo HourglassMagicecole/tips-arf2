@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import json
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, create_autospec, patch
 
@@ -673,9 +674,15 @@ class TestRunOptimization:
 
         mock_run.assert_called_once()
         cmd = mock_run.call_args[0][0]
-        assert cmd[0] == "autorag"
+        # 'autorag' 스크립트가 아니라 토큰 등록 래퍼를 같은 인터프리터로 실행한다
+        # (core/autorag_cli.py — CLI 프로세스에도 gpt-5.6 등록이 적용되어야 한다)
+        assert cmd[0] == sys.executable
+        assert cmd[1:3] == ["-m", "core.autorag_cli"]
         assert "evaluate" in cmd
         assert "--config" in cmd
+        # 래퍼 모듈을 찾도록 PYTHONPATH에 리포 루트가 실린다
+        env = mock_run.call_args.kwargs.get("env") or {}
+        assert "PYTHONPATH" in env
 
     @patch("core.adapters.autorag_adapter.subprocess.run")
     def test_returns_optimization_result(
@@ -809,18 +816,16 @@ class TestSubprocessNoCapture:
             adapter.run_optimization(valid_config)
 
         call_kwargs = mock_run.call_args[1]
-        assert "capture_output" not in call_kwargs, (
-            "capture_output=True는 OOM을 유발하므로 사용 금지"
-        )
+        assert "capture_output" not in call_kwargs, "capture_output=True는 OOM을 유발하므로 사용 금지"
 
     @patch("core.adapters.autorag_adapter.subprocess.run")
-    def test_stdout_is_devnull(
+    def test_stdout_is_not_held_in_memory(
         self,
         mock_run: MagicMock,
         adapter: AutoRAGAdapter,
         valid_config: OptimizationYAMLConfig,
     ) -> None:
-        """stdout이 subprocess.DEVNULL로 리다이렉트되어야 한다."""
+        """stdout은 메모리(PIPE)가 아니라 파일로 받는다 — 실패 원인(AutoRAG 로거)이 stdout에 찍히므로 버리지는 않는다."""
         mock_run.return_value = MagicMock(returncode=0)
         with (
             patch.object(
@@ -834,7 +839,8 @@ class TestSubprocessNoCapture:
             adapter.run_optimization(valid_config)
 
         call_kwargs = mock_run.call_args[1]
-        assert call_kwargs.get("stdout") == subprocess.DEVNULL
+        assert call_kwargs.get("stdout") != subprocess.PIPE
+        assert hasattr(call_kwargs.get("stdout"), "write"), "stdout은 임시 파일로 받는다"
 
     @patch("core.adapters.autorag_adapter.subprocess.run")
     def test_stderr_redirected_to_file(
@@ -871,6 +877,7 @@ class TestSubprocessNoCapture:
         valid_config: OptimizationYAMLConfig,
     ) -> None:
         """returncode != 0일 때 stderr 내용이 에러 메시지에 포함되어야 한다."""
+
         def write_stderr_and_fail(*args, **kwargs):
             """Mock이 stderr 파일에 에러를 쓰고 실패 코드를 반환."""
             stderr_f = kwargs.get("stderr")

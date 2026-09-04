@@ -18,6 +18,12 @@ import type {
   SavedConfig,
   DataHints,
   ExperimentSuite,
+  LlmTrackConfig,
+  SuggestVariantsResponse,
+  RagSuggestResponse,
+  RagTrackStartRequest,
+  M3TrialItem,
+  ReviewStatus,
 } from "../types/m3";
 
 /** GET /api/v1/m3/pipeline/registry */
@@ -162,4 +168,107 @@ export async function getDataHints(experimentId: string): Promise<DataHints> {
     `/api/v1/m3/experiments/${experimentId}/data-hints`,
     { method: "GET" }
   );
+}
+
+/** POST /api/v1/m3/llm-track/suggest-variants — 실패 사례에서 지시 후보 제안 */
+export async function suggestVariants(
+  measurementId: string
+): Promise<SuggestVariantsResponse> {
+  return apiFetch<SuggestVariantsResponse>(
+    "/api/v1/m3/llm-track/suggest-variants",
+    {
+      method: "POST",
+      body: JSON.stringify({ measurement_id: measurementId }),
+    }
+  );
+}
+
+/** POST /api/v1/m3/optimization/llm/start — LLM 트랙 판 시작 */
+export async function startLlmOptimization(
+  config: LlmTrackConfig,
+  experimentId: string
+): Promise<OptimizationStartResponse> {
+  return apiFetch<OptimizationStartResponse>(
+    "/api/v1/m3/optimization/llm/start",
+    {
+      method: "POST",
+      body: JSON.stringify({ config, experiment_id: experimentId }),
+    }
+  );
+}
+
+/** POST /api/v1/m3/optimization/rag/start — RAG 판 시작 */
+export async function startRagOptimization(
+  request: RagTrackStartRequest
+): Promise<OptimizationStartResponse> {
+  return apiFetch<OptimizationStartResponse>(
+    "/api/v1/m3/optimization/rag/start",
+    {
+      method: "POST",
+      body: JSON.stringify(request),
+    }
+  );
+}
+
+/** POST /api/v1/m3/optimization/rag/suggest — 실패 사례에서 RAG 8노드 탐색 계획 제안 (PLAN §14) */
+export async function suggestRagPlan(measurementId: string): Promise<RagSuggestResponse> {
+  return apiFetch<RagSuggestResponse>("/api/v1/m3/optimization/rag/suggest", {
+    method: "POST",
+    body: JSON.stringify({ measurement_id: measurementId }),
+  });
+}
+
+/** GET /api/v1/m3/optimization/{id}/trials — 조합별 결과 목록 */
+export async function getOptimizationTrials(
+  optimizationRunId: string
+): Promise<M3TrialItem[]> {
+  return apiFetch<M3TrialItem[]>(
+    `/api/v1/m3/optimization/${optimizationRunId}/trials`,
+    { method: "GET" }
+  );
+}
+
+/** POST /optimization/{id}/review/start — 뒤집힘 감지·재검토 열기 */
+export async function startFlipReview(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/start`, { method: "POST" });
+}
+
+/** GET /optimization/{id}/review — 재검토 상태·항목(화면 재료 포함) */
+export async function getFlipReview(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review`, { method: "GET" });
+}
+
+/** POST /optimization/{id}/review/verdict — 뒤집힌 건 하나의 전문가 판정 (건별 즉시 저장) */
+export async function postFlipVerdict(
+  runId: string,
+  scenarioId: string,
+  verdict: "pass" | "fail"
+): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/verdict`, {
+    method: "POST",
+    body: JSON.stringify({ scenario_id: scenarioId, expert_verdict: verdict }),
+  });
+}
+
+/** POST /optimization/{id}/review/complete — 개선도 확정 */
+export async function completeFlipReview(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/complete`, { method: "POST" });
+}
+
+/** POST /optimization/{id}/review/recommend — 미판정 뒤집힘에 LLM 추천 판정 채우기 (수십 초) */
+export async function recommendFlipVerdicts(runId: string): Promise<ReviewStatus> {
+  return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/recommend`, { method: "POST" });
+}
+
+/** GET /optimization/llm/agent-persona — test-agent 운영 구성(페르소나 원문 등) */
+export async function getAgentPersona(): Promise<{
+  system_prompt: string;
+  persona_sha256: string | null;
+  model: string | null;
+  reasoning_effort: string | null;
+  verbosity: string | null;
+  security_mode: string | null;
+  configured: boolean | null;
+}> {
+  return apiFetch("/api/v1/m3/optimization/llm/agent-persona", { method: "GET" });
 }

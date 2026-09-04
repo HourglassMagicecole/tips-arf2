@@ -49,12 +49,16 @@ _bmad-output/
 _bmad/
 .agents/
 .claude/
-docs/
 *.parquet
 autorag/
+m3_rag/
 logs/
 .gemini/
 research-notes/
 
 # Node
 node_modules/
+
+# KOLAS 시나리오 축별 검토본 (scenarios_kolas500.csv에서 언제든 재생성)
+seed-data/kolas/review/
+docs/certification/

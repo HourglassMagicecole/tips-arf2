@@ -28,6 +28,11 @@ class S3Client:
         )
         self._bucket = settings.s3_bucket
 
+    def download_text(self, key: str) -> str:
+        """단일 객체를 텍스트로 내려받는다. 기동 시 페르소나를 읽는 용도다."""
+        response = self._client.get_object(Bucket=self._bucket, Key=key)
+        return response["Body"].read().decode("utf-8")
+
     def download_documents(self, prefix: str) -> list[str]:
         """주어진 S3 prefix 하위의 모든 텍스트 파일 내용을 반환한다.
 

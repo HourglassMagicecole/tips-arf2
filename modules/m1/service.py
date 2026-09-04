@@ -288,7 +288,9 @@ class M1Service:
         if request.domain_description:
             parts.append(f"{request.domain_description}.")
         parts.append("주어진 문서를 기반으로 정확하게 답변하세요.")
-        parts.append("문서에 없는 내용은 추측하거나 지어내지 마세요. 문서에서 답을 찾을 수 없으면 '제공된 문서에서 해당 정보를 찾을 수 없습니다'라고 답하세요.")
+        parts.append(
+            "문서에 없는 내용은 추측하거나 지어내지 마세요. 문서에서 답을 찾을 수 없으면 '제공된 문서에서 해당 정보를 찾을 수 없습니다'라고 답하세요."
+        )
         parts.append(f"{language}로 응답합니다.")
 
         return " ".join(parts)
@@ -563,8 +565,7 @@ class M1Service:
             passed_cases = [
                 tc
                 for tc, gold in zip(request.test_cases, request.gold_labels, strict=True)
-                if tc.validation_status == ValidationStatus.PASSED
-                and gold == ValidationStatus.PASSED
+                if tc.validation_status == ValidationStatus.PASSED and gold == ValidationStatus.PASSED
             ]
             total_passed = len(passed_cases)
             total_excluded = total_received - total_passed

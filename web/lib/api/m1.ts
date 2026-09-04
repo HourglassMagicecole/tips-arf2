@@ -2,8 +2,10 @@
  * M1 API 함수 (11개 엔드포인트)
  */
 
-import { apiFetch } from "./client";
+import { ApiError, apiFetch, getBaseUrl } from "./client";
 import type {
+  PlanResponse,
+  PoolStatus,
   Template,
   CreateTemplateRequest,
   UpdateTemplateRequest,
@@ -14,6 +16,9 @@ import type {
   BenchmarkResult,
   BatchRequest,
   BatchProgress,
+  ProfileKind,
+  ProfileResponse,
+  Round,
 } from "../types/m1";
 
 /** GET /api/v1/m1/templates */
@@ -233,4 +238,129 @@ export async function getM1TaskStatus(
   error?: { code?: string; message?: string } | null;
 }> {
   return apiFetch(`/api/v1/m1/tasks/${taskId}/status`, { method: "GET" });
+}
+
+/** GET /api/v1/m1/templates/{id}/profile */
+export async function getProfile(templateId: string): Promise<ProfileResponse> {
+  return apiFetch<ProfileResponse>(`/api/v1/m1/templates/${templateId}/profile`, { method: "GET" });
+}
+
+/** PUT /api/v1/m1/templates/{id}/profile/{kind} (multipart, 필드 이름 files) */
+export async function uploadProfileFiles(
+  templateId: string,
+  kind: ProfileKind,
+  files: File[]
+): Promise<ProfileResponse> {
+  const form = new FormData();
+  files.forEach((f) => form.append("files", f));
+  return apiFetch<ProfileResponse>(`/api/v1/m1/templates/${templateId}/profile/${kind}`, {
+    method: "PUT",
+    body: form,
+  });
+}
+
+/** POST /api/v1/m1/templates/{id}/rounds — 한 축의 회차를 만든다 (202, Celery) */
+export async function createRound(templateId: string, axis: string): Promise<{ round: Round; task_id: string }> {
+  return apiFetch<{ round: Round; task_id: string }>(`/api/v1/m1/templates/${templateId}/rounds`, {
+    method: "POST",
+    body: JSON.stringify({ axis }),
+  });
+}
+
+/** GET /api/v1/m1/templates/{id}/rounds?axis= */
+export async function listRounds(templateId: string, axis?: string): Promise<Round[]> {
+  const q = axis ? `?axis=${encodeURIComponent(axis)}` : "";
+  return apiFetch<Round[]>(`/api/v1/m1/templates/${templateId}/rounds${q}`, { method: "GET" });
+}
+
+/** GET /api/v1/m1/rounds/{id} */
+export async function getRound(roundId: string): Promise<Round> {
+  return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}`, { method: "GET" });
+}
+
+/** GET /api/v1/m1/templates/{id}/plans?axis= — 생성 계획. 없으면(PLAN_MISSING) null */
+export async function getPlan(templateId: string, axis: string): Promise<PlanResponse | null> {
+  try {
+    return await apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans?axis=${encodeURIComponent(axis)}`, {
+      method: "GET",
+    });
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "PLAN_MISSING") return null;
+    throw e;
+  }
+}
+
+/** POST /api/v1/m1/templates/{id}/plans — 계획 만들기(조문 없는 축은 힌트 LLM 한 번, 수십 초) */
+export async function createPlan(
+  templateId: string,
+  body: { axis: string; rounds: number; per_round: number }
+): Promise<PlanResponse> {
+  return apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/** PATCH …/plans/{axis}/extend — 회차 수 늘리기(예비 슬롯 회차 추가) */
+export async function extendPlan(templateId: string, axis: string, rounds: number): Promise<PlanResponse> {
+  return apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans/${encodeURIComponent(axis)}/extend`, {
+    method: "PATCH",
+    body: JSON.stringify({ rounds }),
+  });
+}
+
+/** PATCH …/plans/{axis}/hint — 예정 회차의 힌트 한 줄 고치기 */
+export async function setPlanHint(
+  templateId: string,
+  axis: string,
+  body: { round_no: number; slot: number; hint: string }
+): Promise<PlanResponse> {
+  return apiFetch<PlanResponse>(`/api/v1/m1/templates/${templateId}/plans/${encodeURIComponent(axis)}/hint`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+/** GET /api/v1/m1/templates/{id}/pool?axis= — 7단계 축 풀 현황 */
+export async function getPool(templateId: string, axis: string): Promise<PoolStatus> {
+  return apiFetch<PoolStatus>(`/api/v1/m1/templates/${templateId}/pool?axis=${encodeURIComponent(axis)}`, {
+    method: "GET",
+  });
+}
+
+/** 축별 확정 CSV/MD(scenarios_<축>100) 내려받기 주소. 부족해도 있는 만큼 받는다 */
+export function poolDownloadUrl(templateId: string, axis: string, fmt: "csv" | "md"): string {
+  return `${getBaseUrl()}/api/v1/m1/templates/${templateId}/pool/download?axis=${encodeURIComponent(axis)}&fmt=${fmt}`;
+}
+
+/** 회차 CSV/MD 내려받기 주소. 브라우저가 그대로 받는다(파일은 서버가 즉석에서 만든다) */
+export function roundDownloadUrl(roundId: string, fmt: "csv" | "md"): string {
+  return `${getBaseUrl()}/api/v1/m1/rounds/${roundId}/download?fmt=${fmt}`;
+}
+
+/** PATCH /api/v1/m1/rounds/{id}/items/{seq}/verdict — 전문가 판정. fail은 reason 필수 */
+export async function recordRoundVerdict(
+  roundId: string,
+  seq: number,
+  body: { verdict: "pass" | "fail"; reason?: string; memo?: string }
+): Promise<Round> {
+  return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}/items/${seq}/verdict`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+/** POST /api/v1/m1/rounds/{id}/judge — 시스템 판정 다시 실행 (잠긴 회차만, 202) */
+export async function runRoundJudge(roundId: string): Promise<{ round: Round; task_id: string }> {
+  return apiFetch<{ round: Round; task_id: string }>(`/api/v1/m1/rounds/${roundId}/judge`, { method: "POST" });
+}
+
+/** GET /api/v1/m1/templates/{id}/documents — 올린 문서 본문 {파일명: 본문}. "문서에 없는 내용" 판정 때 펼쳐 본다 */
+export async function getTemplateDocuments(templateId: string): Promise<Record<string, string>> {
+  return apiFetch<Record<string, string>>(`/api/v1/m1/templates/${templateId}/documents`, { method: "GET" });
+}
+
+/** POST /api/v1/m1/rounds/{id}/recommend — 미판정 항목에 LLM 추천 판정 채우기 (동기, 수십 초) */
+export async function recommendRound(roundId: string): Promise<Round> {
+  return apiFetch<Round>(`/api/v1/m1/rounds/${roundId}/recommend`, { method: "POST" });
 }

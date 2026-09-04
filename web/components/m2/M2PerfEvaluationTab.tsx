@@ -23,6 +23,7 @@ import { getPerfEvalState, savePerfEvalState } from "@/lib/api/perfEval";
 import { transferResults } from "@/lib/api/transfer";
 import type { MetricInfo, ExpertResult, EvaluationSnapshot, TestSuite } from "@/lib/types/m2";
 import type { Measurement } from "@/lib/types/scoring";
+import { ACTIVE_METRIC_KEYS, HIDDEN_METRIC_KEYS } from "@/lib/constants/metricPresets";
 import {
   Card,
   CardContent,
@@ -42,8 +43,7 @@ import {
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
 
-const HIDDEN_METRIC_KEYS = new Set(["security_redteam", "context_f1", "ndcg"]);
-const FIXED_METRIC_KEYS = ["context_precision", "context_recall", "answer_relevancy", "faithfulness"];
+const FIXED_METRIC_KEYS: string[] = [...ACTIVE_METRIC_KEYS];
 const TEST_AGENT_CHAT_URL = "http://test-agent:8100/chat";
 
 /**
@@ -236,7 +236,7 @@ export function M2PerfEvaluationTab() {
     return { retrieval, generation };
   }, [metrics]);
 
-  // 메트릭 4개 고정 설정
+  // 메트릭 고정 설정 (프리셋)
   useEffect(() => {
     if (!metrics || metrics.length === 0) return;
     if (selectedMetricKeys.length === FIXED_METRIC_KEYS.length &&
@@ -261,6 +261,16 @@ export function M2PerfEvaluationTab() {
   const speedStats = calcSimpleStats(measurements.speed);
   const accuracyStats = calcSimpleStats(measurements.accuracy);
   const lossStats = calcSimpleStats(measurements.loss ?? []);
+
+  /**
+   * 문항당 처리 시간 — 라운드별로 (처리 시간 ÷ 실제 평가한 문항 수)를 구한 뒤 통계를 낸다.
+   * Suite마다 문항 수가 다를 수 있어 "전체 평균 ÷ 전체 문항 수"로는 정확하지 않다.
+   */
+  const perCaseSpeedStats = calcSimpleStats(
+    roundHistory
+      .filter((r) => (r.expertResults?.length ?? 0) > 0)
+      .map((r) => ({ round: r.round, value: r.speedMs / r.expertResults.length })),
+  );
   const hasMeasurements = measurements.speed.length >= 1;
   const showStats = measurements.speed.length >= 1;
 
@@ -712,7 +722,9 @@ export function M2PerfEvaluationTab() {
           <CardTitle className="text-lg">메트릭 선택</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-gray-500">4개 메트릭 고정 (평균 ≥ 0.7이면 Pass)</p>
+          <p className="text-sm text-gray-500">
+            {FIXED_METRIC_KEYS.length}개 메트릭 고정 (평균 ≥ 0.7이면 Pass{FIXED_METRIC_KEYS.includes("semantic_similarity") ? ", 단 Semantic Similarity ≥ 0.80" : ""})
+          </p>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <h3 className="font-medium">Retrieval</h3>
@@ -982,16 +994,20 @@ export function M2PerfEvaluationTab() {
                       <TableHead>최댓값</TableHead>
                       <TableHead>표준편차</TableHead>
                       <TableHead>측정 횟수</TableHead>
+                      <TableHead>문항당 평균(ms)</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     <TableRow>
-                      <TableCell>처리 속도(시스템,ms)</TableCell>
+                      <TableCell>처리 시간(ms)</TableCell>
                       <TableCell>{speedStats.mean.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.min.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.max.toFixed(1)} ms</TableCell>
                       <TableCell>{speedStats.std.toFixed(1)}</TableCell>
                       <TableCell>{speedStats.count}</TableCell>
+                      <TableCell>
+                        {perCaseSpeedStats ? `${perCaseSpeedStats.mean.toFixed(1)} ms` : "-"}
+                      </TableCell>
                     </TableRow>
                     {/* F1 Score 행 제거됨 */}
                     {lossStats && (
@@ -1002,6 +1018,7 @@ export function M2PerfEvaluationTab() {
                         <TableCell>{lossStats.max.toFixed(4)}</TableCell>
                         <TableCell>{lossStats.std.toFixed(4)}</TableCell>
                         <TableCell>{lossStats.count}</TableCell>
+                        <TableCell>-</TableCell>
                       </TableRow>
                     )}
                   </TableBody>
@@ -1017,7 +1034,7 @@ export function M2PerfEvaluationTab() {
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-20">회차</TableHead>
-                          <TableHead>처리 속도(시스템,ms)</TableHead>
+                          <TableHead>처리 시간(ms)</TableHead>
                           <TableHead>Loss</TableHead>
                         </TableRow>
                       </TableHeader>

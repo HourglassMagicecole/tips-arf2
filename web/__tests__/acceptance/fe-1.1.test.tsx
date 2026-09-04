@@ -229,16 +229,15 @@ describe('AC-5: 루트 레이아웃 — 사이드바 + 메인 영역', () => {
 // ============================================================
 // AC-6: 사이드바 네비게이션 — 5개 메뉴 + 활성 상태
 // ============================================================
-describe('AC-6: 사이드바 네비게이션 — 5개 메뉴 + 활성 상태', () => {
+describe('AC-6: 사이드바 네비게이션 — 3개 메뉴 + 활성 상태', () => {
+  // 09-05: 메뉴는 셋 — '실험 관리'는 숨김(M3가 기본 실험을 자동 생성), 옛 성능 평가·최적화 경로는 통합됨
   const MENU_ITEMS = [
-    { label: '성능 평가', href: '/scoring' },
-    { label: '데이터 생성', href: '/data-generation' },
-    { label: '테스트 평가', href: '/test-evaluation' },
-    { label: '최적화', href: '/optimization' },
-    { label: '실험 관리', href: '/experiments' },
+    { label: '합성 데이터 생성', href: '/data-generation' },
+    { label: '테스트 자동화 프레임워크', href: '/test-evaluation' },
+    { label: 'LLM/RAG 최적화', href: '/optimization/llm' },
   ];
 
-  it('사이드바에 5개 메뉴 텍스트가 모두 표시된다', async () => {
+  it('사이드바에 3개 메뉴 텍스트가 모두 표시된다', async () => {
     const { render, screen } = await import('@testing-library/react');
     const SidebarModule = await import('@/components/layout/Sidebar');
     const Sidebar = SidebarModule.default;

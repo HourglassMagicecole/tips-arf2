@@ -15,11 +15,12 @@ tips-arf2 프로젝트의 비동기 작업 처리를 위한 Celery 인스턴스�
     - broker/backend DB 분리: broker는 DB 0, result_backend는 DB 1 사용.
 """
 
+import logging
 import os
 from urllib.parse import urlparse, urlunparse
 
 from celery import Celery
-from celery.signals import task_postrun, worker_process_init
+from celery.signals import task_postrun, worker_init, worker_process_init
 
 # Redis URL: Worker 독립 프로세스 특성상 os.getenv 사용 (Settings 미사용)
 _redis_url = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -50,9 +51,31 @@ celery_app = Celery(
 
 # hotfix_20260415_system_time: task_prerun/task_postrun signal 기반 runtime 측정 헬퍼 등록.
 # M1/M2/M3 task에서 system_time 계산 시 Celery runtime 기준과 ±1ms 내로 일치시키기 위함.
-from core.tasks.timing import register_runtime_signals  # noqa: E402
+from core.tasks.timing import get_task_runtime_seconds, register_runtime_signals  # noqa: E402
 
 register_runtime_signals()
+
+
+class _ReceivedRuntimeFilter(logging.Filter):
+    """Celery 'Task … succeeded in Xs' 로그의 X를 received 기준 runtime으로 교체한다.
+
+    Celery는 자식 프로세스에서 task 본문이 시작된 시각부터 재므로, 부모의 received
+    타임스탬프와 succeeded 타임스탬프 차이보다 fork·import 시간만큼 작게 찍힌다
+    (--max-tasks-per-child=1 환경에서 0.5~3초). UI·DB의 duration_seconds는 received
+    기준이라, 로그 숫자도 같은 기준으로 맞춘다. 로그 시점에 timing의 start 기록을
+    읽을 수 있으므로 값은 로그 타임스탬프 차이와 수 ms 안에서 같다.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, dict) and "runtime" in args and "id" in args:
+            runtime = get_task_runtime_seconds(args["id"])
+            if runtime is not None:
+                args["runtime"] = round(runtime, 3)
+        return True
+
+
+logging.getLogger("celery.app.trace").addFilter(_ReceivedRuntimeFilter())
 
 celery_app.conf.update(
     # 기본 큐: task_routes에 매칭되지 않는 태스크 처리
@@ -90,6 +113,14 @@ celery_app.conf.update(
             "time_limit": 7200,
             "soft_time_limit": 6000,
         },
+        # 500건 채점은 건당 채점 LLM 1~2회(6~13초 실측)라 시간 단위다. 나누지 않는다 --
+        # 나누면 머리·꼬리가 배치 수만큼 늘어 속도 지표가 배치 분할의 결과가 된다.
+        # 한도는 promptfoo 시절(청크 수만큼 케이스가 불어 100건에 5.5시간) 기준으로 잡은
+        # 값이다. 건별 저장이라 여기서 끊겨도 그때까지의 결과는 남는다.
+        "m2.kolas_score": {
+            "time_limit": 25200,
+            "soft_time_limit": 23400,
+        },
     },
 )
 
@@ -97,6 +128,49 @@ celery_app.conf.update(
 # ==============================================================================
 # Worker 프로세스 시작 시 무거운 모듈 사전 import
 # ==============================================================================
+
+
+def _init_worker_logging() -> None:
+    """Worker 프로세스에 파일 로깅을 부착한다.
+
+    change_20260818_worker_logging: setup_logging() 호출부가 app/main.py 하나뿐이라
+    Celery worker의 structlog 이벤트가 logs/app.log에 전혀 남지 않았다.
+    KOLAS 규격이 "서버로그 기준 소요시간 측정"을 요구하므로 worker에서도 파일 로그가
+    필요하다.
+
+    clear_existing=False, console=False로 부르는 이유:
+        Celery가 이미 루트 로거에 콘솔 핸들러를 붙여둔 상태다. 기본값으로 부르면
+        handlers.clear()가 그걸 지워 "Task ... succeeded in Xs" 같은 Celery 로그가
+        사라진다. 파일 핸들러만 얹어 콘솔 출력은 Celery 형식 그대로 둔다.
+
+    실패해도 worker는 정상 기동한다 — 로깅 때문에 태스크 처리가 막히면 안 된다.
+    """
+    try:
+        from core.logging import setup_logging
+
+        setup_logging(
+            log_level=os.getenv("LOG_LEVEL", "INFO"),
+            clear_existing=False,
+            console=False,
+        )
+    except Exception:
+        pass
+
+
+@worker_init.connect
+def init_main_process_logging(**kwargs):
+    """MainProcess(태스크 수신·라우팅) 로깅 초기화."""
+    _init_worker_logging()
+
+
+@worker_process_init.connect
+def init_child_process_logging(**kwargs):
+    """자식 프로세스(태스크 본문 실행) 로깅 초기화.
+
+    prefork 풀에서 태스크 본문은 자식에서 돌아가므로, 측정 로그는 이쪽에서 남는다.
+    preload_worker_deps보다 먼저 연결해 사전 초기화 과정의 로그도 파일에 남긴다.
+    """
+    _init_worker_logging()
 
 
 @worker_process_init.connect
@@ -142,11 +216,16 @@ def _m3_combo_summary(r: dict) -> str:
 
 
 _TASK_SYSTEM_TIME_KEYS = {
-    "m1.generate": lambda r: f"system: {r.get('generation_time_seconds', 0) * 1000:.0f}ms",
-    "m1.benchmark": lambda r: f"system: {r.get('system_time_seconds', 0) * 1000:.0f}ms",
-    "m2.evaluate": lambda r: f"system: {r.get('evaluation_result', {}).get('system_time_ms', 0):.0f}ms",
+    # m1.generate만 LLM 제외값이 주 지표(기술목표 1-1)이므로 두 값을 함께 찍는다.
+    "m1.generate": lambda r: (
+        f"LLM 제외: {r.get('generation_time_seconds', 0) * 1000:.0f}ms"
+        f" / 총 소요: {(r.get('total_time_seconds') or r.get('generation_time_seconds', 0)) * 1000:.0f}ms"
+        f" (LLM {r.get('llm_time_seconds', 0) * 1000:.0f}ms)"
+    ),
+    "m1.benchmark": lambda r: f"총 소요: {r.get('system_time_seconds', 0) * 1000:.0f}ms",
+    "m2.evaluate": lambda r: f"총 소요: {r.get('evaluation_result', {}).get('system_time_ms', 0):.0f}ms",
     "m3.run_combination": _m3_combo_summary,
-    "m3.finalize_optimization": lambda r: f"system: {r.get('system_elapsed_seconds', 0) * 1000:.0f}ms",
+    "m3.finalize_optimization": lambda r: f"총 소요: {r.get('system_elapsed_seconds', 0) * 1000:.0f}ms",
 }
 
 
@@ -166,46 +245,56 @@ _TASK_SYSTEM_TIME_KEYS = {
 # ==============================================================================
 
 
-def _apply_m1_generate(r: dict, system_sec: float) -> None:
-    r["generation_time_seconds"] = round(system_sec, 3)
+def _apply_m1_generate(r: dict, elapsed_sec: float) -> None:
+    """확정 runtime을 M1 생성 결과에 반영한다.
+
+    change_20260818_llm_excluded: generation_time_seconds는 "LLM 호출시간 제외"
+    기준(기술목표 1-1)이므로 확정 runtime에서 순수 LLM 구간을 뺀다.
+    체감 전체 시간은 total_time_seconds로 남긴다.
+    m1_tasks._async_run_generate의 계산과 같은 식이어야 한다 — 이쪽이 나중에
+    실행되어 task 본문의 값을 덮어쓰고, backend 결과까지 교체하기 때문이다.
+    """
+    r["total_time_seconds"] = round(elapsed_sec, 3)
+    llm_sec = r.get("llm_time_seconds") or 0.0
+    r["generation_time_seconds"] = round(max(elapsed_sec - llm_sec, 0.0), 3)
 
 
-def _apply_m2_evaluate(r: dict, system_sec: float) -> None:
+def _apply_m2_evaluate(r: dict, elapsed_sec: float) -> None:
     result = r.get("evaluation_result")
     if isinstance(result, dict):
-        result["system_time_ms"] = system_sec * 1000
+        result["system_time_ms"] = elapsed_sec * 1000
 
 
-def _apply_m1_benchmark(r: dict, system_sec: float) -> None:
-    r["system_time_seconds"] = round(system_sec, 3)
+def _apply_m1_benchmark(r: dict, elapsed_sec: float) -> None:
+    r["system_time_seconds"] = round(elapsed_sec, 3)
 
 
-# task 이름 → (retval에서 LLM 시간(초) 추출, system_time을 retval에 반영)
+def _apply_m3_finalize(r: dict, elapsed_sec: float) -> None:
+    r["system_elapsed_seconds"] = round(elapsed_sec, 2)
+
+
+# task 이름 → 확정 runtime(초)을 retval에 반영하는 함수
 _TASK_TIMING_FINALIZERS = {
-    "m1.generate": (
-        lambda r: r.get("llm_time_seconds") or 0.0,
-        _apply_m1_generate,
-    ),
-    "m2.evaluate": (
-        lambda r: (r.get("evaluation_result", {}).get("llm_time_ms") or 0.0) / 1000.0,
-        _apply_m2_evaluate,
-    ),
-    "m1.benchmark": (
-        lambda r: r.get("ragas_time_seconds") or 0.0,
-        _apply_m1_benchmark,
-    ),
+    "m1.generate": _apply_m1_generate,
+    "m2.evaluate": _apply_m2_evaluate,
+    "m1.benchmark": _apply_m1_benchmark,
+    "m3.finalize_optimization": _apply_m3_finalize,
 }
 
 
 def _finalize_system_time(sender, task_id: str | None, retval: dict) -> None:
-    """확정 runtime으로 system_time을 재계산하고 backend 결과를 갱신한다.
+    """확정 runtime을 retval에 반영하고 backend 결과를 갱신한다.
+
+    반영 방식은 task별 finalizer(_TASK_TIMING_FINALIZERS)가 정한다.
+    m1.generate는 LLM 구간을 뺀 값을, 나머지는 런타임 전체를 기록한다
+    (각 _apply_* 함수 참조).
 
     signal이 발화하지 않은 환경에서는 runtime이 None이므로 task 본문에서
     계산한 값을 그대로 둔다 (fallback).
     """
     task_name = getattr(sender, "name", "")
-    finalizer = _TASK_TIMING_FINALIZERS.get(task_name)
-    if finalizer is None or task_id is None:
+    apply_elapsed = _TASK_TIMING_FINALIZERS.get(task_name)
+    if apply_elapsed is None or task_id is None:
         return
 
     from core.tasks.timing import pop_finalized_runtime_seconds
@@ -214,10 +303,8 @@ def _finalize_system_time(sender, task_id: str | None, retval: dict) -> None:
     if runtime_s is None:
         return
 
-    extract_llm_sec, apply_system = finalizer
     try:
-        llm_s = extract_llm_sec(retval)
-        apply_system(retval, abs(runtime_s - (llm_s or 0.0)))
+        apply_elapsed(retval, runtime_s)
     except Exception:
         return  # retval 구조가 예상과 다르면 갱신하지 않는다
 

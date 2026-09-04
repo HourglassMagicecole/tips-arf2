@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
+from modules.m3.llm_track import LLMTrackConfig, RetrievalSetting
 from modules.m3.pipeline_registry import ModuleInfo
 
 
@@ -53,6 +54,204 @@ class PipelineRegistryResponse(BaseModel):
     baseline_metrics: list[str] = Field(default_factory=list)
 
 
+class RAGTrackStartRequest(BaseModel):
+    """RAG 판 시작 요청 (PLAN_m3-kolas-stage4.md Task C).
+
+    pipeline은 탐색 공간(8노드 조합)이며, qa/corpus 경로는 setup이 KOLAS
+    데이터셋으로부터 만들어 덮어쓴다 — 요청의 값은 자리표시로 무시된다.
+    """
+
+    dataset_id: str = Field(..., description="RAG 축 KOLAS 데이터셋 id")
+    pipeline: PipelineConfigRequest
+    experiment_id: str
+    source_measurement_id: str | None = Field(
+        default=None,
+        description="개선도 기준선이 될 M2 측정 id (뒤집힘 재검토의 이전 판정 출처)",
+    )
+    documents_dir: str = Field(
+        default="/app/seed-data/kolas/documents",
+        description="corpus 원본 문서 디렉토리 (컨테이너 경로)",
+    )
+
+
+class ReviewItem(BaseModel):
+    """뒤집힘 재검토 항목 하나 (PLAN_m3-kolas-redesign.md §5 [4])."""
+
+    scenario_id: str
+    direction: str  # fail_to_pass | pass_to_fail
+    system_verdict: str  # 이후(시스템) 판정
+    expert_verdict: str | None = None  # 재검토 결과 (미결이면 None)
+    decided_at: str | None = None
+    # 추천 판정 (LLM 보조 — 확정 아님, 사람이 승인해야 expert_verdict가 된다)
+    recommended_verdict: str | None = None
+    recommendation_reason: str | None = None
+    recommended_by: str | None = None  # "모델/effort" — 증적
+    # 화면 재료 (GET에서만 채움)
+    query: str | None = None
+    criteria: str | None = None
+    answer: str | None = None
+    system_reason: str | None = None
+
+
+class ReviewStatusResponse(BaseModel):
+    """재검토 상태. 개선도 필드는 complete 후에만 값이 있다."""
+
+    optimization_run_id: str
+    status: str  # in_review | completed
+    source_measurement_id: str | None = None
+    flip_count: int = 0
+    decided_count: int = 0
+    items: list[ReviewItem] = Field(default_factory=list)
+    baseline_fail_count: int | None = None
+    final_fail_count: int | None = None
+    improvement_rate: float | None = None
+    meets_improvement_target: bool | None = None
+
+
+class TrialItem(BaseModel):
+    """판의 조합 1건 결과 (LLM·RAG 공용 — m3_llm_trials 행). verdicts 전문은 무거워 제외."""
+
+    combo_index: int
+    combo_config: dict
+    status: str
+    pass_count: int | None = None
+    fail_count: int | None = None
+    duration_seconds: float | None = None
+    error_message: str | None = None
+    # 기준(M2 전문가 판정) 대비 변화 — source_measurement_id가 있는 판만 채워진다
+    improved: int | None = None  # 실패→통과
+    regressed: int | None = None  # 통과→실패
+    net: int | None = None
+    baseline_fail_count: int | None = None  # 기준의 전문가 실패 수 (판 공통)
+    # 기준 검색 설정 (판 공통, PLAN §13 확정 4). 새 판은 박제값(run), 옛 판은 M2 측정의 agent 박제(m2_measurement)
+    baseline_agent: dict | None = None
+    baseline_source: str | None = None
+
+
+class ReviewVerdictRequest(BaseModel):
+    """뒤집힌 건 하나에 대한 전문가 판정."""
+
+    scenario_id: str
+    expert_verdict: str = Field(..., pattern="^(pass|fail)$")
+
+
+class VariantSuggestion(BaseModel):
+    """제안기 출력 한 건 — 사용자가 UI에서 편집·선택하는 지시 후보."""
+
+    name: str
+    instruction: str
+    based_on: list[str] = Field(default_factory=list, description="근거 실패 시나리오 ID")
+    rationale: str = ""
+    # False면 계획이 100 근처를 맞추느라 보류한 후보 — 화면에 보이되 자동 채택하지 않는다
+    adopted: bool = True
+
+
+class SuggestVariantsRequest(BaseModel):
+    """M2 측정의 전문가 실패 건으로 탐색 계획(갈래별 손잡이·지시 후보)을 제안받는다 (PLAN §13)."""
+
+    measurement_id: str
+    documents_dir: str = Field(
+        default="/app/seed-data/kolas/documents",
+        description="근거 조문 원본 문서 디렉토리 (컨테이너 경로) — 검색 누락 규칙 판별·청크 수 계산에 쓴다",
+    )
+
+
+class PlanBranch(BaseModel):
+    """실패 원인 갈래 하나 — 어떤 실패가, 어떤 손잡이로, 얼마나 강한 근거로."""
+
+    cause: str = Field(..., description="retrieval_miss | instruction | format | reasoning")
+    scenario_ids: list[str] = Field(default_factory=list)
+    knob: str = Field(..., description="retrieval | prompt | verbosity | model")
+    strength: str = Field(..., description="strong | medium | weak")
+    notes: list[str] = Field(default_factory=list)
+
+
+class SearchPlan(BaseModel):
+    """탐색 계획 — UI가 판 구성을 자동으로 채우는 초기값. 사용자가 고쳐 확정한다."""
+
+    branches: list[PlanBranch] = Field(default_factory=list)
+    retrieval_settings: list[RetrievalSetting] | None = Field(default=None, description="None이면 검색 축 미사용")
+    verbosities: list[str] | None = None
+    models: list[str] = Field(default_factory=list)
+    efforts: list[str] = Field(default_factory=list)
+    baseline_repeats: int = 0
+    estimated_combo_count: int = 0
+    notes: list[str] = Field(default_factory=list)
+    current: dict = Field(default_factory=dict, description="test-agent 운영 구성(/status) 요약 — 기준 표시용")
+
+
+class SuggestVariantsResponse(BaseModel):
+    """제안 결과. 제안 자체는 증적이 아니다 — 확정본이 실행 시 config_json에 박제된다."""
+
+    measurement_id: str
+    category: str
+    failure_count: int
+    suggestions: list[VariantSuggestion] = Field(default_factory=list)
+    plan: SearchPlan | None = Field(
+        default=None, description="탐색 계획 (PLAN §13). suggestions는 plan의 지시 후보와 같다"
+    )
+
+
+class RagPlanCandidate(BaseModel):
+    """RAG 계획의 노드별 후보 하나 — 모듈 + 파라미터별 시험할 값 목록 (값마다 조합 하나)."""
+
+    module_type: str
+    parameters: dict[str, list] = Field(default_factory=dict)
+    strength: str = Field(..., description="strong | medium | weak | baseline")
+    based_on: list[str] = Field(default_factory=list, description="근거 실패 시나리오 ID")
+    rationale: str = ""
+
+
+class RagPlanNode(BaseModel):
+    node_type: str
+    candidates: list[RagPlanCandidate] = Field(default_factory=list)
+
+
+class RagDeferredCandidate(RagPlanCandidate):
+    """조합 수를 100 근처로 맞추느라 뺀 후보 — 화면에 보이되 폼에는 넣지 않는다."""
+
+    node_type: str
+
+
+class RagSearchPlan(BaseModel):
+    """RAG 판 탐색 계획 (PLAN §14) — 8노드 폼을 자동으로 채우는 초기값. 사용자가 고쳐 확정한다."""
+
+    branches: list[PlanBranch] = Field(default_factory=list)
+    nodes: list[RagPlanNode] = Field(default_factory=list)
+    deferred: list[RagDeferredCandidate] = Field(default_factory=list)
+    estimated_combo_count: int = 0
+    estimated_seconds: float = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class RagSuggestRequest(BaseModel):
+    """M2 RAG 축 측정의 전문가 실패 건으로 RAG 탐색 계획을 제안받는다 (PLAN §14)."""
+
+    measurement_id: str
+    documents_dir: str = Field(
+        default="/app/seed-data/kolas/documents",
+        description="근거 조문 원본 문서 디렉토리 (컨테이너 경로) — 검색 누락 규칙 판별에 쓴다",
+    )
+
+
+class RagSuggestResponse(BaseModel):
+    measurement_id: str
+    category: str
+    failure_count: int
+    plan: RagSearchPlan
+
+
+class LLMOptimizationStartRequest(BaseModel):
+    """LLM 트랙 최적화 시작 요청 (PLAN_m3-kolas-stage3.md Task E).
+
+    config는 UI가 동적으로 구성한 탐색 공간이며, 시작 시 OptimizationRun.config_json에
+    박제된다.
+    """
+
+    config: LLMTrackConfig
+    experiment_id: str
+
+
 class OptimizationStartRequest(BaseModel):
     """최적화 시작 요청."""
 
@@ -78,6 +277,10 @@ class OptimizationRunResponse(BaseModel):
     experiment_id: str
     evaluation_run_id: str | None = None
     status: str
+    track: str | None = None
+    category: str | None = None  # 평가 축 (KOLAS 판)
+    review_status: str | None = None  # not_started | in_review | completed
+    meets_improvement_target: bool | None = None
     total_trials: int
     best_trial_id: int | None = None
     improvement_rate: float | None = None
@@ -157,6 +360,12 @@ class OptimizationReportResponse(BaseModel):
     improvement_reference: str | None = None
     meets_improvement_target: bool
     improvement_target_pct: float = 5.0  # NFR-P06
+    # KOLAS 기술목표 3 판정 (docs/plans/PLAN_m3-kolas-redesign.md §5·§6)
+    baseline_fail_count: int | None = None
+    final_fail_count: int | None = None
+    avg_trial_seconds: float | None = None
+    meets_speed_target: bool | None = None
+    speed_target_seconds: float = 180.0  # NFR-P05
     node_configs: list[NodeConfigDetail] = Field(default_factory=list)
     candidate_comparisons: list[CandidateComparisonDetail] = Field(default_factory=list)
     trial_comparisons: list[TrialComparisonDetail] = Field(default_factory=list)

@@ -118,6 +118,171 @@ async def get_evaluation_run_aggregate_metrics(
 
 
 # ==============================================================================
+# M3 LLM 트랙 CRUD (PLAN_m3-kolas-stage3.md Task E)
+# ==============================================================================
+
+
+async def create_llm_optimization_run(
+    session_factory,
+    experiment_id: str,
+    category: str,
+    config_json: dict,
+    track: str = "llm",
+) -> str:
+    """KOLAS 판(OptimizationRunRecord)을 생성한다. track='llm'|'rag'.
+
+    config_json은 시험 조건 박제 — 이후 불변 (PLAN_m3-kolas-redesign.md §8).
+    """
+    from uuid import UUID, uuid4
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    async with session_factory() as session:
+        record = OptimizationRunRecord(
+            id=uuid4(),
+            experiment_id=UUID(experiment_id),
+            status="pending",
+            track=track,
+            category=category,
+            config_json=config_json,
+        )
+        session.add(record)
+        await session.commit()
+        return str(record.id)
+
+
+async def get_optimization_run_config(session_factory, optimization_run_id: str) -> dict:
+    """박제된 시험 조건(config_json)을 읽는다."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    async with session_factory() as session:
+        stmt = select(OptimizationRunRecord.config_json).where(OptimizationRunRecord.id == UUID(optimization_run_id))
+        result = await session.execute(stmt)
+        return dict(result.scalar_one() or {})
+
+
+async def update_optimization_run_kolas(
+    session_factory,
+    optimization_run_id: str,
+    *,
+    avg_trial_seconds: float | None = None,
+    meets_speed_target: bool | None = None,
+) -> None:
+    """KOLAS 속도 판정 결과를 갱신한다 (update_optimization_run의 보완 — 필드 분리)."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.optimization_run import OptimizationRunRecord
+
+    async with session_factory() as session:
+        stmt = select(OptimizationRunRecord).where(OptimizationRunRecord.id == UUID(optimization_run_id))
+        record = (await session.execute(stmt)).scalar_one()
+        if avg_trial_seconds is not None:
+            record.avg_trial_seconds = avg_trial_seconds
+        if meets_speed_target is not None:
+            record.meets_speed_target = meets_speed_target
+        await session.commit()
+
+
+async def save_llm_trial(
+    session_factory,
+    optimization_run_id: str,
+    *,
+    combo_index: int,
+    combo_config: dict,
+    status: str,
+    pass_count: int | None = None,
+    fail_count: int | None = None,
+    duration_seconds: float | None = None,
+    verdicts: list | None = None,
+    error_message: str | None = None,
+) -> None:
+    """조합 1건 결과를 즉시 저장한다 — 중간에 죽어도 그 지점까지 증적이 남는다."""
+    from uuid import UUID, uuid4
+
+    from core.models.m3_llm_trial import M3LlmTrialRecord
+
+    async with session_factory() as session:
+        session.add(
+            M3LlmTrialRecord(
+                id=uuid4(),
+                optimization_run_id=UUID(optimization_run_id),
+                combo_index=combo_index,
+                combo_config=combo_config,
+                status=status,
+                pass_count=pass_count,
+                fail_count=fail_count,
+                duration_seconds=duration_seconds,
+                verdicts=verdicts,
+                error_message=error_message,
+            )
+        )
+        await session.commit()
+
+
+async def load_llm_trials(session_factory, optimization_run_id: str) -> list[dict]:
+    """판의 조합 결과 전체를 combo_index 순으로 읽는다."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.m3_llm_trial import M3LlmTrialRecord
+
+    async with session_factory() as session:
+        stmt = (
+            select(M3LlmTrialRecord)
+            .where(M3LlmTrialRecord.optimization_run_id == UUID(optimization_run_id))
+            .order_by(M3LlmTrialRecord.combo_index)
+        )
+        rows = (await session.execute(stmt)).scalars().all()
+        return [
+            {
+                "combo_index": r.combo_index,
+                "combo_config": dict(r.combo_config or {}),
+                "status": r.status,
+                "pass_count": r.pass_count,
+                "fail_count": r.fail_count,
+                "duration_seconds": r.duration_seconds,
+            }
+            for r in rows
+        ]
+
+
+async def load_kolas_scenarios_flat(session_factory, dataset_id: str) -> list[dict]:
+    """축 데이터셋의 시나리오를 평면 dict로 읽는다 (러너는 DB 모델을 모른다, ADR-002)."""
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from core.models.kolas import KolasScenario
+
+    async with session_factory() as session:
+        stmt = (
+            select(KolasScenario)
+            .where(KolasScenario.dataset_id == UUID(dataset_id))
+            .order_by(KolasScenario.scenario_id)
+        )
+        rows = (await session.execute(stmt)).scalars().all()
+        return [
+            {
+                "row_id": str(r.id),
+                "scenario_id": r.scenario_id,
+                "query": r.query,
+                "context": r.context,
+                "expected_answer": r.expected_answer,
+                "source_document": r.source_document,
+                "assertions": list(r.assertions or []),
+            }
+            for r in rows
+        ]
+
+
+# ==============================================================================
 # PipelineRunRecord CRUD (from pipeline_tasks.py)
 # ==============================================================================
 

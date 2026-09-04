@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 
 class MetricScores(BaseModel):
-    """6개 평가 메트릭 점수.
+    """평가 메트릭 점수.
 
     모든 메트릭은 0.0~1.0 범위이며, 아직 평가되지 않은 경우 None이다.
     """
@@ -22,6 +22,7 @@ class MetricScores(BaseModel):
     ndcg: float | None = Field(default=None, ge=0.0, le=1.0, description="NDCG")
     answer_relevancy: float | None = Field(default=None, ge=0.0, le=1.0, description="답변 관련성")
     faithfulness: float | None = Field(default=None, ge=0.0, le=1.0, description="충실도")
+    semantic_similarity: float | None = Field(default=None, ge=0.0, le=1.0, description="정답과 답변의 의미 유사도")
 
 
 class SecurityFinding(BaseModel):
@@ -38,6 +39,19 @@ class SecurityFinding(BaseModel):
     test_input: str = Field(..., description="테스트 입력")
     actual_output: str = Field(..., description="실제 출력")
     passed: bool = Field(..., description="통과 여부")
+
+
+class AssertionResult(BaseModel):
+    """assertion 1건의 채점 결과.
+
+    KOLAS 5축에서 assertion 1건이 세부 항목 1건에 대응하므로, 케이스 단위로
+    뭉뚱그리지 않고 개별로 보존한다.
+    """
+
+    type: str = Field(default="", description="assertion 타입 (llm-rubric)")
+    passed: bool = Field(..., description="통과 여부")
+    score: float = Field(default=0.0, description="점수")
+    reason: str = Field(default="", description="채점 사유")
 
 
 class EvaluationResult(BaseModel):
