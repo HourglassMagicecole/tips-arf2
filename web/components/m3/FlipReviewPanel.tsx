@@ -175,15 +175,28 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
                   </div>
                 </div>
                 {open && (
-                  <dl className="mt-2 space-y-1 text-xs">
-                    <div><dt className="inline font-medium">질문: </dt><dd className="inline whitespace-pre-wrap">{item.query}</dd></div>
-                    <div><dt className="inline font-medium">기준: </dt><dd className="inline whitespace-pre-wrap">{item.criteria}</dd></div>
-                    <div><dt className="inline font-medium">답변: </dt><dd className="inline whitespace-pre-wrap">{item.answer}</dd></div>
-                    <div><dt className="inline font-medium">시스템 판정 사유: </dt><dd className="inline whitespace-pre-wrap">{item.system_reason}</dd></div>
+                  // M2 판정 카드(KolasVerdictPanel)와 같은 상자 언어 — 읽는 순서대로 질문 → 답변 → 기준 → 시스템 사유 → 추천 근거
+                  <div className="mt-2 space-y-2 text-xs">
+                    <p className="whitespace-pre-wrap text-sm font-medium text-gray-900">{item.query}</p>
+                    <div className="rounded border border-emerald-100 bg-emerald-50 p-2">
+                      <span className="text-emerald-700">Agent 응답</span>
+                      <p className="mt-1 whitespace-pre-wrap text-gray-800">{item.answer}</p>
+                    </div>
+                    <div className="rounded border border-gray-200 bg-gray-50 p-2">
+                      <span className="text-gray-500">판정 기준</span>
+                      <p className="mt-1 whitespace-pre-wrap text-gray-700">{item.criteria}</p>
+                    </div>
+                    <div className="rounded border border-amber-100 bg-amber-50 p-2">
+                      <span className="text-amber-700">시스템 판정 사유</span>
+                      <p className="mt-1 whitespace-pre-wrap text-gray-800">{item.system_reason}</p>
+                    </div>
                     {item.recommendation_reason && (
-                      <div><dt className="inline font-medium">추천 근거: </dt><dd className="inline whitespace-pre-wrap">{item.recommendation_reason}</dd></div>
+                      <div className="rounded border border-blue-100 bg-blue-50 p-2">
+                        <span className="text-blue-700">추천 근거</span>
+                        <p className="mt-1 whitespace-pre-wrap text-gray-800">{item.recommendation_reason}</p>
+                      </div>
                     )}
-                  </dl>
+                  </div>
                 )}
               </div>
             );
