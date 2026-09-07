@@ -76,7 +76,7 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
   return (
     <div className="space-y-3 rounded border p-3">
       <div className="flex items-center gap-3">
-        <h3 className="text-sm font-semibold">뒤집힘 재검토 — 개선도 확정</h3>
+        <h3 className="text-sm font-semibold">개선도 확정</h3>
         {review.status === "not_started" && (
           <button
             type="button"
@@ -93,7 +93,7 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
             {review.items.some((i) => !i.expert_verdict && !i.recommended_verdict) && (
               <button
                 type="button"
-                className="rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
+                className="rounded bg-purple-600 px-3 py-1 text-xs font-medium text-white hover:bg-purple-700 disabled:opacity-50"
                 disabled={recommendMutation.isPending}
                 onClick={() => recommendMutation.mutate()}
               >
