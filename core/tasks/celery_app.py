@@ -89,6 +89,10 @@ celery_app.conf.update(
     task_track_started=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    # 자식 준비 제한. 기본 4초인데 worker-eval 자식은 시작 때 preload_worker_deps가 RAGAS·AutoRAG를
+    # import하느라 한가할 때도 ~5초 걸린다(09-07 실측). 넘기면 celery가 SIGKILL하고 새 자식이 또 죽는
+    # 반복("Timed out waiting for UP message")이 부하가 빠질 때까지 이어졌다. 여유 있게 60초
+    worker_proc_alive_timeout=60.0,
     # OOM 방지: worker별 --max-tasks-per-child CLI 옵션으로 제어
     # worker-eval(M2): 100 (커넥션 재사용), worker(M1/M3): 1 (OOM 방지)
     # 4개 큐 라우팅 (ADR-006)
