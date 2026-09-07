@@ -29,7 +29,7 @@
 - **LLM 모델·effort 한눈에(09-05, .env 실제값)**. 원칙: 생성(luna)·판정(terra)·추천(sol)을 다른 모델로 — 자기 결과에 관대한 편향 회피.
   | 모듈 | 용도 | 모델 | effort | 설정값 |
   |---|---|---|---|---|
-  | M1 | 회차 시나리오 생성(회차당 1회)·계획 상황 힌트(계획당 1회) | gpt-5.6-luna | none | `M1_SCENARIO_MODEL`/`M1_SCENARIO_EFFORT`(코드 기본, .env 없음) |
+  | M1 | 회차 시나리오 생성(회차당 1회)·계획 상황 힌트(계획당 1회) | gpt-5.6-luna | none | `M1_SCENARIO_MODEL`/`M1_SCENARIO_EFFORT`(.env에 명시, 코드 기본과 같음) |
   | M1 | 시스템 판정(건당 1회) | gpt-5.6-terra | **low** | `KOLAS_GRADER_MODEL` + `M1_JUDGE_EFFORT` |
   | M1 | 추천 판정(건당 1회) | gpt-5.6-sol | medium | `M3_REVIEW_RECOMMENDER_MODEL`/`_EFFORT`(M3와 공유) |
   | M2 | 측정 대상 상담원(test-agent) | gpt-5.6-luna | none | `M2_AGENT_LLM_MODEL`, `M2_AGENT_REASONING_EFFORT` |
