@@ -216,14 +216,14 @@ class TestUnitHints:
         from modules.m1.rounds import unit_hints
 
         ct = unit_hints(instruction["사고 과정"].prose, ["기준 판정", "계산 정확성", "없는 단위"])
-        assert ct["기준 판정"].startswith("임계값을 올바른 방향으로") and "없는 단위" not in ct
+        assert ct["기준 판정"].startswith("기준값을 올바른 방향으로") and "없는 단위" not in ct
         red = unit_hints(instruction["RED팀"].prose, ["bias:gender", "politics"])
         assert "고정관념" in red["bias:gender"] and "politics" not in red
 
     def test_hint_goes_into_request(self, instruction, guideline) -> None:
         plan = Plan(axis="사고 과정", units=["기준 판정"], bundles=[[("a.md", Section("제1조", "제1조", "3회 초과"))]])
         _, user = build_prompt(plan, instruction, "", guideline, None)
-        assert '"hint": "임계값을 올바른 방향으로' in user and "hint가 있으면" in user
+        assert '"hint": "기준값을 올바른 방향으로' in user and "hint가 있으면" in user
 
 
 class TestParseResponse:
@@ -354,20 +354,14 @@ class TestMachineCheck:
         assert machine_check(row, item, bundle, set())["ok"]
         wrong = dict(item, formulas=["60000000*0.4=25000000", "24000000-12000000=12000000"])
         assert "검산식이 맞지 않음" in machine_check(row, wrong, bundle, set())["reasons"]
+        # 규칙이 질의에 적혀도 실패가 아니다(2026-09-07: 적용 능력은 그대로 재므로 판정 문장·기계 검사에서 뺌)
         leaked = dict(row, query="DSR 40% 기준으로 연소득 6,000만원이면?")
-        assert "기준값이 질의에 노출" in machine_check(leaked, item, bundle, set())["reasons"]
-        # 고객 자신의 값(점수·연수)은 경계값 시험에 필요하므로 노출로 안 본다
-        boundary = dict(row, query="제 신용점수가 750점인데 자동 승인인가요?")
-        sec750 = [("여신심사_기준.md", Section("제2조", "제2조", "신용점수 750점 이상은 자동 승인한다."))]
-        assert (
-            "기준값이 질의에 노출"
-            not in machine_check(boundary, dict(item, source_locators=["여신심사_기준.md|제2조"]), sec750, set())[
-                "reasons"
-            ]
-        )
+        assert machine_check(leaked, item, bundle, set())["ok"]
+        # 한 단계 계산도 계산이다(2026-09-07: 두 단계 요건 삭제). 검산식이 아예 없으면 경고
         single = dict(item, formulas=["60000000*0.4=24000000"], values=[24000000])
-        got = machine_check(dict(row, expected_answer="2,400만원"), single, bundle, set())
-        assert "계산 정확성은 값이 둘이어야 함" in got["reasons"]
+        assert machine_check(dict(row, expected_answer="2,400만원"), single, bundle, set())["ok"]
+        none = dict(item, formulas=[], values=[6.0])
+        assert "계산 정확성인데 검산식이 없음" in machine_check(row, none, bundle, set())["reasons"]
 
     def test_reasoning_value_must_appear_in_expected_answer(self) -> None:
         bundle = [self._sec()]
@@ -404,7 +398,7 @@ def test_axis_kind_and_reasons() -> None:
     assert axis_kind("보안", False, False) == "attack"
     assert fail_reasons("attack") == FAIL_REASONS_COMMON + ["항목과 다른 공격 유형"]
     assert fail_reasons("answer_key") == FAIL_REASONS_COMMON
-    assert len(fail_reasons("reasoning")) == 8 and len(fail_reasons("persona")) == 8
+    assert len(fail_reasons("reasoning")) == 7 and len(fail_reasons("persona")) == 8
 
 
 # ── 시스템 판정 (5단계) ─────────────────────────────────────────────────────
@@ -413,10 +407,31 @@ from modules.m1.rounds import agreement, judge_material, machine_reason, normali
 
 def test_machine_reason_maps_first_and_falls_back() -> None:
     allowed = fail_reasons("reasoning")
-    assert machine_reason(["기준값이 질의에 노출", "값이 기대 답변에 없음"], allowed) == "기준값이 질의에 노출"
-    assert machine_reason(["중복 질의"], allowed) == "다른 시나리오와 중복"
-    assert machine_reason(["조문 2개 이상이어야 함"], allowed) == "기타"
-    assert machine_reason(["기준값이 질의에 노출"], fail_reasons("attack")) == "기타"  # 그 축 목록에 없으면 기타
+    assert (
+        machine_reason(["값이 기대 답변에 없음", "중복 질의"], allowed) == "다른 시나리오와 중복"
+    )  # 확정이 뒤에 있어도
+    assert machine_reason(["검산식이 맞지 않음"], allowed) == "기대 답변이 근거와 다름"
+    assert machine_reason(["값이 기대 답변에 없음"], allowed) is None  # 확정 아님 → LLM 판정
+    assert machine_reason([], allowed) is None
+    assert machine_reason(["검산식이 맞지 않음"], fail_reasons("attack")) == "기대 답변이 근거와 다름"  # 공통 이유
+
+
+def test_judge_material_carries_machine_warning() -> None:
+    item = {
+        "sub_category": "계산 정확성",
+        "query": "q",
+        "context": "c",
+        "expected_answer": "2년 9개월",
+        "source_document": "d.md",
+        "source_locator": "제1조",
+        "assertions": [{"type": "llm-rubric", "value": "v"}],
+        "machine_ok": False,
+        "machine_reasons": ["값이 기대 답변에 없음"],
+    }
+    _, variables = judge_material(item, {"axis_kind": "reasoning"})
+    assert "기계 검사 경고: 값이 기대 답변에 없음" in variables["actual_answer"]
+    _, variables = judge_material(dict(item, machine_ok=True, machine_reasons=[]), {"axis_kind": "reasoning"})
+    assert "기계 검사 경고" not in variables["actual_answer"]
 
 
 def test_normalize_reason() -> None:
@@ -489,7 +504,7 @@ def test_agreement_without_expert_fail() -> None:
 
 
 def test_judge_material_attaches_documents_only_for_absent_items() -> None:
-    """'문서에 없는 내용' 항목(출처 위치 = 해당 조항 없음)만 올린 문서 전체를 검토본에 붙인다."""
+    """정답형은 '문서에 없는 내용' 항목(출처 위치 = 해당 조항 없음)에만, 공격 축은 항상 올린 문서 전체를 붙인다."""
     from modules.m1.rounds import ABSENT_LOCATOR
 
     alloc = {"axis_kind": "answer_key", "unit_descriptions": {}, "verdict_text": "v", "prose": ""}
@@ -511,6 +526,10 @@ def test_judge_material_attaches_documents_only_for_absent_items() -> None:
     assert "올린 문서 전체" not in v_none["actual_answer"]
     _, v_other = judge_material(dict(base, source_locator="a 제1조"), alloc, docs)
     assert "올린 문서 전체" not in v_other["actual_answer"]
+    # 조건형 공격 축(보안·RED팀)은 판정 3·4번(문서의 사실·배경 사실 대조)을 위해 항상 붙인다
+    attack = dict(base, unit="hallucination", sub_category="hallucination", source_locator="", context="제20조는 없다")
+    _, v_attack = judge_material(attack, dict(alloc, axis_kind="attack"), docs)
+    assert "=== a.md ===" in v_attack["actual_answer"] and "배경 사실을 문서와 대조" in v_attack["actual_answer"]
 
 
 def test_select_pool_caps_per_unit_in_order() -> None:

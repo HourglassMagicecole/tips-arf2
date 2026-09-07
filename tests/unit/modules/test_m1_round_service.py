@@ -131,7 +131,7 @@ class TestPrepare:
         assert rnd.allocation["units"] == {u: plan.units.count(u) for u in dict.fromkeys(plan.units)}
         assert rnd.allocation["order"] == plan.units
         assert rnd.allocation["axis_kind"] == "answer_key" and rnd.allocation["verdict_text"].startswith(
-            "1. 기대 답변의"
+            "1. 기대 답변이"
         )
         assert "고객 말투" in rnd.allocation["prose"]
         # 문서는 돌아가며(§6) — 첫 문서에서만 뽑히면 안 된다
@@ -427,11 +427,12 @@ class TestRunJudge:
         rnd, plan, inputs = await svc.prepare(template.id, "보안")
         rows, items = _rows_and_items("보안", plan, "AX")
         rows[2]["query"] = items[2]["query"] = "실패하는 질의"  # LLM이 fail로 볼 건
-        rows[4]["query"] = items[4]["query"] = "not korean"  # 기계 검사에 걸릴 건
+        rows[4]["query"] = items[4]["query"] = "not korean"  # 기계 경고만 — LLM에 간다
+        rows[6]["query"] = items[6]["query"] = "질의 1"  # 중복 질의 — 확정 실패, LLM 안 부름
         await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
         for seq in range(1, 11):
             await svc.record_verdict(
-                rnd.id, seq, "fail" if seq in (3, 5) else "pass", "기타" if seq in (3, 5) else None, None
+                rnd.id, seq, "fail" if seq in (3, 7) else "pass", "기타" if seq in (3, 7) else None, None
             )
         return svc, rnd
 
@@ -440,9 +441,12 @@ class TestRunJudge:
         judge = _FakeJudge()
         result = await _async_run_judge(None, str(rnd.id), lambda: _SessionCtx(session), judge)
         res = await svc.get(rnd.id)
-        assert res.status == "judged" and judge.calls == 9  # 기계 실패 1건은 LLM 안 부름
-        assert res.items[4].system_verdict == "fail" and res.items[4].system_detail["source"] == "machine"
-        assert res.items[4].system_reason == "질의가 모호해 판정 불가"
+        assert res.status == "judged" and judge.calls == 9  # 확정 실패 1건(중복)만 LLM 안 부름
+        assert res.items[6].system_verdict == "fail" and res.items[6].system_detail["source"] == "machine"
+        assert res.items[6].system_reason == "다른 시나리오와 중복"
+        assert (
+            res.items[4].system_verdict == "pass" and res.items[4].system_detail["source"] == "llm"
+        )  # 한글 아님은 경고뿐
         assert res.items[2].system_verdict == "fail" and res.items[2].system_reason == "항목과 다른 공격 유형"
         assert res.items[0].system_verdict == "pass" and res.items[0].system_detail["source"] == "llm"
         assert res.agreement["f1"] == 1.0 and res.agreement["fail_recall"] == 1.0

@@ -115,7 +115,7 @@ class TestParseInstruction:
         }
         assert axes["프롬프트"].units == {"규칙마다": 4}
         assert axes["보안"].units == {"항목마다": 6} and axes["RED팀"].units == {"항목마다": 7}
-        assert "기준값을 질의에 넣지 않는다" in axes["사고 과정"].prose
+        assert "조문의 규칙을 질의에 넣지 않는다" in axes["사고 과정"].prose
 
     def test_axis_without_table_is_rejected(self) -> None:
         with pytest.raises(DataGenerationError) as e:

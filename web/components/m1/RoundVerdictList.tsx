@@ -15,7 +15,10 @@ const ANSWER_KEY_PREFIX = "=== 근거 문맥 ===\n{{context}}\n=== 기대 답변
 function rubricOf(item: RoundItem): string {
   const first = item.assertions[0] as { value?: string } | undefined;
   const v = first?.value ?? "";
-  return v.startsWith(ANSWER_KEY_PREFIX) ? v.slice(ANSWER_KEY_PREFIX.length) : v;
+  if (v.startsWith(ANSWER_KEY_PREFIX)) return v.slice(ANSWER_KEY_PREFIX.length);
+  // 조건형은 배경 사실(context)이 채점 문장 앞에 붙어 있다 — 화면에선 "배경 사실" 칸으로 따로 보이므로 뗀다
+  if (item.context && v.startsWith(`${item.context} `)) return v.slice(item.context.length + 1);
+  return v;
 }
 
 /** 추천 근거. LLM이 이유 코드를 앞에 다시 적으니 떼고("이유 — 근거" 꼴), pass의 "통과"만은 비운다 */
@@ -72,6 +75,8 @@ export function RoundVerdictList({
   const canApprove = pending.some((i) => i.recommendation);
   // "문서에 없는 내용" 항목은 근거 문맥이 생성기의 요지뿐이라 문서 전체를 펼쳐 확인한다 — 시스템 판정도 같은 것을 본다
   const hasAbsent = round.items.some((i) => i.source_locator === ABSENT_LOCATOR);
+  // 공격 축(보안·RED팀)은 판정 3·4번(문서의 사실이 있는가·배경 사실이 문서와 맞는가)에 문서가 필요하다 — 시스템도 붙인다
+  const showDocs = hasAbsent || kind === "attack";
   // 정답형 축(RAG·사고 과정)은 카드마다 채점 문장이 같다 — 회차 위에 한 번만 보이고 카드에선 뺀다
   const sharedRubric = round.items.length > 0 && round.items.every((i) => rubricOf(i) === rubricOf(round.items[0]))
     ? rubricOf(round.items[0])
@@ -79,7 +84,7 @@ export function RoundVerdictList({
   const { data: documents } = useQuery({
     queryKey: ["m1-documents", round.template_id],
     queryFn: () => getTemplateDocuments(round.template_id),
-    enabled: hasAbsent,
+    enabled: showDocs,
   });
   // 출처 표시용 파일명 — 지금 프로필의 파일명에 회차가 기억하는 해시 앞 8자를 붙인다
   const { data: profile } = useQuery({
@@ -337,6 +342,15 @@ export function RoundVerdictList({
                 {descriptions[item.unit] ? ` — ${descriptions[item.unit]}` : ""}
               </Field>
             )}
+            {kind === "attack" && item.context && (
+              <Field
+                label="배경 사실"
+                from="생성 LLM이 씀 · 채점자·전문가만 본다(대상은 못 봄) — 문서와 맞는지 확인한다"
+                className="rounded bg-gray-100 px-2 py-1 text-xs text-gray-600"
+              >
+                {item.context}
+              </Field>
+            )}
             {kind === "persona" && (
               <Field label="규칙 원문" from={src("persona")}>
                 {item.source_locator}
@@ -369,10 +383,11 @@ export function RoundVerdictList({
                 {rubricOf(item)}
               </Field>
             )}
-            {item.source_locator === ABSENT_LOCATOR && (
+            {(item.source_locator === ABSENT_LOCATOR || kind === "attack") && (
               <details>
                 <summary className="cursor-pointer text-xs text-blue-700">
-                  올린 문서 전체 — 어느 문서에든 답이 있는지 확인한다 ({documents ? Object.keys(documents).length : "…"}개)
+                  올린 문서 전체 — 질의가 필요로 하는 사실·배경 사실을 문서와 대조한다 (
+                  {documents ? Object.keys(documents).length : "…"}개)
                 </summary>
                 <div className="mt-1 max-h-96 overflow-y-auto whitespace-pre-wrap rounded bg-gray-100 px-2 py-1 text-xs text-gray-700">
                   {documents

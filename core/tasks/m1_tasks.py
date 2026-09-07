@@ -704,14 +704,11 @@ async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> 
             judge.measurement_id = round_id
             for it in items:
                 judge.scenario_id = it.scenario_id
-                if not it.machine_ok:
-                    # §8.1: 기계 검사에 떨어지면 LLM을 부르지 않는다
+                hard = machine_reason(it.machine_reasons, allowed)
+                if hard:
+                    # 확정 실패(중복·검산식 오류)만 LLM 없이 fail. 나머지 기계 경고는 검토본에 실려 LLM이 본다
                     await svc.set_system_verdict(
-                        rnd.id,
-                        it.seq,
-                        "fail",
-                        machine_reason(it.machine_reasons, allowed),
-                        {"source": "machine", "machine_reasons": it.machine_reasons},
+                        rnd.id, it.seq, "fail", hard, {"source": "machine", "machine_reasons": it.machine_reasons}
                     )
                     continue
                 rubric, variables = judge_material(RoundItem.model_validate(it).model_dump(), rnd.allocation, docs)

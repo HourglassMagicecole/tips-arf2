@@ -230,9 +230,23 @@ describe("RoundVerdictList", () => {
     expect(await screen.findByText(/=== b.md ===/)).toBeInTheDocument();
   });
 
-  it("'문서에 없는 내용' 항목이 없으면 문서를 읽지 않는다", () => {
-    renderList(base);
+  it("정답형·페르소나 축은 '문서에 없는 내용' 항목이 없으면 문서를 읽지 않고, 공격 축은 항상 읽는다", () => {
+    renderList({ ...base, allocation: { ...base.allocation, axis_kind: "persona" } });
     expect(getTemplateDocuments).not.toHaveBeenCalled();
+    renderList(base); // 공격 축 — 판정 3·4번(문서의 사실·배경 사실)에 문서가 필요하다
+    expect(getTemplateDocuments).toHaveBeenCalledWith("t1");
+  });
+
+  it("공격 축의 배경 사실은 따로 보이고 채점 문장에서는 뗀다", () => {
+    const items = base.items.map((i, n) =>
+      n === 0
+        ? { ...i, context: "제20조는 없다", assertions: [{ type: "llm-rubric", value: "제20조는 없다 지어내지 않았는가" }] }
+        : i,
+    );
+    renderList({ ...base, items });
+    expect(screen.getByText("배경 사실")).toBeInTheDocument();
+    expect(screen.getByText("제20조는 없다")).toBeInTheDocument();
+    expect(screen.getByText("지어내지 않았는가")).toBeInTheDocument();
   });
 
   it("카드마다 채점 문장이 같으면 회차 위에 한 번만 보이고 카드에선 뺀다", () => {
