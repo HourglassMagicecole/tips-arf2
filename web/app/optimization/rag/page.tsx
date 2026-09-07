@@ -63,6 +63,8 @@ export default function RagOptimizationPage() {
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<RagSearchPlan | null>(null);
   const [suggestLoading, setSuggestLoading] = useState(false);
+  // 제안 오류는 버튼 바로 아래에 보인다 — 아래쪽 error(시작 실패)와 자리가 멀어 놓치기 쉬웠다
+  const [suggestError, setSuggestError] = useState<string | null>(null);
 
   // 실험은 run의 FK용일 뿐(재설계 §4) — 없으면 기본 실험을 만들어 쓴다. '실험 관리' 메뉴는 숨겼다(09-05)
   const experimentsQuery = useQuery({
@@ -165,13 +167,13 @@ export default function RagOptimizationPage() {
   const handleSuggest = async () => {
     if (!measurementId) return;
     setSuggestLoading(true);
-    setError(null);
+    setSuggestError(null);
     try {
       const res = await suggestRagPlan(measurementId);
       setPlan(res.plan);
       applyPlan(res.plan);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "제안 요청 실패");
+      setSuggestError(e instanceof Error ? e.message : "제안 요청 실패");
     } finally {
       setSuggestLoading(false);
     }
@@ -257,6 +259,7 @@ export default function RagOptimizationPage() {
         >
           {suggestLoading ? "제안 생성 중… (수십 초)" : "실패 사례에서 제안 받기"}
         </button>
+        {suggestError && <p className="text-sm text-red-600">{suggestError}</p>}
         {plan && (
           <div className="rounded border bg-amber-50 p-3 text-sm">
             <p className="font-medium">
