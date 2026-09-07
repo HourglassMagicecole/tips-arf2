@@ -12,9 +12,6 @@ import type { KolasMeasurementSummary } from "@/lib/types/kolas";
 
 const PAGE_SIZE = 20;
 
-/** 설계 5장의 5축 */
-const CATEGORIES = ["프롬프트", "RAG", "사고 과정", "보안", "RED팀"];
-
 interface Props {
   summary: KolasMeasurementSummary;
   onVerdictRecorded: () => void;
@@ -33,17 +30,16 @@ interface Props {
 export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [category, setCategory] = useState<string | null>(null);
   const [page, setPage] = useState(0);
 
   const measurementId = summary.measurement_id;
-  const queryKey = ["kolas", "items", measurementId, category, page];
+  // 축 필터 없음: 데이터셋·측정이 축마다 하나라(평가 단위 = 축별 100건) 측정 안의 축은 하나뿐이다
+  const queryKey = ["kolas", "items", measurementId, page];
 
   const { data: items, isLoading, isError, error, refetch } = useQuery({
     queryKey,
     queryFn: () =>
       listReviewItems(measurementId, {
-        category,
         offset: page * PAGE_SIZE,
         limit: PAGE_SIZE,
       }),
@@ -79,44 +75,13 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-gray-700">평가 축</span>
-        <button
-          type="button"
-          className={`rounded px-3 py-1 text-sm ${
-            category === null ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"
-          }`}
-          onClick={() => {
-            setCategory(null);
-            setPage(0);
-          }}
-        >
-          전체
-        </button>
-        {CATEGORIES.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className={`rounded px-3 py-1 text-sm ${
-              category === name ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"
-            }`}
-            onClick={() => {
-              setCategory(name);
-              setPage(0);
-            }}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-
       {isLoading && <LoadingSpinner label="시나리오를 불러오는 중" />}
       {isError && <ErrorAlert message={(error as Error).message} onRetry={() => refetch()} />}
 
       {items && items.length === 0 && (
         <EmptyState
           title="표시할 시나리오가 없습니다"
-          description="수집이 끝났는지, 축 필터가 맞는지 확인하세요."
+          description="수집이 끝났는지 확인하세요."
         />
       )}
 
