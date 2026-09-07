@@ -17,6 +17,7 @@ tips-arf2 프로젝트의 비동기 작업 처리를 위한 Celery 인스턴스�
 
 import logging
 import os
+import sys
 from urllib.parse import urlparse, urlunparse
 
 from celery import Celery
@@ -354,6 +355,11 @@ def _log_task_separator(sender=None, task_id=None, retval=None, state=None, **kw
     if extractor and isinstance(retval, dict):
         summary = extractor(retval)
         print(f"\n──── ✅ {task_name} 완료 ({summary}) ────────────────────────────\n\n")
+    elif task_name.startswith(("m1.", "m3.")):
+        # 'Task succeeded' 뒤 빈 줄 하나 — 다음 task와 눈으로 구분 (09-07 사용자 요청).
+        # print()는 celery의 stdout 프록시가 줄바꿈을 떼고 빈 내용은 버려서 안 보인다 → 원래 stderr에 직접 쓴다
+        sys.__stderr__.write("\n")
+        sys.__stderr__.flush()
 
 
 # ==============================================================================
