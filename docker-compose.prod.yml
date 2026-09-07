@@ -212,6 +212,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:?.env.prod 에 OPENAI_API_KEY 를 설정하세요}
       M2_AGENT_LLM_MODEL: ${M2_AGENT_LLM_MODEL:-gpt-5-nano}
       M2_AGENT_FALLBACK_LLM_MODEL: ${M2_AGENT_FALLBACK_LLM_MODEL:-gpt-5.4-nano}
+      # dev compose와 같게 — 함수 도구를 쓰려면 none(.env.prod에서 넘어옴)
+      M2_AGENT_REASONING_EFFORT: ${M2_AGENT_REASONING_EFFORT:-}
     depends_on:
       minio:
         condition: service_healthy
