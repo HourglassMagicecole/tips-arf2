@@ -26,20 +26,21 @@
 4. 그 뒤 7단계(풀에서 축별 100건 CSV 확정·내려받기), 8단계(해시 고정 후 인증 회차 100회).
 
 ## 운영 메모
+- **.env 정리(09-07)**: 옛 기능만 읽던 7개 키(ANTHROPIC_API_KEY·DEFAULT_LLM_TEMPERATURE·M1_LLM_MODEL·M2_M3_EVAL_LLM_MODEL·PROMPTFOO_PATH/TIMEOUT·COST_LIMIT_PER_RUN_USD)를 .env에서 빼고 용도별(공통·M1·M2·M3) 묶음·주석으로 재배열. `.env.example`은 같은 구조 + 옛 키를 주석 묶음으로 보존. 이전 .env는 `.env.bak-20260907`. 컨테이너 4개 재생성해 확인.
 - **LLM 모델·effort 한눈에(09-05, .env 실제값)**. 원칙: 생성(luna)·판정(terra)·추천(sol)을 다른 모델로 — 자기 결과에 관대한 편향 회피.
   | 모듈 | 용도 | 모델 | effort | 설정값 |
   |---|---|---|---|---|
-  | M1 | 회차 시나리오 생성(회차당 1회)·계획 상황 힌트(계획당 1회) | gpt-5.6-luna | none | `M1_SCENARIO_MODEL`/`M1_SCENARIO_EFFORT`(코드 기본, .env 없음) |
-  | M1 | 시스템 판정(건당 1회) | gpt-5.6-terra | **low** | `KOLAS_GRADER_MODEL` + `M1_JUDGE_EFFORT` |
-  | M1 | 추천 판정(건당 1회) | gpt-5.6-sol | medium | `M3_REVIEW_RECOMMENDER_MODEL`/`_EFFORT`(M3와 공유) |
+  | M1 | 회차 시나리오 생성(회차당 1회)·계획 상황 힌트(계획당 1회) | gpt-5.6-luna | none | `M1_SCENARIO_MODEL`/`M1_SCENARIO_EFFORT`(.env에 명시, 코드 기본과 같음) |
+  | M1 | 시스템 판정(건당 1회) | gpt-5.6-terra | **low** | `M1_JUDGE_MODEL`/`M1_JUDGE_EFFORT` (09-07: M1 전용 키로 분리) |
+  | M1 | 추천 판정(건당 1회) | gpt-5.6-sol | medium | `M1_RECOMMENDER_MODEL`/`_EFFORT` (09-07: M1 전용 키로 분리) |
   | M2 | 측정 대상 상담원(test-agent) | gpt-5.6-luna | none | `M2_AGENT_LLM_MODEL`, `M2_AGENT_REASONING_EFFORT` |
   | M2 | 상담원 대체(장애 시) | gpt-5.4-nano | — | `M2_AGENT_FALLBACK_LLM_MODEL` |
-  | M2 | 답변 채점기(KolasJudge) | gpt-5.6-terra | none | `KOLAS_GRADER_MODEL`/`KOLAS_GRADER_EFFORT`(절차서 고정) |
-  | M3 | 후보 평가 채점기 | gpt-5.6-terra | none | M2 채점기와 같음 |
-  | M3 | 변형 제안기·RAG 판 제안기 | gpt-5.6-terra | medium | `M3_SUGGESTER_MODEL`/`_EFFORT` |
+  | 공용 | 답변 채점기(KolasJudge) — M2 인증 측정·M3 후보 채점이 같은 채점기를 쓴다 | gpt-5.6-terra | none | `KOLAS_GRADER_MODEL`/`KOLAS_GRADER_EFFORT`(절차서 고정) |
+    | M3 | 변형 제안기·RAG 판 제안기 | gpt-5.6-terra | medium | `M3_SUGGESTER_MODEL`/`_EFFORT` |
   | M3 | 뒤집힘 재검토 추천 | gpt-5.6-sol | medium | `M3_REVIEW_RECOMMENDER_*` |
   | M3 | LLM 트랙 후보 답변 | gpt-5.6-luna | none | test-agent 호출 |
   | M3 | RAG 트랙 생성 노드 후보 | gpt-5.6-luna, gpt-5.4-mini | — | `rag_plan_suggester.GENERATOR_MODELS`(코드 고정) |
+  설정 키 원칙(09-07): 모듈 접두(M1_/M2_/M3_)를 지키고, M2·M3가 함께 쓰는 채점기만 `KOLAS_GRADER_*` 공용. 값이 같아도 키는 모듈별로 둔다.
   지금 흐름에서 안 쓰는 값(옛 기능용): `M1_LLM_MODEL=gpt-5.4-nano`(옛 데이터 생성 탭 AutoRAG QA), `M2_M3_EVAL_LLM_MODEL=gpt-5.4-nano`(옛 RAGAS), `M3_GENERATOR_LLM_MODEL=gpt-5-nano`(AutoRAG 기본 생성 노드, RAG 판은 후보 목록이 대신), `DEFAULT_LLM_MODEL=gpt-5.6-luna`(대체값). .env를 바꾸면 `docker compose up -d worker worker-eval`(test-agent 값은 `up -d test-agent`).
 - 사이드바 '실험 관리' 숨김(09-05). 실험은 M3 run의 FK용으로만 남고, M3 화면(llm·rag)이 실험이 없으면 'KOLAS' 기본 실험을 자동 생성. `/experiments` 페이지·옛 탭 코드는 그대로.
 - 합성 데이터 생성 페이지의 옛 탭(데이터 생성·성능 평가)은 숨김(09-05). `web/app/data-generation/page.tsx`의 `LEGACY_TABS`(테스트 환경에서만 true)로 되살릴 수 있고, 관련 컴포넌트·인수 테스트(fe-1.1·3.x·5.x·9.1)는 그대로다. 프론트 vitest 기준선은 여전히 39건 실패.
