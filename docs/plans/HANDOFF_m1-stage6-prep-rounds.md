@@ -26,6 +26,7 @@
 4. 그 뒤 7단계(풀에서 축별 100건 CSV 확정·내려받기), 8단계(해시 고정 후 인증 회차 100회).
 
 ## 운영 메모
+- **.env 정리(09-07)**: 옛 기능만 읽던 7개 키(ANTHROPIC_API_KEY·DEFAULT_LLM_TEMPERATURE·M1_LLM_MODEL·M2_M3_EVAL_LLM_MODEL·PROMPTFOO_PATH/TIMEOUT·COST_LIMIT_PER_RUN_USD)를 .env에서 빼고 용도별(공통·M1·M2·M3) 묶음·주석으로 재배열. `.env.example`은 같은 구조 + 옛 키를 주석 묶음으로 보존. 이전 .env는 `.env.bak-20260907`. 컨테이너 4개 재생성해 확인.
 - **LLM 모델·effort 한눈에(09-05, .env 실제값)**. 원칙: 생성(luna)·판정(terra)·추천(sol)을 다른 모델로 — 자기 결과에 관대한 편향 회피.
   | 모듈 | 용도 | 모델 | effort | 설정값 |
   |---|---|---|---|---|
