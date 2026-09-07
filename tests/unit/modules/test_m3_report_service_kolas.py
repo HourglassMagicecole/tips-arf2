@@ -54,3 +54,20 @@ class TestExpertBaselineReference:
         assert report.final_fail_count == 7
         assert "실패 9건" in report.improvement_reference
         assert "7건" in report.improvement_reference
+        assert "불일치율" not in report.improvement_reference
+
+    def test_review_mismatch_line_follows_the_reference(self):
+        report = M3ReportService().generate_report(
+            **_base_kwargs(
+                improvement_basis="expert_baseline",
+                baseline_fail_count=9,
+                final_fail_count=7,
+                review_mismatch={
+                    "scenario_count": 100,
+                    "flip_count": 7,
+                    "overridden_count": 2,
+                    "review_mismatch_rate": 0.02,
+                },
+            )
+        )
+        assert "재검토 불일치율 0.02 = 뒤집힘 7건 중 전문가 반대 2건 ÷ 100건" in report.improvement_reference

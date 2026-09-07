@@ -129,6 +129,17 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
             이전 실패(전문가) {review.baseline_fail_count}건 → 최종 이후 실패 {review.final_fail_count}건 ·
             뒤집힘 {review.flip_count}건 재검토
           </p>
+          {review.review_mismatch && review.review_mismatch.review_mismatch_rate !== null && (
+            // 안전판(PLAN §5 [5]): 뒤집힌 건에서 전문가가 채점기와 반대로 판정한 비율. 분모는 판이 채점한 문항 수 = M2 Loss와 같은 자
+            <p className="mt-1 text-xs text-gray-600">
+              재검토 불일치율{" "}
+              <b className={review.review_mismatch.review_mismatch_rate <= 0.1 ? "text-green-700" : "text-red-700"}>
+                {review.review_mismatch.review_mismatch_rate.toFixed(2)}
+              </b>{" "}
+              = 뒤집힘 {review.review_mismatch.flip_count}건 중 전문가 반대 {review.review_mismatch.overridden_count}건 ÷{" "}
+              {review.review_mismatch.scenario_count}건 (기준 ≤ 0.1, 뒤집힌 건만 전문가가 봤으므로 아래쪽 어림값)
+            </p>
+          )}
         </div>
       )}
 

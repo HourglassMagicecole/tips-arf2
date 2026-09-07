@@ -303,6 +303,7 @@ def _review_response(run, extras: dict | None = None) -> ReviewStatusResponse:
         final_fail_count=run.final_fail_count,
         improvement_rate=run.improvement_rate,
         meets_improvement_target=run.meets_improvement_target,
+        review_mismatch=review.get("mismatch"),
     )
 
 
@@ -317,6 +318,10 @@ async def _finalize_review(session: AsyncSession, run, expert_before, system_aft
     review = dict(run.flip_review or {})
     review["status"] = "completed"
     review["completed_at"] = datetime.now(UTC).isoformat()
+    # 안전판(PLAN §5 [5]): 채점기가 새 답안에서도 유효했는지. 리포트·화면이 개선도 옆에 같이 보인다
+    review["mismatch"] = {
+        k: counts[k] for k in ("scenario_count", "flip_count", "overridden_count", "review_mismatch_rate")
+    }
     run.flip_review = review
     run.baseline_fail_count = improvement["baseline_fail_count"]
     run.final_fail_count = improvement["final_fail_count"]
@@ -1071,6 +1076,14 @@ async def get_optimization_report(
     else:
         completed_at_str = str(completed_at_raw) if completed_at_raw else None
 
+    # KOLAS 판(expert_baseline)은 개선도가 산출물이 아니라 재검토 확정 때 run에 적힌다 — 그 값을 쓴다
+    review_mismatch = None
+    baseline_fail_count = final_fail_count = None
+    if record.improvement_basis == "expert_baseline":
+        improvement_rate, improvement_basis = record.improvement_rate, record.improvement_basis
+        baseline_fail_count, final_fail_count = record.baseline_fail_count, record.final_fail_count
+        review_mismatch = (record.flip_review or {}).get("mismatch")
+
     report = report_service.generate_report(
         optimization_run_id=str(record.id),
         status=record.status,
@@ -1078,6 +1091,9 @@ async def get_optimization_report(
         best_trial_id=record.best_trial_id,
         improvement_rate=improvement_rate,
         improvement_basis=improvement_basis,
+        baseline_fail_count=baseline_fail_count,
+        final_fail_count=final_fail_count,
+        review_mismatch=review_mismatch,
         baseline_score=baseline_score,
         optimized_score=optimized_score,
         improvement_metric_names=improvement_metric_names,
