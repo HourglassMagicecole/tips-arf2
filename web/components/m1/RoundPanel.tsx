@@ -131,8 +131,16 @@ export function RoundPanel() {
               ))}
             </select>
           </label>
-          <Button size="sm" disabled={!canCreate} onClick={() => create.mutate()}>
-            {nextNo != null ? `다음 회차 만들기 (R${String(nextNo).padStart(3, "0")})` : "회차 만들기 (계획 필요)"}
+          <Button
+            className="bg-blue-600 font-semibold text-white shadow hover:bg-blue-700 disabled:bg-gray-300 disabled:text-gray-600"
+            disabled={!canCreate}
+            onClick={() => create.mutate()}
+          >
+            {nextNo != null
+              ? `다음 회차 만들기 (R${String(nextNo).padStart(3, "0")})`
+              : plan && !plan.stale
+                ? "회차 만들기 (계획의 회차를 다 썼음 — 연장 필요)"
+                : "회차 만들기 (계획 필요)"}
           </Button>
         </div>
       </CardHeader>
@@ -175,7 +183,11 @@ export function RoundPanel() {
               <tr
                 key={r.id}
                 className={`cursor-pointer border-t ${openId === r.id ? "bg-gray-50" : ""}`}
-                onClick={() => setOpenId(openId === r.id ? null : r.id)}
+                onClick={() => {
+                  // 회차를 열면 축도 그 회차의 축으로 — 계획·확정 카드가 같이 따라온다
+                  if (openId !== r.id) setAxis(r.axis);
+                  setOpenId(openId === r.id ? null : r.id);
+                }}
               >
                 <td className="py-2">R{String(r.round_no).padStart(3, "0")}</td>
                 <td className="py-2">{r.axis}</td>
@@ -261,7 +273,10 @@ export function RoundPanel() {
           />
         )}
 
-        {effectiveId && axes.length > 0 && <PoolPanel templateId={effectiveId} axes={axes} />}
+        {effectiveId && axes.length > 0 && (
+          // key: 회차 카드의 축을 바꾸면 확정 카드도 그 축으로 따라온다
+          <PoolPanel key={effectiveAxis} templateId={effectiveId} axes={axes} initialAxis={effectiveAxis} />
+        )}
       </CardContent>
     </Card>
   );

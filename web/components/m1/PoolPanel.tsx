@@ -5,8 +5,17 @@ import { useQuery } from "@tanstack/react-query";
 import { getPool, poolDownloadUrl } from "@/lib/api/m1";
 
 /** 7단계 — 축별 100건 확정·내려받기. 풀 = 지금 프로필 해시와 같은 회차의 전문가 PASS (PLAN_m1-stage7). */
-export function PoolPanel({ templateId, axes }: { templateId: string; axes: string[] }) {
-  const [axis, setAxis] = useState("");
+export function PoolPanel({
+  templateId,
+  axes,
+  initialAxis,
+}: {
+  templateId: string;
+  axes: string[];
+  /** 회차 카드에서 고른 축 — 부모가 key로 다시 마운트해 따라오게 한다. 여기서 바꾸는 것은 그때까지의 덮어쓰기 */
+  initialAxis?: string;
+}) {
+  const [axis, setAxis] = useState(initialAxis ?? "");
   const effectiveAxis = axis || axes[0] || "";
   const { data: pool } = useQuery({
     queryKey: ["m1-pool", templateId, effectiveAxis],

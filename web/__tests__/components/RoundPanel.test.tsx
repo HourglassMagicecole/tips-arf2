@@ -121,4 +121,22 @@ describe("RoundPanel — 생성 계획", () => {
     renderPanel();
     expect(await screen.findByRole("button", { name: "다음 회차 만들기 (R003)" })).toBeInTheDocument();
   });
+  it("회차 카드의 축을 바꾸면 축별 확정 카드도 같은 축을 보인다", async () => {
+    renderPanel();
+    // 축 목록은 프로필을 읽은 뒤에 채워진다
+    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).options.length).toBeGreaterThan(1));
+    const axisSelect = screen.getByLabelText("축") as HTMLSelectElement;
+    const other = Array.from(axisSelect.options).map((o) => o.value).find((v) => v !== axisSelect.value)!;
+    fireEvent.change(axisSelect, { target: { value: other } });
+    await waitFor(() => expect((screen.getByLabelText("확정 축") as HTMLSelectElement).value).toBe(other));
+  });
+  it("회차 행을 클릭하면 축 드롭다운과 축별 확정 카드가 그 회차의 축이 된다", async () => {
+    listRounds.mockResolvedValue([{ ...round, axis: "보안" }]);
+    renderPanel();
+    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).options.length).toBeGreaterThan(1));
+    fireEvent.change(screen.getByLabelText("축"), { target: { value: "RAG" } }); // 다른 축을 보고 있다가
+    fireEvent.click(await screen.findByText("R001"));
+    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).value).toBe("보안"));
+    expect((screen.getByLabelText("확정 축") as HTMLSelectElement).value).toBe("보안");
+  });
 });

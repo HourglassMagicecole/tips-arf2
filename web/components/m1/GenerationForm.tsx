@@ -310,7 +310,7 @@ export function GenerationForm() {
             min={1}
             max={1000}
             placeholder="질문 수 (1~1000)"
-            value={numQuestions}
+            value={numQuestions || ""}
             onChange={(e) => setNumQuestions(Number(e.target.value))}
             disabled={generateMutation.isPending}
           />
