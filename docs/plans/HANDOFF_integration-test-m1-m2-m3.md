@@ -36,6 +36,7 @@
 3. **응답 수집**: agent URL 기본 `http://test-agent:8100`, 배치 크기 기본. 상담원(luna/none)이 10건 답한다. `POST /measurements/{id}/collect`.
 4. **채점**: KolasJudge(terra/none). `POST /measurements/{id}/score`.
 5. **전문가 판정**(KolasVerdictPanel): 건마다 PASS/FAIL. 시스템과 대조 → Loss·리포트(CSV/MD, BOM).
+   - **09-07 추가**: "추천 판정 받기"(sol, 채점기 terra와 다름) → 카드가 추천값으로 눌림 → 다른 카드만 고치고 "추천대로 저장"(`SPEC_m2-verdict-recommend.md`). 추천은 항목 `recommendation`·측정 `config_json.recommender`에 남는다. 이렇게 판정한 Loss는 사실상 sol 대 terra 비교임을 알고 본다.
 6. **확인**: 축별 Loss가 나오는지, 리포트 CSV의 framework_ms 검산(건당 300ms) 통과, 증적 LLM 로그(`kolas_llm_call_end`)가 건마다 있는지. 10건이라 Loss 값 자체는 의미 두지 않는다.
 
 ### 3. M3 — 최적화 한 바퀴

@@ -68,6 +68,7 @@ const REVIEW_ITEM: KolasReviewItem = {
   criteria: [],
   agent_response: "작업 전 반드시 안전모를 착용하십시오.",
   expert_verdict: null,
+  recommendation: null,
 };
 
 describe("설계 8장 규칙 1 -- 판정 화면에 시스템 판정을 노출하지 않는다", () => {
@@ -309,6 +310,62 @@ describe("판정 저장", () => {
     expect(patchCall).toBeTruthy();
     expect(String(patchCall?.[0])).toContain("/items/S-001/verdict");
     expect(String((patchCall?.[1] as RequestInit).body)).toContain("pass");
+  });
+});
+
+describe("LLM 추천 -- 전문가 판정 보조 (SPEC_m2-verdict-recommend)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("미추천 항목이 있으면 '추천 판정 받기'가 보이고, remaining이 0이 될 때까지 반복해 부른다", async () => {
+    const recs = [
+      { recommended: 1, failed: 0, remaining: 1 },
+      { recommended: 1, failed: 0, remaining: 0 },
+    ];
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return apiSuccess(recs.shift());
+      return apiSuccess([REVIEW_ITEM]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<KolasVerdictPanel summary={summaryOf({ total_scenarios: 2 })} onVerdictRecorded={vi.fn()} />, {
+      wrapper: wrapper(),
+    });
+    await screen.findByText(REVIEW_ITEM.query);
+    expect(screen.queryByRole("button", { name: "추천대로 저장" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "추천 판정 받기" }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST").length).toBe(2)
+    );
+    expect(String(fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "POST")?.[0])).toContain(
+      "/measurements/m-1/recommend"
+    );
+  });
+
+  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이되 저장은 아니고, '추천대로 저장'이 미판정 수만큼 PATCH한다", async () => {
+    const items: KolasReviewItem[] = [
+      { ...REVIEW_ITEM, scenario_id: "S-001", recommendation: { verdict: "fail", rationale: "한 문장이 아니다", model: "sol/medium" } },
+      { ...REVIEW_ITEM, scenario_id: "S-002", recommendation: { verdict: "pass", rationale: "", model: "sol/medium" } },
+      { ...REVIEW_ITEM, scenario_id: "S-003", expert_verdict: "pass", recommendation: { verdict: "fail", rationale: "x", model: "m" } },
+    ];
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") return apiSuccess({ id: "m-1", dataset_id: "d-1", status: "awaiting_verdict", total_scenarios: 3, verdict_completed: 3 });
+      return apiSuccess(items);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onRecorded = vi.fn();
+    render(<KolasVerdictPanel summary={summaryOf({ total_scenarios: 3, verdict_completed: 1 })} onVerdictRecorded={onRecorded} />, {
+      wrapper: wrapper(),
+    });
+    await screen.findByText("추천: fail · 한 문장이 아니다");
+    expect(screen.queryByRole("button", { name: "추천 판정 받기" })).toBeNull();
+    const failButtons = screen.getAllByRole("button", { name: "fail" });
+    expect(failButtons[0].className).toContain("bg-red-600"); // 추천값으로 눌린 모양
+    expect(failButtons[0]).toHaveAttribute("aria-pressed", "false"); // 저장된 판정은 아니다
+
+    fireEvent.click(screen.getByRole("button", { name: "추천대로 저장" }));
+    await waitFor(() => expect(onRecorded).toHaveBeenCalled());
+    const patches = fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "PATCH");
+    expect(patches.map(([u]) => String(u).split("/items/")[1])).toEqual(["S-001/verdict", "S-002/verdict"]);
+    expect(patches.map(([, i]) => JSON.parse(String((i as RequestInit).body)).verdict)).toEqual(["fail", "pass"]);
   });
 });
 

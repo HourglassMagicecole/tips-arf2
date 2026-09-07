@@ -11,6 +11,7 @@ import type {
   KolasDataset,
   KolasMeasurement,
   KolasMeasurementSummary,
+  KolasRecommendResult,
   KolasResultItem,
   KolasReviewItem,
   KolasTaskSubmitResponse,
@@ -110,6 +111,11 @@ export async function listReviewItems(
 }
 
 /** 전문가 판정 저장. 갱신된 진행률이 돌아온다 */
+/** 미판정·미추천 항목에 LLM 추천을 채운다(한 번에 최대 10건). remaining이 0이 될 때까지 반복해 부른다 */
+export async function recommendMeasurement(measurementId: string): Promise<KolasRecommendResult> {
+  return apiFetch<KolasRecommendResult>(`${BASE}/measurements/${measurementId}/recommend`, { method: "POST" });
+}
+
 export async function recordVerdict(
   measurementId: string,
   scenarioId: string,

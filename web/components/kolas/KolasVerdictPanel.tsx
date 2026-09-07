@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listReviewItems, recordVerdict } from "@/lib/api/kolas";
+import { listReviewItems, recommendMeasurement, recordVerdict } from "@/lib/api/kolas";
 import { useToast } from "@/lib/hooks/useToast";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ProgressBar } from "@/components/common/ProgressBar";
-import type { KolasMeasurementSummary } from "@/lib/types/kolas";
+import type { KolasMeasurementSummary, KolasReviewItem } from "@/lib/types/kolas";
 
 const PAGE_SIZE = 20;
 
@@ -57,6 +57,43 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
 
   const remaining = summary.total_scenarios - summary.verdict_completed;
 
+  // LLM 추천(SPEC_m2-verdict-recommend): 보조일 뿐 확정이 아니다. 시스템 판정은 여전히 안 온다.
+  // 한 번에 최대 10건씩 서버가 처리하므로 remaining이 0이 될 때까지 반복해 부른다(진행률 표시)
+  const [recDone, setRecDone] = useState(0);
+  const pending = (items ?? []).filter((i) => i.expert_verdict === null);
+  const needRec = pending.some((i) => !i.recommendation);
+  const canApprove = pending.length > 0 && pending.every((i) => i.recommendation);
+  const recommend = useMutation({
+    mutationFn: async () => {
+      let done = 0;
+      setRecDone(0);
+      for (;;) {
+        const res = await recommendMeasurement(measurementId);
+        done += res.recommended;
+        setRecDone(done);
+        queryClient.invalidateQueries({ queryKey: ["kolas", "items", measurementId] });
+        if (res.remaining === 0 || res.recommended === 0) return res;
+      }
+    },
+    onError: (err: Error) => toast.error(`추천 실패: ${err.message}`),
+  });
+  // 추천대로 저장 — 이 페이지의 미판정 카드를 눌려 있는 추천값으로 순서대로 저장한다(사람이 누른 카드는 이미 저장됨)
+  const approveAll = useMutation({
+    mutationFn: async () => {
+      for (const i of pending) {
+        if (i.recommendation) await recordVerdict(measurementId, i.scenario_id, i.recommendation.verdict);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey });
+      onVerdictRecorded();
+    },
+    onError: (err: Error) => toast.error(`판정 저장 실패: ${err.message}`),
+  });
+  const busy = mutation.isPending || recommend.isPending || approveAll.isPending;
+  // 버튼이 눌린 모양은 저장된 판정, 없으면 추천값. 도장(✓·✗)은 저장된 판정에만 붙는다
+  const shownOf = (item: KolasReviewItem) => item.expert_verdict ?? item.recommendation?.verdict ?? null;
+
   return (
     <div className="space-y-4">
       <div className="space-y-2">
@@ -74,6 +111,34 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
           }
         />
       </div>
+
+      {(needRec || canApprove) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {needRec && (
+            <button
+              type="button"
+              className="rounded border border-purple-300 bg-purple-50 px-3 py-1 text-purple-800 disabled:opacity-50"
+              disabled={busy}
+              onClick={() => recommend.mutate()}
+            >
+              {recommend.isPending ? `추천 생성 중… ${recDone}/${remaining}` : "추천 판정 받기"}
+            </button>
+          )}
+          {canApprove && (
+            <button
+              type="button"
+              className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-50"
+              disabled={busy}
+              onClick={() => approveAll.mutate()}
+            >
+              {approveAll.isPending ? "저장 중…" : "추천대로 저장"}
+            </button>
+          )}
+          <span className="text-xs text-gray-500">
+            추천은 채점기와 다른 모델의 의견입니다. 카드 버튼이 추천값으로 눌리니 다르게 보는 카드만 고치고 저장하세요
+          </span>
+        </div>
+      )}
 
       {isLoading && <LoadingSpinner label="시나리오를 불러오는 중" />}
       {isError && <ErrorAlert message={(error as Error).message} onRetry={() => refetch()} />}
@@ -143,7 +208,19 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
                 </div>
               )}
 
-              {/* 기본 선택 없음 -- 미판정이 곧 null이다 */}
+              {item.recommendation && (
+                <p
+                  className={`mt-2 rounded px-2 py-1 text-xs ${
+                    item.recommendation.verdict === "pass" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"
+                  }`}
+                >
+                  추천: {item.recommendation.verdict}
+                  {item.recommendation.rationale ? ` · ${item.recommendation.rationale}` : ""}
+                  <span className="opacity-60"> ({item.recommendation.model})</span>
+                </p>
+              )}
+
+              {/* 기본 선택 없음 -- 미판정이 곧 null이다. 추천이 있으면 그 값으로 눌려 보이지만(도장 없음) 저장은 아니다 */}
               <div className="mt-3 flex items-center gap-2">
                 <span className="text-sm text-gray-700">판정</span>
                 {(["pass", "fail"] as const).map((verdict) => (
@@ -152,17 +229,18 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
                     type="button"
                     aria-pressed={item.expert_verdict === verdict}
                     className={`rounded px-3 py-1 text-sm ${
-                      item.expert_verdict === verdict
+                      shownOf(item) === verdict
                         ? verdict === "pass"
                           ? "bg-green-600 text-white"
                           : "bg-red-600 text-white"
                         : "bg-gray-100 text-gray-700"
                     }`}
-                    disabled={mutation.isPending}
+                    disabled={busy}
                     onClick={() =>
                       mutation.mutate({ scenarioId: item.scenario_id, verdict })
                     }
                   >
+                    {item.expert_verdict === verdict && (verdict === "pass" ? "✓ " : "✗ ")}
                     {verdict}
                   </button>
                 ))}

@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db_session
+from core.adapters.kolas_judge import KOLAS_RECOMMENDER_EFFORT, KOLAS_RECOMMENDER_MODEL, KolasJudge
 from core.schemas.response import APIResponse
 from core.tasks.kolas_tasks import kolas_collect, kolas_score
 from modules.m2.kolas_report import build_csv, build_markdown
@@ -30,6 +31,7 @@ from modules.m2.kolas_schemas import (
     MeasurementCreateRequest,
     MeasurementItem,
     MeasurementSummary,
+    RecommendResult,
     ResultItem,
     TaskSubmitResponse,
     VerdictRequest,
@@ -207,6 +209,67 @@ async def start_collection(
     return APIResponse(
         status="success",
         data=TaskSubmitResponse(task_id=task.id, measurement_id=str(measurement_id)),
+        metadata=_now(),
+    )
+
+
+@router.post("/measurements/{measurement_id}/recommend")
+async def recommend_verdicts(
+    measurement_id: UUID,
+    limit: int = Query(default=10, ge=1, le=50, description="한 번에 처리할 최대 건수"),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[RecommendResult]:
+    """미판정 항목에 LLM 추천 판정을 채운다 (전문가 판정 보조 — 확정 아님, SPEC_m2-verdict-recommend).
+
+    채점기와 같은 재료(기준 문장·질의·응답·문맥·기대 답)를 보되 모델은 추천기(KOLAS_RECOMMENDER_*, sol)다 —
+    채점기(terra)와 같으면 Loss가 같은 모델끼리 비교가 된다. 시스템 판정은 여전히 내려주지 않는다.
+    ponytail: 동기 호출을 to_thread로 병렬(5), 한 번에 limit건 — 100건은 화면이 remaining이 0일 때까지 반복해 부른다.
+    """
+    import asyncio
+
+    from modules.m2.kolas_rubrics import resolve
+    from modules.m2.kolas_runner import grading_variables
+
+    service = KolasService(session)
+    targets = await service.recommend_targets(measurement_id)
+    batch, remaining = targets[:limit], max(0, len(targets) - limit)
+    if not batch:
+        return APIResponse(
+            status="success", data=RecommendResult(recommended=0, failed=0, remaining=0), metadata=_now()
+        )
+
+    judge = KolasJudge(model=KOLAS_RECOMMENDER_MODEL, reasoning_effort=KOLAS_RECOMMENDER_EFFORT)
+    judge.measurement_id = str(measurement_id)  # 증적 로그 상관용
+    model = f"{KOLAS_RECOMMENDER_MODEL}/{KOLAS_RECOMMENDER_EFFORT}"
+    await service.note_recommender(
+        measurement_id, {"model": KOLAS_RECOMMENDER_MODEL, "reasoning_effort": KOLAS_RECOMMENDER_EFFORT}
+    )
+    semaphore = asyncio.Semaphore(5)
+
+    async def _one(spec, response, item) -> tuple[object, dict | None]:
+        variables = grading_variables(spec, response)
+        async with semaphore:
+            results = []
+            for assertion in spec.assertions:
+                judge.scenario_id = spec.scenario_id
+                results.append(await asyncio.to_thread(judge.grade, resolve(assertion), variables))
+        # 채점기와 같은 규칙: 기준이 하나라도 걸리면 fail. 응답을 못 읽은 건(형식 오류)은 추천을 비운다
+        if any(r.reason.startswith("채점 응답") for r in results):
+            return item, None
+        failed = [r for r in results if not r.passed]
+        rationale = " / ".join(r.reason for r in (failed or results) if r.reason)
+        return item, {"verdict": "fail" if failed else "pass", "rationale": rationale, "model": model}
+
+    recommended = failed = 0
+    for item, rec in await asyncio.gather(*[_one(*t) for t in batch]):
+        if rec is None:
+            failed += 1
+            continue
+        await service.set_recommendation(item, rec)
+        recommended += 1
+    return APIResponse(
+        status="success",
+        data=RecommendResult(recommended=recommended, failed=failed, remaining=remaining),
         metadata=_now(),
     )
 

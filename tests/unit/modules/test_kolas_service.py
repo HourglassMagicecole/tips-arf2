@@ -1090,3 +1090,45 @@ class TestScoringStartedAt:
         summary = await service.summarize(measurement.id)
 
         assert summary.scoring_started_at is None
+
+
+class TestRecommend:
+    """5단계 보조 — LLM 추천 대상 고르기·저장 (SPEC_m2-verdict-recommend)."""
+
+    async def test_targets_skip_judged_recommended_and_uncollected(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=10)
+        await service.record_verdict(measurement.id, "S-1", "pass")
+        items = {i.scenario_id: i for i in await service._load_items(measurement.id)}
+        rows = {r.scenario_id: r for r in await service._load_scenario_rows(dataset.id)}
+        await service.set_recommendation(items[rows["S-2"].id], {"verdict": "fail", "rationale": "r", "model": "m"})
+        items[rows["S-3"].id].agent_response = None
+        await session.commit()
+
+        targets = await service.recommend_targets(measurement.id)
+
+        assert [spec.scenario_id for spec, _, _ in targets] == []
+        items[rows["S-3"].id].agent_response = "응답"
+        await session.commit()
+        targets = await service.recommend_targets(measurement.id)
+        assert [spec.scenario_id for spec, _, _ in targets] == ["S-3"]
+        spec, response, item = targets[0]
+        assert response.answer == "응답"
+        assert item.recommendation is None
+
+    async def test_note_recommender_lands_in_config(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.note_recommender(measurement.id, {"model": "sol", "reasoning_effort": "medium"})
+        refreshed = await session.get(KolasMeasurement, measurement.id)
+        assert refreshed.config_json["recommender"] == {"model": "sol", "reasoning_effort": "medium"}
+
+    async def test_busy_measurement_rejects_recommend(self, session, dataset) -> None:
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        measurement.status = "scoring"
+        await session.commit()
+        with pytest.raises(EvaluationError) as e:
+            await service.recommend_targets(measurement.id)
+        assert e.value.error_code == "KOLAS_MEASUREMENT_BUSY"

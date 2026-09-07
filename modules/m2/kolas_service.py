@@ -333,9 +333,48 @@ class KolasService:
                 criteria=[criteria_text(a) for a in (scenario.assertions or [])],
                 agent_response=item.agent_response,
                 expert_verdict=item.expert_verdict,
+                recommendation=item.recommendation,
             )
             for scenario, item in rows
         ]
+
+    # ------------------------------------------------------------------
+    # 5단계 보조 — LLM 추천 (SPEC_m2-verdict-recommend)
+    # ------------------------------------------------------------------
+
+    async def recommend_targets(
+        self, measurement_id: UUID
+    ) -> list[tuple[ScenarioSpec, CollectedResponse, KolasMeasurementItem]]:
+        """추천 대상: 응답이 있고, 전문가 판정도 추천도 없는 항목. 판정 화면과 같은 순서(scenario_id)."""
+        measurement = await self._get_measurement(measurement_id)
+        self.require_not_running(measurement)
+        rows = await self._load_scenario_rows(measurement.dataset_id)
+        by_row_id = {row.id: row for row in rows}
+        targets = []
+        for item in await self._load_items(measurement_id):
+            row = by_row_id.get(item.scenario_id)
+            if row is None or item.agent_response is None or item.expert_verdict or item.recommendation:
+                continue
+            response = CollectedResponse(
+                scenario_id=row.scenario_id,
+                category=row.category,
+                answer=item.agent_response,
+                retrieved_contexts=item.retrieved_contexts or [],
+            )
+            targets.append((_to_spec(row), response, item))
+        targets.sort(key=lambda t: t[0].scenario_id)
+        return targets
+
+    async def set_recommendation(self, item: KolasMeasurementItem, rec: dict) -> None:
+        """추천 한 건 저장. 건별로 바로 커밋해 도중에 죽어도 거기까지 남는다."""
+        item.recommendation = rec
+        await self._commit("KOLAS_RECOMMENDATION_SAVE_FAILED")
+
+    async def note_recommender(self, measurement_id: UUID, recommender: dict) -> None:
+        """증적: 어떤 모델의 추천을 보조로 썼는지 측정 조건에 적는다."""
+        measurement = await self._get_measurement(measurement_id)
+        measurement.config_json = {**(measurement.config_json or {}), "recommender": recommender}
+        await self._commit("KOLAS_MEASUREMENT_UPDATE_FAILED")
 
     async def import_dataset(
         self,
