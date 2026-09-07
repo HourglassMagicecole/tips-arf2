@@ -432,13 +432,13 @@ async def recommend_round(
 ) -> APIResponse[RoundResponse]:
     """미판정 항목에 LLM 추천 판정을 채운다 (전문가 판정 보조 — 확정 아님, M3 review/recommend와 같은 결정).
 
-    채점기와 같은 재료(judge_material)를 보되 모델은 채점기(terra)가 아닌 추천기(sol)를 쓴다 —
+    채점기와 같은 재료(judge_material)를 보되 모델은 판정기(terra)가 아닌 추천기(M1_RECOMMENDER_*, sol)를 쓴다 —
     같으면 F1이 같은 모델끼리 비교가 된다. ponytail: 동기 호출을 to_thread로 병렬(5) — 10건에 수십 초.
     """
     import asyncio
 
     from core.adapters.kolas_judge import KolasJudge
-    from core.adapters.text_llm import M3_REVIEW_RECOMMENDER_EFFORT, M3_REVIEW_RECOMMENDER_MODEL
+    from core.adapters.text_llm import M1_RECOMMENDER_EFFORT, M1_RECOMMENDER_MODEL
     from modules.m1.rounds import fail_reasons, judge_material, normalize_reason
 
     svc = RoundService(session)
@@ -446,8 +446,8 @@ async def recommend_round(
     docs = await svc.documents_text(rnd.template_id, rnd.profile_hashes.get("documents"))
     targets = [i for i in items if not i.expert_verdict and not i.recommendation]
     allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
-    judge = KolasJudge(model=M3_REVIEW_RECOMMENDER_MODEL, reasoning_effort=M3_REVIEW_RECOMMENDER_EFFORT)
-    model = f"{M3_REVIEW_RECOMMENDER_MODEL}/{M3_REVIEW_RECOMMENDER_EFFORT}"
+    judge = KolasJudge(model=M1_RECOMMENDER_MODEL, reasoning_effort=M1_RECOMMENDER_EFFORT)
+    model = f"{M1_RECOMMENDER_MODEL}/{M1_RECOMMENDER_EFFORT}"
     semaphore = asyncio.Semaphore(5)
 
     async def _one(item) -> tuple[int, dict]:

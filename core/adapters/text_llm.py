@@ -20,12 +20,17 @@ M3_SUGGESTER_EFFORT = os.getenv("M3_SUGGESTER_EFFORT", "medium")
 # 재검토 추천기 — 평가 대상(luna)·채점기(terra)와 다른 제3의 모델로 두어 성향 공유를 끊는다
 M3_REVIEW_RECOMMENDER_MODEL = os.getenv("M3_REVIEW_RECOMMENDER_MODEL", "gpt-5.6-sol")
 M3_REVIEW_RECOMMENDER_EFFORT = os.getenv("M3_REVIEW_RECOMMENDER_EFFORT", "medium")
-# M1 회차 생성 모델. 판정(terra)과 다르게 둔다(PLAN_m1-m2-link §8.2 '자기 글 관대 편향 회피').
+# ── M1 (설정 키는 모듈 접두를 지킨다 — 09-07 정리) ──────────────────────────
+# 회차 시나리오 생성·계획 상황 힌트. 판정(terra)과 다르게 둔다(PLAN_m1-m2-link §8.2 '자기 글 관대 편향 회피').
 M1_SCENARIO_MODEL = os.getenv("M1_SCENARIO_MODEL", "gpt-5.6-luna")
-# M1 시스템 판정(시나리오 판정)의 추론 강도. 실측(09-05): none이면 '문서에 없는 내용' 항목이 5회 중 2회 뒤집힘,
-# low면 5회 모두 같고 시간은 그대로(2.4초/건). M2 답변 채점기(KOLAS_GRADER_EFFORT)와는 별개.
-M1_JUDGE_EFFORT = os.getenv("M1_JUDGE_EFFORT", "low")
 M1_SCENARIO_EFFORT = os.getenv("M1_SCENARIO_EFFORT", "none")
+# 시스템 판정(시나리오 판정). 모델은 M2 채점기와 같은 terra지만 키는 M1 것. 추론 low — 실측(09-05): none이면
+# '문서에 없는 내용' 항목이 5회 중 2회 뒤집힘, low면 5회 모두 같고 시간은 그대로(2.4초/건).
+M1_JUDGE_MODEL = os.getenv("M1_JUDGE_MODEL", "gpt-5.6-terra")
+M1_JUDGE_EFFORT = os.getenv("M1_JUDGE_EFFORT", "low")
+# 회차 판정 추천(전문가 보조). 대상(luna)·판정기(terra)와 다른 제3 모델 — 추천을 그대로 승인해도 F1이 '같은 모델끼리'가 안 되게
+M1_RECOMMENDER_MODEL = os.getenv("M1_RECOMMENDER_MODEL", "gpt-5.6-sol")
+M1_RECOMMENDER_EFFORT = os.getenv("M1_RECOMMENDER_EFFORT", "medium")
 
 
 class TextLLMClient:
