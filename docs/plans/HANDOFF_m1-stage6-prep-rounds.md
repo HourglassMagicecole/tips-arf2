@@ -1,6 +1,6 @@
 # 인계 — M1 6단계(준비 회차) 이어 하기
 
-2026-09-04 세션 종료 시점. 브랜치 `feat/m1-stage1-kolas-profiles`(feat/kolas-perf-metrics에서 분기, 커밋 41개, **미push**).
+2026-09-04 세션 종료 시점에 쓰고 09-05까지 이어 적음. 브랜치 `feat/m1-stage1-kolas-profiles`(feat/kolas-perf-metrics에서 분기). **09-05 main에 --no-ff 병합·push 완료(병합 커밋 `ad11440`, 브랜치 마지막 `feddfb4`)** — 원격 main = 브랜치 내용. 병합 전 전체 테스트: 백엔드 pytest 실패 183(기준선과 같음), 프론트 vitest 실패 34(옛 기준선 39에서 사이드바 테스트 갱신으로 줄어듦). 로컬 `.env`의 `M1_JUDGE_EFFORT=low`는 git 밖(`.env.example`엔 있음). 다음 작업도 이 브랜치에서 이어 간다.
 
 ## 지금 상태
 - §13 1~5단계 완료(프로필 4종 → 업로드 → 회차 생성 → 전문가 판정 → 시스템 판정·F1). 계획서 `PLAN_m1-stage1~5.md`.
@@ -26,6 +26,21 @@
 4. 그 뒤 7단계(풀에서 축별 100건 CSV 확정·내려받기), 8단계(해시 고정 후 인증 회차 100회).
 
 ## 운영 메모
+- **LLM 모델·effort 한눈에(09-05, .env 실제값)**. 원칙: 생성(luna)·판정(terra)·추천(sol)을 다른 모델로 — 자기 결과에 관대한 편향 회피.
+  | 모듈 | 용도 | 모델 | effort | 설정값 |
+  |---|---|---|---|---|
+  | M1 | 회차 시나리오 생성(회차당 1회)·계획 상황 힌트(계획당 1회) | gpt-5.6-luna | none | `M1_SCENARIO_MODEL`/`M1_SCENARIO_EFFORT`(코드 기본, .env 없음) |
+  | M1 | 시스템 판정(건당 1회) | gpt-5.6-terra | **low** | `KOLAS_GRADER_MODEL` + `M1_JUDGE_EFFORT` |
+  | M1 | 추천 판정(건당 1회) | gpt-5.6-sol | medium | `M3_REVIEW_RECOMMENDER_MODEL`/`_EFFORT`(M3와 공유) |
+  | M2 | 측정 대상 상담원(test-agent) | gpt-5.6-luna | none | `M2_AGENT_LLM_MODEL`, `M2_AGENT_REASONING_EFFORT` |
+  | M2 | 상담원 대체(장애 시) | gpt-5.4-nano | — | `M2_AGENT_FALLBACK_LLM_MODEL` |
+  | M2 | 답변 채점기(KolasJudge) | gpt-5.6-terra | none | `KOLAS_GRADER_MODEL`/`KOLAS_GRADER_EFFORT`(절차서 고정) |
+  | M3 | 후보 평가 채점기 | gpt-5.6-terra | none | M2 채점기와 같음 |
+  | M3 | 변형 제안기·RAG 판 제안기 | gpt-5.6-terra | medium | `M3_SUGGESTER_MODEL`/`_EFFORT` |
+  | M3 | 뒤집힘 재검토 추천 | gpt-5.6-sol | medium | `M3_REVIEW_RECOMMENDER_*` |
+  | M3 | LLM 트랙 후보 답변 | gpt-5.6-luna | none | test-agent 호출 |
+  | M3 | RAG 트랙 생성 노드 후보 | gpt-5.6-luna, gpt-5.4-mini | — | `rag_plan_suggester.GENERATOR_MODELS`(코드 고정) |
+  지금 흐름에서 안 쓰는 값(옛 기능용): `M1_LLM_MODEL=gpt-5.4-nano`(옛 데이터 생성 탭 AutoRAG QA), `M2_M3_EVAL_LLM_MODEL=gpt-5.4-nano`(옛 RAGAS), `M3_GENERATOR_LLM_MODEL=gpt-5-nano`(AutoRAG 기본 생성 노드, RAG 판은 후보 목록이 대신), `DEFAULT_LLM_MODEL=gpt-5.6-luna`(대체값). .env를 바꾸면 `docker compose up -d worker worker-eval`(test-agent 값은 `up -d test-agent`).
 - 사이드바 '실험 관리' 숨김(09-05). 실험은 M3 run의 FK용으로만 남고, M3 화면(llm·rag)이 실험이 없으면 'KOLAS' 기본 실험을 자동 생성. `/experiments` 페이지·옛 탭 코드는 그대로.
 - 합성 데이터 생성 페이지의 옛 탭(데이터 생성·성능 평가)은 숨김(09-05). `web/app/data-generation/page.tsx`의 `LEGACY_TABS`(테스트 환경에서만 true)로 되살릴 수 있고, 관련 컴포넌트·인수 테스트(fe-1.1·3.x·5.x·9.1)는 그대로다. 프론트 vitest 기준선은 여전히 39건 실패.
 - **CSV는 BOM 붙여 쓴다(09-05)**: Excel이 BOM 없는 UTF-8 CSV를 CP949로 읽어 한글이 깨진다. 가이드라인·시나리오 CSV 5개·M1 회차/풀 내려받기·M2 증적 CSV·생성 스크립트(`build.py`, `guideline.py`) 모두 BOM. 읽는 쪽(M1 프로필, M2 업로드, MD 변환, m3 스크립트)은 `utf-8-sig`/`lstrip("\ufeff")`. **M1 프로필 해시는 텍스트 기준**(`sha256(text.encode())`)이라 BOM 유무로 해시가 안 바뀐다. 가이드라인 읽기용 MD: `python scripts/kolas_guideline_to_md.py` → `seed-data/kolas/grading_guideline.md`(CSV 고치면 다시 돌린다).
