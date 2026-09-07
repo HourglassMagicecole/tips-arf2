@@ -275,7 +275,13 @@ export function RoundPanel() {
 
         {effectiveId && axes.length > 0 && (
           // key: 회차 카드의 축을 바꾸면 확정 카드도 그 축으로 따라온다
-          <PoolPanel key={effectiveAxis} templateId={effectiveId} axes={axes} initialAxis={effectiveAxis} />
+          <PoolPanel
+            key={effectiveAxis}
+            templateId={effectiveId}
+            templateName={templates?.find((t) => t.id === effectiveId)?.agent_type ?? ""}
+            axes={axes}
+            initialAxis={effectiveAxis}
+          />
         )}
       </CardContent>
     </Card>

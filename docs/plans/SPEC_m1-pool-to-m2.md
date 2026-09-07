@@ -19,7 +19,7 @@
 - 보내는 중엔 버튼 비활성. 결과는 버튼 아래 한 줄:
   - 성공: `M2 데이터셋 <이름> <버전> 등록 (<n>건, 초안)` — n은 M2 응답 `scenario_count`.
   - 실패: `ApiError.message` 그대로.
-- 성공 뒤 `["kolas-datasets"]` 쿼리를 무효화해 M2 화면이 새로 읽게 한다(M2 목록 쿼리 키를 그대로 쓴다. 다르면 그 키로).
+- 성공 뒤 `["kolas", "datasets"]` 쿼리를 무효화해 M2 화면이 새로 읽게 한다(KolasDatasetPanel과 같은 키).
 
 ## 검사
 - `web/__tests__/components/PoolPanel.test.tsx`에 케이스 1개: `fetch`(CSV)와 `importDataset`을 흉내 내고, 버튼을 누르면 `importDataset(name, version, File, 축)`이 기본 이름·버전·고른 축으로 불리는지, 성공 문구가 뜨는지.
