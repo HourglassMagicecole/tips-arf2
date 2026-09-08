@@ -439,7 +439,7 @@ async def recommend_round(
 
     from core.adapters.kolas_judge import KolasJudge
     from core.adapters.text_llm import M1_RECOMMENDER_EFFORT, M1_RECOMMENDER_MODEL
-    from modules.m1.rounds import fail_reasons, judge_material, normalize_reason
+    from modules.m1.rounds import fail_reasons, judge_material, machine_reason, normalize_reason
 
     svc = RoundService(session)
     rnd, items = await svc.recommend_inputs(round_id)
@@ -451,6 +451,10 @@ async def recommend_round(
     semaphore = asyncio.Semaphore(5)
 
     async def _one(item) -> tuple[int, dict]:
+        hard = machine_reason(item.machine_reasons, allowed)
+        if hard:  # 시스템 판정과 같은 규칙 — 확정 실패는 LLM 없이 fail
+            rationale = f"{hard} — 기계 검사: {', '.join(item.machine_reasons)}"
+            return item.seq, {"verdict": "fail", "reason": hard, "rationale": rationale, "model": "machine"}
         judge.measurement_id, judge.scenario_id = str(round_id), item.scenario_id  # 증적 로그 상관용
         rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
         async with semaphore:

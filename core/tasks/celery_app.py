@@ -17,6 +17,7 @@ tips-arf2 프로젝트의 비동기 작업 처리를 위한 Celery 인스턴스�
 
 import logging
 import os
+import sys
 from urllib.parse import urlparse, urlunparse
 
 from celery import Celery
@@ -89,6 +90,10 @@ celery_app.conf.update(
     task_track_started=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    # 자식 준비 제한. 기본 4초인데 worker-eval 자식은 시작 때 preload_worker_deps가 RAGAS·AutoRAG를
+    # import하느라 한가할 때도 ~5초 걸린다(09-07 실측). 넘기면 celery가 SIGKILL하고 새 자식이 또 죽는
+    # 반복("Timed out waiting for UP message")이 부하가 빠질 때까지 이어졌다. 여유 있게 60초
+    worker_proc_alive_timeout=60.0,
     # OOM 방지: worker별 --max-tasks-per-child CLI 옵션으로 제어
     # worker-eval(M2): 100 (커넥션 재사용), worker(M1/M3): 1 (OOM 방지)
     # 4개 큐 라우팅 (ADR-006)
@@ -350,6 +355,11 @@ def _log_task_separator(sender=None, task_id=None, retval=None, state=None, **kw
     if extractor and isinstance(retval, dict):
         summary = extractor(retval)
         print(f"\n──── ✅ {task_name} 완료 ({summary}) ────────────────────────────\n\n")
+    elif task_name.startswith(("m1.", "m3.")):
+        # 'Task succeeded' 뒤 빈 줄 하나 — 다음 task와 눈으로 구분 (09-07 사용자 요청).
+        # print()는 celery의 stdout 프록시가 줄바꿈을 떼고 빈 내용은 버려서 안 보인다 → 원래 stderr에 직접 쓴다
+        sys.__stderr__.write("\n")
+        sys.__stderr__.flush()
 
 
 # ==============================================================================

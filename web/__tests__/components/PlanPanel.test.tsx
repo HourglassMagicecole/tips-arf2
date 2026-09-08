@@ -91,4 +91,21 @@ describe("PlanPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /계획 연장/ }));
     await waitFor(() => expect(extendPlan).toHaveBeenCalledWith("t1", "보안", 7));
   });
+  it("숫자 입력창을 다 지우면 0이 남지 않고 빈칸이며, 그동안 '계획 만들기'는 꺼진다", () => {
+    getPlan.mockResolvedValue(null);
+    renderPanel();
+    const input = screen.getByLabelText("회차 수") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.value).toBe("");
+    expect(screen.getByRole("button", { name: "계획 만들기" })).toBeDisabled();
+    fireEvent.change(input, { target: { value: "3" } });
+    expect(input.value).toBe("3");
+    expect(screen.getByRole("button", { name: "계획 만들기" })).not.toBeDisabled();
+  });
+  it("계획의 회차를 다 쓰면 '남은 회차 없음'이 보이고 R000은 없다", async () => {
+    getPlan.mockResolvedValue({ ...plan, next_round_no: null });
+    renderPanel();
+    expect(await screen.findByText(/남은 회차 없음 — 연장하세요/)).toBeInTheDocument();
+    expect(screen.queryByText(/R000/)).not.toBeInTheDocument();
+  });
 });

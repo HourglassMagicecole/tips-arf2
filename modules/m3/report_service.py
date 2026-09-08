@@ -51,6 +51,7 @@ class M3ReportService:
         improvement_basis: str | None = None,
         baseline_fail_count: int | None = None,
         final_fail_count: int | None = None,
+        review_mismatch: dict | None = None,
         baseline_score: float | None = None,
         optimized_score: float | None = None,
         improvement_metric_names: list[str] | None = None,
@@ -121,6 +122,7 @@ class M3ReportService:
             metric_names=response_metric_names,
             baseline_fail_count=baseline_fail_count,
             final_fail_count=final_fail_count,
+            review_mismatch=review_mismatch,
         )
 
         self._logger.info(
@@ -172,14 +174,23 @@ class M3ReportService:
         metric_names: list[str],
         baseline_fail_count: int | None = None,
         final_fail_count: int | None = None,
+        review_mismatch: dict | None = None,
     ) -> str | None:
         """개선율 기준 설명 문구를 생성한다."""
         if improvement_basis == "expert_baseline":
             if baseline_fail_count is not None and final_fail_count is not None:
-                return (
+                text = (
                     f"기준: M2 전문가 판정 실패 {baseline_fail_count}건 → "
                     f"최적화 후 {final_fail_count}건 (뒤집힌 판정은 전문가 재검토로 확정)"
                 )
+                if review_mismatch and review_mismatch.get("review_mismatch_rate") is not None:
+                    m = review_mismatch
+                    text += (
+                        f" · 재검토 불일치율 {m['review_mismatch_rate']:.2f}"
+                        f" = 뒤집힘 {m['flip_count']}건 중 전문가 반대 {m['overridden_count']}건 ÷ {m['scenario_count']}건"
+                        " (뒤집힌 건만 전문가가 봤으므로 아래쪽 어림값, 기준 ≤ 0.1)"
+                    )
+                return text
             return "기준: M2 전문가 판정 (expert_baseline)"
 
         metrics_part = f"사용 메트릭: {', '.join(metric_names)}" if metric_names else "사용 메트릭: -"

@@ -9,8 +9,10 @@ autorag evaluate는 별도 프로세스로 돌므로 어댑터 import 시점의 
 from __future__ import annotations
 
 from core.autorag_models import register_generator_models
+from core.autorag_patches import apply as apply_autorag_patches
 
 register_generator_models()
+apply_autorag_patches()  # passage_filter 열 뒤바뀜 땜질 — evaluate 프로세스 안에서만 적용된다
 
 from autorag.cli import cli  # noqa: E402 — 등록이 import보다 먼저여야 한다
 

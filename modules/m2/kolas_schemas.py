@@ -261,6 +261,9 @@ class VerdictReviewItem(BaseModel):
     criteria: list[str] = Field(default_factory=list, description="판정 기준 문장. 사람이 읽는 형태")
     agent_response: str | None = None
     expert_verdict: str | None = Field(default=None, description="None이면 미판정")
+    recommendation: dict | None = Field(
+        default=None, description="LLM 추천 판정 {verdict, rationale, model}. 보조일 뿐 확정이 아니다"
+    )
 
 
 # ======================================================================
@@ -282,6 +285,9 @@ class ReportRow(BaseModel):
     source_locator: str | None = None
     agent_response: str | None = None
     expert_verdict: str | None = Field(default=None, description="None이면 미판정")
+    recommendation: dict | None = Field(
+        default=None, description="LLM 추천 판정 {verdict, rationale, model}. 보조일 뿐 확정이 아니다"
+    )
     system_verdict: str | None = Field(default=None, description="None이면 미채점")
 
     # 창 경계. 로그의 kolas_scenario_measured와 같은 값이어야 한다
@@ -340,3 +346,11 @@ class MeasurementReport(BaseModel):
     speed: SpeedReport | None = None
 
     rows: list[ReportRow] = Field(default_factory=list)
+
+
+class RecommendResult(BaseModel):
+    """추천 한 묶음의 결과. 화면은 remaining이 0이 되거나 recommended가 0이면 멈춘다."""
+
+    recommended: int = Field(description="이번 호출에 저장한 추천 수")
+    failed: int = Field(description="응답을 못 읽어 건너뛴 수")
+    remaining: int = Field(description="아직 추천이 없는 미판정 항목 수(이번 호출 뒤)")

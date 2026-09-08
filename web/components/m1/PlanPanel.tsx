@@ -64,7 +64,7 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
             type="number"
             min={1}
             className="w-16 rounded border px-2 py-1 text-xs text-gray-900"
-            value={rounds}
+            value={rounds || ""}
             onChange={(e) => setRounds(Number(e.target.value))}
           />
         </label>
@@ -75,13 +75,13 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
             type="number"
             min={10}
             className="w-16 rounded border px-2 py-1 text-xs text-gray-900"
-            value={perRound}
+            value={perRound || ""}
             onChange={(e) => setPerRound(Number(e.target.value))}
           />
         </label>
         <Button
-          size="sm"
-          disabled={create.isPending || hasRounds}
+          className="bg-blue-600 font-semibold text-white shadow hover:bg-blue-700 disabled:bg-gray-300 disabled:text-gray-600"
+          disabled={create.isPending || hasRounds || !rounds || !perRound}
           onClick={() => {
             if (plan && !window.confirm("계획을 다시 만듭니다. 힌트·조문 배정이 새로 됩니다.")) return;
             create.mutate();
@@ -100,7 +100,10 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
               </span>
             )}
             <span className="text-xs text-gray-500">
-              {plan.rounds}회차 × {plan.per_round}건 · 다음 R{String(plan.next_round_no ?? 0).padStart(3, "0")}
+              {plan.rounds}회차 × {plan.per_round}건 ·{" "}
+              {plan.next_round_no != null
+                ? `다음 R${String(plan.next_round_no).padStart(3, "0")}`
+                : "남은 회차 없음 — 연장하세요"}
             </span>
           </>
         )}
@@ -109,7 +112,10 @@ export function PlanPanel({ templateId, axis }: { templateId: string; axis: stri
         <div className="rounded bg-red-50 p-2 text-xs text-red-700">프로필이 바뀌어 계획을 새로 만들어야 합니다</div>
       )}
       {hasRounds && !plan?.stale && (
-        <p className="text-xs text-gray-500">이미 만든 회차가 있어 다시 만들 수 없습니다. 회차가 모자라면 연장합니다.</p>
+        <p className="text-xs text-gray-500">
+          계획은 회차를 만든 뒤에는 다시 만들 수 없습니다(힌트·조문 배정이 바뀌어 기존 회차와 어긋남). 회차가 더
+          필요하면 연장만 됩니다.
+        </p>
       )}
       {shortage > 0 && (
         <div className="rounded bg-amber-50 p-2 text-xs text-amber-800">

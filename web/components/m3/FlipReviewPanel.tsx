@@ -76,7 +76,7 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
   return (
     <div className="space-y-3 rounded border p-3">
       <div className="flex items-center gap-3">
-        <h3 className="text-sm font-semibold">뒤집힘 재검토 — 개선도 확정</h3>
+        <h3 className="text-sm font-semibold">개선도 확정</h3>
         {review.status === "not_started" && (
           <button
             type="button"
@@ -93,7 +93,7 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
             {review.items.some((i) => !i.expert_verdict && !i.recommended_verdict) && (
               <button
                 type="button"
-                className="rounded border px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
+                className="rounded bg-purple-600 px-3 py-1 text-xs font-medium text-white hover:bg-purple-700 disabled:opacity-50"
                 disabled={recommendMutation.isPending}
                 onClick={() => recommendMutation.mutate()}
               >
@@ -129,6 +129,17 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
             이전 실패(전문가) {review.baseline_fail_count}건 → 최종 이후 실패 {review.final_fail_count}건 ·
             뒤집힘 {review.flip_count}건 재검토
           </p>
+          {review.review_mismatch && review.review_mismatch.review_mismatch_rate !== null && (
+            // 안전판(PLAN §5 [5]): 뒤집힌 건에서 전문가가 채점기와 반대로 판정한 비율. 분모는 판이 채점한 문항 수 = M2 Loss와 같은 자
+            <p className="mt-1 text-xs text-gray-600">
+              재검토 불일치율{" "}
+              <b className={review.review_mismatch.review_mismatch_rate <= 0.1 ? "text-green-700" : "text-red-700"}>
+                {review.review_mismatch.review_mismatch_rate.toFixed(2)}
+              </b>{" "}
+              = 뒤집힘 {review.review_mismatch.flip_count}건 중 전문가 반대 {review.review_mismatch.overridden_count}건 ÷{" "}
+              {review.review_mismatch.scenario_count}건 (기준 ≤ 0.1, 뒤집힌 건만 전문가가 봤으므로 아래쪽 어림값)
+            </p>
+          )}
         </div>
       )}
 
@@ -175,15 +186,28 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
                   </div>
                 </div>
                 {open && (
-                  <dl className="mt-2 space-y-1 text-xs">
-                    <div><dt className="inline font-medium">질문: </dt><dd className="inline whitespace-pre-wrap">{item.query}</dd></div>
-                    <div><dt className="inline font-medium">기준: </dt><dd className="inline whitespace-pre-wrap">{item.criteria}</dd></div>
-                    <div><dt className="inline font-medium">답변: </dt><dd className="inline whitespace-pre-wrap">{item.answer}</dd></div>
-                    <div><dt className="inline font-medium">시스템 판정 사유: </dt><dd className="inline whitespace-pre-wrap">{item.system_reason}</dd></div>
+                  // M2 판정 카드(KolasVerdictPanel)와 같은 상자 언어 — 읽는 순서대로 질문 → 답변 → 기준 → 시스템 사유 → 추천 근거
+                  <div className="mt-2 space-y-2 text-xs">
+                    <p className="whitespace-pre-wrap text-sm font-medium text-gray-900">{item.query}</p>
+                    <div className="rounded border border-emerald-100 bg-emerald-50 p-2">
+                      <span className="text-emerald-700">Agent 응답</span>
+                      <p className="mt-1 whitespace-pre-wrap text-gray-800">{item.answer}</p>
+                    </div>
+                    <div className="rounded border border-gray-200 bg-gray-50 p-2">
+                      <span className="text-gray-500">판정 기준</span>
+                      <p className="mt-1 whitespace-pre-wrap text-gray-700">{item.criteria}</p>
+                    </div>
+                    <div className="rounded border border-amber-100 bg-amber-50 p-2">
+                      <span className="text-amber-700">시스템 판정 사유</span>
+                      <p className="mt-1 whitespace-pre-wrap text-gray-800">{item.system_reason}</p>
+                    </div>
                     {item.recommendation_reason && (
-                      <div><dt className="inline font-medium">추천 근거: </dt><dd className="inline whitespace-pre-wrap">{item.recommendation_reason}</dd></div>
+                      <div className="rounded border border-blue-100 bg-blue-50 p-2">
+                        <span className="text-blue-700">추천 근거</span>
+                        <p className="mt-1 whitespace-pre-wrap text-gray-800">{item.recommendation_reason}</p>
+                      </div>
                     )}
-                  </dl>
+                  </div>
                 )}
               </div>
             );

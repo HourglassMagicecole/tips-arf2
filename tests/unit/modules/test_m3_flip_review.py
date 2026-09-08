@@ -66,6 +66,16 @@ class TestFinalizeFailCounts:
             finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-4": "fail", "S-1": "fail"})
         assert exc.value.error_code == "KOLAS_REVIEW_VERDICT_NOT_FLIP"
 
+    def test_review_mismatch_uses_scenario_count_as_denominator(self):
+        """불일치율 = 뒤집힘 중 전문가가 시스템과 반대로 판정한 수 ÷ 판이 채점한 문항 수 (M2 Loss와 같은 꼴)."""
+        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "fail", "S-4": "fail"})  # S-2만 반대
+        assert result["scenario_count"] == 4
+        assert result["flip_count"] == 2
+        assert result["overridden_count"] == 1
+        assert result["review_mismatch_rate"] == 0.25  # 1 ÷ 4, 뒤집힘 분모(0.5)가 아니다
+        agreed = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-4": "fail"})
+        assert agreed["overridden_count"] == 0 and agreed["review_mismatch_rate"] == 0.0
+
     def test_subset_denominator(self):
         """판이 부분집합만 시험했으면 분모도 그 집합에서 센다 (이전/이후 같은 문제지)."""
         expert = {**EXPERT, "S-99": "fail"}

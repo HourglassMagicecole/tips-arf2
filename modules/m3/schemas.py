@@ -106,6 +106,8 @@ class ReviewStatusResponse(BaseModel):
     final_fail_count: int | None = None
     improvement_rate: float | None = None
     meets_improvement_target: bool | None = None
+    # 안전판: {scenario_count, flip_count, overridden_count, review_mismatch_rate}. complete 후에만
+    review_mismatch: dict | None = None
 
 
 class TrialItem(BaseModel):

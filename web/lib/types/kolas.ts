@@ -55,6 +55,15 @@ export interface KolasReviewItem {
   agent_response: string | null;
   /** null이면 미판정. 기본값을 두지 않는다 */
   expert_verdict: "pass" | "fail" | null;
+  /** LLM 추천 판정(보조, 확정 아님). 시스템 판정과 다른 모델. 없으면 null */
+  recommendation: { verdict: "pass" | "fail"; rationale: string; model: string } | null;
+}
+
+/** 추천 한 묶음의 결과. remaining이 0이 되거나 recommended가 0이면 멈춘다 */
+export interface KolasRecommendResult {
+  recommended: number;
+  failed: number;
+  remaining: number;
 }
 
 export interface KolasCategoryLoss {

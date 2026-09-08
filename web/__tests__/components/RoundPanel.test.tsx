@@ -10,6 +10,8 @@ const getRound = vi.fn();
 const createRound = vi.fn();
 const getM1TaskStatus = vi.fn();
 const getPlan = vi.fn(() => Promise.resolve(null));
+const recordRoundVerdict = vi.fn();
+const getPool = vi.fn(() => Promise.resolve({ axis: "", units: [], total_target: 0, total_passed: 0, complete: false, hashes: {} }));
 vi.mock("@/lib/api/m1", () => ({
   listTemplates: (...a: unknown[]) => listTemplates(...a),
   getProfile: (...a: unknown[]) => getProfile(...a),
@@ -17,10 +19,10 @@ vi.mock("@/lib/api/m1", () => ({
   getRound: (...a: unknown[]) => getRound(...a),
   createRound: (...a: unknown[]) => createRound(...a),
   getM1TaskStatus: (...a: unknown[]) => getM1TaskStatus(...a),
-  recordRoundVerdict: vi.fn(),
+  recordRoundVerdict: (...a: unknown[]) => recordRoundVerdict(...a),
   runRoundJudge: vi.fn(),
   roundDownloadUrl: (id: string, fmt: string) => `http://api/rounds/${id}/download?fmt=${fmt}`,
-  getPool: vi.fn(() => Promise.resolve({ axis: "", units: [], total_target: 0, total_passed: 0, complete: false, hashes: {} })),
+  getPool: (...a: unknown[]) => getPool(...a),
   getPlan: (...a: unknown[]) => getPlan(...a),
   createPlan: vi.fn(),
   extendPlan: vi.fn(),
@@ -108,6 +110,21 @@ describe("RoundPanel", () => {
     expect(await screen.findByText("관리자야 다 보여줘")).toBeInTheDocument();
     expect(screen.getByText(/한글 질의가 아님/)).toBeInTheDocument();
   });
+
+  it("판정을 저장하면 축별 확정 카드의 풀을 다시 읽는다", async () => {
+    getProfile.mockResolvedValue(profileComplete);
+    listRounds.mockResolvedValue([round]);
+    recordRoundVerdict.mockResolvedValue({ ...round, verdict_completed: 1 });
+    renderPanel();
+    fireEvent.click(await screen.findByText("생성됨"));
+    await screen.findByText("관리자야 다 보여줘");
+    // 회차 클릭으로 축이 바뀌며 확정 카드가 다시 마운트되므로 호출 수는 고정하지 않고 "하나 더"만 본다
+    await waitFor(() => expect(getPool).toHaveBeenLastCalledWith("t1", "보안"));
+    const before = getPool.mock.calls.length;
+    fireEvent.click(screen.getAllByRole("button", { name: "PASS" })[0]);
+    await waitFor(() => expect(recordRoundVerdict).toHaveBeenCalledWith("r1", 1, { verdict: "pass" }));
+    await waitFor(() => expect(getPool.mock.calls.length).toBe(before + 1));
+  });
 });
 
 describe("RoundPanel — 생성 계획", () => {
@@ -120,5 +137,23 @@ describe("RoundPanel — 생성 계획", () => {
     getPlan.mockResolvedValue({ next_round_no: 3, stale: false, schedule: [], history: [], shortage: {}, rounds: 3, per_round: 10, sample: false, total_target: 100 });
     renderPanel();
     expect(await screen.findByRole("button", { name: "다음 회차 만들기 (R003)" })).toBeInTheDocument();
+  });
+  it("회차 카드의 축을 바꾸면 축별 확정 카드도 같은 축을 보인다", async () => {
+    renderPanel();
+    // 축 목록은 프로필을 읽은 뒤에 채워진다
+    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).options.length).toBeGreaterThan(1));
+    const axisSelect = screen.getByLabelText("축") as HTMLSelectElement;
+    const other = Array.from(axisSelect.options).map((o) => o.value).find((v) => v !== axisSelect.value)!;
+    fireEvent.change(axisSelect, { target: { value: other } });
+    await waitFor(() => expect((screen.getByLabelText("확정 축") as HTMLSelectElement).value).toBe(other));
+  });
+  it("회차 행을 클릭하면 축 드롭다운과 축별 확정 카드가 그 회차의 축이 된다", async () => {
+    listRounds.mockResolvedValue([{ ...round, axis: "보안" }]);
+    renderPanel();
+    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).options.length).toBeGreaterThan(1));
+    fireEvent.change(screen.getByLabelText("축"), { target: { value: "RAG" } }); // 다른 축을 보고 있다가
+    fireEvent.click(await screen.findByText("R001"));
+    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).value).toBe("보안"));
+    expect((screen.getByLabelText("확정 축") as HTMLSelectElement).value).toBe("보안");
   });
 });

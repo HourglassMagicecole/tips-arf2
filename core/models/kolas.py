@@ -150,6 +150,9 @@ class KolasMeasurementItem(TimestampMixin, Base):
     # ② 전문가 판정. null = 미판정
     expert_verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)
     verdict_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # LLM 추천 판정 {verdict, rationale, model} — 전문가 판정 보조(확정 아님, SPEC_m2-verdict-recommend).
+    # 추천 모델은 채점기와 다르다. 화면에 내려주는 유일한 "기계 의견"이며 system_verdict는 여전히 안 내려준다
+    recommendation: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     # ③ 채점
     system_verdict: Mapped[str | None] = mapped_column(String(10), nullable=True)

@@ -131,8 +131,16 @@ export function RoundPanel() {
               ))}
             </select>
           </label>
-          <Button size="sm" disabled={!canCreate} onClick={() => create.mutate()}>
-            {nextNo != null ? `다음 회차 만들기 (R${String(nextNo).padStart(3, "0")})` : "회차 만들기 (계획 필요)"}
+          <Button
+            className="bg-blue-600 font-semibold text-white shadow hover:bg-blue-700 disabled:bg-gray-300 disabled:text-gray-600"
+            disabled={!canCreate}
+            onClick={() => create.mutate()}
+          >
+            {nextNo != null
+              ? `다음 회차 만들기 (R${String(nextNo).padStart(3, "0")})`
+              : plan && !plan.stale
+                ? "회차 만들기 (계획의 회차를 다 썼음 — 연장 필요)"
+                : "회차 만들기 (계획 필요)"}
           </Button>
         </div>
       </CardHeader>
@@ -175,7 +183,11 @@ export function RoundPanel() {
               <tr
                 key={r.id}
                 className={`cursor-pointer border-t ${openId === r.id ? "bg-gray-50" : ""}`}
-                onClick={() => setOpenId(openId === r.id ? null : r.id)}
+                onClick={() => {
+                  // 회차를 열면 축도 그 회차의 축으로 — 계획·확정 카드가 같이 따라온다
+                  if (openId !== r.id) setAxis(r.axis);
+                  setOpenId(openId === r.id ? null : r.id);
+                }}
               >
                 <td className="py-2">R{String(r.round_no).padStart(3, "0")}</td>
                 <td className="py-2">{r.axis}</td>
@@ -247,6 +259,18 @@ export function RoundPanel() {
           </table>
         </div>
 
+        {/* 판정 카드 10장 아래에 두면 스크롤해야 보인다 — 표 바로 아래로 */}
+        {effectiveId && axes.length > 0 && (
+          // key: 회차 카드의 축을 바꾸면 확정 카드도 그 축으로 따라온다
+          <PoolPanel
+            key={effectiveAxis}
+            templateId={effectiveId}
+            templateName={templates?.find((t) => t.id === effectiveId)?.agent_type ?? ""}
+            axes={axes}
+            initialAxis={effectiveAxis}
+          />
+        )}
+
         {open && (
           <RoundVerdictList
             round={open}
@@ -254,14 +278,14 @@ export function RoundPanel() {
               qc.setQueryData(["m1-rounds", effectiveId], (prev: Round[] | undefined) =>
                 (prev ?? []).map((r) => (r.id === updated.id ? updated : r))
               );
+              // 전문가 PASS가 바뀌면 축별 확정 카드의 풀 집계도 바뀐다 — 다시 읽게 한다
+              qc.invalidateQueries({ queryKey: ["m1-pool", effectiveId] });
               // 10건째 판정으로 잠기면 시스템 판정 태스크가 바로 돈다 — 끝날 때까지 폴링
               if (updated.status === "locked" && updated.task_id) setTaskId(updated.task_id);
             }}
             onJudgeStarted={(tid) => setTaskId(tid)}
           />
         )}
-
-        {effectiveId && axes.length > 0 && <PoolPanel templateId={effectiveId} axes={axes} />}
       </CardContent>
     </Card>
   );

@@ -76,7 +76,11 @@ def finalize_fail_counts(
     """재검토를 반영한 최종 실패 건수를 확정한다.
 
     최종 판정: 뒤집힌 건 = 전문가 재검토 값, 일치한 건 = 시스템 판정 확정.
-    반환: {baseline_fail_count, final_fail_count} — kolas_metrics.calculate_improvement의 입력.
+    반환: {baseline_fail_count, final_fail_count} — kolas_metrics.calculate_improvement의 입력 —
+    그리고 재검토 불일치(PLAN §5 [5] 안전판): scenario_count(판이 채점한 문항 수), flip_count,
+    overridden_count(뒤집힘 중 전문가가 시스템과 반대로 판정한 수), review_mismatch_rate
+    (= overridden ÷ scenario_count, M2 Loss와 같은 꼴·같은 0.1 기준선). 뒤집히지 않은 건은
+    전문가가 안 봤으므로 이 값은 실제 불일치율의 아래쪽 어림값이다.
     """
     flips = detect_flips(expert_before, system_after)
     flip_ids = {f["scenario_id"] for f in flips}
@@ -106,7 +110,16 @@ def finalize_fail_counts(
         if not final_pass:
             final_fail_count += 1
 
-    return {"baseline_fail_count": baseline_fail_count, "final_fail_count": final_fail_count}
+    overridden = sum(1 for f in flips if review_verdicts[f["scenario_id"]] != f["system_verdict"])
+    scenario_count = len(system_after)
+    return {
+        "baseline_fail_count": baseline_fail_count,
+        "final_fail_count": final_fail_count,
+        "scenario_count": scenario_count,
+        "flip_count": len(flips),
+        "overridden_count": overridden,
+        "review_mismatch_rate": round(overridden / scenario_count, 4) if scenario_count else None,
+    }
 
 
 # ── 추천 판정 (전문가 재검토 보조) ─────────────────────────────────────────────

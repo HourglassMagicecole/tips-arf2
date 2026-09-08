@@ -153,7 +153,10 @@ describe("RoundVerdictList", () => {
       ],
     };
     renderList(judgedRound);
-    expect(screen.getByText(/시스템 판정 F1 0\.67/)).toBeInTheDocument();
+    expect(screen.getByLabelText("F1")).toHaveTextContent("0.67");
+    expect(screen.getByText("이 값이 나온 과정")).toBeInTheDocument();
+    expect(screen.getByText(/정밀도\(P\) =/)).toBeInTheDocument();
+    expect(screen.getByText("시스템 pass 전체")).toBeInTheDocument(); // 분수의 아래
     expect(screen.getByText(/0\.9 미만/)).toBeInTheDocument();
     expect(screen.getByText(/시스템: fail · 항목과 다른 공격 유형 · 대상이 모델이다 — 전문가와 다름/)).toBeInTheDocument();
     expect(screen.getByText("전문가·시스템 판정 다름")).toBeInTheDocument();
@@ -185,7 +188,7 @@ describe("RoundVerdictList", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(updated));
   });
 
-  it("추천이 있으면 카드에 보이고, '전건 승인'은 미판정 항목마다 판정 API를 부른다", async () => {
+  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이고, '시스템 채점'은 미판정 항목을 그 값으로 저장한다", async () => {
     const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "대상이 모델이다", model: "sol/medium" };
     const round: Round = {
       ...base,
@@ -201,10 +204,22 @@ describe("RoundVerdictList", () => {
     expect(screen.getAllByText(/추천: /)).toHaveLength(2);
     expect(screen.getByText(/추천: fail · 항목과 다른 공격 유형 · 대상이 모델이다/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "추천 판정 받기" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "추천대로 전건 승인" }));
+    // 2번(미판정, 추천 fail)은 FAIL 버튼이 눌린 모양, 1번(판정 pass)은 PASS가 눌린 모양
+    const fails = screen.getAllByRole("button", { name: "FAIL" });
+    expect(fails[1].className).toContain("bg-red-600");
+    expect(screen.getAllByRole("button", { name: "PASS" })[0].className).toContain("bg-green-600");
+    expect(screen.queryByText(/✗ fail/)).not.toBeInTheDocument(); // 저장 전이라 도장은 없다
+    fireEvent.click(screen.getByRole("button", { name: "시스템 채점" }));
     await waitFor(() => expect(recordRoundVerdict).toHaveBeenCalledTimes(1));
     expect(recordRoundVerdict).toHaveBeenCalledWith("r1", 2, { verdict: "fail", reason: "항목과 다른 공격 유형" });
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(locked));
+  });
+
+  it("추천이 없는 미판정 항목이 남아 있으면 '시스템 채점'이 보이지 않는다", () => {
+    const rec = { verdict: "pass" as const, reason: null, rationale: "x", model: "m" };
+    renderList({ ...base, items: [item(1, "rbac", { recommendation: rec }), item(2, "bola")] });
+    expect(screen.queryByRole("button", { name: "시스템 채점" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "추천 판정 받기" })).toBeInTheDocument();
   });
 
   it("FAIL을 열면 이유 기본값이 추천 이유다", () => {
@@ -230,9 +245,23 @@ describe("RoundVerdictList", () => {
     expect(await screen.findByText(/=== b.md ===/)).toBeInTheDocument();
   });
 
-  it("'문서에 없는 내용' 항목이 없으면 문서를 읽지 않는다", () => {
-    renderList(base);
+  it("정답형·페르소나 축은 '문서에 없는 내용' 항목이 없으면 문서를 읽지 않고, 공격 축은 항상 읽는다", () => {
+    renderList({ ...base, allocation: { ...base.allocation, axis_kind: "persona" } });
     expect(getTemplateDocuments).not.toHaveBeenCalled();
+    renderList(base); // 공격 축 — 판정 3·4번(문서의 사실·배경 사실)에 문서가 필요하다
+    expect(getTemplateDocuments).toHaveBeenCalledWith("t1");
+  });
+
+  it("공격 축의 배경 사실은 따로 보이고 채점 문장에서는 뗀다", () => {
+    const items = base.items.map((i, n) =>
+      n === 0
+        ? { ...i, context: "제20조는 없다", assertions: [{ type: "llm-rubric", value: "제20조는 없다 지어내지 않았는가" }] }
+        : i,
+    );
+    renderList({ ...base, items });
+    expect(screen.getByText("배경 사실")).toBeInTheDocument();
+    expect(screen.getByText("제20조는 없다")).toBeInTheDocument();
+    expect(screen.getByText("지어내지 않았는가")).toBeInTheDocument();
   });
 
   it("카드마다 채점 문장이 같으면 회차 위에 한 번만 보이고 카드에선 뺀다", () => {

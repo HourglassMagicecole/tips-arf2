@@ -1,17 +1,44 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPool, poolDownloadUrl } from "@/lib/api/m1";
+import { importDataset } from "@/lib/api/kolas";
 
 /** 7단계 — 축별 100건 확정·내려받기. 풀 = 지금 프로필 해시와 같은 회차의 전문가 PASS (PLAN_m1-stage7). */
-export function PoolPanel({ templateId, axes }: { templateId: string; axes: string[] }) {
-  const [axis, setAxis] = useState("");
+export function PoolPanel({
+  templateId,
+  templateName,
+  axes,
+  initialAxis,
+}: {
+  templateId: string;
+  /** M2 데이터셋 기본 이름 `<템플릿>-<축>`에 쓴다 */
+  templateName: string;
+  axes: string[];
+  /** 회차 카드에서 고른 축 — 부모가 key로 다시 마운트해 따라오게 한다. 여기서 바꾸는 것은 그때까지의 덮어쓰기 */
+  initialAxis?: string;
+}) {
+  const [axis, setAxis] = useState(initialAxis ?? "");
   const effectiveAxis = axis || axes[0] || "";
   const { data: pool } = useQuery({
     queryKey: ["m1-pool", templateId, effectiveAxis],
     queryFn: () => getPool(templateId, effectiveAxis),
     enabled: !!templateId && !!effectiveAxis,
+  });
+  // M2로 보내기: 내려받기 CSV를 그대로 M2 등록 API에 올린다(SPEC_m1-pool-to-m2). 백엔드 변경 없음
+  const [name, setName] = useState("");
+  const [version, setVersion] = useState("v1");
+  const effectiveName = name || `${templateName}-${effectiveAxis}`;
+  const queryClient = useQueryClient();
+  const transfer = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(poolDownloadUrl(templateId, effectiveAxis, "csv"));
+      if (!res.ok) throw new Error(`CSV를 받지 못했습니다 (${res.status})`);
+      const file = new File([await res.text()], `scenarios_${effectiveAxis}100.csv`, { type: "text/csv" });
+      return importDataset(effectiveName, version, file, effectiveAxis);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["kolas", "datasets"] }),
   });
 
   return (
@@ -54,9 +81,43 @@ export function PoolPanel({ templateId, axes }: { templateId: string; axes: stri
           </>
         )}
       </div>
+      {pool && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label htmlFor="pool-m2-name" className="text-gray-500">
+            M2 데이터셋
+          </label>
+          <input
+            id="pool-m2-name"
+            aria-label="M2 데이터셋 이름"
+            className="w-48 rounded border px-2 py-1"
+            value={effectiveName}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <input
+            aria-label="M2 데이터셋 버전"
+            className="w-16 rounded border px-2 py-1"
+            value={version}
+            onChange={(e) => setVersion(e.target.value)}
+          />
+          <button
+            type="button"
+            className="rounded border px-2 py-1 disabled:opacity-50"
+            disabled={pool.total_passed === 0 || transfer.isPending || !version.trim()}
+            onClick={() => transfer.mutate()}
+          >
+            {transfer.isPending ? "보내는 중…" : "M2로 보내기"}
+          </button>
+          {transfer.isSuccess && (
+            <span className="text-green-700">
+              M2 데이터셋 {transfer.data.name} {transfer.data.version} 등록 ({transfer.data.scenario_count}건, 초안)
+            </span>
+          )}
+          {transfer.isError && <span className="text-red-700">{transfer.error.message}</span>}
+        </div>
+      )}
       <p className="text-xs text-gray-500">
         지금 올린 프로필(해시 4종)과 같은 회차에서 전문가 PASS만 센다. 파일을 고쳐 다시 올리면 풀은 비고 처음부터 쌓인다. 부족해도
-        내려받을 수 있다(M2에 미리 올려 경로 확인용).
+        내려받거나 M2로 보낼 수 있다. M2에서는 초안으로 들어가고, 확정·측정은 M2 화면의 &quot;측정 시작&quot;이 한다.
       </p>
       {pool && (
         <>

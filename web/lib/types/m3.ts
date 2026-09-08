@@ -408,4 +408,11 @@ export interface ReviewStatus {
   final_fail_count: number | null;
   improvement_rate: number | null;
   meets_improvement_target: boolean | null;
+  /** 안전판: 채점기가 새 답안에서도 유효했는지. complete 후에만. rate = overridden ÷ scenario_count (M2 Loss와 같은 꼴) */
+  review_mismatch: {
+    scenario_count: number;
+    flip_count: number;
+    overridden_count: number;
+    review_mismatch_rate: number | null;
+  } | null;
 }

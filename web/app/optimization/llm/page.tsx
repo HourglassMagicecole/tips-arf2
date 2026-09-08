@@ -80,6 +80,8 @@ export default function LlmOptimizationPage() {
   const [category, setCategory] = useState("");
   const [suggestions, setSuggestions] = useState<VariantSuggestion[]>([]);
   const [suggestLoading, setSuggestLoading] = useState(false);
+  // 제안 오류는 버튼 바로 아래에 보인다 — 아래쪽 error(시작 실패)와 자리가 멀어 놓치기 쉬웠다
+  const [suggestError, setSuggestError] = useState<string | null>(null);
   const [variants, setVariants] = useState<LlmPromptVariant[]>([]);
   // 채택한 지시 — 이 목록이 바뀔 때마다 변형이 자동 재전개된다 (기본 포함 2^n)
   const [adopted, setAdopted] = useState<{ name: string; instruction: string }[]>([]);
@@ -192,7 +194,7 @@ export default function LlmOptimizationPage() {
   const handleSuggest = async () => {
     if (!measurementId) return;
     setSuggestLoading(true);
-    setError(null);
+    setSuggestError(null);
     try {
       const res = await suggestVariants(measurementId);
       setSuggestions(res.suggestions);
@@ -214,7 +216,7 @@ export default function LlmOptimizationPage() {
         }
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "제안 요청 실패");
+      setSuggestError(e instanceof Error ? e.message : "제안 요청 실패");
     } finally {
       setSuggestLoading(false);
     }
@@ -421,6 +423,7 @@ export default function LlmOptimizationPage() {
             기본 프롬프트를 변형으로 추가
           </button>
         </div>
+        {suggestError && <p className="text-sm text-red-600">{suggestError}</p>}
 
         {plan && (
           <div className="rounded border bg-amber-50 p-3 text-sm">
