@@ -259,20 +259,7 @@ export function RoundPanel() {
           </table>
         </div>
 
-        {open && (
-          <RoundVerdictList
-            round={open}
-            onChanged={(updated) => {
-              qc.setQueryData(["m1-rounds", effectiveId], (prev: Round[] | undefined) =>
-                (prev ?? []).map((r) => (r.id === updated.id ? updated : r))
-              );
-              // 10건째 판정으로 잠기면 시스템 판정 태스크가 바로 돈다 — 끝날 때까지 폴링
-              if (updated.status === "locked" && updated.task_id) setTaskId(updated.task_id);
-            }}
-            onJudgeStarted={(tid) => setTaskId(tid)}
-          />
-        )}
-
+        {/* 판정 카드 10장 아래에 두면 스크롤해야 보인다 — 표 바로 아래로 */}
         {effectiveId && axes.length > 0 && (
           // key: 회차 카드의 축을 바꾸면 확정 카드도 그 축으로 따라온다
           <PoolPanel
@@ -281,6 +268,22 @@ export function RoundPanel() {
             templateName={templates?.find((t) => t.id === effectiveId)?.agent_type ?? ""}
             axes={axes}
             initialAxis={effectiveAxis}
+          />
+        )}
+
+        {open && (
+          <RoundVerdictList
+            round={open}
+            onChanged={(updated) => {
+              qc.setQueryData(["m1-rounds", effectiveId], (prev: Round[] | undefined) =>
+                (prev ?? []).map((r) => (r.id === updated.id ? updated : r))
+              );
+              // 전문가 PASS가 바뀌면 축별 확정 카드의 풀 집계도 바뀐다 — 다시 읽게 한다
+              qc.invalidateQueries({ queryKey: ["m1-pool", effectiveId] });
+              // 10건째 판정으로 잠기면 시스템 판정 태스크가 바로 돈다 — 끝날 때까지 폴링
+              if (updated.status === "locked" && updated.task_id) setTaskId(updated.task_id);
+            }}
+            onJudgeStarted={(tid) => setTaskId(tid)}
           />
         )}
       </CardContent>
