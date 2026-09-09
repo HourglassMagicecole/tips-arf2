@@ -97,6 +97,9 @@ export interface OptimizationRun {
   /** not_started | in_review | completed */
   review_status?: string | null;
   meets_improvement_target?: boolean | null;
+  /** 3-1 처리 속도 — 조합당 평균 초. 판이 끝나기 전엔 null */
+  avg_trial_seconds?: number | null;
+  meets_speed_target?: boolean | null;
   total_trials?: number;
   /** best 조합의 combo_index (KOLAS 판) */
   best_trial_id?: number | null;
