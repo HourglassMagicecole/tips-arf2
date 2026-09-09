@@ -81,7 +81,9 @@ export function RoundPanel() {
     return () => clearInterval(timer);
   }, [taskId, effectiveId, qc]);
 
-  const open = rounds?.find((r) => r.id === openId) ?? null;
+  // 표·판정 목록은 지금 고른 축의 회차만 — 5축 100회차가 한 표에 섞이면 찾을 수 없다
+  const visible = (rounds ?? []).filter((r: Round) => r.axis === effectiveAxis);
+  const open = visible.find((r) => r.id === openId) ?? null;
   // 지금 도는 작업이 어느 회차의 무엇인지 — 회차 생성(generating)인지 시스템 판정(locked)인지, 몇 건 됐는지
   const working = taskId ? rounds?.find((r) => r.task_id === taskId) : null;
   const workingText = !working
@@ -179,15 +181,11 @@ export function RoundPanel() {
             </tr>
           </thead>
           <tbody>
-            {(rounds ?? []).map((r: Round) => (
+            {visible.map((r: Round) => (
               <tr
                 key={r.id}
                 className={`cursor-pointer border-t ${openId === r.id ? "bg-gray-50" : ""}`}
-                onClick={() => {
-                  // 회차를 열면 축도 그 회차의 축으로 — 계획·확정 카드가 같이 따라온다
-                  if (openId !== r.id) setAxis(r.axis);
-                  setOpenId(openId === r.id ? null : r.id);
-                }}
+                onClick={() => setOpenId(openId === r.id ? null : r.id)}
               >
                 <td className="py-2">R{String(r.round_no).padStart(3, "0")}</td>
                 <td className="py-2">{r.axis}</td>

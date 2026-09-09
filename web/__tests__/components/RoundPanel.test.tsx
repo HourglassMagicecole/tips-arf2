@@ -39,7 +39,7 @@ const profileComplete = {
   complete: true,
   kinds: {
     ...kinds,
-    guideline: { kind: "guideline", files: [], summary: { categories: ["RAG", "보안"] }, uploaded_at: "" },
+    guideline: { kind: "guideline", files: [], summary: { categories: ["보안", "RAG"] }, uploaded_at: "" },
   },
 };
 const profileIncomplete = { ...profileComplete, complete: false };
@@ -147,13 +147,14 @@ describe("RoundPanel — 생성 계획", () => {
     fireEvent.change(axisSelect, { target: { value: other } });
     await waitFor(() => expect((screen.getByLabelText("확정 축") as HTMLSelectElement).value).toBe(other));
   });
-  it("회차 행을 클릭하면 축 드롭다운과 축별 확정 카드가 그 회차의 축이 된다", async () => {
-    listRounds.mockResolvedValue([{ ...round, axis: "보안" }]);
+  it("회차 표는 지금 고른 축의 회차만 보인다", async () => {
+    listRounds.mockResolvedValue([round, { ...round, id: "r2", axis: "RAG", round_no: 2 }]);
     renderPanel();
-    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).options.length).toBeGreaterThan(1));
-    fireEvent.change(screen.getByLabelText("축"), { target: { value: "RAG" } }); // 다른 축을 보고 있다가
-    fireEvent.click(await screen.findByText("R001"));
-    await waitFor(() => expect((screen.getByLabelText("축") as HTMLSelectElement).value).toBe("보안"));
-    expect((screen.getByLabelText("확정 축") as HTMLSelectElement).value).toBe("보안");
+    expect(await screen.findByText("R001")).toBeInTheDocument(); // 기본 축 = 보안
+    expect(screen.queryByText("R002")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("축"), { target: { value: "RAG" } });
+    expect(await screen.findByText("R002")).toBeInTheDocument();
+    expect(screen.queryByText("R001")).not.toBeInTheDocument();
+    expect((screen.getByLabelText("확정 축") as HTMLSelectElement).value).toBe("RAG");
   });
 });
