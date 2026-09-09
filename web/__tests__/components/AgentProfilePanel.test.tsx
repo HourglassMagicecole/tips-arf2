@@ -54,7 +54,7 @@ describe("AgentProfilePanel", () => {
     expect(await screen.findByText("문서")).toBeInTheDocument();
     expect(screen.getByText("페르소나")).toBeInTheDocument();
     expect(screen.getByText("채점 가이드라인")).toBeInTheDocument();
-    expect(screen.getByText("생성 지시문")).toBeInTheDocument();
+    expect(screen.getByText("시나리오 생성 지시문")).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText("없음")).toHaveLength(4));
   });
 
@@ -99,10 +99,10 @@ describe("AgentProfilePanel", () => {
     expect((screen.getByLabelText("페르소나 파일") as HTMLInputElement).files).toHaveLength(0);
     expect(screen.getAllByRole("button", { name: "올리기" })[1]).toBeDisabled();
     // 다른 종류를 골라 둔 채 템플릿을 바꾸면 그 선택도 사라진다
-    fireEvent.change(screen.getByLabelText("생성 지시문 파일"), { target: { files: [new File(["x"], "generation_instruction.md")] } });
+    fireEvent.change(screen.getByLabelText("시나리오 생성 지시문 파일"), { target: { files: [new File(["x"], "generation_instruction.md")] } });
     expect(screen.getAllByRole("button", { name: "올리기" })[3]).not.toBeDisabled();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "t2" } });
     await waitFor(() => expect(screen.getAllByRole("button", { name: "올리기" })[3]).toBeDisabled());
-    expect((screen.getByLabelText("생성 지시문 파일") as HTMLInputElement).files).toHaveLength(0);
+    expect((screen.getByLabelText("시나리오 생성 지시문 파일") as HTMLInputElement).files).toHaveLength(0);
   });
 });

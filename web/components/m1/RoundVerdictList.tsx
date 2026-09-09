@@ -108,7 +108,7 @@ export function RoundVerdictList({
   const src = (k: "guideline" | "instruction" | "persona") => {
     const name =
       profile?.kinds[k]?.files[0]?.filename ??
-      { guideline: "가이드라인", instruction: "지시문", persona: "페르소나" }[k];
+      { guideline: "가이드라인", instruction: "시나리오 생성 지시문", persona: "페르소나" }[k];
     const hash = round.profile_hashes[k]?.[0]?.slice(0, 8);
     return hash ? `${name} · ${hash}` : name;
   };
@@ -222,7 +222,7 @@ export function RoundVerdictList({
       {/* 회차 공통 — 카드마다 되풀이하지 않는다 */}
       <details className="rounded border px-2 py-1">
         <summary className="cursor-pointer text-xs text-gray-600">
-          이 회차 공통 — ① 시나리오 판정 기준(지금 PASS/FAIL의 잣대) · ② 생성 지시문
+          이 회차 공통 — ① 시나리오 판정 기준(지금 PASS/FAIL의 잣대) · ② 시나리오 생성 지시문
           {sharedRubric ? " · ③ 답변 채점 기준(나중에 M2가 상담원 답변을 채점하는 잣대, 모든 카드 공통)" : ""}
         </summary>
         <div className="mt-1 space-y-2 whitespace-pre-wrap text-xs text-gray-600">
@@ -236,7 +236,7 @@ export function RoundVerdictList({
           </div>
           {round.allocation.prose && (
             <div>
-              <span className="font-medium text-gray-700">② 생성 지시문</span>
+              <span className="font-medium text-gray-700">② 시나리오 생성 지시문</span>
               <span className="text-gray-400">{` — 생성 LLM이 이 축 시나리오를 쓸 때 받은 지시 ← ${src("instruction")} "${round.axis}" 절`}</span>
               {"\n"}
               {round.allocation.prose}
