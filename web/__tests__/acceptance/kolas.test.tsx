@@ -49,6 +49,7 @@ function summaryOf(overrides: Partial<KolasMeasurementSummary> = {}): KolasMeasu
     collected: 0,
     scoring_started_at: null,
     verdict_completed: 0,
+    scored: 0,
     overhead: { startup_ms: 0, teardown_ms: 0 },
     loss: null,
     speed: null,
@@ -186,6 +187,18 @@ describe("설계 8장 규칙 2 -- 전부 판정된 뒤에만 채점한다", () =
     // 진행 중에는 시작 버튼을 아예 내보내지 않는다
     expect(screen.queryByRole("button", { name: /채점 시작|다시 채점/ })).toBeNull();
     expect(screen.getByText("채점 중입니다")).toBeTruthy();
+  });
+
+  it("채점 중에는 서버가 센 채점 건수로 진행률을 그린다 (09-09: 가짜 막대가 멈춘 것처럼 보였다)", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ verdict_completed: 500, status: "scoring", scored: 125 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+    expect(screen.getByText(/채점 125 \/ 500/)).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
   });
 });
 
@@ -330,7 +343,7 @@ describe("LLM 추천 -- 전문가 판정 보조 (SPEC_m2-verdict-recommend)", ()
       wrapper: wrapper(),
     });
     await screen.findByText(REVIEW_ITEM.query);
-    expect(screen.queryByRole("button", { name: "추천대로 저장" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "추천대로 전체 저장" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "추천 판정 받기" }));
     await waitFor(() =>
       expect(fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST").length).toBe(2)
@@ -340,14 +353,14 @@ describe("LLM 추천 -- 전문가 판정 보조 (SPEC_m2-verdict-recommend)", ()
     );
   });
 
-  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이되 저장은 아니고, '추천대로 저장'이 미판정 수만큼 PATCH한다", async () => {
+  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이되 저장은 아니고, '추천대로 전체 저장'은 서버에 한 번만 POST한다", async () => {
     const items: KolasReviewItem[] = [
       { ...REVIEW_ITEM, scenario_id: "S-001", recommendation: { verdict: "fail", rationale: "한 문장이 아니다", model: "sol/medium" } },
       { ...REVIEW_ITEM, scenario_id: "S-002", recommendation: { verdict: "pass", rationale: "", model: "sol/medium" } },
       { ...REVIEW_ITEM, scenario_id: "S-003", expert_verdict: "pass", recommendation: { verdict: "fail", rationale: "x", model: "m" } },
     ];
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-      if (init?.method === "PATCH") return apiSuccess({ id: "m-1", dataset_id: "d-1", status: "awaiting_verdict", total_scenarios: 3, verdict_completed: 3 });
+      if (init?.method === "POST") return apiSuccess({ approved: 2, verdict_completed: 3, total_scenarios: 3 });
       return apiSuccess(items);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -361,11 +374,13 @@ describe("LLM 추천 -- 전문가 판정 보조 (SPEC_m2-verdict-recommend)", ()
     expect(failButtons[0].className).toContain("bg-red-600"); // 추천값으로 눌린 모양
     expect(failButtons[0]).toHaveAttribute("aria-pressed", "false"); // 저장된 판정은 아니다
 
-    fireEvent.click(screen.getByRole("button", { name: "추천대로 저장" }));
+    fireEvent.click(screen.getByRole("button", { name: "추천대로 전체 저장" }));
     await waitFor(() => expect(onRecorded).toHaveBeenCalled());
-    const patches = fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "PATCH");
-    expect(patches.map(([u]) => String(u).split("/items/")[1])).toEqual(["S-001/verdict", "S-002/verdict"]);
-    expect(patches.map(([, i]) => JSON.parse(String((i as RequestInit).body)).verdict)).toEqual(["fail", "pass"]);
+    // 페이지의 카드를 하나씩 PATCH하지 않고 서버에 한 번 — 모든 페이지의 미판정 항목에 적용된다
+    const posts = fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(String(posts[0][0])).toContain("/measurements/m-1/approve-recommendations");
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "PATCH")).toBe(false);
   });
 });
 
@@ -674,7 +689,7 @@ describe("채점 화면 -- 진행률이 없다는 사실을 숨기지 않는다"
     expect(screen.getByText("약 5시간")).toBeTruthy();
   });
 
-  it("퍼센트를 지어내지 않고 이유를 밝힌다", () => {
+  it("아직 저장된 채점이 없으면 0건·0%에서 시작한다 — 퍼센트를 지어내지 않는다", () => {
     render(
       <KolasScoringPanel
         summary={summaryOf({ status: "scoring", verdict_completed: 500 })}
@@ -683,8 +698,8 @@ describe("채점 화면 -- 진행률이 없다는 사실을 숨기지 않는다"
       { wrapper: wrapper() }
     );
 
-    expect(screen.getByText(/건별 진행률은 표시할 수 없습니다/)).toBeTruthy();
-    expect(screen.queryByText(/%/)).toBeNull();
+    expect(screen.getByText(/채점 0 \/ 500/)).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
   });
 
   it("시작 시각을 모르면 모른다고 한다", () => {

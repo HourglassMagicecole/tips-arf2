@@ -176,8 +176,11 @@ async def test_patch_verdict_pass_fail_and_lock(client):
     assert r.status_code == 200 and r.json()["data"]["items"][1]["expert_reason"] == "기타"
     for seq in range(3, 11):
         r = client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
-    assert r.json()["data"]["status"] == "locked" and r.json()["data"]["verdict_completed"] == 10
+    assert r.json()["data"]["status"] == "generated" and r.json()["data"]["verdict_completed"] == 10  # 잠기지 않는다
     r = client.patch(f"/api/v1/m1/rounds/{rid}/items/1/verdict", json={"verdict": "fail", "reason": "기타"})
+    assert r.status_code == 200  # 채점 전엔 고칠 수 있다
+    client.post(f"/api/v1/m1/rounds/{rid}/judge")  # 시스템 채점 시작 → 잠김
+    r = client.patch(f"/api/v1/m1/rounds/{rid}/items/1/verdict", json={"verdict": "pass"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_LOCKED"
 
 
@@ -191,16 +194,21 @@ async def test_round_response_has_fail_reasons_and_snapshot(client):
 
 
 @pytest.mark.asyncio
-async def test_lock_enqueues_judge_and_manual_rerun(client):
+async def test_judge_locks_round_and_enqueues_only_when_asked(client):
+    # 09-09: 10건째 저장은 저장만 한다 — "시스템 채점"(POST /judge)이 잠그고 판정 태스크를 넣는다
     rid = await _generated_round(client)
+    for seq in range(1, 10):
+        client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
     r = client.post(f"/api/v1/m1/rounds/{rid}/judge")
-    assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_NOT_LOCKED"
-    for seq in range(1, 11):
-        r = client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
-    assert r.json()["data"]["status"] == "locked" and r.json()["data"]["task_id"] == "j-1"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VERDICT_INCOMPLETE"  # 9/10 — 아직 못 시작
+    r = client.patch(f"/api/v1/m1/rounds/{rid}/items/10/verdict", json={"verdict": "pass"})
+    assert r.json()["data"]["status"] == "generated" and client.judge_calls == []
+    r = client.post(f"/api/v1/m1/rounds/{rid}/judge")
+    assert r.status_code == 202 and r.json()["data"]["task_id"] == "j-1"
+    assert r.json()["data"]["round"]["status"] == "locked"
     assert len(client.judge_calls) == 1 and client.judge_calls[0]["args"] == [rid]
-    r = client.post(f"/api/v1/m1/rounds/{rid}/judge")
-    assert r.status_code == 202 and r.json()["data"]["task_id"] == "j-1" and len(client.judge_calls) == 2
+    r = client.post(f"/api/v1/m1/rounds/{rid}/judge")  # 잠긴 회차는 다시 실행
+    assert r.status_code == 202 and len(client.judge_calls) == 2
 
 
 @pytest.mark.asyncio
@@ -210,7 +218,7 @@ async def test_recommend_fills_unjudged_items_and_skips_judged(client, monkeypat
 
     calls: list[dict] = []
 
-    def fake_grade(self, assertion, variables):
+    def fake_grade(self, assertion, variables, scenario_id=None):
         calls.append(variables)
         n = int(variables["query"].split()[-1])
         if n % 2:
@@ -245,6 +253,7 @@ async def test_recommend_rejects_locked_round(client):
     rid = await _generated_round(client)
     for seq in range(1, 11):
         client.patch(f"/api/v1/m1/rounds/{rid}/items/{seq}/verdict", json={"verdict": "pass"})
+    client.post(f"/api/v1/m1/rounds/{rid}/judge")  # 시스템 채점 시작으로 잠김
     r = client.post(f"/api/v1/m1/rounds/{rid}/recommend")
     assert r.status_code == 400 and r.json()["error"]["code"] == "ROUND_NOT_RECOMMENDABLE"
 
@@ -311,7 +320,7 @@ async def test_recommend_retries_once_when_fail_has_no_rationale(client, monkeyp
 
     calls: list[str] = []
 
-    def fake_grade(self, assertion, variables):
+    def fake_grade(self, assertion, variables, scenario_id=None):
         calls.append(variables["query"])
         # 첫 호출은 이유 코드만, 두 번째는 근거를 붙여 준다
         n = calls.count(variables["query"])

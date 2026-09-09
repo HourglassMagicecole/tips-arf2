@@ -283,6 +283,9 @@ class OptimizationRunResponse(BaseModel):
     category: str | None = None  # 평가 축 (KOLAS 판)
     review_status: str | None = None  # not_started | in_review | completed
     meets_improvement_target: bool | None = None
+    # 3-1 처리 속도 — 판 마감 때 저장된 조합당 평균 초와 180초 목표 판정 (09-09: 판 기록 표에 안 보이던 것)
+    avg_trial_seconds: float | None = None
+    meets_speed_target: bool | None = None
     total_trials: int
     best_trial_id: int | None = None
     improvement_rate: float | None = None

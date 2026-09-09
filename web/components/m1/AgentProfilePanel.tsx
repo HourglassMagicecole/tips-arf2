@@ -13,7 +13,7 @@ const KINDS: { kind: ProfileKind; label: string; hint: string; multiple: boolean
   { kind: "documents", label: "문서", hint: "여러 개, md", multiple: true, accept: ".md,.txt" },
   { kind: "persona", label: "페르소나", hint: "1개, md", multiple: false, accept: ".md,.txt" },
   { kind: "guideline", label: "채점 가이드라인", hint: "1개, CSV", multiple: false, accept: ".csv" },
-  { kind: "instruction", label: "생성 지시문", hint: "1개, md", multiple: false, accept: ".md,.txt" },
+  { kind: "instruction", label: "시나리오 생성 지시문", hint: "1개, md", multiple: false, accept: ".md,.txt" },
 ];
 
 /** 지시문 표 한 축: "규칙마다 4" / "항목마다 6" / 고정 건수 합(100) */

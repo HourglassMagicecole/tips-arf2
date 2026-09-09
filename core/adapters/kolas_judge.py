@@ -36,13 +36,14 @@ logger = structlog.get_logger(__name__)
 #
 # 측정 대상(test-agent)이 gpt-5.6-luna라 채점기는 같은 모델을 쓰지 않는다 -- 자기 문체에
 # 관대한 동일 모델 편향을 피한다. 같은 5.6 계열의 한 단계 위인 terra (2026-08-27).
-KOLAS_GRADER_MODEL = os.getenv("KOLAS_GRADER_MODEL", "gpt-5.6-terra")
+# 환경변수 이름은 M2_* (2026-09-09: 문서·환경변수에서 KOLAS 표기를 뺐다. 파이썬 상수 이름은 그대로)
+KOLAS_GRADER_MODEL = os.getenv("M2_GRADER_MODEL", "gpt-5.6-terra")
 # reasoning_effort. 빈 문자열이면 인자를 보내지 않아 모델 기본값(medium)으로 돈다.
 # gpt-5.6 계열은 none·low·medium·high·xhigh·max, gpt-5는 minimal·low·medium·high를 받는다.
-KOLAS_GRADER_EFFORT = os.getenv("KOLAS_GRADER_EFFORT", "none")
+KOLAS_GRADER_EFFORT = os.getenv("M2_GRADER_EFFORT", "none")
 # 전문가 판정 추천기(M2). 채점기와 다른 모델이어야 Loss가 같은 모델끼리 비교가 되지 않는다
-KOLAS_RECOMMENDER_MODEL = os.getenv("KOLAS_RECOMMENDER_MODEL", "gpt-5.6-sol")
-KOLAS_RECOMMENDER_EFFORT = os.getenv("KOLAS_RECOMMENDER_EFFORT", "medium")
+KOLAS_RECOMMENDER_MODEL = os.getenv("M2_RECOMMENDER_MODEL", "gpt-5.6-sol")
+KOLAS_RECOMMENDER_EFFORT = os.getenv("M2_RECOMMENDER_EFFORT", "medium")
 
 SUPPORTED_ASSERTIONS: tuple[str, ...] = ("llm-rubric",)
 
@@ -131,11 +132,13 @@ class KolasJudge:
         self.scenario_id: str | None = None
         self.intervals: list[tuple[float, float]] = []
 
-    def grade(self, assertion: dict, variables: dict) -> AssertionResult:
+    def grade(self, assertion: dict, variables: dict, scenario_id: str | None = None) -> AssertionResult:
+        """scenario_id는 증적 로그 상관용. 한 채점기를 여러 스레드가 함께 쓰면(추천 동시 5건) 속성 self.scenario_id가
+        마지막에 쓴 값으로 섞이므로 동시 호출자는 여기로 넘긴다 (2026-09-09: 로그에 S-RAG-100이 5번 찍히던 문제)."""
         kind = assertion.get("type")
         threshold = float(assertion.get("threshold", ASSERTION_THRESHOLDS.get(kind, 1.0)))
         if kind == "llm-rubric":
-            return self._grade_rubric(assertion["value"], variables, threshold)
+            return self._grade_rubric(assertion["value"], variables, threshold, scenario_id or self.scenario_id)
         raise EvaluationError(
             message=f"지원하지 않는 채점 기준입니다: {kind}",
             error_code="KOLAS_ASSERTION_UNSUPPORTED",
@@ -144,7 +147,9 @@ class KolasJudge:
 
     # ---- 기준별 ----------------------------------------------------------
 
-    def _grade_rubric(self, value: str, variables: dict, threshold: float) -> AssertionResult:
+    def _grade_rubric(
+        self, value: str, variables: dict, threshold: float, scenario_id: str | None = None
+    ) -> AssertionResult:
         rubric = render(value, variables)
         text = self._call(
             [
@@ -158,6 +163,7 @@ class KolasJudge:
                 },
             ],
             kind="llm-rubric",
+            scenario_id=scenario_id,
         )
         parsed = first_json(text)
         if parsed is None:
@@ -170,7 +176,7 @@ class KolasJudge:
 
     # ---- LLM 호출 --------------------------------------------------------
 
-    def _call(self, messages: list[dict], kind: str) -> str:
+    def _call(self, messages: list[dict], kind: str, scenario_id: str | None = None) -> str:
         """LLM을 한 번 부르고 구간을 기록한다. 실패해도 구간과 증적 로그는 남긴다.
 
         API 오류는 예외로 올린다. 실패 호출을 "fail 판정"으로 바꾸면 네트워크 장애가
@@ -182,9 +188,10 @@ class KolasJudge:
         if self.reasoning_effort:
             request["reasoning_effort"] = self.reasoning_effort
         # 호출 뒤의 kolas_llm_call_end만 있으면 "지금 무엇을 기다리는가"가 로그에 없다
+        scenario_id = scenario_id or self.scenario_id
         logger.info(
             "kolas_llm_call_start",
-            scenario_id=self.scenario_id,
+            scenario_id=scenario_id,
             assertion=kind,
             model=self.model,
             reasoning_effort=self.reasoning_effort or None,
@@ -205,7 +212,7 @@ class KolasJudge:
             raise EvaluationError(
                 message=f"채점 LLM 호출 실패 ({kind}): {e}",
                 error_code="KOLAS_GRADER_CALL_FAILED",
-                details={"assertion": kind, "scenario_id": self.scenario_id, "status_code": status_code},
+                details={"assertion": kind, "scenario_id": scenario_id, "status_code": status_code},
             ) from e
         finally:
             ended_at = time.time()
@@ -213,7 +220,7 @@ class KolasJudge:
             logger.info(
                 "kolas_llm_call_end",
                 measurement_id=self.measurement_id,
-                scenario_id=self.scenario_id,
+                scenario_id=scenario_id,
                 kind="grader",
                 assertion=kind,
                 path="/chat/completions",

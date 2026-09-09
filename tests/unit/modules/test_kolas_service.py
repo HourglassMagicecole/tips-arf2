@@ -306,6 +306,15 @@ class TestScoreMeasurement:
             "rubrics": AXIS_RUBRICS,
         }
 
+    async def test_summary_counts_scored_items(self, session, dataset, monkeypatch) -> None:
+        """채점 화면의 진행률 재료 — 시스템 판정이 저장된 건수를 요약이 센다."""
+        service, measurement = await self._prepared(session, dataset)
+        assert (await service.summarize(measurement.id)).scored == 0
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+        await service.score_measurement(measurement.id)
+        summary = await service.summarize(measurement.id)
+        assert summary.scored == summary.total_scenarios > 0
+
     async def test_each_scenario_is_logged_right_after_it_is_saved(self, session, dataset, monkeypatch) -> None:
         """끝에 몰아 찍으면 라이브로 보는 사람에게 건별 시간이 안 보인다."""
         service, measurement = await self._prepared(session, dataset)
@@ -1116,6 +1125,23 @@ class TestRecommend:
         spec, response, item = targets[0]
         assert response.answer == "응답"
         assert item.recommendation is None
+
+    async def test_approve_recommendations_saves_all_pending_with_rec(self, session, dataset) -> None:
+        # 09-09: 페이지와 무관하게 전체 — 추천 있는 미판정만 저장, 사람 판정·추천 없는 항목은 그대로
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=10)
+        items = {i.scenario_id: i for i in await service._load_items(measurement.id)}
+        rows = {r.scenario_id: r for r in await service._load_scenario_rows(dataset.id)}
+        await service.record_verdict(measurement.id, "S-1", "pass")
+        await service.set_recommendation(items[rows["S-1"].id], {"verdict": "fail", "rationale": "r", "model": "m"})
+        await service.set_recommendation(items[rows["S-2"].id], {"verdict": "fail", "rationale": "r", "model": "m"})
+        assert await service.approve_recommendations(measurement.id) == 1
+        got = {k: i.expert_verdict for k, i in items.items()}
+        assert got[rows["S-1"].id] == "pass" and got[rows["S-2"].id] == "fail" and got[rows["S-3"].id] is None
+        refreshed = await session.get(KolasMeasurement, measurement.id)
+        assert refreshed.verdict_completed == 2
+        assert await service.approve_recommendations(measurement.id) == 0  # 두 번 눌러도 더 저장할 것이 없다
 
     async def test_note_recommender_lands_in_config(self, session, dataset) -> None:
         service = KolasService(session)

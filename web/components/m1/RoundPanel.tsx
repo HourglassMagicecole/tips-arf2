@@ -14,7 +14,7 @@ import { PlanPanel, planQueryKey } from "@/components/m1/PlanPanel";
 const STATUS: Record<string, { label: string; cls: string }> = {
   generating: { label: "생성 중", cls: "bg-amber-50 text-amber-700" },
   generated: { label: "생성됨", cls: "bg-green-50 text-green-700" },
-  locked: { label: "판정 완료 · 잠김", cls: "bg-blue-50 text-blue-700" },
+  locked: { label: "시스템 채점 중 · 잠김", cls: "bg-blue-50 text-blue-700" },
   judged: { label: "시스템 판정 완료", cls: "bg-indigo-50 text-indigo-700" },
   failed: { label: "실패", cls: "bg-red-50 text-red-700" },
 };
@@ -81,7 +81,9 @@ export function RoundPanel() {
     return () => clearInterval(timer);
   }, [taskId, effectiveId, qc]);
 
-  const open = rounds?.find((r) => r.id === openId) ?? null;
+  // 표·판정 목록은 지금 고른 축의 회차만 — 5축 100회차가 한 표에 섞이면 찾을 수 없다
+  const visible = (rounds ?? []).filter((r: Round) => r.axis === effectiveAxis);
+  const open = visible.find((r) => r.id === openId) ?? null;
   // 지금 도는 작업이 어느 회차의 무엇인지 — 회차 생성(generating)인지 시스템 판정(locked)인지, 몇 건 됐는지
   const working = taskId ? rounds?.find((r) => r.task_id === taskId) : null;
   const workingText = !working
@@ -179,15 +181,11 @@ export function RoundPanel() {
             </tr>
           </thead>
           <tbody>
-            {(rounds ?? []).map((r: Round) => (
+            {visible.map((r: Round) => (
               <tr
                 key={r.id}
                 className={`cursor-pointer border-t ${openId === r.id ? "bg-gray-50" : ""}`}
-                onClick={() => {
-                  // 회차를 열면 축도 그 회차의 축으로 — 계획·확정 카드가 같이 따라온다
-                  if (openId !== r.id) setAxis(r.axis);
-                  setOpenId(openId === r.id ? null : r.id);
-                }}
+                onClick={() => setOpenId(openId === r.id ? null : r.id)}
               >
                 <td className="py-2">R{String(r.round_no).padStart(3, "0")}</td>
                 <td className="py-2">{r.axis}</td>
@@ -280,8 +278,6 @@ export function RoundPanel() {
               );
               // 전문가 PASS가 바뀌면 축별 확정 카드의 풀 집계도 바뀐다 — 다시 읽게 한다
               qc.invalidateQueries({ queryKey: ["m1-pool", effectiveId] });
-              // 10건째 판정으로 잠기면 시스템 판정 태스크가 바로 돈다 — 끝날 때까지 폴링
-              if (updated.status === "locked" && updated.task_id) setTaskId(updated.task_id);
             }}
             onJudgeStarted={(tid) => setTaskId(tid)}
           />

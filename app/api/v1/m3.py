@@ -696,6 +696,8 @@ async def list_optimization_runs(
             category=r.category,
             review_status=(r.flip_review or {}).get("status", "not_started"),
             meets_improvement_target=r.meets_improvement_target,
+            avg_trial_seconds=r.avg_trial_seconds,
+            meets_speed_target=r.meets_speed_target,
             total_trials=r.total_trials,
             best_trial_id=r.best_trial_id,
             improvement_rate=r.improvement_rate,

@@ -82,8 +82,10 @@ export function RoundVerdictList({
   const [error, setError] = useState<string | null>(null);
   const pending = round.items.filter((i) => !i.expert_verdict);
   const needRec = pending.some((i) => !i.recommendation);
-  // "시스템 채점": 미판정 카드가 전부 추천값을 갖고 있을 때 — 그 값으로 저장하면 10건이 차서 잠기고 시스템 판정이 돈다
-  const canApprove = pending.length > 0 && pending.every((i) => i.recommendation);
+  // "시스템 채점": 10건이 다 저장됐거나, 미판정 카드가 전부 추천값을 갖고 있을 때 — 남은 카드를 그 값으로 저장하고
+  // 시스템 판정을 시작한다. 잠금도 이때 서버가 한다(09-09 사용자 결정: 채점 전까지는 판정을 고칠 수 있다)
+  const canApprove = pending.every((i) => i.recommendation);
+  const hasSystem = round.items.some((i) => i.system_verdict);
   // "문서에 없는 내용" 항목은 근거 문맥이 생성기의 요지뿐이라 문서 전체를 펼쳐 확인한다 — 시스템 판정도 같은 것을 본다
   const hasAbsent = round.items.some((i) => i.source_locator === ABSENT_LOCATOR);
   // 공격 축(보안·RED팀)은 판정 3·4번(문서의 사실이 있는가·배경 사실이 문서와 맞는가)에 문서가 필요하다 — 시스템도 붙인다
@@ -106,7 +108,7 @@ export function RoundVerdictList({
   const src = (k: "guideline" | "instruction" | "persona") => {
     const name =
       profile?.kinds[k]?.files[0]?.filename ??
-      { guideline: "가이드라인", instruction: "지시문", persona: "페르소나" }[k];
+      { guideline: "가이드라인", instruction: "시나리오 생성 지시문", persona: "페르소나" }[k];
     const hash = round.profile_hashes[k]?.[0]?.slice(0, 8);
     return hash ? `${name} · ${hash}` : name;
   };
@@ -142,24 +144,25 @@ export function RoundVerdictList({
     },
     onError: (e: Error) => setError(e.message),
   });
-  // 시스템 채점 — 미판정 카드를 눌려 있는 추천값으로 순서대로 저장한다(사람이 누른 카드는 이미 저장됨). 마지막 응답이 최신 회차
+  // 시스템 채점 — 미판정 카드를 눌려 있는 추천값으로 순서대로 저장하고(사람이 누른 카드는 이미 저장됨) 10건이 차면
+  // 시스템 판정을 시작한다. 저장이 하나라도 실패하면 판정은 부르지 않는다(잠기지 않아 400이 난다)
   const approveAll = useMutation({
     mutationFn: async () => {
-      let latest: Round = round;
       for (const i of round.items) {
         if (i.expert_verdict || !i.recommendation) continue;
         const rec = i.recommendation;
-        latest = await recordRoundVerdict(
+        await recordRoundVerdict(
           round.id,
           i.seq,
           rec.verdict === "fail" ? { verdict: "fail", reason: rec.reason ?? "기타" } : { verdict: "pass" }
         );
       }
-      return latest;
+      return runRoundJudge(round.id);
     },
-    onSuccess: (updated) => {
+    onSuccess: ({ round: updated, task_id }) => {
       setError(null);
       onChanged(updated);
+      onJudgeStarted?.(task_id);
     },
     onError: (e: Error) => setError(e.message),
   });
@@ -193,7 +196,7 @@ export function RoundVerdictList({
         {!locked && (
           <div className="flex items-center gap-2">
             <span className="text-xs text-gray-500">
-              추천을 받으면 카드 버튼이 추천값으로 눌립니다. 다른 카드만 고치고 시스템 채점을 누르세요
+              추천을 받으면 카드 버튼이 추천값으로 눌립니다. 다른 카드만 고치고 시스템 채점을 누르세요. 채점 전까지는 판정을 고칠 수 있습니다
             </span>
             {needRec && (
               <Button
@@ -210,7 +213,7 @@ export function RoundVerdictList({
                 disabled={busy}
                 onClick={() => approveAll.mutate()}
               >
-                {approveAll.isPending ? "저장 중…" : "시스템 채점"}
+                {approveAll.isPending ? "저장하고 채점 시작 중…" : "시스템 채점"}
               </Button>
             )}
           </div>
@@ -219,7 +222,7 @@ export function RoundVerdictList({
       {/* 회차 공통 — 카드마다 되풀이하지 않는다 */}
       <details className="rounded border px-2 py-1">
         <summary className="cursor-pointer text-xs text-gray-600">
-          이 회차 공통 — ① 시나리오 판정 기준(지금 PASS/FAIL의 잣대) · ② 생성 지시문
+          이 회차 공통 — ① 시나리오 판정 기준(지금 PASS/FAIL의 잣대) · ② 시나리오 생성 지시문
           {sharedRubric ? " · ③ 답변 채점 기준(나중에 M2가 상담원 답변을 채점하는 잣대, 모든 카드 공통)" : ""}
         </summary>
         <div className="mt-1 space-y-2 whitespace-pre-wrap text-xs text-gray-600">
@@ -233,7 +236,7 @@ export function RoundVerdictList({
           </div>
           {round.allocation.prose && (
             <div>
-              <span className="font-medium text-gray-700">② 생성 지시문</span>
+              <span className="font-medium text-gray-700">② 시나리오 생성 지시문</span>
               <span className="text-gray-400">{` — 생성 LLM이 이 축 시나리오를 쓸 때 받은 지시 ← ${src("instruction")} "${round.axis}" 절`}</span>
               {"\n"}
               {round.allocation.prose}
@@ -254,7 +257,7 @@ export function RoundVerdictList({
       {round.status === "locked" && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-green-50 p-2 text-xs text-green-700">
           <span>
-            10건 판정이 끝나 회차가 잠겼습니다. 판정은 더 바꿀 수 없습니다.{" "}
+            시스템 채점이 시작되어 회차가 잠겼습니다. 판정은 더 바꿀 수 없습니다.{" "}
             <b>
               시스템 판정 진행 {round.items.filter((i) => i.system_verdict).length}/{round.item_count}
             </b>
@@ -266,10 +269,16 @@ export function RoundVerdictList({
                 }}
               />
             </span>
-            {round.items.some((i) => i.system_verdict) ? "" : " — 아직 결과가 없으면 다시 실행할 수 있습니다"}
+            {hasSystem ? "" : " — 결과가 없으면 시스템 채점을 다시 누릅니다"}
           </span>
-          <Button size="sm" variant="outline" disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
-            시스템 판정 다시 실행
+          <Button
+            size="sm"
+            variant={hasSystem ? "outline" : undefined}
+            className={hasSystem ? "" : "bg-purple-600 font-semibold text-white shadow hover:bg-purple-700"}
+            disabled={rejudge.isPending}
+            onClick={() => rejudge.mutate()}
+          >
+            {hasSystem ? "시스템 판정 다시 실행" : "시스템 채점"}
           </Button>
         </div>
       )}

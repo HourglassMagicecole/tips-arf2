@@ -153,6 +153,14 @@ class TestCallBookkeeping:
         assert exc_info.value.error_code == "KOLAS_GRADER_CALL_FAILED"
         assert len(judge.intervals) == 1
 
+    def test_scenario_id_argument_overrides_shared_attribute(self) -> None:
+        """추천은 한 채점기를 5스레드가 같이 쓴다 — 속성 대신 인자로 넘긴 id가 증적(오류 상세·로그)에 실려야 한다."""
+        judge, _ = _judge(RuntimeError("connection reset"))
+        judge.scenario_id = "S-STALE"
+        with pytest.raises(EvaluationError) as exc_info:
+            judge.grade({"type": "llm-rubric", "value": "기준"}, VARS, scenario_id="S-MINE")
+        assert exc_info.value.details["scenario_id"] == "S-MINE"
+
     def test_uses_the_configured_model(self) -> None:
         judge, client = _judge('{"pass": true, "score": 1, "reason": ""}')
 

@@ -74,7 +74,11 @@ def rebalance(
             todo[u] -= 1
             if todo[u] == 0:
                 del todo[u]
-    return new, {"from_round": from_round_no, "fails": dict(fails), "moved": moved, "shortage": todo}
+    # 부족 = 못 옮긴 FAIL 중 실제로 모자란 분량(필요 − 남은 배정)만. 목표를 이미 채운 단위의 FAIL은 부족이 아니다
+    # (09-09: RAG 20회차 끝에 FAIL 2건이 그대로 "부족 2건"으로 찍혀 풀 100/100과 어긋났다)
+    left = Counter(i["unit"] for r in pending for i in r["items"])
+    shortage = {u: min(n, need.get(u, 0) - left[u]) for u, n in todo.items() if need.get(u, 0) - left[u] > 0}
+    return new, {"from_round": from_round_no, "fails": dict(fails), "moved": moved, "shortage": shortage}
 
 
 def assign_hints(schedule: list[dict], hint_pool: dict[str, list[str]]) -> dict[str, list[str]]:

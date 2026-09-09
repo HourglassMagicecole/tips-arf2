@@ -66,6 +66,7 @@ export function RunHistoryPanel({ track }: { track: "llm" | "rag" }) {
               <th className="py-1 pr-3">상태</th>
               <th className="py-1 pr-3">best</th>
               <th className="py-1 pr-3">개선도</th>
+              <th className="py-1 pr-3">조합당 평균</th>
               <th className="py-1 pr-3">재검토</th>
               <th className="py-1 pr-3">생성</th>
               <th className="py-1" />
@@ -89,6 +90,18 @@ export function RunHistoryPanel({ track }: { track: "llm" | "rag" }) {
                         {r.meets_improvement_target != null && (
                           <span className={`ml-1 text-xs ${r.meets_improvement_target ? "text-green-700" : "text-red-700"}`}>
                             {r.meets_improvement_target ? "충족" : "미충족"}
+                          </span>
+                        )}
+                      </>
+                    ) : "—"}
+                  </td>
+                  <td className="py-1 pr-3">
+                    {r.avg_trial_seconds != null ? (
+                      <>
+                        {r.avg_trial_seconds.toFixed(1)}초
+                        {r.meets_speed_target != null && (
+                          <span className={`ml-1 text-xs ${r.meets_speed_target ? "text-green-700" : "text-red-700"}`}>
+                            {r.meets_speed_target ? "3분 충족" : "3분 초과"}
                           </span>
                         )}
                       </>

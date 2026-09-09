@@ -12,6 +12,7 @@ import type {
   KolasMeasurement,
   KolasMeasurementSummary,
   KolasRecommendResult,
+  KolasApproveResult,
   KolasResultItem,
   KolasReviewItem,
   KolasTaskSubmitResponse,
@@ -114,6 +115,13 @@ export async function listReviewItems(
 /** 미판정·미추천 항목에 LLM 추천을 채운다(한 번에 최대 10건). remaining이 0이 될 때까지 반복해 부른다 */
 export async function recommendMeasurement(measurementId: string): Promise<KolasRecommendResult> {
   return apiFetch<KolasRecommendResult>(`${BASE}/measurements/${measurementId}/recommend`, { method: "POST" });
+}
+
+/** 추천이 있는 미판정 항목 전부를 추천값으로 저장한다(페이지와 무관, 한 번에). 사람이 누른 판정은 그대로 */
+export async function approveRecommendations(measurementId: string): Promise<KolasApproveResult> {
+  return apiFetch<KolasApproveResult>(`${BASE}/measurements/${measurementId}/approve-recommendations`, {
+    method: "POST",
+  });
 }
 
 export async function recordVerdict(

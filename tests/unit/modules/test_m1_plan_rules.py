@@ -60,6 +60,15 @@ def test_rebalance_skips_completed_rounds():
     assert h["moved"] == [] and h["shortage"] == {"a": 1}
 
 
+def test_rebalance_no_shortage_when_target_already_met():
+    # 목표 a1 b1, 2회차×2 → R1 a,b / R2 a,b(여유). R1 둘 다 PASS, R2에서 a FAIL 1 — 남은 회차 없음.
+    # a의 목표(1)는 R1 PASS로 이미 찼으니 부족이 아니다 (09-09 RAG 계획 "부족 2건" 오표시)
+    sch = build_schedule({"a": 1, "b": 1}, rounds=2, per_round=2)
+    sch[0]["round_id"], sch[1]["round_id"] = "r1", "r2"
+    _, h = rebalance(sch, 2, {"a": 1}, {"a": 1, "b": 1}, {"a": 1, "b": 2})
+    assert h["fails"] == {"a": 1} and h["shortage"] == {}
+
+
 def test_assign_hints_and_next_pending():
     sch = build_schedule({"a": 2}, rounds=1, per_round=2)
     rest = assign_hints(sch, {"a": ["h1", "h2", "h3"]})

@@ -232,6 +232,8 @@ class TestPrepareFromPlan:
         await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
         for seq in range(1, 11):
             await svc.record_verdict(rnd.id, seq, "pass" if seq > 2 else "fail", None if seq > 2 else "기타", None)
+        assert (await PlanService(session).get(template.id, "보안")).history == []  # 10건째 저장은 재배분하지 않는다
+        await svc.lock_for_judging(rnd.id)  # 시스템 채점 시작이 잠그고 재배분한다
         p = await PlanService(session).get(template.id, "보안")
         assert len(p.history) == 1 and sum(p.history[0]["fails"].values()) == 2 and len(p.history[0]["moved"]) == 2
         assert {m["unit"] for m in p.history[0]["moved"]} == {plan.units[0], plan.units[1]}
@@ -275,17 +277,30 @@ class TestRecordVerdict:
         res = await svc.record_verdict(rnd.id, 1, "pass", None, None)
         assert res.items[0].expert_reason is None and res.items[0].expert_memo is None
 
-    async def test_locks_after_all_judged_and_rejects_changes(self, session, template):
+    async def test_stays_open_after_all_judged_until_locked_for_judging(self, session, template):
         svc, rnd = await self._generated(session, template)
         for seq in range(1, 11):
             res = await svc.record_verdict(rnd.id, seq, "pass", None, None)
-        assert res.status == "locked" and res.verdict_completed == 10
+        assert res.status == "generated" and res.verdict_completed == 10  # 09-09: 10건이 차도 열려 있다
+        res = await svc.record_verdict(rnd.id, 1, "fail", "기타", None)  # 채점 전엔 고칠 수 있다
+        assert res.items[0].expert_verdict == "fail"
+        await svc.record_verdict(rnd.id, 1, "pass", None, None)
+        await svc.lock_for_judging(rnd.id)
         with pytest.raises(DataGenerationError) as e:
             await svc.record_verdict(rnd.id, 1, "fail", "기타", None)
         assert e.value.error_code == "ROUND_LOCKED"
         # 잠긴 회차의 pass가 다음 회차 배분에 반영된다
         rnd2, plan2, _ = await svc.prepare(template.id, "보안")
         assert rnd2.round_no == 2 and sum(rnd2.allocation["units"].values()) == 10
+
+    async def test_lock_for_judging_requires_all_verdicts(self, session, template):
+        svc, rnd = await self._generated(session, template)
+        for seq in range(1, 9):
+            await svc.record_verdict(rnd.id, seq, "pass", None, None)
+        with pytest.raises(DataGenerationError) as e:
+            await svc.lock_for_judging(rnd.id)
+        assert e.value.error_code == "VERDICT_INCOMPLETE" and e.value.details["missing"] == [9, 10]
+        assert (await svc.get(rnd.id)).status == "generated"
 
     async def test_cannot_judge_generating_or_failed_round(self, session, template):
         svc = RoundService(session)
@@ -303,6 +318,7 @@ class TestSystemVerdict:
         await svc.save_items(rnd.id, rows, items, plan, inputs.existing_queries)
         for seq in range(1, 11):
             await svc.record_verdict(rnd.id, seq, "pass" if seq != 2 else "fail", None if seq != 2 else "기타", None)
+        await svc.lock_for_judging(rnd.id)
         return svc, rnd
 
     async def test_judge_inputs_requires_locked(self, session, template):
@@ -434,6 +450,7 @@ class TestRunJudge:
             await svc.record_verdict(
                 rnd.id, seq, "fail" if seq in (3, 7) else "pass", "기타" if seq in (3, 7) else None, None
             )
+        await svc.lock_for_judging(rnd.id)
         return svc, rnd
 
     async def test_judges_locked_round_and_records_agreement(self, session, template):

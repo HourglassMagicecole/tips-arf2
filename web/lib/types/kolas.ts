@@ -60,6 +60,12 @@ export interface KolasReviewItem {
 }
 
 /** 추천 한 묶음의 결과. remaining이 0이 되거나 recommended가 0이면 멈춘다 */
+export interface KolasApproveResult {
+  approved: number;
+  verdict_completed: number;
+  total_scenarios: number;
+}
+
 export interface KolasRecommendResult {
   recommended: number;
   failed: number;
@@ -109,6 +115,8 @@ export interface KolasMeasurementSummary {
   /** 채점을 시작한 시각(ISO). 아직 채점하지 않았으면 null */
   scoring_started_at: string | null;
   verdict_completed: number;
+  /** 시스템 판정이 저장된 건수. 채점은 건별로 저장되므로 도는 동안 진행률이 된다 */
+  scored: number;
   overhead: KolasRunOverhead;
   /** 미판정이 있으면 null. 값을 지어내지 않는다 */
   loss: KolasLossReport | null;

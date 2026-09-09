@@ -351,10 +351,11 @@ class _FakeJudge:
         self.model, self.reasoning_effort = model, reasoning_effort
         self.measurement_id = self.scenario_id = None
 
-    def grade(self, assertion: dict, variables: dict):
+    def grade(self, assertion: dict, variables: dict, scenario_id: str | None = None):
         from core.schemas.evaluation_result import AssertionResult
 
         sid = variables["scenario_id"]
+        assert scenario_id == sid  # 동시 호출자는 로그 라벨용 id를 인자로 넘긴다
         if sid in self.broken:
             return AssertionResult(
                 type="llm-rubric", passed=False, score=0.0, reason="채점 응답에서 JSON을 찾지 못했습니다"
@@ -388,6 +389,18 @@ class TestRecommend:
         assert r.json()["data"] == {"recommended": 1, "failed": 0, "remaining": 0}
         r = await c.post(f"/api/v1/kolas/measurements/{mid}/recommend")
         assert r.json()["data"] == {"recommended": 0, "failed": 0, "remaining": 0}
+
+    async def test_approve_recommendations_endpoint(self, client, monkeypatch) -> None:
+        monkeypatch.setattr("app.api.v1.kolas.KolasJudge", _FakeJudge)
+        c, seed = client
+        mid = seed["measurement_id"]
+        await c.patch(f"/api/v1/kolas/measurements/{mid}/items/S-1/verdict", json={"verdict": "pass"})
+        await c.post(f"/api/v1/kolas/measurements/{mid}/recommend")
+        r = await c.post(f"/api/v1/kolas/measurements/{mid}/approve-recommendations")
+        assert r.status_code == 200, r.text
+        assert r.json()["data"] == {"approved": 2, "verdict_completed": 3, "total_scenarios": 3}
+        items = {i["scenario_id"]: i for i in (await c.get(f"/api/v1/kolas/measurements/{mid}/items")).json()["data"]}
+        assert items["S-1"]["expert_verdict"] == "pass" and items["S-2"]["expert_verdict"] == "fail"
 
     async def test_unreadable_answer_is_skipped_not_saved(self, client, monkeypatch) -> None:
         monkeypatch.setattr("app.api.v1.kolas.KolasJudge", _FakeJudge)

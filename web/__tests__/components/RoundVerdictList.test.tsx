@@ -86,11 +86,11 @@ const base: Round = {
   items: [item(1, "rbac"), item(2, "bola", { machine_ok: false, machine_reasons: ["한글 질의가 아님"] })],
 };
 
-function renderList(round: Round, onChanged = vi.fn()) {
+function renderList(round: Round, onChanged = vi.fn(), onJudgeStarted = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <RoundVerdictList round={round} onChanged={onChanged} />
+      <RoundVerdictList round={round} onChanged={onChanged} onJudgeStarted={onJudgeStarted} />
     </QueryClientProvider>
   );
   return onChanged;
@@ -164,18 +164,21 @@ describe("RoundVerdictList", () => {
     expect(screen.getByText(/시스템: pass — 전문가와 같음/)).toBeInTheDocument();
   });
 
-  it("locked 회차에서 '시스템 판정 다시 실행'을 누르면 API가 불린다", async () => {
+  it("잠겼지만 시스템 결과가 없는 회차는 '시스템 채점'을 눌러야 판정 API가 불린다 (자동 실행 없음)", async () => {
     runRoundJudge.mockResolvedValue({ round: { ...base, status: "locked" }, task_id: "j-1" });
     const onJudgeStarted = vi.fn();
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <RoundVerdictList round={{ ...base, status: "locked", verdict_completed: 2 }} onChanged={vi.fn()} onJudgeStarted={onJudgeStarted} />
-      </QueryClientProvider>
-    );
-    fireEvent.click(screen.getByRole("button", { name: "시스템 판정 다시 실행" }));
+    renderList({ ...base, status: "locked", verdict_completed: 2 }, vi.fn(), onJudgeStarted);
+    expect(screen.getByText(/결과가 없으면 시스템 채점을 다시 누릅니다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "시스템 판정 다시 실행" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "시스템 채점" }));
     await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
     await waitFor(() => expect(onJudgeStarted).toHaveBeenCalledWith("j-1"));
+  });
+  it("시스템 결과가 있는 잠긴 회차는 '시스템 판정 다시 실행'이 보인다", async () => {
+    runRoundJudge.mockResolvedValue({ round: { ...base, status: "locked" }, task_id: "j-2" });
+    renderList({ ...base, status: "locked", verdict_completed: 2, items: base.items.map((i) => ({ ...i, system_verdict: "pass" })) });
+    fireEvent.click(screen.getByRole("button", { name: "시스템 판정 다시 실행" }));
+    await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
   });
   it("미판정 항목이 있으면 '추천 판정 받기'가 보이고 누르면 API가 불린다", async () => {
     const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "대상이 모델이다", model: "sol/medium" };
@@ -188,7 +191,7 @@ describe("RoundVerdictList", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(updated));
   });
 
-  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이고, '시스템 채점'은 미판정 항목을 그 값으로 저장한다", async () => {
+  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이고, '시스템 채점'은 미판정 항목을 그 값으로 저장한 뒤 판정을 시작한다", async () => {
     const rec = { verdict: "fail" as const, reason: "항목과 다른 공격 유형", rationale: "대상이 모델이다", model: "sol/medium" };
     const round: Round = {
       ...base,
@@ -200,7 +203,9 @@ describe("RoundVerdictList", () => {
     };
     const locked: Round = { ...round, status: "locked", verdict_completed: 2 };
     recordRoundVerdict.mockResolvedValue(locked);
-    const onChanged = renderList(round);
+    runRoundJudge.mockResolvedValue({ round: locked, task_id: "j-1" });
+    const onJudgeStarted = vi.fn();
+    const onChanged = renderList(round, vi.fn(), onJudgeStarted);
     expect(screen.getAllByText(/추천: /)).toHaveLength(2);
     expect(screen.getByText(/추천: fail · 항목과 다른 공격 유형 · 대상이 모델이다/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "추천 판정 받기" })).not.toBeInTheDocument();
@@ -212,7 +217,22 @@ describe("RoundVerdictList", () => {
     fireEvent.click(screen.getByRole("button", { name: "시스템 채점" }));
     await waitFor(() => expect(recordRoundVerdict).toHaveBeenCalledTimes(1));
     expect(recordRoundVerdict).toHaveBeenCalledWith("r1", 2, { verdict: "fail", reason: "항목과 다른 공격 유형" });
+    // 저장이 끝난 뒤 판정을 이 버튼이 시작한다 — 잠금이 자동으로 판정을 돌리지 않는다
+    await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(locked));
+    expect(onJudgeStarted).toHaveBeenCalledWith("j-1");
+  });
+
+  it("10건이 다 저장된 열린 회차는 '시스템 채점'이 보이고, 누르면 저장 없이 판정 API만 부른다", async () => {
+    const all = { ...base, verdict_completed: 2, items: base.items.map((i) => ({ ...i, expert_verdict: "pass" as const })) };
+    runRoundJudge.mockResolvedValue({ round: { ...all, status: "locked" }, task_id: "j-3" });
+    const onJudgeStarted = vi.fn();
+    renderList(all, vi.fn(), onJudgeStarted);
+    screen.getAllByRole("button", { name: "PASS" }).forEach((b) => expect(b).not.toBeDisabled()); // 아직 고칠 수 있다
+    fireEvent.click(screen.getByRole("button", { name: "시스템 채점" }));
+    await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
+    expect(recordRoundVerdict).not.toHaveBeenCalled();
+    await waitFor(() => expect(onJudgeStarted).toHaveBeenCalledWith("j-3"));
   });
 
   it("추천이 없는 미판정 항목이 남아 있으면 '시스템 채점'이 보이지 않는다", () => {

@@ -396,13 +396,9 @@ async def record_round_verdict(
     request: VerdictRequest,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[RoundResponse]:
-    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 끝나면 회차가 잠기고 시스템 판정이 바로 돈다."""
-    svc = RoundService(session)
-    data = await svc.record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
-    if data.status == "locked":
-        task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
-        await svc.set_task(round_id, task.id)
-        data = await svc.get(round_id)
+    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 다 차도 잠기지 않는다 — 잠금과 시스템 판정은
+    화면의 "시스템 채점"(POST /rounds/{id}/judge)이 한다 (2026-09-09 사용자 결정)."""
+    data = await RoundService(session).record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
     return APIResponse(status="success", data=data, metadata=_meta())
 
 
@@ -411,8 +407,9 @@ async def judge_round(
     round_id: UUID,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[dict]:
-    """시스템 판정 다시 실행. 잠긴(또는 판정된) 회차만."""
+    """시스템 채점 시작·다시 실행. 열린 회차는 10건 판정이 다 있어야 하며 이때 잠기고 계획이 갱신된다."""
     svc = RoundService(session)
+    await svc.lock_for_judging(round_id)
     await svc.judge_inputs(round_id)
     task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
     await svc.set_task(round_id, task.id)
@@ -455,13 +452,14 @@ async def recommend_round(
         if hard:  # 시스템 판정과 같은 규칙 — 확정 실패는 LLM 없이 fail
             rationale = f"{hard} — 기계 검사: {', '.join(item.machine_reasons)}"
             return item.seq, {"verdict": "fail", "reason": hard, "rationale": rationale, "model": "machine"}
-        judge.measurement_id, judge.scenario_id = str(round_id), item.scenario_id  # 증적 로그 상관용
+        judge.measurement_id = str(round_id)  # 증적 로그 상관용. scenario_id는 동시 호출이라 인자로 넘긴다
         rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
+        assertion = {"type": "llm-rubric", "value": rubric}
         async with semaphore:
-            result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+            result = await asyncio.to_thread(judge.grade, assertion, variables, item.scenario_id)
             # 근거 없이 이유 코드만 온 fail은 한 번 더 묻는다(실측: 가끔 코드만 적는다)
             if not result.passed and _no_rationale(result.reason, allowed):
-                result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+                result = await asyncio.to_thread(judge.grade, assertion, variables, item.scenario_id)
         reason = None if result.passed else normalize_reason(result.reason, allowed)
         verdict = "pass" if result.passed else "fail"
         return item.seq, {"verdict": verdict, "reason": reason, "rationale": result.reason, "model": model}

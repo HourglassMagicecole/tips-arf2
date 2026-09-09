@@ -262,7 +262,7 @@ class PlanService:
         await self._session.commit()
 
     async def rebalance_after_lock(self, rnd: ScenarioRound) -> None:
-        """회차가 잠길 때(10건 판정 완료). FAIL만큼 뒷 회차의 예비를 채우고 이력을 남긴다. 커밋은 호출자."""
+        """회차가 잠길 때(시스템 채점 시작). FAIL만큼 뒷 회차의 여유 자리를 바꿔치기하고 이력을 남긴다. 커밋은 호출자."""
         from modules.m1.round_service import RoundService
 
         if rnd.plan_round_no is None:
