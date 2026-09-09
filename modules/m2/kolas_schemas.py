@@ -175,6 +175,8 @@ class MeasurementSummary(BaseModel):
     # 채점을 시작한 시각(ISO). 전문가 판정이 이보다 앞섰다는 것을 심사관이 표로 본다
     scoring_started_at: str | None = Field(default=None, description="채점 시작 시각")
     verdict_completed: int
+    # 채점은 건별로 커밋하므로 도는 동안 실제 진행 건수를 셀 수 있다(09-09: 채점 화면이 가짜 막대 대신 이 값을 그린다)
+    scored: int = Field(default=0, description="시스템 판정이 저장된 시나리오 수")
     overhead: RunOverhead = Field(default_factory=RunOverhead)
     loss: LossReport | None = Field(default=None, description="미판정이 있으면 None")
     speed: SpeedReport | None = Field(default=None, description="미채점이 있으면 None")

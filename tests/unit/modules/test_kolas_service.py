@@ -306,6 +306,15 @@ class TestScoreMeasurement:
             "rubrics": AXIS_RUBRICS,
         }
 
+    async def test_summary_counts_scored_items(self, session, dataset, monkeypatch) -> None:
+        """채점 화면의 진행률 재료 — 시스템 판정이 저장된 건수를 요약이 센다."""
+        service, measurement = await self._prepared(session, dataset)
+        assert (await service.summarize(measurement.id)).scored == 0
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: self._stub_result())
+        await service.score_measurement(measurement.id)
+        summary = await service.summarize(measurement.id)
+        assert summary.scored == summary.total_scenarios > 0
+
     async def test_each_scenario_is_logged_right_after_it_is_saved(self, session, dataset, monkeypatch) -> None:
         """끝에 몰아 찍으면 라이브로 보는 사람에게 건별 시간이 안 보인다."""
         service, measurement = await self._prepared(session, dataset)

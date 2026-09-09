@@ -49,6 +49,7 @@ function summaryOf(overrides: Partial<KolasMeasurementSummary> = {}): KolasMeasu
     collected: 0,
     scoring_started_at: null,
     verdict_completed: 0,
+    scored: 0,
     overhead: { startup_ms: 0, teardown_ms: 0 },
     loss: null,
     speed: null,
@@ -186,6 +187,18 @@ describe("설계 8장 규칙 2 -- 전부 판정된 뒤에만 채점한다", () =
     // 진행 중에는 시작 버튼을 아예 내보내지 않는다
     expect(screen.queryByRole("button", { name: /채점 시작|다시 채점/ })).toBeNull();
     expect(screen.getByText("채점 중입니다")).toBeTruthy();
+  });
+
+  it("채점 중에는 서버가 센 채점 건수로 진행률을 그린다 (09-09: 가짜 막대가 멈춘 것처럼 보였다)", () => {
+    render(
+      <KolasScoringPanel
+        summary={summaryOf({ verdict_completed: 500, status: "scoring", scored: 125 })}
+        onSubmitted={() => {}}
+      />,
+      { wrapper: wrapper() }
+    );
+    expect(screen.getByText(/채점 125 \/ 500/)).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
   });
 });
 
@@ -676,7 +689,7 @@ describe("채점 화면 -- 진행률이 없다는 사실을 숨기지 않는다"
     expect(screen.getByText("약 5시간")).toBeTruthy();
   });
 
-  it("퍼센트를 지어내지 않고 이유를 밝힌다", () => {
+  it("아직 저장된 채점이 없으면 0건·0%에서 시작한다 — 퍼센트를 지어내지 않는다", () => {
     render(
       <KolasScoringPanel
         summary={summaryOf({ status: "scoring", verdict_completed: 500 })}
@@ -685,8 +698,8 @@ describe("채점 화면 -- 진행률이 없다는 사실을 숨기지 않는다"
       { wrapper: wrapper() }
     );
 
-    expect(screen.getByText(/건별 진행률은 표시할 수 없습니다/)).toBeTruthy();
-    expect(screen.queryByText(/%/)).toBeNull();
+    expect(screen.getByText(/채점 0 \/ 500/)).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
   });
 
   it("시작 시각을 모르면 모른다고 한다", () => {

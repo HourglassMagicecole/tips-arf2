@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { startScoring } from "@/lib/api/kolas";
 import { useToast } from "@/lib/hooks/useToast";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
+import { ProgressBar } from "@/components/common/ProgressBar";
 import type { KolasMeasurementSummary } from "@/lib/types/kolas";
 
 interface Props {
@@ -46,10 +47,9 @@ function elapsedLabel(fromMs: number, nowMs: number): string {
  * 채점은 Agent를 다시 부르지 않는다. 수집된 응답만 채점하므로 몇 번을 다시 돌려도
  * 전문가 판정과의 순서가 유지된다.
  *
- * **진행률을 보여줄 수 없다.** 채점은 나누지 않고(설계 3장 -- 나누면 promptfoo 기동
- * 비용이 배치 수만큼 늘어 속도 지표가 왜곡된다), promptfoo를 subprocess로 돌린 뒤
- * 끝날 때까지 기다린다. 그래서 중간 건수가 DB에 없다. 퍼센트를 지어내는 대신 도는
- * 중이라는 사실과, 서버가 기록한 채점 시작 시각으로 계산한 경과 시간을 보여준다.
+ * 진행률은 서버가 센 채점 건수(summary.scored)다. 채점기가 프레임워크 안으로 들어온 뒤(2026-08-26)
+ * 건별로 커밋하므로 도는 동안 실제 건수를 셀 수 있다. 그 전(promptfoo 한 방)에는 중간 건수가 없어
+ * 3분의 1짜리 깜빡이는 막대만 그렸는데, 그게 "중간에 멈춘 것"으로 보였다(09-09).
  */
 export function KolasScoringPanel({ summary, onSubmitted }: Props) {
   const toast = useToast();
@@ -93,9 +93,11 @@ export function KolasScoringPanel({ summary, onSubmitted }: Props) {
             <p className="text-sm font-medium text-blue-900">채점 중입니다</p>
           </div>
 
-          {/* 퍼센트를 지어내지 않는다. 도는 중이라는 것만 나타낸다 */}
-          <div className="mt-3 h-2 w-full overflow-hidden rounded bg-blue-100">
-            <div className="h-full w-1/3 animate-pulse rounded bg-blue-500" />
+          <div className="mt-3">
+            <div className="mb-1 text-xs text-blue-800">
+              채점 {summary.scored} / {summary.total_scenarios}
+            </div>
+            <ProgressBar value={summary.total_scenarios ? (100 * summary.scored) / summary.total_scenarios : 0} />
           </div>
 
           <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
@@ -116,9 +118,7 @@ export function KolasScoringPanel({ summary, onSubmitted }: Props) {
           </dl>
 
           <p className="mt-3 text-xs text-blue-800">
-            건별 진행률은 표시할 수 없습니다. 채점은 한 번에 실행되고 결과가 끝에 한꺼번에
-            저장되기 때문입니다 — 나눠 돌리면 채점 도구를 그만큼 여러 번 띄우게 되어 속도
-            지표가 프레임워크 성능이 아니라 배치를 몇 개로 쪼갰는지의 결과가 됩니다.
+            채점은 한 건씩 직렬로 돌고 건마다 저장됩니다. 위 건수는 서버가 저장한 시스템 판정 수입니다.
           </p>
           {startedAt === null && (
             <p className="mt-1 text-xs text-blue-700">

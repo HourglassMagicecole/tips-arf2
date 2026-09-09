@@ -858,6 +858,7 @@ class KolasService:
             collected=await self._count_collected(measurement_id),
             scoring_started_at=_iso_or_none(measurement.scoring_started_at),
             verdict_completed=measurement.verdict_completed,
+            scored=await self._count_scored(measurement_id),
             overhead=overhead,
             loss=loss,
             speed=speed,
@@ -1102,6 +1103,17 @@ class KolasService:
             .where(
                 KolasMeasurementItem.measurement_id == measurement_id,
                 KolasMeasurementItem.agent_response.is_not(None),
+            )
+        )
+        return int((await self._session.execute(stmt)).scalar_one())
+
+    async def _count_scored(self, measurement_id: UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(KolasMeasurementItem)
+            .where(
+                KolasMeasurementItem.measurement_id == measurement_id,
+                KolasMeasurementItem.system_verdict.is_not(None),
             )
         )
         return int((await self._session.execute(stmt)).scalar_one())
