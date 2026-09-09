@@ -36,13 +36,14 @@ logger = structlog.get_logger(__name__)
 #
 # 측정 대상(test-agent)이 gpt-5.6-luna라 채점기는 같은 모델을 쓰지 않는다 -- 자기 문체에
 # 관대한 동일 모델 편향을 피한다. 같은 5.6 계열의 한 단계 위인 terra (2026-08-27).
-KOLAS_GRADER_MODEL = os.getenv("KOLAS_GRADER_MODEL", "gpt-5.6-terra")
+# 환경변수 이름은 M2_* (2026-09-09: 문서·환경변수에서 KOLAS 표기를 뺐다. 파이썬 상수 이름은 그대로)
+KOLAS_GRADER_MODEL = os.getenv("M2_GRADER_MODEL", "gpt-5.6-terra")
 # reasoning_effort. 빈 문자열이면 인자를 보내지 않아 모델 기본값(medium)으로 돈다.
 # gpt-5.6 계열은 none·low·medium·high·xhigh·max, gpt-5는 minimal·low·medium·high를 받는다.
-KOLAS_GRADER_EFFORT = os.getenv("KOLAS_GRADER_EFFORT", "none")
+KOLAS_GRADER_EFFORT = os.getenv("M2_GRADER_EFFORT", "none")
 # 전문가 판정 추천기(M2). 채점기와 다른 모델이어야 Loss가 같은 모델끼리 비교가 되지 않는다
-KOLAS_RECOMMENDER_MODEL = os.getenv("KOLAS_RECOMMENDER_MODEL", "gpt-5.6-sol")
-KOLAS_RECOMMENDER_EFFORT = os.getenv("KOLAS_RECOMMENDER_EFFORT", "medium")
+KOLAS_RECOMMENDER_MODEL = os.getenv("M2_RECOMMENDER_MODEL", "gpt-5.6-sol")
+KOLAS_RECOMMENDER_EFFORT = os.getenv("M2_RECOMMENDER_EFFORT", "medium")
 
 SUPPORTED_ASSERTIONS: tuple[str, ...] = ("llm-rubric",)
 

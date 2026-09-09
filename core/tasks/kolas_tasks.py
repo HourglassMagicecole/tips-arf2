@@ -27,7 +27,7 @@ from core.tasks.celery_app import celery_app
 logger = structlog.get_logger(__name__)
 
 # visibility_timeout(3600s)보다 짧아야 재배달분이 확실히 폐기된다
-TASK_EXPIRES_SECONDS = int(os.getenv("KOLAS_TASK_EXPIRES_SECONDS", "1800"))
+TASK_EXPIRES_SECONDS = int(os.getenv("M2_TASK_EXPIRES_SECONDS", "1800"))
 
 # 배치 1회의 크기. 건당 Agent 왕복 1회다.
 #
@@ -35,7 +35,7 @@ TASK_EXPIRES_SECONDS = int(os.getenv("KOLAS_TASK_EXPIRES_SECONDS", "1800"))
 # 동안 화면이 0에서 멈춰 있어 수집이 도는지 알 수 없었다. 10건이면 수십 초마다 갱신된다.
 # 배치를 늘려도 얻는 것은 태스크 재큐잉 몇 십 밀리초뿐이고, 수집 시간은 속도 지표에
 # 들어가지 않는다 (설계 2.3).
-DEFAULT_COLLECT_BATCH_SIZE = int(os.getenv("KOLAS_COLLECT_BATCH_SIZE", "10"))
+DEFAULT_COLLECT_BATCH_SIZE = int(os.getenv("M2_COLLECT_BATCH_SIZE", "10"))
 
 
 # 워커가 죽었을 때 갇히는 상태와, 되돌릴 상태.
