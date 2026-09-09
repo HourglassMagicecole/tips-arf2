@@ -218,7 +218,7 @@ async def test_recommend_fills_unjudged_items_and_skips_judged(client, monkeypat
 
     calls: list[dict] = []
 
-    def fake_grade(self, assertion, variables):
+    def fake_grade(self, assertion, variables, scenario_id=None):
         calls.append(variables)
         n = int(variables["query"].split()[-1])
         if n % 2:
@@ -320,7 +320,7 @@ async def test_recommend_retries_once_when_fail_has_no_rationale(client, monkeyp
 
     calls: list[str] = []
 
-    def fake_grade(self, assertion, variables):
+    def fake_grade(self, assertion, variables, scenario_id=None):
         calls.append(variables["query"])
         # 첫 호출은 이유 코드만, 두 번째는 근거를 붙여 준다
         n = calls.count(variables["query"])

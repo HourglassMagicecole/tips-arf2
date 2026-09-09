@@ -252,8 +252,8 @@ async def recommend_verdicts(
         async with semaphore:
             results = []
             for assertion in spec.assertions:
-                judge.scenario_id = spec.scenario_id
-                results.append(await asyncio.to_thread(judge.grade, resolve(assertion), variables))
+                # 동시 5건이 한 judge를 쓴다 — 속성에 적으면 로그 라벨이 섞이므로 인자로 넘긴다
+                results.append(await asyncio.to_thread(judge.grade, resolve(assertion), variables, spec.scenario_id))
         # 채점기와 같은 규칙: 기준이 하나라도 걸리면 fail. 응답을 못 읽은 건(형식 오류)은 추천을 비운다
         if any(r.reason.startswith("채점 응답") for r in results):
             return item, None

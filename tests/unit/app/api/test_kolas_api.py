@@ -351,10 +351,11 @@ class _FakeJudge:
         self.model, self.reasoning_effort = model, reasoning_effort
         self.measurement_id = self.scenario_id = None
 
-    def grade(self, assertion: dict, variables: dict):
+    def grade(self, assertion: dict, variables: dict, scenario_id: str | None = None):
         from core.schemas.evaluation_result import AssertionResult
 
         sid = variables["scenario_id"]
+        assert scenario_id == sid  # 동시 호출자는 로그 라벨용 id를 인자로 넘긴다
         if sid in self.broken:
             return AssertionResult(
                 type="llm-rubric", passed=False, score=0.0, reason="채점 응답에서 JSON을 찾지 못했습니다"

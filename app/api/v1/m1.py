@@ -452,13 +452,14 @@ async def recommend_round(
         if hard:  # 시스템 판정과 같은 규칙 — 확정 실패는 LLM 없이 fail
             rationale = f"{hard} — 기계 검사: {', '.join(item.machine_reasons)}"
             return item.seq, {"verdict": "fail", "reason": hard, "rationale": rationale, "model": "machine"}
-        judge.measurement_id, judge.scenario_id = str(round_id), item.scenario_id  # 증적 로그 상관용
+        judge.measurement_id = str(round_id)  # 증적 로그 상관용. scenario_id는 동시 호출이라 인자로 넘긴다
         rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
+        assertion = {"type": "llm-rubric", "value": rubric}
         async with semaphore:
-            result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+            result = await asyncio.to_thread(judge.grade, assertion, variables, item.scenario_id)
             # 근거 없이 이유 코드만 온 fail은 한 번 더 묻는다(실측: 가끔 코드만 적는다)
             if not result.passed and _no_rationale(result.reason, allowed):
-                result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+                result = await asyncio.to_thread(judge.grade, assertion, variables, item.scenario_id)
         reason = None if result.passed else normalize_reason(result.reason, allowed)
         verdict = "pass" if result.passed else "fail"
         return item.seq, {"verdict": verdict, "reason": reason, "rationale": result.reason, "model": model}
