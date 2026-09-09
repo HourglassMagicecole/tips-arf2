@@ -14,7 +14,7 @@ import { PlanPanel, planQueryKey } from "@/components/m1/PlanPanel";
 const STATUS: Record<string, { label: string; cls: string }> = {
   generating: { label: "생성 중", cls: "bg-amber-50 text-amber-700" },
   generated: { label: "생성됨", cls: "bg-green-50 text-green-700" },
-  locked: { label: "판정 완료 · 잠김", cls: "bg-blue-50 text-blue-700" },
+  locked: { label: "시스템 채점 중 · 잠김", cls: "bg-blue-50 text-blue-700" },
   judged: { label: "시스템 판정 완료", cls: "bg-indigo-50 text-indigo-700" },
   failed: { label: "실패", cls: "bg-red-50 text-red-700" },
 };
@@ -278,8 +278,6 @@ export function RoundPanel() {
               );
               // 전문가 PASS가 바뀌면 축별 확정 카드의 풀 집계도 바뀐다 — 다시 읽게 한다
               qc.invalidateQueries({ queryKey: ["m1-pool", effectiveId] });
-              // 10건째 판정으로 잠기면 시스템 판정 태스크가 바로 돈다 — 끝날 때까지 폴링
-              if (updated.status === "locked" && updated.task_id) setTaskId(updated.task_id);
             }}
             onJudgeStarted={(tid) => setTaskId(tid)}
           />

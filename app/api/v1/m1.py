@@ -396,13 +396,9 @@ async def record_round_verdict(
     request: VerdictRequest,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[RoundResponse]:
-    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 끝나면 회차가 잠기고 시스템 판정이 바로 돈다."""
-    svc = RoundService(session)
-    data = await svc.record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
-    if data.status == "locked":
-        task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
-        await svc.set_task(round_id, task.id)
-        data = await svc.get(round_id)
+    """전문가 판정(§7). fail은 reason 필수(fail_reasons 중 하나). 10건이 다 차도 잠기지 않는다 — 잠금과 시스템 판정은
+    화면의 "시스템 채점"(POST /rounds/{id}/judge)이 한다 (2026-09-09 사용자 결정)."""
+    data = await RoundService(session).record_verdict(round_id, seq, request.verdict, request.reason, request.memo)
     return APIResponse(status="success", data=data, metadata=_meta())
 
 
@@ -411,8 +407,9 @@ async def judge_round(
     round_id: UUID,
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> APIResponse[dict]:
-    """시스템 판정 다시 실행. 잠긴(또는 판정된) 회차만."""
+    """시스템 채점 시작·다시 실행. 열린 회차는 10건 판정이 다 있어야 하며 이때 잠기고 계획이 갱신된다."""
     svc = RoundService(session)
+    await svc.lock_for_judging(round_id)
     await svc.judge_inputs(round_id)
     task = run_judge_task.apply_async(args=[str(round_id)], queue="generation")
     await svc.set_task(round_id, task.id)

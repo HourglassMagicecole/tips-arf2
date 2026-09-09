@@ -346,13 +346,14 @@ class RoundService:
     async def record_verdict(
         self, round_id: UUID, seq: int, verdict: str, reason: str | None, memo: str | None
     ) -> RoundResponse:
-        """pass/fail 저장. fail은 이유 필수. 10건이 다 판정되면 회차를 잠근다(결정 2)."""
+        """pass/fail 저장. fail은 이유 필수. 10건이 다 차도 잠그지 않는다 — 잠금은 시스템 채점 시작(lock_for_judging)이
+        한다 (2026-09-09 사용자 결정: 채점 전까지는 몇 번이든 고칠 수 있어야 한다)."""
         rnd = await self._session.get(ScenarioRound, round_id)
         if rnd is None:
             raise _not_found(round_id)
-        if rnd.status == "locked":
+        if rnd.status in ("locked", "judged"):
             raise DataGenerationError(
-                message="판정이 끝나 잠긴 회차다. 고치려면 새 회차를 만든다",
+                message="시스템 채점이 시작되어 잠긴 회차다. 판정은 더 바꿀 수 없다",
                 error_code="ROUND_LOCKED",
                 details={"round_id": str(round_id)},
             )
@@ -391,16 +392,31 @@ class RoundService:
         item.expert_reason = reason if verdict == "fail" else None
         item.expert_memo = ((memo or "").strip() or None) if verdict == "fail" else None
         item.verdict_at = datetime.now(timezone.utc)
-        await self._session.flush()
-        items = await self._items(round_id)
-        if all(i.expert_verdict for i in items):
-            rnd.status = "locked"
-            # 잠기는 순간 생성 계획을 갱신한다 — FAIL만큼 뒷 회차의 예비 슬롯에(SPEC_m1-generation-plan)
-            from modules.m1.plan_service import PlanService
-
-            await PlanService(self._session).rebalance_after_lock(rnd)
         await self._session.commit()
         return self._to_response(rnd, await self._items(round_id))
+
+    async def lock_for_judging(self, round_id: UUID) -> ScenarioRound:
+        """시스템 채점 시작 — 10건 판정이 다 있으면 회차를 잠그고 생성 계획을 갱신한다(FAIL만큼 뒷 회차 바꿔치기).
+        이미 잠긴(또는 판정된) 회차는 그대로 돌려준다(다시 실행)."""
+        rnd = await self._session.get(ScenarioRound, round_id)
+        if rnd is None:
+            raise _not_found(round_id)
+        if rnd.status != "generated":
+            return rnd
+        items = await self._items(round_id)
+        missing = [i.seq for i in items if not i.expert_verdict]
+        if missing:
+            raise DataGenerationError(
+                message=f"전문가 판정이 {len(missing)}건 남아 있다 — 다 판정한 뒤 시스템 채점을 시작한다",
+                error_code="VERDICT_INCOMPLETE",
+                details={"missing": missing},
+            )
+        rnd.status = "locked"
+        from modules.m1.plan_service import PlanService
+
+        await PlanService(self._session).rebalance_after_lock(rnd)
+        await self._session.commit()
+        return rnd
 
     # ── 7단계: 축 풀 확정·내려받기 ───────────────────────────────────────
 
@@ -497,7 +513,7 @@ class RoundService:
     # ── 시스템 판정 (§8.2·§12) ───────────────────────────────────────────
 
     async def judge_inputs(self, round_id: UUID) -> tuple[ScenarioRound, list[ScenarioRoundItem]]:
-        """잠긴(또는 이미 판정된) 회차와 항목. 잠기기 전엔 시스템 판정을 돌리지 않는다(§7)."""
+        """잠긴(또는 이미 판정된) 회차와 항목. 잠금은 lock_for_judging이 한다 — 잠기기 전엔 시스템 판정을 돌리지 않는다(§7)."""
         rnd = await self._session.get(ScenarioRound, round_id)
         if rnd is None:
             raise _not_found(round_id)
