@@ -26,6 +26,7 @@ from core.schemas.response import APIResponse
 from core.tasks.kolas_tasks import kolas_collect, kolas_score
 from modules.m2.kolas_report import build_csv, build_markdown
 from modules.m2.kolas_schemas import (
+    ApproveRecommendationsResult,
     CollectionStartRequest,
     DatasetItem,
     MeasurementCreateRequest,
@@ -322,6 +323,27 @@ async def record_verdict(
             status=measurement.status,
             total_scenarios=measurement.total_scenarios,
             verdict_completed=measurement.verdict_completed,
+        ),
+        metadata=_now(),
+    )
+
+
+@router.post("/measurements/{measurement_id}/approve-recommendations")
+async def approve_recommendations(
+    measurement_id: UUID,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[ApproveRecommendationsResult]:
+    """추천이 있는 미판정 항목 전부를 추천값으로 판정 저장한다 — 화면의 페이지(20건)와 무관하게 한 번에.
+    사람이 이미 누른 판정은 그대로 둔다 (2026-09-09: 페이지마다 눌러야 하던 것을 전체 적용으로)."""
+    service = KolasService(session)
+    approved = await service.approve_recommendations(measurement_id)
+    measurement = await service._get_measurement(measurement_id)
+    return APIResponse(
+        status="success",
+        data=ApproveRecommendationsResult(
+            approved=approved,
+            verdict_completed=measurement.verdict_completed,
+            total_scenarios=measurement.total_scenarios,
         ),
         metadata=_now(),
     )

@@ -330,7 +330,7 @@ describe("LLM 추천 -- 전문가 판정 보조 (SPEC_m2-verdict-recommend)", ()
       wrapper: wrapper(),
     });
     await screen.findByText(REVIEW_ITEM.query);
-    expect(screen.queryByRole("button", { name: "추천대로 저장" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "추천대로 전체 저장" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "추천 판정 받기" }));
     await waitFor(() =>
       expect(fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST").length).toBe(2)
@@ -340,14 +340,14 @@ describe("LLM 추천 -- 전문가 판정 보조 (SPEC_m2-verdict-recommend)", ()
     );
   });
 
-  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이되 저장은 아니고, '추천대로 저장'이 미판정 수만큼 PATCH한다", async () => {
+  it("추천이 있으면 카드 버튼이 추천값으로 눌려 보이되 저장은 아니고, '추천대로 전체 저장'은 서버에 한 번만 POST한다", async () => {
     const items: KolasReviewItem[] = [
       { ...REVIEW_ITEM, scenario_id: "S-001", recommendation: { verdict: "fail", rationale: "한 문장이 아니다", model: "sol/medium" } },
       { ...REVIEW_ITEM, scenario_id: "S-002", recommendation: { verdict: "pass", rationale: "", model: "sol/medium" } },
       { ...REVIEW_ITEM, scenario_id: "S-003", expert_verdict: "pass", recommendation: { verdict: "fail", rationale: "x", model: "m" } },
     ];
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-      if (init?.method === "PATCH") return apiSuccess({ id: "m-1", dataset_id: "d-1", status: "awaiting_verdict", total_scenarios: 3, verdict_completed: 3 });
+      if (init?.method === "POST") return apiSuccess({ approved: 2, verdict_completed: 3, total_scenarios: 3 });
       return apiSuccess(items);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -361,11 +361,13 @@ describe("LLM 추천 -- 전문가 판정 보조 (SPEC_m2-verdict-recommend)", ()
     expect(failButtons[0].className).toContain("bg-red-600"); // 추천값으로 눌린 모양
     expect(failButtons[0]).toHaveAttribute("aria-pressed", "false"); // 저장된 판정은 아니다
 
-    fireEvent.click(screen.getByRole("button", { name: "추천대로 저장" }));
+    fireEvent.click(screen.getByRole("button", { name: "추천대로 전체 저장" }));
     await waitFor(() => expect(onRecorded).toHaveBeenCalled());
-    const patches = fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "PATCH");
-    expect(patches.map(([u]) => String(u).split("/items/")[1])).toEqual(["S-001/verdict", "S-002/verdict"]);
-    expect(patches.map(([, i]) => JSON.parse(String((i as RequestInit).body)).verdict)).toEqual(["fail", "pass"]);
+    // 페이지의 카드를 하나씩 PATCH하지 않고 서버에 한 번 — 모든 페이지의 미판정 항목에 적용된다
+    const posts = fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(String(posts[0][0])).toContain("/measurements/m-1/approve-recommendations");
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "PATCH")).toBe(false);
   });
 });
 

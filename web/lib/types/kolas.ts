@@ -60,6 +60,12 @@ export interface KolasReviewItem {
 }
 
 /** 추천 한 묶음의 결과. remaining이 0이 되거나 recommended가 0이면 멈춘다 */
+export interface KolasApproveResult {
+  approved: number;
+  verdict_completed: number;
+  total_scenarios: number;
+}
+
 export interface KolasRecommendResult {
   recommended: number;
   failed: number;

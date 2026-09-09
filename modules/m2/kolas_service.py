@@ -370,6 +370,24 @@ class KolasService:
         item.recommendation = rec
         await self._commit("KOLAS_RECOMMENDATION_SAVE_FAILED")
 
+    async def approve_recommendations(self, measurement_id: UUID) -> int:
+        """추천이 있는 미판정 항목 전부를 추천값으로 판정 저장한다(페이지와 무관). 사람이 이미 판정한 항목은 건드리지
+        않는다. 돌려주는 값 = 이번에 저장한 수. 저장은 한 번에 커밋한다."""
+        measurement = await self._get_measurement(measurement_id)
+        self.require_not_running(measurement)
+        now = datetime.now(tz=timezone.utc)
+        saved = 0
+        for item in await self._load_items(measurement_id):
+            verdict = (item.recommendation or {}).get("verdict")
+            if item.expert_verdict or verdict not in KOLAS_VERDICTS:
+                continue
+            item.expert_verdict, item.verdict_at = verdict, now
+            saved += 1
+        await self._commit("KOLAS_VERDICT_SAVE_FAILED")
+        measurement.verdict_completed = await self._count_verdicts(measurement_id)
+        await self._commit("KOLAS_VERDICT_SAVE_FAILED")
+        return saved
+
     async def note_recommender(self, measurement_id: UUID, recommender: dict) -> None:
         """증적: 어떤 모델의 추천을 보조로 썼는지 측정 조건에 적는다."""
         measurement = await self._get_measurement(measurement_id)

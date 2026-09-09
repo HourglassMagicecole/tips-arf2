@@ -389,6 +389,18 @@ class TestRecommend:
         r = await c.post(f"/api/v1/kolas/measurements/{mid}/recommend")
         assert r.json()["data"] == {"recommended": 0, "failed": 0, "remaining": 0}
 
+    async def test_approve_recommendations_endpoint(self, client, monkeypatch) -> None:
+        monkeypatch.setattr("app.api.v1.kolas.KolasJudge", _FakeJudge)
+        c, seed = client
+        mid = seed["measurement_id"]
+        await c.patch(f"/api/v1/kolas/measurements/{mid}/items/S-1/verdict", json={"verdict": "pass"})
+        await c.post(f"/api/v1/kolas/measurements/{mid}/recommend")
+        r = await c.post(f"/api/v1/kolas/measurements/{mid}/approve-recommendations")
+        assert r.status_code == 200, r.text
+        assert r.json()["data"] == {"approved": 2, "verdict_completed": 3, "total_scenarios": 3}
+        items = {i["scenario_id"]: i for i in (await c.get(f"/api/v1/kolas/measurements/{mid}/items")).json()["data"]}
+        assert items["S-1"]["expert_verdict"] == "pass" and items["S-2"]["expert_verdict"] == "fail"
+
     async def test_unreadable_answer_is_skipped_not_saved(self, client, monkeypatch) -> None:
         monkeypatch.setattr("app.api.v1.kolas.KolasJudge", _FakeJudge)
         monkeypatch.setattr(_FakeJudge, "broken", {"S-3"})

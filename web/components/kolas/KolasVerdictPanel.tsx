@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listReviewItems, recommendMeasurement, recordVerdict } from "@/lib/api/kolas";
+import { approveRecommendations, listReviewItems, recommendMeasurement, recordVerdict } from "@/lib/api/kolas";
 import { useToast } from "@/lib/hooks/useToast";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -62,7 +62,8 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
   const [recDone, setRecDone] = useState(0);
   const pending = (items ?? []).filter((i) => i.expert_verdict === null);
   const needRec = pending.some((i) => !i.recommendation);
-  const canApprove = pending.length > 0 && pending.every((i) => i.recommendation);
+  // "추천대로 전체 저장": 이 페이지에 추천값으로 눌린 미판정 카드가 하나라도 있으면 보인다. 저장은 서버가 전체에 한다
+  const canApprove = pending.some((i) => i.recommendation);
   const recommend = useMutation({
     mutationFn: async () => {
       let done = 0;
@@ -77,15 +78,12 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
     },
     onError: (err: Error) => toast.error(`추천 실패: ${err.message}`),
   });
-  // 추천대로 저장 — 이 페이지의 미판정 카드를 눌려 있는 추천값으로 순서대로 저장한다(사람이 누른 카드는 이미 저장됨)
+  // 추천대로 전체 저장 — 페이지와 무관하게 추천이 있는 미판정 항목 전부를 서버가 한 번에 저장한다(사람이 누른 카드는 그대로)
   const approveAll = useMutation({
-    mutationFn: async () => {
-      for (const i of pending) {
-        if (i.recommendation) await recordVerdict(measurementId, i.scenario_id, i.recommendation.verdict);
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey });
+    mutationFn: () => approveRecommendations(measurementId),
+    onSuccess: (res) => {
+      toast.success(`추천대로 ${res.approved}건 저장 — 판정 완료 ${res.verdict_completed}/${res.total_scenarios}`);
+      queryClient.invalidateQueries({ queryKey: ["kolas", "items", measurementId] });
       onVerdictRecorded();
     },
     onError: (err: Error) => toast.error(`판정 저장 실패: ${err.message}`),
@@ -131,11 +129,11 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
               disabled={busy}
               onClick={() => approveAll.mutate()}
             >
-              {approveAll.isPending ? "저장 중…" : "추천대로 저장"}
+              {approveAll.isPending ? "저장 중…" : "추천대로 전체 저장"}
             </button>
           )}
           <span className="text-xs text-gray-500">
-            추천은 채점기와 다른 모델의 의견입니다. 카드 버튼이 추천값으로 눌리니 다르게 보는 카드만 고치고 저장하세요
+            추천은 채점기와 다른 모델의 의견입니다. 카드 버튼이 추천값으로 눌리니 다르게 보는 카드만 고친 뒤 전체 저장하세요(모든 페이지의 미판정 항목에 적용)
           </span>
         </div>
       )}

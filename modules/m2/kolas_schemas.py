@@ -348,6 +348,14 @@ class MeasurementReport(BaseModel):
     rows: list[ReportRow] = Field(default_factory=list)
 
 
+class ApproveRecommendationsResult(BaseModel):
+    """추천대로 전체 저장의 결과."""
+
+    approved: int = Field(description="이번에 추천값으로 저장한 판정 수")
+    verdict_completed: int = Field(description="저장 뒤 판정 완료 수")
+    total_scenarios: int
+
+
 class RecommendResult(BaseModel):
     """추천 한 묶음의 결과. 화면은 remaining이 0이 되거나 recommended가 0이면 멈춘다."""
 
