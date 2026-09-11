@@ -60,6 +60,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.web
+      # dev 는 node_modules 가 든 builder 단계를 쓴다 — 최종 runner 단계는 standalone 산출물뿐이라 npm run dev 가 안 된다
+      target: builder
     ports:
       - "3000:3000"
     env_file:

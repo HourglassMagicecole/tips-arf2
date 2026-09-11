@@ -9,3 +9,21 @@ __pycache__
 # .env.prod 등 모든 변형을 제외하고, 값이 없는 템플릿만 예외로 포함시킨다.
 .env*
 !.env.example
+
+# 실행 산출물·로그·로컬 도구 — 이미지에 들어갈 이유가 없다 (2026-09-11 실측: /app 4.3GB 중 4.2GB가 이것)
+# autorag/ 는 prod 에서 named volume(autorag_data)이 /app/autorag 를 덮는다
+autorag/
+m3_rag/
+logs/
+.venv/
+.coverage
+.ruff_cache/
+.pytest_cache/
+tests/
+_bmad/
+_bmad-output/
+.claude/
+.gemini/
+.agents/
+.team/
+docs/

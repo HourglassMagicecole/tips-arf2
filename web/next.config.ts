@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  output: 'standalone', // Dockerfile.web 이 .next/standalone 만 복사한다
   typescript: {
     ignoreBuildErrors: true,
   },
