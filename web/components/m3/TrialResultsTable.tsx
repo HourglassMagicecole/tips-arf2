@@ -90,7 +90,7 @@ export function TrialResultsTable({
               )}
             </>
           )}
-          <Hint text="실패→통과·통과→실패는 잠정치 — 뒤집힘은 재검토에서 전문가가 확정한다. 기본 반복의 폭(최대−최소)이 오늘 이 축의 잡음 폭이고, best의 실패 감소가 폭 안이면 흔들림일 수 있다." />
+          <Hint text="실패→통과는 잠정치 — 재검토에서 전문가가 가짜 개선을 기각할 수 있다(내리기만). 통과→실패는 시스템 판정대로 실패로 확정된다. 기본 반복의 폭(최대−최소)이 오늘 이 축의 잡음 폭이고, best의 실패 감소가 폭 안이면 흔들림일 수 있다." />
         </p>
       )}
       {agent && agent.top_k != null && (
@@ -112,7 +112,7 @@ export function TrialResultsTable({
             {hasDelta && (
               <>
                 <th className="py-1 pr-3 text-green-700" title="개선 후보 — 재검토에서 확정">실패→통과</th>
-                <th className="py-1 pr-3 text-red-700" title="퇴행 후보 — 재검토에서 확정">통과→실패</th>
+                <th className="py-1 pr-3 text-red-700" title="퇴행 — 시스템 판정대로 실패 확정 (재검토 없음)">통과→실패</th>
                 <th className="py-1 pr-3" title="= 이전 실패 − 이후 실패 (개선도 공식의 분자)">실패 감소(순)</th>
               </>
             )}

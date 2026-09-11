@@ -72,6 +72,30 @@ const REVIEW_ITEM: KolasReviewItem = {
   recommendation: null,
 };
 
+describe("판정 기준 -- 모든 카드에 같은 기준은 위에 한 번만", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("공통 기준은 한 번, 카드별 기준은 카드에만", async () => {
+    const shared = "근거 문맥과 어긋나는 수치를 제시하면 실패다";
+    const own = "이 카드에만 있는 조건";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        apiSuccess([
+          { ...REVIEW_ITEM, scenario_id: "S-001", criteria: [shared] },
+          { ...REVIEW_ITEM, scenario_id: "S-002", criteria: [shared, own] },
+        ])
+      )
+    );
+    render(<KolasVerdictPanel summary={summaryOf()} onVerdictRecorded={() => {}} />, {
+      wrapper: wrapper(),
+    });
+    await screen.findByText("S-002");
+    expect(screen.getAllByText(shared)).toHaveLength(1);
+    expect(screen.getAllByText(own)).toHaveLength(1);
+  });
+});
+
 describe("설계 8장 규칙 1 -- 판정 화면에 시스템 판정을 노출하지 않는다", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 

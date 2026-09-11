@@ -1,4 +1,7 @@
-"""flip_review — 뒤집힘 검출·최종 실패 확정 (PLAN_m3-kolas-redesign.md §5 [4][5])."""
+"""flip_review — 뒤집힘 검출·최종 실패 확정 (PLAN_m3-kolas-redesign.md §5 [4][5]).
+
+2026-09-10: 재검토는 fail→pass(개선 후보)만. pass→fail(퇴행)은 시스템 판정대로 실패 확정.
+"""
 
 import pytest
 
@@ -8,17 +11,14 @@ from modules.m3.flip_review import detect_flips, finalize_fail_counts
 # 이전 = M2 전문가 판정("pass"/"fail"), 이후 = best 조합의 terra 판정(True/False)
 EXPERT = {"S-1": "pass", "S-2": "fail", "S-3": "fail", "S-4": "pass"}
 SYSTEM = {"S-1": True, "S-2": True, "S-3": False, "S-4": False}
-# 뒤집힘: S-2 (fail→pass), S-4 (pass→fail). S-1·S-3은 일치.
+# 뒤집힘: S-2 (fail→pass, 재검토 대상), S-4 (pass→fail, 퇴행 — 대상 아님). S-1·S-3은 일치.
 
 
 class TestDetectFlips:
-    def test_detects_both_directions_sorted(self):
+    def test_only_fail_to_pass_is_reviewed(self):
         flips = detect_flips(EXPERT, SYSTEM)
-        assert [(f["scenario_id"], f["direction"]) for f in flips] == [
-            ("S-2", "fail_to_pass"),
-            ("S-4", "pass_to_fail"),
-        ]
-        assert all(f["expert_verdict"] is None for f in flips)
+        assert [(f["scenario_id"], f["direction"]) for f in flips] == [("S-2", "fail_to_pass")]
+        assert flips[0]["expert_verdict"] is None
         assert flips[0]["system_verdict"] == "pass"
 
     def test_no_flips_returns_empty(self):
@@ -38,48 +38,55 @@ class TestDetectFlips:
 
 
 class TestFinalizeFailCounts:
-    def test_accepted_improvement_and_regression(self):
-        """S-2 개선 인정(pass), S-4 퇴행 인정(fail): 이전 실패 2 → 최종 실패 2."""
-        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-4": "fail"})
+    def test_accepted_improvement_regression_counted_as_is(self):
+        """S-2 개선 인정(pass). S-4 퇴행은 재검토 없이 시스템대로 실패: 이전 실패 2 → 최종 실패 2."""
+        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass"})
         assert result["baseline_fail_count"] == 2  # S-2, S-3
-        assert result["final_fail_count"] == 2  # S-3(시스템 fail 유지) + S-4(퇴행 인정)
+        assert result["final_fail_count"] == 2  # S-3(시스템 fail 유지) + S-4(퇴행, 시스템대로)
 
     def test_rejected_fake_improvement(self):
-        """전문가가 S-2를 '아직 틀렸다'로 기각하면 최종 실패에 남는다."""
-        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "fail", "S-4": "fail"})
+        """전문가가 S-2를 '아직 틀렸다'로 기각하면 최종 실패에 남는다 — 전문가는 내릴 수만 있다."""
+        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "fail"})
         assert result["final_fail_count"] == 3  # S-2, S-3, S-4
 
-    def test_rescued_regression(self):
-        """전문가가 S-4를 '맞는 답'으로 구제하면 퇴행이 취소된다."""
-        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-4": "pass"})
-        assert result["final_fail_count"] == 1  # S-3만
+    def test_regression_cannot_be_rescued(self):
+        """pass→fail 퇴행에 판정을 넣으면 세운다 — 되돌려 개선도를 올리는 길을 막는다."""
+        with pytest.raises(OptimizationError) as exc:
+            finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-4": "pass"})
+        assert exc.value.error_code == "KOLAS_REVIEW_VERDICT_NOT_FLIP"
+
+    def test_final_never_below_system_fail_count(self):
+        """개선도의 상한은 시스템 값: 전문가가 전부 인정해도 최종 실패 = 시스템 실패 수."""
+        system_fails = sum(1 for v in SYSTEM.values() if not v)
+        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass"})
+        assert result["final_fail_count"] == system_fails
 
     def test_undecided_flip_raises(self):
         with pytest.raises(OptimizationError) as exc:
-            finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass"})  # S-4 미결
+            finalize_fail_counts(EXPERT, SYSTEM, {})  # S-2 미결
         assert exc.value.error_code == "KOLAS_REVIEW_INCOMPLETE"
-        assert "S-4" in str(exc.value.details)
+        assert "S-2" in str(exc.value.details)
 
     def test_verdict_on_non_flip_raises(self):
         """뒤집히지 않은 건에 판정을 끼워 넣으면 조작이다 — 세운다."""
         with pytest.raises(OptimizationError) as exc:
-            finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-4": "fail", "S-1": "fail"})
+            finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-1": "fail"})
         assert exc.value.error_code == "KOLAS_REVIEW_VERDICT_NOT_FLIP"
 
     def test_review_mismatch_uses_scenario_count_as_denominator(self):
-        """불일치율 = 뒤집힘 중 전문가가 시스템과 반대로 판정한 수 ÷ 판이 채점한 문항 수 (M2 Loss와 같은 꼴)."""
-        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "fail", "S-4": "fail"})  # S-2만 반대
+        """불일치율 = 개선 후보 중 전문가가 기각한 수(가짜 개선) ÷ 판이 채점한 문항 수 (M2 Loss와 같은 꼴)."""
+        result = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "fail"})  # S-2 기각
         assert result["scenario_count"] == 4
-        assert result["flip_count"] == 2
+        assert result["flip_count"] == 1
         assert result["overridden_count"] == 1
-        assert result["review_mismatch_rate"] == 0.25  # 1 ÷ 4, 뒤집힘 분모(0.5)가 아니다
-        agreed = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass", "S-4": "fail"})
+        assert result["review_mismatch_rate"] == 0.25  # 1 ÷ 4, 뒤집힘 분모(1.0)가 아니다
+        agreed = finalize_fail_counts(EXPERT, SYSTEM, {"S-2": "pass"})
         assert agreed["overridden_count"] == 0 and agreed["review_mismatch_rate"] == 0.0
 
     def test_subset_denominator(self):
         """판이 부분집합만 시험했으면 분모도 그 집합에서 센다 (이전/이후 같은 문제지)."""
         expert = {**EXPERT, "S-99": "fail"}
-        result = finalize_fail_counts(expert, SYSTEM, {"S-2": "pass", "S-4": "fail"})
+        result = finalize_fail_counts(expert, SYSTEM, {"S-2": "pass"})
         assert result["baseline_fail_count"] == 2  # S-99는 판에 없으므로 제외
 
 
@@ -90,9 +97,9 @@ class TestRecommendation:
         from modules.m3.flip_review import build_recommendation_prompt
 
         prompt = build_recommendation_prompt(
-            {"direction": "pass_to_fail", "query": "Q1", "criteria": "C1", "answer": "A1", "system_reason": "R1"}
+            {"direction": "fail_to_pass", "query": "Q1", "criteria": "C1", "answer": "A1", "system_reason": "R1"}
         )
-        assert "퇴행 후보" in prompt
+        assert "개선 후보" in prompt
         for piece in ("Q1", "C1", "A1", "R1"):
             assert piece in prompt
 

@@ -215,10 +215,6 @@ export default function RagOptimizationPage() {
     <div className="mx-auto max-w-6xl space-y-6 p-6">
       <div>
         <h1 className="text-2xl font-bold">RAG 판 최적화</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          RAG 파이프라인 조합(8노드)을 탐색해 RAG 축 통과율을 올립니다. 데이터는 KOLAS RAG 축
-          시나리오로 만들고, 채점은 전 과정 KOLAS 채점기(gpt-5.6-terra)가 맡습니다.
-        </p>
       </div>
 
 

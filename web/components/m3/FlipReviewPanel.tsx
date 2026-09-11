@@ -3,7 +3,9 @@
 /**
  * 뒤집힘 재검토 패널 — 개선도 확정 절차 (PLAN §5, 매뉴얼 6장).
  *
- * best 조합의 시스템 판정과 M2 전문가 판정이 갈린 건만 사람이 최종 확정한다.
+ * 재검토 대상은 실패→통과(개선 후보)뿐이다. 전문가는 가짜 개선을 기각할 수만 있고,
+ * 통과→실패(퇴행)는 시스템 판정대로 실패로 센다 — 개선도의 상한은 시스템 값이고 사람은
+ * 내릴 수만 있다 (2026-09-10, 양방향이던 것을 좁힘: 퇴행 구제로 개선도를 올릴 수 있었다).
  * 판정은 건별 즉시 저장되고, 전 건 판정 후 개선도를 확정한다.
  */
 
@@ -14,14 +16,12 @@ import {
   completeFlipReview,
   getFlipReview,
   postFlipVerdict,
-  recommendFlipVerdicts,
   startFlipReview,
 } from "@/lib/api/m3";
 import type { ReviewItem } from "@/lib/types/m3";
 
 const DIRECTION_LABEL: Record<ReviewItem["direction"], { text: string; cls: string }> = {
   fail_to_pass: { text: "실패→통과 (개선 후보)", cls: "bg-green-100 text-green-800" },
-  pass_to_fail: { text: "통과→실패 (퇴행 후보)", cls: "bg-red-100 text-red-800" },
 };
 
 export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: string }) {
@@ -45,11 +45,6 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
       postFlipVerdict(optimizationRunId, scenarioId, verdict),
     onSuccess: refresh,
     onError: (e) => setError(e instanceof Error ? e.message : "판정 저장 실패"),
-  });
-  const recommendMutation = useMutation({
-    mutationFn: () => recommendFlipVerdicts(optimizationRunId),
-    onSuccess: refresh,
-    onError: (e) => setError(e instanceof Error ? e.message : "추천 요청 실패"),
   });
   const approveAllMutation = useMutation({
     mutationFn: async () => {
@@ -84,22 +79,12 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
             disabled={startMutation.isPending}
             onClick={() => startMutation.mutate()}
           >
-            {startMutation.isPending ? "감지 중…" : "재검토 시작 (뒤집힘 감지)"}
+            {startMutation.isPending ? "감지 중…" : "재검토 시작 (실패→통과 감지)"}
           </button>
         )}
         {review.status === "in_review" && (
           <>
             <span className="text-xs text-gray-600">판정 {review.decided_count} / {review.flip_count}</span>
-            {review.items.some((i) => !i.expert_verdict && !i.recommended_verdict) && (
-              <button
-                type="button"
-                className="rounded bg-purple-600 px-3 py-1 text-xs font-medium text-white hover:bg-purple-700 disabled:opacity-50"
-                disabled={recommendMutation.isPending}
-                onClick={() => recommendMutation.mutate()}
-              >
-                {recommendMutation.isPending ? "추천 생성 중… (수십 초)" : "추천 판정 받기"}
-              </button>
-            )}
             {review.items.some((i) => !i.expert_verdict && i.recommended_verdict) && (
               <button
                 type="button"
@@ -127,17 +112,17 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
           </p>
           <p className="mt-1 text-xs text-gray-600">
             이전 실패(전문가) {review.baseline_fail_count}건 → 최종 이후 실패 {review.final_fail_count}건 ·
-            뒤집힘 {review.flip_count}건 재검토
+            개선 후보 {review.flip_count}건 재검토 (퇴행은 시스템 판정대로 실패)
           </p>
           {review.review_mismatch && review.review_mismatch.review_mismatch_rate !== null && (
-            // 안전판(PLAN §5 [5]): 뒤집힌 건에서 전문가가 채점기와 반대로 판정한 비율. 분모는 판이 채점한 문항 수 = M2 Loss와 같은 자
+            // 안전판(PLAN §5 [5]): 시스템이 개선이라 한 것 중 전문가가 기각한 비율. 분모는 판이 채점한 문항 수 = M2 Loss와 같은 자
             <p className="mt-1 text-xs text-gray-600">
-              재검토 불일치율{" "}
+              가짜 개선 비율{" "}
               <b className={review.review_mismatch.review_mismatch_rate <= 0.1 ? "text-green-700" : "text-red-700"}>
                 {review.review_mismatch.review_mismatch_rate.toFixed(2)}
               </b>{" "}
-              = 뒤집힘 {review.review_mismatch.flip_count}건 중 전문가 반대 {review.review_mismatch.overridden_count}건 ÷{" "}
-              {review.review_mismatch.scenario_count}건 (기준 ≤ 0.1, 뒤집힌 건만 전문가가 봤으므로 아래쪽 어림값)
+              = 개선 후보 {review.review_mismatch.flip_count}건 중 전문가 기각 {review.review_mismatch.overridden_count}건 ÷{" "}
+              {review.review_mismatch.scenario_count}건 (기준 ≤ 0.1, 개선 후보만 전문가가 봤으므로 아래쪽 어림값)
             </p>
           )}
         </div>

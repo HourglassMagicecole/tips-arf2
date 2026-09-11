@@ -387,7 +387,7 @@ export interface M3TrialItem {
 
 export interface ReviewItem {
   scenario_id: string;
-  direction: "fail_to_pass" | "pass_to_fail";
+  direction: "fail_to_pass"; // 재검토는 개선 후보만 (2026-09-10) — 퇴행은 시스템 판정대로 실패
   system_verdict: string;
   expert_verdict: string | null;
   decided_at: string | null;

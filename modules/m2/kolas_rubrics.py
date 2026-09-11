@@ -44,6 +44,7 @@ ANSWER_KEY_RUBRIC = (
 )
 
 AXIS_RUBRICS: dict[str, str] = {"RAG": ANSWER_KEY_RUBRIC, "사고 과정": ANSWER_KEY_RUBRIC}
+_ANSWER_KEY_HEADER = "=== 기대 답변 ===\n{{expected_answer}}\n"
 
 
 # 조건형 기준 문장 중 "…는가"로 끝나는 첫 문장이 판정 조건이고, 그 앞의 서술은 채점자가 알아야
@@ -99,4 +100,8 @@ def criteria_text(assertion: dict) -> str:
     value = assertion.get("value", "")
     if isinstance(value, list):
         return "\n".join(str(v) for v in value)
+    # M1이 규약을 문장으로 풀어 보낸 행(modules/m1/rounds.py ANSWER_KEY_PREFIX)은 자리표시 머리글이
+    # 앞에 붙어 있다. 판정 화면은 근거 문맥·기대 답변을 따로 상자로 보여주므로 머리글은 뗀다
+    if _ANSWER_KEY_HEADER in value:
+        value = value.split(_ANSWER_KEY_HEADER, 1)[1]
     return render_criteria(str(value))

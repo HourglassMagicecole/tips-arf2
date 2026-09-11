@@ -91,6 +91,11 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
   const busy = mutation.isPending || recommend.isPending || approveAll.isPending;
   // 버튼이 눌린 모양은 저장된 판정, 없으면 추천값. 도장(✓·✗)은 저장된 판정에만 붙는다
   const shownOf = (item: KolasReviewItem) => item.expert_verdict ?? item.recommendation?.verdict ?? null;
+  // 정답형 축은 100건이 같은 규약 문장을 들고 온다(kolas_rubrics). 이 페이지의 모든 카드에 있는 기준은
+  // 위에 한 번만 보이고, 카드에는 그 카드에만 있는 기준만 남긴다
+  const sharedCriteria = (items ?? []).length
+    ? items![0].criteria.filter((c) => items!.every((i) => i.criteria.includes(c)))
+    : [];
 
   return (
     <div className="space-y-4">
@@ -148,6 +153,21 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
         />
       )}
 
+      {sharedCriteria.length > 0 && (
+        <details open className="rounded border border-gray-200 bg-gray-50 p-3">
+          <summary className="cursor-pointer text-sm font-medium text-gray-800">
+            판정 기준 <span className="font-normal text-gray-500">(이 페이지의 모든 시나리오에 같음)</span>
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {sharedCriteria.map((criterion, i) => (
+              <li key={i} className="whitespace-pre-wrap text-xs text-gray-700">
+                {criterion}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {items && items.length > 0 && (
         <ul className="space-y-3">
           {items.map((item) => (
@@ -193,11 +213,11 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
                 </details>
               )}
 
-              {item.criteria.length > 0 && (
+              {item.criteria.some((c) => !sharedCriteria.includes(c)) && (
                 <div className="mt-2">
                   <span className="text-xs text-gray-500">판정 기준</span>
                   <ul className="mt-1 space-y-1">
-                    {item.criteria.map((criterion, i) => (
+                    {item.criteria.filter((c) => !sharedCriteria.includes(c)).map((criterion, i) => (
                       <li key={i} className="whitespace-pre-wrap text-xs text-gray-700">
                         {criterion}
                       </li>
