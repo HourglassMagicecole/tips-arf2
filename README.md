@@ -102,6 +102,20 @@ alembic upgrade head
 | Redis 인증 | 없음 | `--requirepass` |
 | 재시작 / 로그 | 없음 | `unless-stopped` + 로그 로테이션 |
 
+### 서버 사양 (2026-09-11 산정)
+
+**권장: 4 vCPU · 16GB 메모리 · SSD 100GB · GPU 없음** (네이버 클라우드 Standard s4-g3 급). 
+조합당 속도 시험(3분)에 여유를 더 두려면 CPU만 8 vCPU로 올린다(High-CPU 8 vCPU·16GB). OS는 Ubuntu 22.04/24.04 LTS, Docker Engine + Compose v2.
+
+| 자원 | 근거 (슬림 이미지 기준 실측) |
+|------|------|
+| 메모리 | 유휴 합계 약 2.5GB — 채점 워커 1.3GB(프로세스 4개 × 380MB), api 0.5GB, web(standalone) 0.2~0.3GB, DB·Redis·MinIO·test-agent 0.2GB. M2 채점과 M3 판이 동시에 돌 때 최대 6GB 안팎으로 본다(M3 워커 최대치는 미실측, 1~2GB 추정). VM에서 빌드하면 Next.js 빌드가 3GB쯤 더 쓰지만 시험과 겹치지 않는다 |
+| CPU | LLM 호출은 전부 외부 API라 대기 시간이고, CPU를 쓰는 건 BM25 색인·pandas·집계뿐. GPU를 쓰는 AutoRAG 모듈은 레지스트리에서 사용 불가로 막혀 있다. 로컬(Apple Silicon)에서 RAG 조합 1개 144초 — x86 4 vCPU는 코어당 느려 150~170초로 보이며 목표 180초에 걸릴 여지가 있다. 이것이 4와 8 vCPU를 가르는 유일한 이유 |
+| 디스크 | 이미지 합계 약 9GB(api·worker 각 3.6GB, web 0.34GB, test-agent 0.9GB, DB류 0.7GB) + 빌드 캐시 5~10GB. 판 산출물은 판당 14MB, 로그는 컨테이너당 30MB 회전. 50GB로도 돌지만 재빌드 두어 번이면 정리가 필요해 100GB를 권한다 |
+| 네트워크 | 공인 IP 1개, 인바운드는 3000(web)만. OpenAI 호출이 잦으니 아웃바운드 HTTPS 제한 없어야 한다 |
+
+`docker-compose.prod.yml`의 M3 워커에는 메모리 상한 6G가 걸려 있다(16GB VM 기준). 32GB VM이면 8G로 올려도 된다. 판이 상한을 넘으면 워커 컨테이너만 재시작되고 나머지 서비스는 영향이 없다.
+
 ### 배포 절차
 
 ```bash
