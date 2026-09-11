@@ -185,12 +185,13 @@ services:
       timeout: 20s
       retries: 3
       start_period: 60s
-    # M3 최적화는 메모리를 많이 쓴다. VM 사양에 맞춰 주석을 해제해 상한을 두면
-    # 이 컨테이너가 OOM 으로 죽어도 VM 전체가 멈추지 않는다.
-    # deploy:
-    #   resources:
-    #     limits:
-    #       memory: 8G
+    # M3 최적화는 메모리를 많이 쓴다. 상한을 두면 이 컨테이너가 OOM 으로 죽어도(restart 로 다시 뜸)
+    # VM 전체가 멈추지 않는다. 16GB VM 기준 6G (2026-09-11) — 나머지 서비스 유휴 약 2.5GB + OS 몫을 뺀 값.
+    # 32GB VM 이면 8G 로 올려도 된다.
+    deploy:
+      resources:
+        limits:
+          memory: 6G
 
   # ===========================================================================
   # Test Agent (M2 평가 대상)
