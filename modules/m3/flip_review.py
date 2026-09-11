@@ -1,9 +1,14 @@
 """뒤집힘 재검토 — 이전(전문가) 대 이후(시스템) 판정의 대조와 최종 확정.
 
-docs/plans/PLAN_m3-kolas-redesign.md §5 [4][5]:
-    - 뒤집힘 = 이전(M2 전문가 판정) ≠ 이후(best 조합의 terra 판정). 양방향 모두
-      전문가가 재검토하고, 뒤집힌 건의 최종 판정은 전문가를 따른다.
-    - fail→pass 기각 = 가짜 개선 차단, pass→fail 구제 = 억울한 벌점 취소.
+docs/plans/PLAN_m3-kolas-redesign.md §5 [4][5] (2026-09-10 한 방향으로 좁힘, 사용자 결정):
+    - 뒤집힘 = 이전(M2 전문가 판정) fail, 이후(best 조합의 terra 판정) pass인 건만.
+      전문가는 이것만 재검토하고, 기각(fail)만 할 수 있다 — 개선도의 상한은 시스템 값이고
+      전문가는 내릴 수만 있다. 양방향이었을 때는 pass→fail을 pass로 되돌리는 것으로
+      개선도를 인위적으로 올릴 수 있었다.
+    - pass→fail(퇴행)은 재검토 없이 시스템 판정대로 실패로 센다. 채점기가 엄격해 생긴
+      벌점도 그대로 안는다 — 보수적인 방향이라 5% 통과의 방어가 쉽다.
+    - 재검토 불일치율 = 시스템이 개선이라 한 것 중 전문가가 기각한 비율 ÷ 문항 수.
+      탐색이 채점기 버릇에 과적합했다면 정확히 여기서 드러난다.
     - 기준 집합은 판이 실제 시험한 시나리오(system_after의 키) — 판이 부분집합만
       돌렸다면 분모(이전 실패)도 같은 집합에서 센다 (이전/이후 같은 문제지 원칙).
 
@@ -44,28 +49,25 @@ def baseline_delta(expert_before: dict[str, str], verdicts: list[dict]) -> dict:
 
 
 def detect_flips(expert_before: dict[str, str], system_after: dict[str, bool]) -> list[dict]:
-    """이전(전문가)과 이후(시스템)가 갈린 시나리오를 찾는다.
+    """재검토 대상 = 이전(전문가) fail → 이후(시스템) pass인 시나리오(개선 후보)만.
+
+    pass→fail(퇴행)은 대상이 아니다 — 시스템 판정대로 실패로 확정된다.
 
     Args:
         expert_before: scenario_id → "pass"/"fail" (M2 측정의 전문가 판정)
         system_after: scenario_id → 통과 여부 (best 조합의 terra 판정)
     """
     _validate_coverage(expert_before, system_after)
-    flips: list[dict] = []
-    for scenario_id in sorted(system_after):
-        before_pass = expert_before[scenario_id] == "pass"
-        after_pass = bool(system_after[scenario_id])
-        if before_pass == after_pass:
-            continue
-        flips.append(
-            {
-                "scenario_id": scenario_id,
-                "direction": "fail_to_pass" if after_pass else "pass_to_fail",
-                "system_verdict": "pass" if after_pass else "fail",
-                "expert_verdict": None,
-            }
-        )
-    return flips
+    return [
+        {
+            "scenario_id": scenario_id,
+            "direction": "fail_to_pass",
+            "system_verdict": "pass",
+            "expert_verdict": None,
+        }
+        for scenario_id in sorted(system_after)
+        if expert_before[scenario_id] == "fail" and bool(system_after[scenario_id])
+    ]
 
 
 def finalize_fail_counts(
@@ -75,11 +77,12 @@ def finalize_fail_counts(
 ) -> dict:
     """재검토를 반영한 최종 실패 건수를 확정한다.
 
-    최종 판정: 뒤집힌 건 = 전문가 재검토 값, 일치한 건 = 시스템 판정 확정.
+    최종 판정: fail→pass 건 = 전문가 재검토 값, 나머지(일치한 건·pass→fail 퇴행) = 시스템 판정 확정.
+    전문가는 시스템이 pass라 한 것을 fail로 기각할 수만 있으므로 final_fail_count ≥ 시스템 실패 수다.
     반환: {baseline_fail_count, final_fail_count} — kolas_metrics.calculate_improvement의 입력 —
     그리고 재검토 불일치(PLAN §5 [5] 안전판): scenario_count(판이 채점한 문항 수), flip_count,
-    overridden_count(뒤집힘 중 전문가가 시스템과 반대로 판정한 수), review_mismatch_rate
-    (= overridden ÷ scenario_count, M2 Loss와 같은 꼴·같은 0.1 기준선). 뒤집히지 않은 건은
+    overridden_count(개선 후보 중 전문가가 기각한 수 = 가짜 개선), review_mismatch_rate
+    (= overridden ÷ scenario_count, M2 Loss와 같은 꼴·같은 0.1 기준선). 퇴행과 일치한 건은
     전문가가 안 봤으므로 이 값은 실제 불일치율의 아래쪽 어림값이다.
     """
     flips = detect_flips(expert_before, system_after)
@@ -88,7 +91,7 @@ def finalize_fail_counts(
     extra = sorted(set(review_verdicts) - flip_ids)
     if extra:
         raise OptimizationError(
-            message="뒤집히지 않은 건에 재검토 판정이 있습니다 — 판정 대상은 뒤집힌 건뿐입니다",
+            message="재검토 대상이 아닌 건에 판정이 있습니다 — 판정 대상은 fail→pass(개선 후보)뿐입니다",
             error_code="KOLAS_REVIEW_VERDICT_NOT_FLIP",
             details={"extra": extra[:20]},
         )
@@ -138,14 +141,9 @@ RECOMMEND_SYSTEM_PROMPT = (
 
 def build_recommendation_prompt(item: dict) -> str:
     """뒤집힘 1건을 추천용 입력으로 편다."""
-    direction = (
-        "전문가는 실패, 시스템은 통과 (개선 후보)"
-        if item.get("direction") == "fail_to_pass"
-        else "전문가는 통과, 시스템은 실패 (퇴행 후보)"
-    )
     return "\n".join(
         [
-            f"뒤집힘 방향: {direction}",
+            "뒤집힘 방향: 전문가는 실패, 시스템은 통과 (개선 후보)",
             f"질의: {item.get('query') or ''}",
             f"판정 기준: {item.get('criteria') or ''}",
             f"응답: {item.get('answer') or ''}",
