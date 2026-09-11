@@ -58,6 +58,12 @@ class TestRendering:
             == resolve({"type": "llm-rubric", "value": PREAMBLE})["value"]
         )
 
+    def test_resolved_rubric_from_m1_drops_placeholder_header(self):
+        # M1이 풀어 보낸 규약: 화면에 {{context}} 머리글이 그대로 보이던 것
+        prefixed = "=== 근거 문맥 ===\n{{context}}\n=== 기대 답변 ===\n{{expected_answer}}\n" + ANSWER_KEY_GUIDE
+        assert criteria_text({"type": "llm-rubric", "value": prefixed}) == ANSWER_KEY_GUIDE
+        assert criteria_text({"type": "llm-rubric", "ref": "RAG"}) == ANSWER_KEY_GUIDE
+
 
 def test_answer_key_guide_treats_formula_value_as_same_conclusion():
     assert "4." in ANSWER_KEY_GUIDE and "계산식" in ANSWER_KEY_GUIDE and "같은 결론" in ANSWER_KEY_GUIDE
