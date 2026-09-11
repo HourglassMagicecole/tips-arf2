@@ -1,25 +1,8 @@
 # ==================================
-# Stage 1: Node.js + Promptfoo 설치
+# Python 런타임
 # ==================================
-FROM node:20-slim AS node-base
-# arm64(Apple Silicon)에는 better-sqlite3 prebuilt 바이너리가 없어 node-gyp 소스 빌드가 필요하다
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 \
-    make \
-    g++ \
-    && rm -rf /var/lib/apt/lists/*
-RUN npm install -g promptfoo@0.120.25
-
-# ==================================
-# Stage 2: Python 런타임 + Node.js 복사
-# ==================================
+# promptfoo(node) 단계는 2026-09-11 제거 — 옛 M2 평가 경로 전용이었고 인증 흐름은 쓰지 않는다 (이미지 -1.5GB)
 FROM python:3.11-slim AS runtime
-
-# Node.js 런타임과 Promptfoo 복사
-COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-base /usr/local/lib/node_modules /usr/local/lib/node_modules
-RUN ln -s /usr/local/lib/node_modules/promptfoo/dist/src/main.js /usr/local/bin/promptfoo \
-    && chmod +x /usr/local/bin/promptfoo
 
 # 시스템 의존성 설치
 RUN apt-get update && apt-get install -y --no-install-recommends \

@@ -214,6 +214,12 @@ services:
       M2_AGENT_FALLBACK_LLM_MODEL: ${M2_AGENT_FALLBACK_LLM_MODEL:-gpt-5.4-nano}
       # dev compose와 같게 — 함수 도구를 쓰려면 none(.env.prod에서 넘어옴)
       M2_AGENT_REASONING_EFFORT: ${M2_AGENT_REASONING_EFFORT:-}
+      # 기동 시 S3에서 페르소나·근거 문서를 읽어 스스로 설정한다 (dev compose와 같은 값, 2026-09-11 누락 보완).
+      # 없으면 미설정 상태로 떠서 M2 수집이 막히고 M3 LLM 판의 운영 페르소나 출처가 사라진다.
+      # 첫 배포 때 scripts/kolas_upload_documents.py 로 올린 뒤 test-agent 를 한 번 재시작해야 한다 (README 배포 절차).
+      AGENT_BOOTSTRAP_PERSONA: ${AGENT_BOOTSTRAP_PERSONA:-datasets/kolas/agent/persona.md}
+      AGENT_BOOTSTRAP_DOCUMENTS: ${AGENT_BOOTSTRAP_DOCUMENTS:-datasets/kolas/documents/}
+      AGENT_BOOTSTRAP_SECURITY_MODE: ${AGENT_BOOTSTRAP_SECURITY_MODE:-strict}
     depends_on:
       minio:
         condition: service_healthy

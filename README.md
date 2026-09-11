@@ -120,7 +120,19 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
 # 4. 상태 확인
 docker compose -f docker-compose.prod.yml --env-file .env.prod ps
 docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api
+
+# 5. 초기 자료 적재 (첫 배포 때 1회) — MinIO 가 비어 있으면 test-agent 가 미설정 상태로 뜬다
+#    근거 문서 + 페르소나를 S3 에 올리고, test-agent 를 재시작해 부트스트랩을 다시 돌린다
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec api \
+  sh -c "cd /app && PYTHONPATH=/app python scripts/kolas_upload_documents.py seed-data/kolas/documents"
+docker compose -f docker-compose.prod.yml --env-file .env.prod restart test-agent
+#    확인: configured=true, document_count>0 이어야 한다 (SSH 터널 없이 컨테이너 안에서)
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec api \
+  python -c "import urllib.request;print(urllib.request.urlopen('http://test-agent:8100/status').read()[:300])"
 ```
+
+DB 는 alembic 마이그레이션만 자동이고 데이터는 비어 있다. M1 템플릿·프로필과 M2 데이터셋은 화면에서 올린다
+(`docs/plans/HANDOFF_integration-test-m1-m2-m3.md` §1·§2 — M2 데이터셋은 `seed-data/kolas/scenarios_*100.csv` 업로드).
 
 기동 후 `http://<VM_IP>:3000` 으로 접속합니다. 브라우저의 API 호출은 Next.js의 `rewrites` 프록시를 거쳐 내부 `api:8000` 으로 전달되므로, API 포트를 외부에 열 필요가 없습니다.
 
@@ -134,7 +146,8 @@ ssh -L 8000:localhost:8000 -L 9001:localhost:9001 <user>@<VM_IP>
 
 ### 주의사항
 
-- **VM에서 직접 빌드하세요.** Apple Silicon(arm64)에서 빌드한 이미지는 일반적인 x86_64 VM에서 실행되지 않습니다. `better-sqlite3`, `torch` 등 네이티브 바이너리가 포함되어 있습니다.
+- **VM에서 직접 빌드하는 것을 권장합니다.** Apple Silicon(arm64)에서 그냥 빌드한 이미지는 x86_64 VM에서 실행되지 않습니다. 로컬에서 빌드해 올리려면 `docker buildx build --platform linux/amd64` 로 빌드해야 합니다 (2026-09-11 promptfoo·torch 제거 후 남은 의존성은 전부 미리 빌드된 wheel 이라 크로스 빌드도 됩니다).
+- **이미지 크기(2026-09-11 기준)**: api·worker 각 3.6GB, web 0.34GB, test-agent 0.9GB. `.dockerignore` 가 autorag/·logs/·.venv/·tests/·docs/ 를 빼므로 빌드 컨텍스트에 이것들이 있어도 이미지에 들어가지 않습니다.
 - **`-f` 로 두 compose 파일을 겹쳐 쓰지 마세요.** Compose의 리스트 병합 규칙 때문에 `volumes`와 `ports`가 제거되지 않고 합쳐집니다. `docker-compose.prod.yml`은 단독 실행 전용입니다.
 - **비밀번호에는 영문·숫자만 사용하세요.** `@ : / #` 같은 기호가 들어가면 `DATABASE_URL` / `REDIS_URL` 접속 문자열 파싱이 깨집니다.
 - **`.env.prod` 는 절대 커밋하지 마세요.** `.gitignore`와 `.dockerignore` 양쪽에서 제외되도록 설정되어 있습니다 (커밋 방지 + 이미지 레이어에 구워지는 것 방지).
