@@ -12,7 +12,7 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from celery.result import AsyncResult
-from fastapi import APIRouter, Depends, File, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import (
@@ -477,16 +477,24 @@ def _file_response(rows: list[dict], name: str, fmt: str) -> Response:
 
         body, media, ext = render(rows, name + ".csv"), "text/markdown", "md"
     else:
-        buf = io.StringIO()
-        w = csv.DictWriter(buf, fieldnames=CSV_FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
-        # BOM: Excel이 UTF-8로 읽게. M2 업로드 파서는 BOM을 걷어 내므로 그대로 올려도 된다
-        body, media, ext = "\ufeff" + buf.getvalue(), "text/csv", "csv"
+        return _csv_response(CSV_FIELDS, rows, name)
     return Response(
         content=body,
         media_type=f"{media}; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}.{ext}"},
+    )
+
+
+def _csv_response(fields: list[str], rows: list[dict], name: str, preamble: str = "") -> Response:
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    # BOM: Excel이 UTF-8로 읽게. M2 업로드 파서는 BOM을 걷어 내므로 그대로 올려도 된다
+    return Response(
+        content="\ufeff" + preamble + buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}.csv"},
     )
 
 
@@ -566,6 +574,20 @@ async def download_pool(
     """7단계 — 축별 확정 CSV/MD(scenarios_<축>100). 부족해도 있는 만큼 낸다(M2에 미리 올려 경로 확인용)."""
     rows = await RoundService(session).pool_rows(template_id, axis)
     return _file_response(rows, f"scenarios_{axis}100", fmt)
+
+
+@router.get("/templates/{template_id}/results")
+async def download_results(
+    template_id: UUID,
+    kind: str = Query(
+        pattern="^(timing|agreement)$", description="timing=시간(TC1), agreement=정확도(TC2)"
+    ),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """결과 CSV(SPEC_m1-results-csv) — 템플릿 전 축 회차, 회차 1건 = 1행. 파일은 저장하지 않는다."""
+    fields, rows = await RoundService(session).result_rows(template_id, kind)
+    preamble = "# 양성=PASS: TP=전문가 PASS·시스템 PASS, FP=전문가 FAIL·시스템 PASS\n" if kind == "agreement" else ""
+    return _csv_response(fields, rows, f"m1_results_{kind}_{str(template_id)[:8]}", preamble)
 
 
 @router.get("/rounds/{round_id}/download")

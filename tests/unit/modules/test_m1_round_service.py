@@ -359,8 +359,8 @@ class _FakeLLM:
 
     def complete_timed(self, system, user):
         self.calls += 1
-        s = time.monotonic()
-        return (self.reply(user) if callable(self.reply) else self.reply), s, s + 0.5
+        e = time.monotonic()  # 실제로 기다리지 않는다 — 구간은 '0.5초 전 ~ 지금'(끝이 완료 시각을 넘지 않게)
+        return (self.reply(user) if callable(self.reply) else self.reply), e - 0.5, e
 
 
 def _echo_reply(user: str) -> str:
@@ -394,7 +394,42 @@ class TestRunRound:
         assert got.status == "generated" and got.item_count == 10 and llm.calls == 1
         assert got.llm_ms == pytest.approx(500.0, abs=5) and got.per_item_ms is not None
         assert result["round_id"] == str(rnd.id) and result["item_count"] == 10
-        assert set(got.timing) == {"deps", "prep", "llm", "convert", "save"} and got.timing["llm"] == got.llm_ms
+        assert set(got.timing) >= {"deps", "prep", "llm", "convert", "save"} and got.timing["llm"] == got.llm_ms
+        # 결과 CSV용 절대 시각 4개 — KST 고정, LLM 구간(0.5초)이 시각 차로 되살아난다
+        t = got.timing
+        assert all(t[k].endswith("+09:00") for k in ("received_at", "succeeded_at", "llm_started_at", "llm_ended_at"))
+        from datetime import datetime as _dt
+
+        llm_span = (_dt.fromisoformat(t["llm_ended_at"]) - _dt.fromisoformat(t["llm_started_at"])).total_seconds()
+        assert llm_span == pytest.approx(0.5, abs=0.005)
+        assert t["llm_started_at"] <= t["llm_ended_at"] <= t["succeeded_at"]  # received는 가짜 LLM 탓에 순서 보장 안 됨
+
+    async def test_result_rows_timing_and_agreement(self, session, template):
+        """결과 CSV(SPEC_m1-results-csv): 새 회차는 시각이 있고, 옛 회차(set_timing만)는 빈칸·채점 전은 F1 빈칸."""
+        svc = RoundService(session)
+        new_rnd, _, _ = await svc.prepare(template.id, "보안")
+        await _async_run_round(None, str(new_rnd.id), lambda: _SessionCtx(session), _FakeLLM(_echo_reply))
+        old_rnd, plan, inputs = await svc.prepare(template.id, "RED팀")
+        rows, items = _rows_and_items("RED팀", plan, "RED")
+        await svc.save_items(old_rnd.id, rows, items, plan, set())
+        await svc.set_timing(old_rnd.id, total_ms=1234.0, llm_ms=1000.0)
+        for it in await svc._items(old_rnd.id):
+            it.expert_verdict = "pass" if it.seq <= 7 else "fail"
+        await session.commit()
+
+        fields, out = await svc.result_rows(template.id, "timing")
+        assert fields[:3] == ["axis", "round_no", "round_id"] and [r["axis"] for r in out] == ["RED팀", "보안"]
+        old_row, new_row = out
+        assert old_row["received_at"] == "" and old_row["system_ms"] == 234.0 and old_row["per_item_ms"] == 23.4
+        assert new_row["received_at"].endswith("+09:00") and new_row["system_ms"] == pytest.approx(
+            new_row["total_ms"] - new_row["llm_ms"]
+        )
+
+        fields, out = await svc.result_rows(template.id, "agreement")
+        old_row, new_row = out
+        assert old_row["expert_pass"] == 7 and old_row["expert_fail"] == 3 and old_row["system_pass"] == 0
+        assert old_row["tp"] == "" and old_row["f1"] == ""  # 채점 전
+        assert new_row["expert_pass"] == 0 and new_row["item_count"] == 10
 
     async def test_bad_json_retries_once_then_fails(self, session, template):
         svc = RoundService(session)

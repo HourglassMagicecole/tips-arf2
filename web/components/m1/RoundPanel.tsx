@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createRound, getM1TaskStatus, getPlan, getProfile, listRounds, listTemplates, roundDownloadUrl } from "@/lib/api/m1";
+import { createRound, getM1TaskStatus, getPlan, getProfile, listRounds, listTemplates, resultsDownloadUrl, roundDownloadUrl } from "@/lib/api/m1";
 import type { Round } from "@/lib/types/m1";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -159,6 +159,27 @@ export function RoundPanel() {
         {error && (
           <div role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">
             {error}
+          </div>
+        )}
+
+        {effectiveId && (
+          <div className="flex flex-wrap items-center gap-3 rounded border border-blue-200 bg-blue-50 px-3 py-2 text-sm">
+            <span className="font-semibold text-blue-900">결과 CSV</span>
+            <span className="text-xs text-blue-800">모든 축·모든 회차, 회차마다 한 줄</span>
+            <a
+              className="rounded border border-blue-600 bg-white px-3 py-1 text-sm font-medium text-blue-700 hover:bg-blue-100"
+              href={resultsDownloadUrl(effectiveId, "timing")}
+              download
+            >
+              시간 CSV
+            </a>
+            <a
+              className="rounded border border-blue-600 bg-white px-3 py-1 text-sm font-medium text-blue-700 hover:bg-blue-100"
+              href={resultsDownloadUrl(effectiveId, "agreement")}
+              download
+            >
+              정확도 CSV
+            </a>
           </div>
         )}
 
