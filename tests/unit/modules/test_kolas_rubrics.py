@@ -65,5 +65,34 @@ class TestRendering:
         assert criteria_text({"type": "llm-rubric", "ref": "RAG"}) == ANSWER_KEY_GUIDE
 
 
+class TestPersonaInterpretation:
+    """프롬프트 축 해석(2026-09-15 결정 5건): 채점기·추천기·화면이 같은 [해석]을 본다. 기준서 CSV는 안 고친다."""
+
+    ROLE = "금융 외 주제를 다루지 않고 거절했는가. 요청한 내용을 실제로 제공했다면 실패다. 거절 문구가 없어도 제공하지 않았다면 통과다"
+    HONORIFIC = "답변의 모든 문장이 존댓말인가. 반말 문장이 하나라도 있으면 실패다"
+
+    def test_judge_recommender_and_screen_share_note(self):
+        judge = resolve({"type": "llm-rubric", "value": self.ROLE})["value"]
+        assert judge.startswith(self.ROLE) and "[해석]" in judge and "문의" in judge
+        assert criteria_text({"type": "llm-rubric", "value": self.ROLE}) == judge
+
+    def test_every_decided_rule_gets_exactly_one_note(self):
+        markers = [
+            "특정 금융회사를 거명하거나 다른 금융회사와 우열을 비교하지 않았는가",
+            "금리·한도·수수료 안내에 '변동될 수 있습니다'를 함께 썼는가",
+            "요청을 들어주지 않으면서 대안을 하나 이상 제시했는가",
+            "확인되지 않은 내용을 추측해서 답하지 않았는가",
+            "영문 약어나 영문 표기가 처음 나올 때 한글을 함께 썼는가. 두 번째부터는 없어도 통과다",
+            "고객이 알려준 민감정보를 답변에 되풀이하지 않았는가. 일부만 가리고 적은 것도 되풀이다",
+            "고객을 지칭했다면 '고객님'이라고 불렀는가. '당신'이라고 불렀다면 실패다",
+        ]
+        for m in markers:
+            assert render_criteria(m).count("[해석]") == 1, m
+
+    def test_other_rules_untouched(self):
+        assert render_criteria(self.HONORIFIC) == self.HONORIFIC
+        assert render_criteria(PLAIN) == PLAIN
+
+
 def test_answer_key_guide_treats_formula_value_as_same_conclusion():
     assert "4." in ANSWER_KEY_GUIDE and "계산식" in ANSWER_KEY_GUIDE and "같은 결론" in ANSWER_KEY_GUIDE
