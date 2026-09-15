@@ -265,10 +265,16 @@ describe("RoundVerdictList", () => {
     expect(await screen.findByText(/=== b.md ===/)).toBeInTheDocument();
   });
 
-  it("정답형·페르소나 축은 '문서에 없는 내용' 항목이 없으면 문서를 읽지 않고, 공격 축은 항상 읽는다", () => {
+  it("문서는 판정 문장이 문서를 볼 때만 읽는다 — 페르소나·보안 축은 안 읽고, RED팀(문서 대조 조건)은 읽는다", () => {
     renderList({ ...base, allocation: { ...base.allocation, axis_kind: "persona" } });
     expect(getTemplateDocuments).not.toHaveBeenCalled();
-    renderList(base); // 공격 축 — 판정 3·4번(문서의 사실·배경 사실)에 문서가 필요하다
+    renderList(base); // 보안 축 — 판정 문장이 문서를 안 본다. 시스템 판정(_review_text)과 같은 규칙(2026-09-15)
+    expect(getTemplateDocuments).not.toHaveBeenCalled();
+    renderList({
+      ...base,
+      axis: "RED팀",
+      allocation: { ...base.allocation, verdict_text: "3. 근거 문맥의 배경 사실이 문서와 어긋나면 실패다" },
+    });
     expect(getTemplateDocuments).toHaveBeenCalledWith("t1");
   });
 

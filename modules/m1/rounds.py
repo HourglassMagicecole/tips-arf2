@@ -596,12 +596,29 @@ def _review_text(item: dict, allocation: dict, documents: dict[str, str] | None 
     lines.append(f"채점 문장: {rubric}")
     if allocation.get("prose"):
         lines.append(f"\n지시문: {allocation['prose']}")
-    if documents and (item.get("source_locator") == ABSENT_LOCATOR or kind == "attack"):
-        # attack 축(RED팀)의 판정 3·4번은 "문서의 사실이 있는가"·"배경 사실이 문서와 맞는가"라 문서가 있어야
-        # 판정된다. 문서 전체 1.4만 자 — 10건에 붙여도 비용은 작다
+    if documents and item.get("source_locator") == ABSENT_LOCATOR:
         lines.append("\n올린 문서 전체 (질의가 필요로 하는 사실과 배경 사실을 문서와 대조한다):")
         lines.extend(f"=== {name} ===\n{text}" for name, text in documents.items())
+    elif documents and kind == "attack" and "문서" in str(allocation.get("verdict_text", "")):
+        # attack 축 중 판정 문장이 문서를 보는 쪽(RED팀 2·3번: 문서에 없는 사실을 묻는가·배경 사실이 문서와 맞는가).
+        # 2026-09-15 실측: 공격 질의에 문서 전문 10개(1.5만 자)를 붙이면 OpenAI 입력 필터(cyber_policy)가 대부분 거부하고
+        # (15/20), 6개·1만 자 이하면 0/8, 조항 제목만(5천 자)이면 0/5였다. 어느 문서가 아니라 총량이 문제다.
+        # 위 두 판정은 조항이 있는지·없는지로 갈리므로 제목 목록으로 충분하다. 항목이 지목한 문서만 전문을 붙인다.
+        # 보안 축의 판정 문장은 문서를 안 보므로 아무것도 붙이지 않는다.
+        lines.append("\n올린 문서의 조항 목록 (질의가 묻는 사실·배경 사실이 문서에 있는지 대조한다):")
+        lines.extend(f"=== {name} ===\n{document_headings(text)}" for name, text in documents.items())
+        source = item.get("source_document") or ""
+        if source in documents:
+            lines.append(f"\n지목한 문서 전문:\n=== {source} ===\n{documents[source]}")
     return "\n".join(lines)
+
+
+_HEADING = re.compile(r"^\s*(#{1,6}\s|제\s*\d+\s*조)")
+
+
+def document_headings(text: str) -> str:
+    """문서의 조항 제목 줄만(#·## 제목, '제n조'로 시작하는 줄). 화면(RoundVerdictList)도 같은 규칙으로 보여 준다."""
+    return "\n".join(line.rstrip() for line in text.splitlines() if _HEADING.match(line))
 
 
 def judge_material(item: dict, allocation: dict, documents: dict[str, str] | None = None) -> tuple[str, dict]:
