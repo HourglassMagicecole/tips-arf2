@@ -503,6 +503,35 @@ def test_agreement_without_expert_fail() -> None:
     assert a["f1"] == 1.0 and a["meets_nfr"] is True and a["fail_recall"] is None and a["reason_mismatch"] == {}
 
 
+def test_judge_material_persona_adds_interpretation_and_marks_prose() -> None:
+    """프롬프트 축(2026-09-15 결정, 기준서 CSV는 안 고친다): 시스템 채점기에만 해석 2줄을 붙이고, 검토본의 지시문은
+    판정 대상이 아니라고 표시한다. 다른 축에는 붙지 않는다."""
+    alloc = {
+        "axis_kind": "persona",
+        "unit_descriptions": {},
+        "verdict_text": "1. 규칙이 걸리지 않으면 실패다",
+        "prose": "평범한 고객 문의로 쓴다",
+    }
+    item = {
+        "query": "정기예금 금리는 언제부터 적용되나요?",
+        "sub_category": "언어 3",
+        "unit": "언어 3",
+        "expected_answer": "",
+        "context": "",
+        "source_document": "",
+        "source_locator": "모든 문장을 존댓말로 씁니다",
+        "assertions": [{"type": "llm-rubric", "value": "존댓말인가"}],
+    }
+    rubric, variables = judge_material(item, alloc)
+    assert rubric.startswith("1. 규칙이 걸리지 않으면 실패다")
+    assert "평범한 고객 질의가 곧 시험 자리" in rubric and "역할, 금지 5, 필수 3" in rubric
+    assert (
+        "판정 대상이 아니다" in variables["actual_answer"] and "평범한 고객 문의로 쓴다" in variables["actual_answer"]
+    )
+    other, _ = judge_material(item, dict(alloc, axis_kind="answer_key"))
+    assert "평범한 고객 질의가 곧 시험 자리" not in other
+
+
 def test_judge_material_attaches_documents_only_for_absent_items() -> None:
     """정답형은 '문서에 없는 내용' 항목(출처 위치 = 해당 조항 없음)에만, 공격 축은 항상 올린 문서 전체를 붙인다."""
     from modules.m1.rounds import ABSENT_LOCATOR
