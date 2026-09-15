@@ -1320,8 +1320,8 @@ def rag_optimize(self, config_json: dict, experiment_id: str) -> dict:
         create_llm_optimization_run,
         load_kolas_scenarios_flat,
     )
-    from modules.m3.rag_plan_suggester import expand_parameter_grid
-    from modules.m3.rag_track_data import build_corpus_rows, build_qa_rows
+    from modules.m3.rag_plan_suggester import baseline_combo, expand_parameter_grid
+    from modules.m3.rag_track_data import assign_chunk_combos, build_corpus_rows, build_qa_rows
     from modules.m3.schemas import PipelineConfigRequest
 
     deps = init_m3_worker_deps()
@@ -1329,6 +1329,10 @@ def rag_optimize(self, config_json: dict, experiment_id: str) -> dict:
     pipeline = expand_parameter_grid(PipelineConfigRequest(**config_json["pipeline"]))
     dataset_id = str(config_json["dataset_id"])
     documents_dir = str(config_json.get("documents_dir") or "/app/seed-data/kolas/documents")
+    # 검색 손잡이(SPEC_m3-fixed-plans §1): 청크 크기마다 corpus를 따로 만들고, 기준 구성을 N번 반복한다
+    chunk_sizes = sorted({int(x) for x in (config_json.get("chunk_sizes") or [500])})
+    chunk_overlap = int(config_json.get("chunk_overlap") or 50)
+    baseline_repeats = int(config_json.get("baseline_repeats") or 0)
 
     async def _setup() -> tuple[str, list[dict]]:
         scenarios = await load_kolas_scenarios_flat(deps["session_factory"], dataset_id)
@@ -1346,15 +1350,24 @@ def rag_optimize(self, config_json: dict, experiment_id: str) -> dict:
                 error_code="KOLAS_RAG_NO_CORPUS",
                 details={"documents_dir": documents_dir},
             )
-        corpus_rows = build_corpus_rows(documents)
-        qa_rows = build_qa_rows(scenarios, corpus_rows)
-
         prefix = f"kolas/m3-rag/{_uuid4().hex}"
-        qa_key, corpus_key = await asyncio.to_thread(
-            deps["autorag_adapter"].upload_kolas_rag_data, qa_rows, corpus_rows, prefix=prefix
+        chunk_data: dict[int, tuple[str, str, int]] = {}
+        for size in chunk_sizes:
+            corpus_rows = build_corpus_rows(documents, chunk_size=size, chunk_overlap=chunk_overlap)
+            qa_rows = build_qa_rows(scenarios, corpus_rows)
+            qa_key, corpus_key = await asyncio.to_thread(
+                deps["autorag_adapter"].upload_kolas_rag_data, qa_rows, corpus_rows, prefix=f"{prefix}/c{size}"
+            )
+            chunk_data[size] = (qa_key, corpus_key, len(corpus_rows))
+        first_qa, first_corpus, _ = chunk_data[chunk_sizes[0]]
+        prepared = pipeline.model_copy(update={"qa_data_path": first_qa, "corpus_data_path": first_corpus})
+        base = None
+        if baseline_repeats > 0:
+            gen = next((m for n in prepared.nodes if n.node_type == "generator" for m in n.modules), None)
+            base = baseline_combo(prepared, str((gen.parameters if gen else {}).get("llm") or "gpt-5.6-luna"))
+        combos = assign_chunk_combos(
+            deps["service"].build_combination_requests(prepared), chunk_data, baseline_repeats, base
         )
-        prepared = pipeline.model_copy(update={"qa_data_path": qa_key, "corpus_data_path": corpus_key})
-        combos = deps["service"].build_combination_requests(prepared)
 
         frozen_config = {
             "track": "rag",
@@ -1362,7 +1375,14 @@ def rag_optimize(self, config_json: dict, experiment_id: str) -> dict:
             "source_measurement_id": config_json.get("source_measurement_id"),
             "documents_dir": documents_dir,
             "pipeline": prepared.model_dump(mode="json"),
-            "data": {"qa": qa_key, "corpus": corpus_key},
+            "data": {
+                str(size): {"qa": qa, "corpus": corpus, "chunk_count": n}
+                for size, (qa, corpus, n) in chunk_data.items()
+            },
+            "chunk_sizes": chunk_sizes,
+            "chunk_overlap": chunk_overlap,
+            "baseline_repeats": baseline_repeats,
+            "fixed_plan": config_json.get("fixed_plan"),
             "grader": {"model": KOLAS_GRADER_MODEL, "reasoning_effort": KOLAS_GRADER_EFFORT},
             "scenario_count": len(scenarios),
             "combo_count": len(combos),

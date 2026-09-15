@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { FixedPlanBox, type FixedPlanState } from "@/components/m3/FixedPlanBox";
 import { Hint } from "@/components/m3/Hint";
 import { PipelineConfigForm } from "@/components/m3/PipelineConfigForm";
 import { RunHistoryPanel } from "@/components/m3/RunHistoryPanel";
@@ -33,8 +34,10 @@ import {
   countPipelineCombos,
   estimatePipelineSeconds,
   serializeNodeSelections,
+  fixedPlanNodesToSelections,
+  ragPlanSnapshot,
 } from "@/lib/utils/m3ConfigUtils";
-import type { ModuleSelection, PipelineModule, RagSearchPlan } from "@/lib/types/m3";
+import type { ModuleSelection, PipelineModule, RagFixedPlan, RagSearchPlan } from "@/lib/types/m3";
 
 /** 구 화면과 같은 기본 체크 노드 */
 const DEFAULT_CHECKED_NODES = new Set(["retrieval", "prompt_maker", "generator"]);
@@ -65,6 +68,10 @@ export default function RagOptimizationPage() {
   const [suggestLoading, setSuggestLoading] = useState(false);
   // 제안 오류는 버튼 바로 아래에 보인다 — 아래쪽 error(시작 실패)와 자리가 멀어 놓치기 쉬웠다
   const [suggestError, setSuggestError] = useState<string | null>(null);
+  // 검색 손잡이(SPEC_m3-fixed-plans §1) — 청크 크기마다 corpus를 따로 만들어 조합에 곱한다. 기본 반복은 같은 날 기준선
+  const [chunkSizes, setChunkSizes] = useState<number[]>([500]);
+  const [baselineRepeats, setBaselineRepeats] = useState<number>(0);
+  const [fixedPlan, setFixedPlan] = useState<{ sha256: string; plan: RagFixedPlan } | null>(null);
 
   // 실험은 run의 FK용일 뿐(재설계 §4) — 없으면 기본 실험을 만들어 쓴다. '실험 관리' 메뉴는 숨겼다(09-05)
   const experimentsQuery = useQuery({
@@ -179,10 +186,27 @@ export default function RagOptimizationPage() {
     }
   };
 
+  /** 고정 계획(저장소 파일)으로 폼을 채운다 — 제안기 결과는 지운다 */
+  const applyFixedPlan = (plan: RagFixedPlan, sha256: string) => {
+    setNodeSelections(fixedPlanNodesToSelections(plan.nodes));
+    setChunkSizes([...plan.chunk_sizes]);
+    setBaselineRepeats(plan.baseline_repeats);
+    setPlan(null);
+    setFixedPlan({ sha256, plan });
+  };
+
   const serializedNodes = serializeNodeSelections(nodeSelections);
+  const fixedState: FixedPlanState = fixedPlan
+    ? ragPlanSnapshot(serializedNodes, chunkSizes, baselineRepeats) ===
+      ragPlanSnapshot(fixedPlan.plan.nodes, fixedPlan.plan.chunk_sizes, fixedPlan.plan.baseline_repeats)
+      ? "applied"
+      : "diverged"
+    : null;
   // 2번 폼 기준으로 실시간 셈 — 제안을 고치면 바로 바뀐다. 서버 전개와 같은 규칙(값마다 조합 하나)
   const combos = countPipelineCombos(serializedNodes);
-  const estimatedSeconds = estimatePipelineSeconds(serializedNodes);
+  // 청크 × 조합 + 기본 반복 — 서버가 min(top_k, 청크 수)가 같은 조합을 합치므로 실제는 이보다 조금 적을 수 있다
+  const totalCombos = combos.total * chunkSizes.length + baselineRepeats;
+  const estimatedSeconds = estimatePipelineSeconds(serializedNodes) * chunkSizes.length + baselineRepeats * SECONDS_PER_COMBO;
   const canStart =
     !!experimentId && !!selectedMeasurement && serializedNodes.length > 0 && !taskId;
 
@@ -202,6 +226,10 @@ export default function RagOptimizationPage() {
           qa_data_path: "placeholder", // setup이 KOLAS qa로 덮어씀
           corpus_data_path: "placeholder", // setup이 KOLAS corpus로 덮어씀
         },
+        chunk_sizes: chunkSizes,
+        chunk_overlap: fixedPlan?.plan.chunk_overlap ?? 50,
+        baseline_repeats: baselineRepeats,
+        fixed_plan: fixedState === "applied" && fixedPlan ? { sha256: fixedPlan.sha256 } : null,
       });
       setTaskId(res.task_id);
     } catch (e) {
@@ -247,6 +275,14 @@ export default function RagOptimizationPage() {
           선택한 측정의 전문가 판정이 개선도 기준선(이전)이 되고, 데이터셋도 그 측정의 것을
           그대로 씁니다.
         </p>
+        <FixedPlanBox<RagFixedPlan>
+          track="rag"
+          category="RAG"
+          state={fixedState}
+          sha256={fixedPlan?.sha256 ?? null}
+          comboCount={fixedState === "applied" ? totalCombos : null}
+          onApply={applyFixedPlan}
+        />
         <button
           type="button"
           className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
@@ -327,6 +363,41 @@ export default function RagOptimizationPage() {
             onNodeSelectionsChange={setNodeSelections}
           />
         )}
+        <div className="flex flex-wrap items-center gap-4 rounded border bg-gray-50 p-3 text-sm">
+          <span className="font-medium">
+            청크 크기
+            <Hint text="corpus를 이 크기(글자 수, overlap 50)로 잘라 청크마다 따로 만들고 위 조합에 곱합니다. test-agent 운영은 500. 2000은 문서 하나가 청크 하나라 top_k 10 이상이면 '검색 없음' 천장입니다" />
+          </span>
+          {[500, 1000, 2000].map((size) => (
+            <label key={size} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                aria-label={`청크 ${size}`}
+                checked={chunkSizes.includes(size)}
+                onChange={() =>
+                  setChunkSizes((prev) => {
+                    const next = prev.includes(size) ? prev.filter((x) => x !== size) : [...prev, size];
+                    return next.length ? next.sort((a, b) => a - b) : prev;
+                  })
+                }
+              />
+              {size}
+            </label>
+          ))}
+          <label className="ml-4 flex items-center gap-2">
+            기본 반복
+            <Hint text="기준 구성(vectordb top_k 5·청크 500·fstring·운영 모델)을 이 횟수만큼 더 돌려 같은 날 기준선과 잡음 폭을 남깁니다" />
+            <input
+              type="number"
+              aria-label="기본 반복"
+              min={0}
+              max={10}
+              className="w-16 rounded border px-2 py-1 text-sm"
+              value={baselineRepeats}
+              onChange={(e) => setBaselineRepeats(Math.max(0, Math.min(10, Number(e.target.value) || 0)))}
+            />
+          </label>
+        </div>
       </section>
 
       {/* 3. 시작 */}
@@ -347,6 +418,12 @@ export default function RagOptimizationPage() {
           ))}
           {" = "}
           <span className="font-bold">조합 {combos.total}개</span>
+          {" × 청크 "}
+          {chunkSizes.length}
+          {" + 기본 반복 "}
+          {baselineRepeats}
+          {" = "}
+          <span className="font-bold">최대 {totalCombos}개</span>
           <span className="ml-2 text-xs text-gray-500">
             · 예상 소요 약 {Math.ceil(estimatedSeconds / 60)}분
           </span>

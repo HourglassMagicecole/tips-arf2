@@ -1,0 +1,43 @@
+{
+  "_note": "사고 과정 축 고정 계획 (SPEC_m3-fixed-plans §5). 지시 5개 부분집합 31 + 기본 1 = 변형 32 × verbosity 3 = 96 + 기본 반복 4 = 100.",
+  "models": [
+    "gpt-5.6-luna"
+  ],
+  "efforts": [
+    "none"
+  ],
+  "model_efforts": {
+    "gpt-5.6-luna": [
+      "none"
+    ]
+  },
+  "verbosities": [
+    "",
+    "low",
+    "high"
+  ],
+  "retrieval_settings": null,
+  "baseline_repeats": 4,
+  "instructions": [
+    {
+      "name": "결론 명시",
+      "instruction": "근거 문맥에 판단 근거가 있으면 '확인할 수 없다'로 끝내지 말고, 가능한지 불가능한지 결론을 먼저 말합니다."
+    },
+    {
+      "name": "개정 우선·계산 완결",
+      "instruction": "문맥에 개정 전후 수치가 함께 있으면 최신 개정 수치를 적용하고, 계산은 최종 금액·기간까지 끝냅니다."
+    },
+    {
+      "name": "상품 일치 확인",
+      "instruction": "수치·기간·조건을 인용하기 전에 그것이 질문한 상품·조항의 것인지 확인하고, 다른 상품의 규정은 답으로 쓰지 않습니다."
+    },
+    {
+      "name": "요약-결론 일치",
+      "instruction": "첫 문장의 요약과 마지막 결론은 같은 판단이어야 합니다."
+    },
+    {
+      "name": "근거 없으면 없다고",
+      "instruction": "문맥에 해당 조항이 없으면 추측하지 말고 '올린 문서에는 없다'고 답합니다."
+    }
+  ]
+}

@@ -211,6 +211,10 @@ def start_rag_optimization(
             "source_measurement_id": request.source_measurement_id,
             "documents_dir": request.documents_dir,
             "pipeline": request.pipeline.model_dump(mode="json"),
+            "chunk_sizes": request.chunk_sizes,
+            "chunk_overlap": request.chunk_overlap,
+            "baseline_repeats": request.baseline_repeats,
+            "fixed_plan": request.fixed_plan,
         },
         experiment_id=request.experiment_id,
     )
@@ -222,6 +226,21 @@ def start_rag_optimization(
         ),
         metadata={"requested_at": datetime.now(UTC).isoformat()},
     )
+
+
+@router.get("/fixed-plans/{track}/{category}")
+def get_fixed_plan(track: str, category: str) -> APIResponse[dict]:
+    """축별 고정 계획(SPEC_m3-fixed-plans §2) — 저장소 파일 seed-data/m3/fixed_plans/{track}/{축}.json.
+    저장 기능은 없다(사용자 결정): 계획을 바꾸려면 파일을 고쳐 배포한다. sha256은 판 config_json에 남는 증적."""
+    from modules.m3.fixed_plans import load_fixed_plan
+
+    try:
+        plan = load_fixed_plan(track, category)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if plan is None:
+        raise HTTPException(status_code=404, detail=f"고정 계획이 없습니다: {track}/{category}")
+    return APIResponse(status="success", data=plan, metadata={"requested_at": datetime.now(UTC).isoformat()})
 
 
 # ==============================================================================

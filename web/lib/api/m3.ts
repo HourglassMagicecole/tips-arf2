@@ -4,6 +4,7 @@
 
 import { apiFetch, ApiError, getBaseUrl } from "./client";
 import type {
+  FixedPlanResponse,
   PipelineRegistry,
   PipelineConfigRequest,
   PipelineConfigResponse,
@@ -207,6 +208,16 @@ export async function startRagOptimization(
       method: "POST",
       body: JSON.stringify(request),
     }
+  );
+}
+
+/** GET /api/v1/m3/fixed-plans/{track}/{category} — 축별 고정 계획 (SPEC_m3-fixed-plans). 없으면 404가 던져진다 */
+export async function getFixedPlan<T = Record<string, unknown>>(
+  track: "llm" | "rag",
+  category: string
+): Promise<FixedPlanResponse<T>> {
+  return apiFetch<FixedPlanResponse<T>>(
+    `/api/v1/m3/fixed-plans/${track}/${encodeURIComponent(category)}`
   );
 }
 

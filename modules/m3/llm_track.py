@@ -84,6 +84,9 @@ class LLMTrackConfig(BaseModel):
     baseline_repeats: int = Field(
         default=0, ge=0, le=10, description="기본 조합(운영 구성 그대로) 반복 수 — 같은 날 기준선·잡음 폭 증적"
     )
+    fixed_plan: dict | None = Field(
+        default=None, description="고정 계획으로 시작했으면 {sha256} — 증적 (SPEC_m3-fixed-plans)"
+    )
 
 
 class LLMCandidate(BaseModel):
