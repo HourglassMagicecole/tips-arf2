@@ -559,17 +559,16 @@ class TestAC6Dockerfiles:
         """Verify Dockerfile.worker exists at project root."""
         assert (PROJECT_ROOT / "Dockerfile.worker").is_file()
 
-    def test_ac6_dockerfile_multi_stage(self) -> None:
-        """Verify Dockerfile uses multi-stage build with Node.js."""
+    def test_ac6_dockerfile_single_python_stage(self) -> None:
+        """2026-09-11: promptfoo(node) 단계 제거 — 옛 M2 평가 경로 전용이라 이미지에서 뺐다(-1.5GB). Python 단일 단계."""
         content = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
-        assert "FROM node:" in content, "Dockerfile must have Node.js stage"
         assert "FROM python:" in content, "Dockerfile must have Python stage"
-        assert "COPY --from=" in content, "Dockerfile must copy from Node.js stage (multi-stage)"
+        assert "FROM node:" not in content, "Dockerfile must not have a Node.js stage any more"
 
-    def test_ac6_dockerfile_promptfoo_install(self) -> None:
-        """Verify Dockerfile installs promptfoo."""
+    def test_ac6_dockerfile_promptfoo_not_installed(self) -> None:
+        """promptfoo 설치 줄이 다시 들어오지 않는다."""
         content = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
-        assert "promptfoo" in content, "Dockerfile must install promptfoo"
+        assert "npm install -g promptfoo" not in content
 
     def test_ac6_dockerfile_fastapi_cmd(self) -> None:
         """Verify Dockerfile CMD runs uvicorn for FastAPI."""
@@ -589,11 +588,12 @@ class TestAC6Dockerfiles:
         assert "celery" in content
         assert "core.tasks.celery_app" in content
 
-    def test_ac6_dockerfile_worker_multi_stage(self) -> None:
-        """Verify Dockerfile.worker uses multi-stage build with Node.js."""
+    def test_ac6_dockerfile_worker_single_python_stage(self) -> None:
+        """2026-09-11: worker 도 promptfoo(node)·torch 없이 Python 단일 단계."""
         content = (PROJECT_ROOT / "Dockerfile.worker").read_text(encoding="utf-8")
-        assert "FROM node:" in content, "Dockerfile.worker must have Node.js stage"
-        assert "COPY --from=" in content
+        assert "FROM python:" in content
+        assert "FROM node:" not in content
+        assert "pip install --no-cache-dir torch" not in content
 
     def test_ac6_dockerfile_streamlit_no_nodejs(self) -> None:
         """Verify Dockerfile.streamlit does NOT use Node.js (single-stage)."""

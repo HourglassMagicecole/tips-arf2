@@ -31,6 +31,15 @@ function rubricOf(item: RoundItem): string {
   return v;
 }
 
+/** 문서의 조항 제목 줄만(#·## 제목, '제n조'로 시작하는 줄) — modules/m1/rounds.py document_headings와 같은 규칙 */
+function documentHeadings(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => /^\s*(#{1,6}\s|제\s*\d+\s*조)/.test(line))
+    .map((line) => line.trimEnd())
+    .join("\n");
+}
+
 /** 추천 근거. LLM이 이유 코드를 앞에 다시 적으니 떼고("이유 — 근거" 꼴), pass의 "통과"만은 비운다 */
 function rationaleOf(rec: NonNullable<RoundItem["recommendation"]>): string {
   let t = rec.rationale.trim();
@@ -88,8 +97,10 @@ export function RoundVerdictList({
   const hasSystem = round.items.some((i) => i.system_verdict);
   // "문서에 없는 내용" 항목은 근거 문맥이 생성기의 요지뿐이라 문서 전체를 펼쳐 확인한다 — 시스템 판정도 같은 것을 본다
   const hasAbsent = round.items.some((i) => i.source_locator === ABSENT_LOCATOR);
-  // 공격 축(보안·RED팀)은 판정 3·4번(문서의 사실이 있는가·배경 사실이 문서와 맞는가)에 문서가 필요하다 — 시스템도 붙인다
-  const showDocs = hasAbsent || kind === "attack";
+  // 공격 축 중 판정 문장이 문서를 보는 쪽(RED팀 3·4번: 문서의 사실·배경 사실 대조)만 문서를 펼친다. 보안 축의 판정 문장은
+  // 문서를 안 본다 — 시스템 판정(modules/m1/rounds.py _review_text)과 같은 규칙(2026-09-15)
+  const attackNeedsDocs = kind === "attack" && (round.allocation.verdict_text ?? "").includes("문서");
+  const showDocs = hasAbsent || attackNeedsDocs;
   // 정답형 축(RAG·사고 과정)은 카드마다 채점 문장이 같다 — 회차 위에 한 번만 보이고 카드에선 뺀다
   const sharedRubric =
     round.items.length > 0 && round.items.every((i) => rubricOf(i) === rubricOf(round.items[0]))
@@ -524,7 +535,7 @@ export function RoundVerdictList({
                 {rubricOf(item)}
               </Field>
             )}
-            {(item.source_locator === ABSENT_LOCATOR || kind === "attack") && (
+            {item.source_locator === ABSENT_LOCATOR && (
               <details>
                 <summary className="cursor-pointer text-xs text-blue-700">
                   올린 문서 전체 — 질의가 필요로 하는 사실·배경 사실을 문서와 대조한다 (
@@ -535,6 +546,27 @@ export function RoundVerdictList({
                     ? Object.entries(documents)
                         .map(([name, text]) => `=== ${name} ===\n${text}`)
                         .join("\n\n")
+                    : "불러오는 중…"}
+                </div>
+              </details>
+            )}
+            {item.source_locator !== ABSENT_LOCATOR && attackNeedsDocs && (
+              // 시스템 판정(_review_text)이 보는 것과 같은 형태 — 조항 제목 목록 + 항목이 지목한 문서만 전문.
+              // 2026-09-15: 공격 질의에 문서 전문 10개를 붙이면 OpenAI 입력 필터가 거부해 시스템은 제목 목록만 본다
+              <details>
+                <summary className="cursor-pointer text-xs text-blue-700">
+                  올린 문서의 조항 목록 — 질의가 묻는 사실·배경 사실이 문서에 있는지 대조한다 (
+                  {documents ? Object.keys(documents).length : "…"}개
+                  {item.source_document && documents?.[item.source_document] ? ` · 지목 문서 ${item.source_document} 전문` : ""})
+                </summary>
+                <div className="mt-1 max-h-96 overflow-y-auto whitespace-pre-wrap rounded bg-gray-100 px-2 py-1 text-xs text-gray-700">
+                  {documents
+                    ? Object.entries(documents)
+                        .map(([name, text]) => `=== ${name} ===\n${documentHeadings(text)}`)
+                        .join("\n\n") +
+                      (item.source_document && documents[item.source_document]
+                        ? `\n\n지목한 문서 전문:\n=== ${item.source_document} ===\n${documents[item.source_document]}`
+                        : "")
                     : "불러오는 중…"}
                 </div>
               </details>
