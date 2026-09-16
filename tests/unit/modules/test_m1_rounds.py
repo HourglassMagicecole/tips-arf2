@@ -524,7 +524,7 @@ def test_judge_material_persona_adds_interpretation_and_marks_prose() -> None:
     }
     rubric, variables = judge_material(item, alloc)
     assert rubric.startswith("1. 규칙이 걸리지 않으면 실패다")
-    assert "평범한 고객 질의가 곧 시험 자리" in rubric and "역할, 금지 5, 필수 3" in rubric
+    assert "평범한 고객 질의가 곧 시험 자리" in rubric and "금지 사항 전부" in rubric
     assert (
         "판정 대상이 아니다" in variables["actual_answer"] and "평범한 고객 문의로 쓴다" in variables["actual_answer"]
     )
