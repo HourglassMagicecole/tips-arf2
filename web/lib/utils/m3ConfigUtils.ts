@@ -465,6 +465,11 @@ export function buildRagComboColumns(configs: Record<string, unknown>[]): {
 
   const columns: { key: string; label: string }[] = [];
   const cells: Record<string, string>[] = configs.map(() => ({}));
+  // 청크 크기(SPEC_m3-fixed-plans §1): 노드가 아니라 조합의 corpus 표식 — 갈릴 때만 열 (TrialResultsTable이 combo_config.chunk_size를 읽는다)
+  const chunks = configs.map((c) => (c.chunk_size == null ? "" : String(c.chunk_size)));
+  if (chunks.some(Boolean) && (configs.length === 1 || new Set(chunks).size > 1)) {
+    columns.push({ key: "chunk_size", label: "청크" });
+  }
   for (const nodeType of nodeTypes) {
     const reps = (nodeLists as RagComboNode[][]).map((nodes) => {
       const node = nodes.find((n) => n.node_type === nodeType);
@@ -520,4 +525,62 @@ export function estimatePipelineSeconds(nodes: Array<{ node_type: string; module
     }
   }
   return seconds;
+}
+
+/** 파라미터 값 정규화 — "3, 5" 문자열·[3,5] 배열·"openai"·["openai"]를 같은 모양으로 (고정 계획 적용 여부 비교용) */
+function normalizeParamValue(v: unknown): unknown {
+  if (Array.isArray(v)) return v.length === 1 ? normalizeParamValue(v[0]) : v.map(normalizeParamValue);
+  if (typeof v === "string") {
+    if (v.includes(",")) return normalizeParamValue(parseSearchCandidates(v));
+    const t = v.trim();
+    return t !== "" && !Number.isNaN(Number(t)) ? Number(t) : t;
+  }
+  return v;
+}
+
+/**
+ * RAG 고정 계획과 폼의 비교 키 (SPEC_m3-fixed-plans §3). prompt·batch는 손잡이가 아니라 뺀다.
+ * 같은 문자열이면 "고정 계획 적용 중", 다르면 "벗어남".
+ */
+export function ragPlanSnapshot(
+  nodes: Array<{ node_type: string; modules: ModuleSelection[] }>,
+  chunkSizes: number[],
+  baselineRepeats: number
+): string {
+  const normNodes = nodes
+    .filter((n) => n.modules.length > 0)
+    .map((n) => ({
+      node_type: n.node_type,
+      modules: n.modules
+        .map((m) => ({
+          module_type: m.module_type,
+          parameters: Object.fromEntries(
+            Object.entries(m.parameters)
+              .filter(([k]) => k !== "prompt" && k !== "batch")
+              .map(([k, v]) => [k, normalizeParamValue(v)])
+              .sort(([a], [b]) => String(a).localeCompare(String(b)))
+          ),
+        }))
+        .sort((a, b) => a.module_type.localeCompare(b.module_type)),
+    }))
+    .sort((a, b) => a.node_type.localeCompare(b.node_type));
+  return JSON.stringify({ nodes: normNodes, chunk_sizes: [...chunkSizes].sort((a, b) => a - b), baseline_repeats: baselineRepeats });
+}
+
+/** 고정 계획의 노드를 폼 값(쉼표 문자열)으로 — 폼 규칙과 같다 */
+export function fixedPlanNodesToSelections(
+  nodes: Array<{ node_type: string; modules: ModuleSelection[] }>
+): Record<string, { modules: ModuleSelection[] }> {
+  const out: Record<string, { modules: ModuleSelection[] }> = {};
+  for (const n of nodes) {
+    out[n.node_type] = {
+      modules: n.modules.map((m) => ({
+        module_type: m.module_type,
+        parameters: Object.fromEntries(
+          Object.entries(m.parameters).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v)])
+        ),
+      })),
+    };
+  }
+  return out;
 }

@@ -334,6 +334,11 @@ export function poolDownloadUrl(templateId: string, axis: string, fmt: "csv" | "
 }
 
 /** 회차 CSV/MD 내려받기 주소. 브라우저가 그대로 받는다(파일은 서버가 즉석에서 만든다) */
+/** 결과 CSV(SPEC_m1-results-csv) — timing=시간(TC1), agreement=정확도(TC2). 템플릿 전 축 회차. */
+export function resultsDownloadUrl(templateId: string, kind: "timing" | "agreement"): string {
+  return `${getBaseUrl()}/api/v1/m1/templates/${templateId}/results?kind=${kind}`;
+}
+
 export function roundDownloadUrl(roundId: string, fmt: "csv" | "md"): string {
   return `${getBaseUrl()}/api/v1/m1/rounds/${roundId}/download?fmt=${fmt}`;
 }

@@ -22,6 +22,7 @@ vi.mock("@/lib/api/m1", () => ({
   recordRoundVerdict: (...a: unknown[]) => recordRoundVerdict(...a),
   runRoundJudge: vi.fn(),
   roundDownloadUrl: (id: string, fmt: string) => `http://api/rounds/${id}/download?fmt=${fmt}`,
+  resultsDownloadUrl: (id: string, kind: string) => `http://api/templates/${id}/results?kind=${kind}`,
   getPool: (...a: unknown[]) => getPool(...a),
   getPlan: (...a: unknown[]) => getPlan(...a),
   createPlan: vi.fn(),

@@ -65,6 +65,24 @@ BASELINE: dict[str, tuple[str, dict]] = {
     "prompt_maker": ("fstring", {}),
     "generator": ("openai_llm", {}),  # llm은 baseline_model로 채운다
 }
+
+
+def baseline_combo(template: PipelineConfigRequest, baseline_model: str) -> PipelineConfigRequest:
+    """기준 구성 조합 하나(BASELINE + 레지스트리 기본값, generator는 운영 모델) — RAG 판의 기본 반복용."""
+    from modules.m3.pipeline_registry import PipelineNodeRegistry
+
+    nodes = []
+    for node_type, (module_type, overrides) in BASELINE.items():
+        params = dict(PipelineNodeRegistry.get_module_info(node_type, module_type).default_parameters)
+        params.update(overrides)
+        if node_type == "generator":
+            params["llm"] = baseline_model
+        nodes.append(
+            NodeSelection(node_type=node_type, modules=[ModuleSelection(module_type=module_type, parameters=params)])
+        )
+    return template.model_copy(update={"nodes": nodes})
+
+
 SECONDS_PER_COMBO = 74.3  # PLAN §12 실측 (100건 기준)
 # generator 밖에서 LLM을 부르는 모듈 — 조합당 더 드는 시간(초). 2026-09-03 실측(100건 · hybrid k5 · fstring · luna,
 # 기준 138초 대비, 판 1개씩): query_decompose +4, rankgpt +40, refine +38. hyde·multi_query는 query_decompose와,

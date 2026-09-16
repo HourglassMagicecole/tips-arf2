@@ -80,3 +80,57 @@ def build_qa_rows(scenarios: list[dict], corpus_rows: list[dict]) -> list[dict]:
         }
         for s in sorted(scenarios, key=lambda s: s["scenario_id"])
     ]
+
+
+def _dedupe_key(combo, chunk_count: int) -> str:
+    """같은 조합으로 보는 기준: retrieval의 top_k를 min(top_k, 청크 수)로 바꾼 노드 JSON (LLM 트랙 §13과 같은 규칙)."""
+    import json
+
+    nodes = []
+    for node in combo.nodes:
+        mods = []
+        for m in node.modules:
+            params = dict(m.parameters)
+            if node.node_type == "retrieval" and isinstance(params.get("top_k"), int):
+                params["top_k"] = min(params["top_k"], chunk_count)
+            mods.append({"module_type": m.module_type, "parameters": params})
+        nodes.append({"node_type": node.node_type, "modules": mods})
+    return json.dumps(nodes, sort_keys=True, ensure_ascii=False)
+
+
+def assign_chunk_combos(
+    combos: list, chunk_data: dict[int, tuple[str, str, int]], baseline_repeats: int = 0, baseline=None
+) -> list:
+    """조합 × 청크 크기 전개 (SPEC_m3-fixed-plans §1).
+
+    chunk_data = {chunk_size: (qa_key, corpus_key, 청크 수)}. 조합마다 자기 청크의 데이터 경로와 chunk_size를 넣고,
+    min(top_k, 청크 수)가 같아 실제로 같은 검색이 되는 (조합, 청크) 쌍은 하나만 남긴다.
+    baseline이 있으면 baseline_repeats개를 뒤에 붙인다(baseline=True, 500이 있으면 500, 없으면 가장 작은 청크).
+    """
+    out = []
+    for size in sorted(chunk_data):
+        qa_key, corpus_key, count = chunk_data[size]
+        seen: set[str] = set()  # 합치기는 같은 청크 안에서만 — 청크가 다르면 corpus가 달라 같은 검색이 아니다
+        for combo in combos:
+            key = _dedupe_key(combo, count)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(
+                combo.model_copy(update={"qa_data_path": qa_key, "corpus_data_path": corpus_key, "chunk_size": size})
+            )
+    if baseline is not None and baseline_repeats > 0:
+        size = 500 if 500 in chunk_data else min(chunk_data)
+        qa_key, corpus_key, _ = chunk_data[size]
+        for _ in range(baseline_repeats):
+            out.append(
+                baseline.model_copy(
+                    update={
+                        "qa_data_path": qa_key,
+                        "corpus_data_path": corpus_key,
+                        "chunk_size": size,
+                        "baseline": True,
+                    }
+                )
+            )
+    return out

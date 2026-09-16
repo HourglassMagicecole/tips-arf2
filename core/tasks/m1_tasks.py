@@ -627,6 +627,7 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_
             llm_s = _union_seconds(llm_windows)
             total_ms, llm_ms = round(total_s * 1000, 3), round(llm_s * 1000, 3)
             steps["llm"] = llm_ms
+            steps.update(_wall_clock(total_s, llm_windows))
             await svc.set_timing(rnd.id, total_ms=total_ms, llm_ms=llm_ms, steps=steps)
             # 1-1 요건: 회차(생성 수행 1건)의 시스템 시간 = 전체 − LLM 구간 합집합 < 300ms (09-05 결정 — 기준서의
             # "1건당"을 시나리오가 아니라 수행 1회로 읽는다, 더 엄격한 쪽). 건당 평균은 참고값
@@ -647,6 +648,27 @@ async def _async_run_round(task_self, round_id: str, session_factory, llm, deps_
         except Exception as e:
             await svc.fail(rid, f"{type(e).__name__}: {e}")
             raise
+
+
+def _wall_clock(total_s: float, llm_windows: list[tuple[float, float]]) -> dict[str, str]:
+    """결과 CSV(SPEC_m1-results-csv)용 절대 시각 4개. 지금(완료)을 벽시계로 찍고 monotonic 차이로 역산한다.
+
+    KST 고정 오프셋 — 컨테이너 TZ(UTC)와 무관하고 tzdata도 필요 없다(KST는 서머타임이 없다)."""
+    import time as _time
+    from datetime import datetime, timedelta, timezone
+
+    now_mono = _time.monotonic()
+    done = datetime.now(timezone(timedelta(hours=9), "KST"))
+
+    def _at(mono: float) -> str:
+        return (done - timedelta(seconds=now_mono - mono)).isoformat(timespec="milliseconds")
+
+    return {
+        "received_at": _at(now_mono - total_s),
+        "succeeded_at": done.isoformat(timespec="milliseconds"),
+        "llm_started_at": _at(min(s for s, _ in llm_windows)),
+        "llm_ended_at": _at(max(e for _, e in llm_windows)),
+    }
 
 
 def _union_seconds(windows: list[tuple[float, float]]) -> float:

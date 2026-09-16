@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RunHistoryPanel } from "@/components/m3/RunHistoryPanel";
 import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
+import { FixedPlanBox, type FixedPlanState } from "@/components/m3/FixedPlanBox";
 import { Hint } from "@/components/m3/Hint";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
 import { createExperiment, listExperiments } from "@/lib/api/experiments";
@@ -28,7 +29,7 @@ import {
 } from "@/lib/api/m3";
 import { compactDiff } from "@/lib/utils/promptDiff";
 import { expandInstructionCombos } from "@/lib/utils/variantExpansion";
-import type { LlmPromptVariant, RetrievalSetting, SearchPlan, VariantSuggestion } from "@/lib/types/m3";
+import type { LlmFixedPlan, LlmPromptVariant, RetrievalSetting, SearchPlan, VariantSuggestion } from "@/lib/types/m3";
 
 /** 채점기 모델 — 자기 채점 금지라 후보로 고를 수 없다 (서버도 거부한다) */
 const GRADER_MODEL = "gpt-5.6-terra";
@@ -100,6 +101,7 @@ export default function LlmOptimizationPage() {
   const [plan, setPlan] = useState<SearchPlan | null>(null);
   const [retrievalSettings, setRetrievalSettings] = useState<RetrievalSetting[] | null>(null);
   const [baselineRepeats, setBaselineRepeats] = useState<number>(DEFAULT_BASELINE_REPEATS);
+  const [fixedPlan, setFixedPlan] = useState<{ sha256: string; plan: LlmFixedPlan } | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -222,6 +224,43 @@ export default function LlmOptimizationPage() {
     }
   };
 
+  /** 고정 계획(저장소 파일)의 지시 조합을 지금 페르소나에 붙여 변형을 만든다 — 페르소나가 바뀌어도 계획 파일은 그대로 */
+  const fixedPlanVariants = (plan: LlmFixedPlan, base: string): LlmPromptVariant[] => [
+    { name: "기본", system_prompt: base },
+    ...expandInstructionCombos(base, plan.instructions),
+  ];
+  const fixedPlanPairs = (plan: LlmFixedPlan): string[] =>
+    plan.model_efforts
+      ? Object.entries(plan.model_efforts).flatMap(([m, effs]) => effs.map((e) => `${m}|${e}`))
+      : plan.models.flatMap((m) => plan.efforts.map((e) => `${m}|${e}`));
+  const applyFixedPlan = (plan: LlmFixedPlan, sha256: string) => {
+    if (!basePrompt.trim()) return;
+    setPairs(fixedPlanPairs(plan));
+    setVerbosities(plan.verbosities.length ? plan.verbosities : [""]);
+    setRetrievalSettings(plan.retrieval_settings ?? null);
+    setBaselineRepeats(plan.baseline_repeats);
+    setSuggestions([]);
+    setPlan(null);
+    setAdopted(plan.instructions);
+    setVariants(fixedPlanVariants(plan, basePrompt));
+    setOpenIndex(null);
+    setFixedPlan({ sha256, plan });
+  };
+  const llmSnapshot = (p: string[], v: string[], r: RetrievalSetting[] | null, b: number, vs: LlmPromptVariant[]) =>
+    JSON.stringify({ p: [...p].sort(), v, r, b, vs: vs.map((x) => `${x.name}\u0000${x.system_prompt}`) });
+  const fixedState: FixedPlanState = fixedPlan
+    ? llmSnapshot(pairs, verbosities, retrievalSettings, baselineRepeats, variants) ===
+      llmSnapshot(
+        fixedPlanPairs(fixedPlan.plan),
+        fixedPlan.plan.verbosities.length ? fixedPlan.plan.verbosities : [""],
+        fixedPlan.plan.retrieval_settings ?? null,
+        fixedPlan.plan.baseline_repeats,
+        fixedPlanVariants(fixedPlan.plan, basePrompt)
+      )
+      ? "applied"
+      : "diverged"
+    : null;
+
   const addBaseVariant = () => {
     if (!basePrompt.trim()) return;
     setVariants((prev) => [...prev, { name: `기본-${prev.length}`, system_prompt: basePrompt }]);
@@ -266,6 +305,7 @@ export default function LlmOptimizationPage() {
     setPlan(null);
     setRetrievalSettings(null);
     setBaselineRepeats(DEFAULT_BASELINE_REPEATS);
+    setFixedPlan(null);
     setError(null);
     setBasePrompt(personaQuery.data?.system_prompt ?? "");
   };
@@ -297,6 +337,7 @@ export default function LlmOptimizationPage() {
           prompt_variants: variants,
           retrieval_settings: retrievalSettings,
           baseline_repeats: baselineRepeats,
+          fixed_plan: fixedState === "applied" && fixedPlan ? { sha256: fixedPlan.sha256 } : null,
         },
         experimentId
       );
@@ -349,6 +390,17 @@ export default function LlmOptimizationPage() {
 
         {effectiveCategory && (
           <p className="text-sm text-gray-600">평가 축: <span className="font-medium">{effectiveCategory}</span></p>
+        )}
+        {effectiveCategory && (
+          <FixedPlanBox<LlmFixedPlan>
+            track="llm"
+            category={effectiveCategory}
+            state={fixedState}
+            sha256={fixedPlan?.sha256 ?? null}
+            comboCount={fixedState === "applied" ? comboCount : null}
+            disabledReason={basePrompt.trim() ? null : "운영 페르소나를 아직 받지 못했습니다 — 잠시 뒤 다시 누르세요"}
+            onApply={applyFixedPlan}
+          />
         )}
       </section>
 

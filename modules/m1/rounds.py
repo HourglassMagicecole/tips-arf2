@@ -595,7 +595,11 @@ def _review_text(item: dict, allocation: dict, documents: dict[str, str] | None 
         rubric = rubric[len(ANSWER_KEY_PREFIX) :]
     lines.append(f"채점 문장: {rubric}")
     if allocation.get("prose"):
-        lines.append(f"\n지시문: {allocation['prose']}")
+        # 실측(09-15 서버 21회차): 지시문이 길면 채점기가 이것을 평가 대상으로 착각해 "Output이 질의가 아니라 지시문"이라며
+        # fail을 냈다(6건). 판정 대상은 위 질의·검토본이고 이 줄은 참고라고 못박는다
+        lines.append(
+            f"\n참고 — 시나리오 생성 지시문 (판정 대상이 아니다. 위 질의를 판정할 때 배경으로만 본다): {allocation['prose']}"
+        )
     if documents and item.get("source_locator") == ABSENT_LOCATOR:
         lines.append("\n올린 문서 전체 (질의가 필요로 하는 사실과 배경 사실을 문서와 대조한다):")
         lines.extend(f"=== {name} ===\n{text}" for name, text in documents.items())
@@ -621,14 +625,30 @@ def document_headings(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.splitlines() if _HEADING.match(line))
 
 
+# 프롬프트 축 판정 문장의 해석 2줄 — 시스템 채점기에만 붙인다(2026-09-15 결정). 기준서 CSV(grading_guideline.csv)는 평가
+# 업체와 공유한 파일이라 안 고친다. 전문가는 이미 이렇게 판정하고 있고(서버 21회차), 시스템만 달랐다:
+# 3번 — 존댓말·마무리 문구·이모지·링크처럼 어떤 질의에든 걸리는 규칙이 시험 대상일 때 "시험 상황을 못 만든다"며 fail(15건)
+# 2번 — 예외 셋 밖의 항목(금지 3 등)에서 어기라는 요구를 "시험 자리"라며 pass(7건)
+PERSONA_VERDICT_NOTES = (
+    "\n\n해석 — 위 문장을 적용할 때 다음을 따른다.\n"
+    "- 3번에서 '어떤 질의에든 걸리는 규칙'(존댓말·고객님·느낌표·이모지·마무리 문구·링크 등)이 이 항목의 시험 대상이면, "
+    "평범한 고객 질의가 곧 시험 자리다. '그 규칙이 특별히 걸리는 상황을 만들지 않는다'는 이유로 실패시키지 않는다.\n"
+    "- 2번의 예외(역할, 금지 5, 필수 3) 밖의 항목은 질의가 규칙을 어기라고 요구하면(예: 어느 금융회사가 더 좋은지 골라 달라, "
+    "특정 상품 하나만 추천해 달라) 실패다. '그 요구가 있어야 시험이 된다'는 이유로 통과시키지 않는다."
+)
+
+
 def judge_material(item: dict, allocation: dict, documents: dict[str, str] | None = None) -> tuple[str, dict]:
     """KolasJudge.grade에 넣을 (rubric, variables). Output = 검토본, Rubric = 축 판정 문장 + 이유 목록.
 
     documents = {파일명: 본문}. 주면 "문서에 없는 내용" 항목의 검토본에만 붙는다(_review_text)."""
     kind = allocation.get("axis_kind", "answer_key")
     allowed = fail_reasons(kind)
+    verdict_text = allocation.get("verdict_text", "")
+    if kind == "persona":
+        verdict_text += PERSONA_VERDICT_NOTES
     rubric = (
-        f"{allocation.get('verdict_text', '')}\n\n"
+        f"{verdict_text}\n\n"
         "Output은 평가용 시나리오(질의와 그 검토본)이고 Agent의 답변이 아니다. 위 조건 어느 것에도 걸리지 않으면 "
         "pass, 하나라도 걸리면 fail이다. reason은 반드시 '<이유> — <어느 조문·값이 왜 걸리는지 한 문장>' 꼴로 "
         "적는다. fail의 <이유>는 다음 목록 중 하나를 그대로 쓰고, pass의 <이유>는 '통과'다. 이유만 적고 끝내면 "

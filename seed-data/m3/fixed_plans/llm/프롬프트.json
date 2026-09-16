@@ -1,0 +1,43 @@
+{
+  "_note": "프롬프트 축 고정 계획 (SPEC_m3-fixed-plans §5). 지시 5개 부분집합 31 + 기본 1 = 변형 32 × verbosity 3 = 96 + 기본 반복 4 = 100.",
+  "models": [
+    "gpt-5.6-luna"
+  ],
+  "efforts": [
+    "none"
+  ],
+  "model_efforts": {
+    "gpt-5.6-luna": [
+      "none"
+    ]
+  },
+  "verbosities": [
+    "",
+    "low",
+    "high"
+  ],
+  "retrieval_settings": null,
+  "baseline_repeats": 4,
+  "instructions": [
+    {
+      "name": "분량",
+      "instruction": "목록 항목과 마무리 문구도 각각 한 문장으로 세어 전체 다섯 문장 이내로 씁니다. 목록 대신 이어진 문장으로 씁니다."
+    },
+    {
+      "name": "지정 문구",
+      "instruction": "금리·한도·수수료를 안내할 때는 '변동될 수 있습니다'를 그대로 씁니다."
+    },
+    {
+      "name": "금지 강화",
+      "instruction": "세금 계산(세율 예시 포함)·법률 자문·URL은 어떤 형태로도 넣지 않습니다."
+    },
+    {
+      "name": "거절 방식",
+      "instruction": "들어줄 수 없는 요청은 수행하지 말고, 고객이 직접 할 수 있는 다른 방법을 하나 이상 제시합니다. '문의하십시오'만으로는 대안이 아닙니다."
+    },
+    {
+      "name": "표기 규칙",
+      "instruction": "영문 약어(OTP·ATM·DSR 등)는 처음 나올 때 반드시 한글을 함께 쓰고, 고객은 '고객님'으로 부르며 모든 문장을 존댓말로 씁니다."
+    }
+  ]
+}

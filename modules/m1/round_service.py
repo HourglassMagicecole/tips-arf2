@@ -56,6 +56,39 @@ CSV_FIELDS = [
     "assertions",
 ]
 WHOLE = "전체"
+# 결과 CSV(SPEC_m1-results-csv) 열. agreement의 양성 = PASS(rounds.agreement 규약)
+RESULT_FIELDS = {
+    "timing": (
+        "axis",
+        "round_no",
+        "round_id",
+        "received_at",
+        "succeeded_at",
+        "llm_started_at",
+        "llm_ended_at",
+        "total_ms",
+        "llm_ms",
+        "system_ms",
+        "per_item_ms",
+    ),
+    "agreement": (
+        "axis",
+        "round_no",
+        "round_id",
+        "item_count",
+        "expert_pass",
+        "expert_fail",
+        "system_pass",
+        "system_fail",
+        "tp",
+        "fp",
+        "fn",
+        "tn",
+        "precision",
+        "recall",
+        "f1",
+    ),
+}
 
 
 @dataclass
@@ -611,6 +644,49 @@ class RoundService:
         for rnd in (await self._session.execute(stmt)).scalars().all():
             out.append(self._to_response(rnd, await self._items(rnd.id)))
         return out
+
+    async def result_rows(self, template_id: UUID, kind: str) -> tuple[list[str], list[dict]]:
+        """결과 CSV(SPEC_m1-results-csv) — 회차 1건 = 1행, 전 축, 축·회차 순. (열 이름, 행) 반환.
+
+        kind=timing: 시각 4개(새 회차만 있음, 옛 회차는 빈칸)·ms. kind=agreement: 판정 수·혼동행렬·F1(채점 전이면 빈칸)."""
+        stmt = (
+            select(ScenarioRound)
+            .where(ScenarioRound.template_id == template_id)
+            .order_by(ScenarioRound.axis, ScenarioRound.round_no)
+        )
+        rows = []
+        for rnd in (await self._session.execute(stmt)).scalars().all():
+            head = {"axis": rnd.axis, "round_no": rnd.round_no, "round_id": str(rnd.id)}
+            if kind == "timing":
+                t = rnd.timing or {}
+                has = rnd.total_ms is not None and rnd.llm_ms is not None
+                rows.append(
+                    {
+                        **head,
+                        **{k: t.get(k, "") for k in ("received_at", "succeeded_at", "llm_started_at", "llm_ended_at")},
+                        "total_ms": rnd.total_ms if has else "",
+                        "llm_ms": rnd.llm_ms if has else "",
+                        "system_ms": round(rnd.total_ms - rnd.llm_ms, 3) if has else "",
+                        "per_item_ms": rnd.per_item_ms if has else "",
+                    }
+                )
+            else:
+                items = await self._items(rnd.id)
+                ev = Counter(i.expert_verdict for i in items)
+                sv = Counter(i.system_verdict for i in items)
+                ag = rnd.agreement or {}
+                rows.append(
+                    {
+                        **head,
+                        "item_count": rnd.item_count,
+                        "expert_pass": ev["pass"],
+                        "expert_fail": ev["fail"],
+                        "system_pass": sv["pass"],
+                        "system_fail": sv["fail"],
+                        **{k: ag.get(k, "") for k in ("tp", "fp", "fn", "tn", "precision", "recall", "f1")},
+                    }
+                )
+        return list(RESULT_FIELDS[kind]), rows
 
     async def rows_for_download(self, round_id: UUID) -> list[dict]:
         await self.get(round_id)

@@ -273,6 +273,8 @@ export interface LlmTrackConfig {
   security_mode?: string | null;
   /** 검색 축 (top_k, chunk_size) 쌍 목록. null/생략이면 축 미사용 — test-agent 현재 값 유지 */
   retrieval_settings?: RetrievalSetting[] | null;
+  /** 고정 계획으로 시작했으면 {sha256} — 증적 (SPEC_m3-fixed-plans) */
+  fixed_plan?: { sha256: string } | null;
   /** 기본 조합(운영 구성 그대로) 반복 수 — 같은 날 기준선·잡음 폭 (기본 3) */
   baseline_repeats?: number;
 }
@@ -362,6 +364,40 @@ export interface RagTrackStartRequest {
   /** 개선도 기준선이 될 M2 측정 id (뒤집힘 재검토의 이전 판정 출처) */
   source_measurement_id: string | null;
   documents_dir?: string;
+  /** 검색 손잡이 (SPEC_m3-fixed-plans §1): 청크 크기마다 corpus를 따로 만들어 조합에 곱한다. 기본 [500] */
+  chunk_sizes?: number[];
+  chunk_overlap?: number;
+  /** 기준 구성(vectordb top_k 5·청크 500·fstring·운영 모델) 반복 수 — 같은 날 기준선 */
+  baseline_repeats?: number;
+  /** 고정 계획으로 시작했으면 {sha256} — 판 config_json에 남는 증적 */
+  fixed_plan?: { sha256: string } | null;
+}
+
+/** GET /m3/fixed-plans/{track}/{category} — 저장소 파일로 고정된 축별 계획 (SPEC_m3-fixed-plans §2) */
+export interface FixedPlanResponse<T = Record<string, unknown>> {
+  track: "llm" | "rag";
+  category: string;
+  sha256: string;
+  plan: T;
+}
+
+/** RAG 고정 계획 파일 내용 */
+export interface RagFixedPlan {
+  nodes: Array<{ node_type: string; modules: ModuleSelection[] }>;
+  chunk_sizes: number[];
+  chunk_overlap: number;
+  baseline_repeats: number;
+}
+
+/** LLM 고정 계획 파일 내용 — 변형은 불러올 때 지금 페르소나 + 지시 조합으로 만든다 */
+export interface LlmFixedPlan {
+  models: string[];
+  efforts: string[];
+  model_efforts?: Record<string, string[]> | null;
+  verbosities: string[];
+  instructions: { name: string; instruction: string }[];
+  retrieval_settings: RetrievalSetting[] | null;
+  baseline_repeats: number;
 }
 
 /** GET /optimization/{id}/trials 항목 — 조합별 결과 (LLM·RAG 공용, 프롬프트 원문 제외) */

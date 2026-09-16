@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.schemas.optimization_result import SuggestedTestCase, WeakPoint
 from modules.m3.llm_track import LLMTrackConfig, RetrievalSetting
@@ -44,6 +44,9 @@ class PipelineConfigRequest(BaseModel):
     corpus_data_path: str
     speed_threshold: float | None = None
     top_k: int | None = None
+    # RAG 판 조합 표식(SPEC_m3-fixed-plans §1): 이 조합이 쓰는 corpus의 청크 크기, 기본 반복(같은 날 기준선) 여부
+    chunk_size: int | None = None
+    baseline: bool | None = None
 
 
 class PipelineRegistryResponse(BaseModel):
@@ -72,6 +75,19 @@ class RAGTrackStartRequest(BaseModel):
         default="/app/seed-data/kolas/documents",
         description="corpus 원본 문서 디렉토리 (컨테이너 경로)",
     )
+    # 검색 손잡이(SPEC_m3-fixed-plans §1): 청크 크기마다 corpus를 따로 만들어 조합에 곱한다
+    chunk_sizes: list[int] = Field(default=[500], min_length=1, description="corpus 청크 크기 목록 (100~2000)")
+    chunk_overlap: int = Field(default=50, ge=0, le=500)
+    baseline_repeats: int = Field(default=0, ge=0, le=10, description="기준 구성 반복 수 — 같은 날 기준선·잡음 폭")
+    fixed_plan: dict | None = Field(default=None, description="고정 계획으로 시작했으면 {sha256} — 증적")
+
+    @field_validator("chunk_sizes")
+    @classmethod
+    def _chunk_sizes_range(cls, v: list[int]) -> list[int]:
+        out = sorted(set(v))
+        if any(x < 100 or x > 2000 for x in out):
+            raise ValueError("chunk_sizes는 100~2000 사이여야 합니다")
+        return out
 
 
 class ReviewItem(BaseModel):
