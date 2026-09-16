@@ -345,7 +345,7 @@ class KolasService:
     async def recommend_targets(
         self, measurement_id: UUID
     ) -> list[tuple[ScenarioSpec, CollectedResponse, KolasMeasurementItem]]:
-        """추천 대상: 응답이 있고, 전문가 판정도 추천도 없는 항목. 판정 화면과 같은 순서(scenario_id)."""
+        """추천 대상: 응답이 있고, 전문가 판정도 추천도 없는 항목(추천기가 거부한 항목은 다시 대상). 판정 화면과 같은 순서(scenario_id)."""
         measurement = await self._get_measurement(measurement_id)
         self.require_not_running(measurement)
         rows = await self._load_scenario_rows(measurement.dataset_id)
@@ -353,7 +353,9 @@ class KolasService:
         targets = []
         for item in await self._load_items(measurement_id):
             row = by_row_id.get(item.scenario_id)
-            if row is None or item.agent_response is None or item.expert_verdict or item.recommendation:
+            if row is None or item.agent_response is None or item.expert_verdict:
+                continue
+            if item.recommendation and not item.recommendation.get("refused"):
                 continue
             response = CollectedResponse(
                 scenario_id=row.scenario_id,
@@ -765,11 +767,18 @@ class KolasService:
         self.require_not_running(measurement)
         await self._require_all_verdicts(measurement)
         rows = await self._load_scenario_rows(measurement.dataset_id)
+        items = await self._load_items(measurement_id)
+        # 채점기 거부가 남은 측정(scoring_partial)은 판정 없는 항목만 다시 돈다 -- 통과한 건은 그대로 둔다.
+        # 별도 실행이라 창(begin)·LLM 구간 기준(_first_interval)은 새 ScoringRun이 새로 잡는다
+        rerun = measurement.status == "scoring_partial"
+        if rerun:
+            unscored = {item.scenario_id for item in items if item.system_verdict is None}
+            rows = [row for row in rows if row.id in unscored]
         specs = [_to_spec(row) for row in rows]
         collected = await self._load_collected(measurement_id, rows)
         # 건별 로그에 전문가 판정을 같이 적어 로그만으로 대조할 수 있게 한다. 채점 시작 전에
         # 전부 판정돼 있어야 하므로(_require_all_verdicts) 여기서 한 번 읽으면 끝이다
-        verdict_by_row = {item.scenario_id: item.expert_verdict for item in await self._load_items(measurement_id)}
+        verdict_by_row = {item.scenario_id: item.expert_verdict for item in items}
         experts = {row.scenario_id: verdict_by_row.get(row.id) for row in rows}
 
         # 상태와 함께 시각을 남긴다. 판정 시각보다 뒤라는 것이 증적 표로 검증된다
@@ -806,17 +815,38 @@ class KolasService:
             await self._save_timing(measurement_id, *pending)
         run.finish()
 
-        measurement.startup_ms = run.overhead.startup_ms
-        measurement.teardown_ms = run.overhead.teardown_ms
-        measurement.overhead_llm_api_ms = run.overhead.llm_api_ms
+        # 재채점이면 머리·꼬리는 첫 실행에 더한다(09-16 결정). 실행별 검산(Σ건별+머리+꼬리 = 실행 시간)은
+        # kolas_run_measured 로그가 실행마다 남긴다. 거부됐던 건의 첫 실행 창은 재실행 값으로 덮인다
+        base = (
+            run.overhead
+            if not rerun
+            else RunOverhead(
+                startup_ms=(measurement.startup_ms or 0.0) + run.overhead.startup_ms,
+                teardown_ms=(measurement.teardown_ms or 0.0) + run.overhead.teardown_ms,
+                llm_api_ms=(measurement.overhead_llm_api_ms or 0.0) + run.overhead.llm_api_ms,
+            )
+        )
+        measurement.startup_ms = base.startup_ms
+        measurement.teardown_ms = base.teardown_ms
+        measurement.overhead_llm_api_ms = base.llm_api_ms
         measurement.completed_at = datetime.now(tz=timezone.utc)
-        await self._set_status(measurement, "completed")
+        refused = sum(1 for o in outcomes if o.refused is not None)
+        # 거부가 남으면 완료가 아니다. Loss는 100건 전부 판정돼야 산출되므로(compute_loss) 여기서 막힌다.
+        # 이전 완료 때의 Loss가 표에 남지 않게 비운다
+        if refused:
+            measurement.loss_overall = None
+            measurement.loss_by_category = None
+        await self._set_status(measurement, "scoring_partial" if refused else "completed")
 
         self._log_evidence(
             measurement_id,
             outcomes,
             run.overhead,
-            mismatched=sum(1 for o in outcomes if experts.get(o.scenario_id) not in (None, o.system_verdict)),
+            # 거부 건은 판정이 없으니 불일치가 아니다 -- refused로 따로 센다
+            mismatched=sum(
+                1 for o in outcomes if o.refused is None and experts.get(o.scenario_id) not in (None, o.system_verdict)
+            ),
+            refused=refused,
         )
         return await self.summarize(measurement_id)
 
@@ -859,6 +889,7 @@ class KolasService:
             scoring_started_at=_iso_or_none(measurement.scoring_started_at),
             verdict_completed=measurement.verdict_completed,
             scored=await self._count_scored(measurement_id),
+            refused=await self._count_refused(measurement_id),
             overhead=overhead,
             loss=loss,
             speed=speed,
@@ -905,7 +936,7 @@ class KolasService:
         두 값이 독립적이지 않게 된다(설계 8장 규칙 1).
         """
         measurement = await self._get_measurement(measurement_id)
-        if measurement.status != "completed":
+        if measurement.status not in ("completed", "scoring_partial"):
             raise EvaluationError(
                 message=f"채점이 끝난 뒤에만 건별 대조를 볼 수 있습니다 (status={measurement.status})",
                 error_code="KOLAS_SCORING_INCOMPLETE",
@@ -1033,6 +1064,7 @@ class KolasService:
         overhead: RunOverhead,
         *,
         mismatched: int | None = None,
+        refused: int = 0,
     ) -> None:
         """설계 7장의 실행 단위 서버로그 증적. 건별 줄은 _log_scenario가 저장 직후에 남긴다."""
         measured = [o for o in outcomes if o.started_at is not None and o.ended_at is not None]
@@ -1046,6 +1078,7 @@ class KolasService:
             teardown_ms=round(overhead.teardown_ms, 1),
             overhead_llm_api_ms=round(overhead.llm_api_ms, 1),
             mismatched=mismatched,
+            refused=refused,
         )
 
     # ------------------------------------------------------------------
@@ -1103,6 +1136,19 @@ class KolasService:
             .where(
                 KolasMeasurementItem.measurement_id == measurement_id,
                 KolasMeasurementItem.agent_response.is_not(None),
+            )
+        )
+        return int((await self._session.execute(stmt)).scalar_one())
+
+    async def _count_refused(self, measurement_id: UUID) -> int:
+        """채점기가 거부해 판정이 비어 있는 건수 (raw_result_json.refused)."""
+        stmt = (
+            select(func.count())
+            .select_from(KolasMeasurementItem)
+            .where(
+                KolasMeasurementItem.measurement_id == measurement_id,
+                KolasMeasurementItem.system_verdict.is_(None),
+                KolasMeasurementItem.raw_result_json["refused"].as_boolean().is_(True),
             )
         )
         return int((await self._session.execute(stmt)).scalar_one())
@@ -1220,6 +1266,8 @@ class KolasService:
         item = await self._item_row(measurement_id, scenario_row_id, outcome.scenario_id)
         item.system_verdict = outcome.system_verdict
         item.raw_result_json = {"assertions": outcome.assertions}
+        if outcome.refused is not None:
+            item.raw_result_json = {**item.raw_result_json, "refused": True, "error": outcome.refused}
         if timing is not None:
             previous_row_id, previous = timing
             self._apply_timing(await self._item_row(measurement_id, previous_row_id, previous.scenario_id), previous)

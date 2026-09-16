@@ -61,9 +61,10 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
   // 한 번에 최대 10건씩 서버가 처리하므로 remaining이 0이 될 때까지 반복해 부른다(진행률 표시)
   const [recDone, setRecDone] = useState(0);
   const pending = (items ?? []).filter((i) => i.expert_verdict === null);
-  const needRec = pending.some((i) => !i.recommendation);
+  // 추천기가 거부한 항목(verdict null)은 추천이 없는 것과 같다 -- 다시 추천 대상이고, 전체 저장 대상은 아니다
+  const needRec = pending.some((i) => !i.recommendation?.verdict);
   // "추천대로 전체 저장": 이 페이지에 추천값으로 눌린 미판정 카드가 하나라도 있으면 보인다. 저장은 서버가 전체에 한다
-  const canApprove = pending.some((i) => i.recommendation);
+  const canApprove = pending.some((i) => i.recommendation?.verdict);
   const recommend = useMutation({
     mutationFn: async () => {
       let done = 0;
@@ -226,7 +227,13 @@ export function KolasVerdictPanel({ summary, onVerdictRecorded }: Props) {
                 </div>
               )}
 
-              {item.recommendation && (
+              {item.recommendation?.verdict === null && (
+                <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                  추천 거부: 추천 LLM의 입력 필터에 걸렸습니다. 직접 판정하거나 잠시 뒤 다시 추천하세요.
+                  <span className="opacity-60"> ({item.recommendation.model})</span>
+                </p>
+              )}
+              {item.recommendation?.verdict && (
                 <p
                   className={`mt-2 rounded px-2 py-1 text-xs ${
                     item.recommendation.verdict === "pass" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"

@@ -829,6 +829,59 @@ async def get_optimization_run(
     )
 
 
+@router.post("/optimization/{optimization_run_id}/rerun-failed", status_code=202)
+async def rerun_failed_combinations(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> APIResponse[dict]:
+    """실패한 조합(채점기 거부 등)만 같은 구성으로 다시 실행하고 끝나면 best·속도를 다시 낸다.
+
+    자동 재시도는 하지 않는다 — 거부 필터는 수십 분 뒤 풀리므로 사람이 때를 봐서 누른다(09-15 결정).
+    재검토가 시작된 판은 막는다 — best가 바뀌면 재검토 대상이 달라진다.
+    """
+    from uuid import UUID
+
+    from core.models.m3_llm_trial import M3LlmTrialRecord
+    from core.models.optimization_run import OptimizationRunRecord
+    from core.tasks.m3_tasks import build_rerun_chain
+
+    try:
+        record_id = UUID(optimization_run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="유효하지 않은 UUID 형식") from e
+    record = await session.get(OptimizationRunRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="최적화 실행 기록을 찾을 수 없습니다")
+    if record.status == "running":
+        raise HTTPException(status_code=409, detail="진행 중인 판입니다")
+    if record.track not in ("llm", "rag"):
+        raise HTTPException(status_code=400, detail="KOLAS 판(llm·rag)만 다시 실행할 수 있습니다")
+    if (record.flip_review or {}).get("status", "not_started") != "not_started":
+        raise HTTPException(status_code=409, detail="재검토가 시작된 판은 다시 실행할 수 없습니다")
+
+    stmt = select(M3LlmTrialRecord).where(
+        M3LlmTrialRecord.optimization_run_id == record_id, M3LlmTrialRecord.status == "failed"
+    )
+    failed = [
+        {"combo_index": t.combo_index, "combo_config": dict(t.combo_config or {})}
+        for t in (await session.execute(stmt)).scalars().all()
+    ]
+    if not failed:
+        raise HTTPException(status_code=400, detail="실패한 조합이 없습니다")
+
+    record.status = "running"
+    await session.commit()
+    workflow = build_rerun_chain(optimization_run_id, record.track, failed).apply_async()
+    logger.info(
+        "m3_rerun_failed_dispatch", optimization_run_id=optimization_run_id, track=record.track, combos=len(failed)
+    )
+    return APIResponse(
+        status="success",
+        data={"optimization_run_id": optimization_run_id, "rerun": len(failed), "task_id": workflow.id},
+        metadata={"requested_at": datetime.now(UTC).isoformat()},
+    )
+
+
 @router.get("/optimization/{optimization_run_id}/trials")
 async def list_optimization_trials(
     optimization_run_id: str,

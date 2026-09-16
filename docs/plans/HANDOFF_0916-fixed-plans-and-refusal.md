@@ -32,7 +32,13 @@
 - M1 구현: `_async_run_judge`가 항목별 `EvaluationError`를 잡아 `system_detail={source:'refused'}`, 회차 locked+error "채점기 거부 N건", 재실행은 판정 없는 항목만.
   추천은 `recommendation={verdict:null, refused:true}`. 화면 배지·"거부된 N건 다시 채점". 로컬 재현(임시 raise) 2단계 통과.
 
-## 4. 다음 세션 할 일 — M2·M3 거부 처리 (같은 원리)
+## 4. (09-16 오후 완료) M2·M3 거부 처리 — 구현·로컬 재현 끝, 상세는 SPEC_m1-judge-refusal.md 'M2·M3 확장' 절
+
+아래 설계 메모는 그대로 두되, 실제 구현은 SPEC을 본다. 달라진 점: M2 재채점은 새 API 없이 같은 `/score`가 `scoring_partial`이면 판정 없는 항목만 돈다.
+머리·꼬리는 두 실행 합산(사용자 결정). M3는 거부가 이미 조합 실패로 흡수돼 있었고, 재실행 API `/rerun-failed` + `save_llm_trial` 행 교체 + 화면 버튼만 추가했다.
+서버 반영은 47266d9와 함께 아직이다(§4-그 밖의 미결 2번 절차 그대로).
+
+### (원래 설계 메모) M2·M3 거부 처리 (같은 원리)
 
 ### M2 (단위: 항목)
 - 지금: `KolasService.score_measurement`(kolas_service.py:748)가 100건을 돌며 `runner.judge_one`(kolas_runner.py:~340)이 `judge.grade`를 부른다.

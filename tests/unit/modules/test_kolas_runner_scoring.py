@@ -73,6 +73,35 @@ def _run(scenarios, collected, judge=None):
     return _drive(scenarios, collected, judge)[0]
 
 
+class _RefusingJudge(_FakeJudge):
+    """정해진 시나리오에서 채점기 거부(cyber_policy)를 흉내 낸다."""
+
+    def __init__(self, refuse: set[str]) -> None:
+        super().__init__()
+        self.refuse = refuse
+
+    def grade(self, assertion: dict, variables: dict) -> AssertionResult:
+        if self.scenario_id in self.refuse:
+            raise EvaluationError(message="cyber_policy 거부", error_code="KOLAS_JUDGE_REFUSED")
+        return super().grade(assertion, variables)
+
+
+class TestJudgeRefusal:
+    """채점기가 한 건을 거부해도 나머지는 판정되고, 거부 건은 판정 없이 흔적만 남는다."""
+
+    def test_refused_scenario_has_no_verdict_and_the_rest_continue(self) -> None:
+        scenarios = [_scenario("S-1"), _scenario("S-2"), _scenario("S-3")]
+        collected = [_collected(s.scenario_id) for s in scenarios]
+
+        outcomes = _run(scenarios, collected, _RefusingJudge({"S-2"}))
+
+        assert [o.system_verdict for o in outcomes] == ["pass", None, "pass"]
+        assert outcomes[1].refused is not None and "cyber_policy" in outcomes[1].refused
+        assert outcomes[0].refused is None
+        # 거부 건도 창은 닫힌다 -- 실행 시간 검산(Σ건별+머리+꼬리)에서 빠지지 않는다
+        assert outcomes[1].total_ms is not None and outcomes[1].framework_ms is not None
+
+
 class TestSystemVerdict:
     def test_all_assertions_pass_becomes_pass(self) -> None:
         outcomes = _run(

@@ -1074,3 +1074,11 @@ class TestStartRagOptimizationEndpoint:
         assert response.status_code == 202
         assert response.json()["data"]["task_id"] == "celery-rag-task-1"
         mock_rag_optimize.delay.assert_called_once()
+
+
+class TestRerunFailedRoute:
+    def test_route_exists(self) -> None:
+        from app.api.v1.m3 import router
+
+        paths = {route.path for route in router.routes if hasattr(route, "path")}
+        assert any(p.endswith("/optimization/{optimization_run_id}/rerun-failed") for p in paths)

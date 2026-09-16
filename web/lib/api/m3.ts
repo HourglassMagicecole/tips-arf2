@@ -239,6 +239,13 @@ export async function getOptimizationTrials(
   );
 }
 
+/** POST /optimization/{id}/rerun-failed — 실패 조합(채점기 거부 등)만 같은 구성으로 다시 실행 */
+export async function rerunFailedCombinations(
+  runId: string
+): Promise<{ optimization_run_id: string; rerun: number; task_id: string }> {
+  return apiFetch(`/api/v1/m3/optimization/${runId}/rerun-failed`, { method: "POST" });
+}
+
 /** POST /optimization/{id}/review/start — 뒤집힘 감지·재검토 열기 */
 export async function startFlipReview(runId: string): Promise<ReviewStatus> {
   return apiFetch<ReviewStatus>(`/api/v1/m3/optimization/${runId}/review/start`, { method: "POST" });

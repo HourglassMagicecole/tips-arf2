@@ -1291,6 +1291,22 @@ def finalize_llm(self, optimization_run_id: str) -> dict:
 # ==============================================================================
 
 
+def build_rerun_chain(optimization_run_id: str, track: str, failed_trials: list[dict]):
+    """실패 조합만 같은 combo_config·combo_index로 다시 돌리고 finalize로 best·속도를 다시 낸다 (SPEC_m1-judge-refusal §M3).
+
+    채점기 거부(cyber_policy)는 조합 실패로 남는다 — 필터가 풀린 뒤 이 체인으로 그 조합만 다시 돈다.
+    고정 계획 해시는 그대로다(조합 구성이 바뀌지 않는다). 실행 태스크는 트랙별 조합 태스크를 그대로 쓴다.
+    """
+    from celery import chain
+
+    run_task = run_rag_combination if track == "rag" else run_llm_combination
+    signatures = [
+        run_task.si(optimization_run_id, t["combo_config"], t["combo_index"])
+        for t in sorted(failed_trials, key=lambda t: t["combo_index"])
+    ]
+    return chain(*signatures, finalize_llm.si(optimization_run_id))
+
+
 def _build_rag_chain(optimization_run_id: str, combos_json: list[dict]):
     """RAG 조합 직렬 체인 + finalize. 전부 si(불변 서명)."""
     from celery import chain

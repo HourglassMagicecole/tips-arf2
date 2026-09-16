@@ -356,7 +356,21 @@ class ScoringRun:
 
         results = []
         for index, assertion in enumerate(scenario.assertions, start=1):
-            result = self._judge.grade(assertion, variables)
+            try:
+                result = self._judge.grade(assertion, variables)
+            except EvaluationError as exc:
+                # 채점기 거부(OpenAI cyber_policy 등). 이 건만 판정 없이 남기고 다음 건으로 간다 --
+                # 100건이 통째로 failed가 되면 통과한 건까지 다시 채점해야 한다. 창은 그대로 닫힌다
+                logger.warning(
+                    "kolas_scenario_refused", scenario_id=scenario.scenario_id, seq=seq, error=str(exc)[:300]
+                )
+                return ScenarioOutcome(
+                    scenario_id=scenario.scenario_id,
+                    category=scenario.category,
+                    system_verdict=None,
+                    assertions=[r.model_dump() for r in results],
+                    refused=str(exc)[:500],
+                )
             results.append(result)
             logger.info(
                 "kolas_assertion_judged",

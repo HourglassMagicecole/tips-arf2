@@ -22,3 +22,27 @@
 ## 테스트
 - `test_refused_item_is_marked_and_rejudged_alone`: 거부 1건 → locked·9건 저장 → 재실행 시 1회 호출로 judged.
 - RoundVerdictList: 거부 경고·버튼 라벨, 추천 불가 띠·판정 버튼 활성.
+
+---
+
+## M2·M3 확장 (2026-09-16 오후, 같은 원리)
+
+### M2 (단위: 항목)
+- 러너 `ScoringRun.judge_one`이 항목별 `EvaluationError`를 잡아 `system_verdict=None`·`refused=<오류>`로 돌려주고 계속. 창(시간)은 그대로 닫힌다.
+- 서비스: 거부 항목은 `raw_result_json={assertions, refused:true, error}`. 거부가 남으면 측정 상태 **`scoring_partial`**(Loss 미산출·이전 Loss 비움·보고서 잠김, 건별 대조는 볼 수 있음). 없으면 `completed`.
+- 재채점 = 기존 `POST /measurements/{id}/score`. 상태가 `scoring_partial`이면 **판정 없는 항목만** 돈다(새 ScoringRun이라 `begin()`·`_first_interval`은 새로 잡힘).
+- 시간(09-16 결정): 재채점 항목의 건별 시간은 재실행 값으로 덮어쓴다. 머리·꼬리(startup/teardown/overhead_llm)는 **두 실행의 합**. 실행별 검산(Σ건별+머리+꼬리)은 `kolas_run_measured` 로그가 실행마다 남긴다(`refused` 필드 추가). 첫 실행에서 거부된 창의 시간은 덮어써서 DB 합계에서 빠진다 — 그만큼 두 실행 합보다 작다.
+- 추천(`/recommend`): 항목별 try/except로 `recommendation={verdict:null, refused:true, error, model}` 저장. 재추천 대상에 거부 항목 포함. 화면은 "추천 거부" 배지, 전체 저장 대상에서 제외.
+- 화면: 표 채점 열 "거부 남음", 채점 탭 경고 "채점기가 N건을 거부했습니다" + 버튼 "거부된 N건 다시 채점". 요약 응답에 `refused` 건수.
+- 로컬 재현(09-16): 임시 raise로 100건 중 97 거부 → 3건 저장·scoring_partial → 범위 줄여 재채점 → 97건만 돌고 통과 건 시각 유지·꼬리 합산 확인 → 원복 후 실제 채점기로 94건 재채점 → completed·Loss 0.02.
+
+### M3 (단위: 조합)
+- 채점기 거부는 `judge_answers`가 `OptimizationError(KOLAS_LLM_JUDGE_FAILED)`로 감싸 조합 실패 행으로 남는다(error_message에 원문 cyber_policy 포함). 체인은 계속. 이미 그렇게 동작하고 있었다.
+- 재실행 = `POST /m3/optimization/{id}/rerun-failed`: 실패 행만 같은 `combo_config`·`combo_index`로 트랙별 조합 태스크 체인 + `finalize_llm`(best·평균 시간 재계산). 판 상태 running으로. 진행 중·재검토 시작된 판·llm/rag 아닌 판·실패 없음은 거절.
+- `save_llm_trial`이 같은 combo_index의 이전 행을 지우고 새 결과로 바꾼다(행이 둘이면 best·평균이 같은 조합을 두 번 센다). 재실행 시간은 재실행 값(09-15 결정). 고정 계획 해시 불변.
+- 화면: 판 기록 상세에 "실패 조합 N개 다시 실행" 버튼(실패 0 또는 재검토 시작이면 숨김).
+- 로컬 재현(09-16): RAG 판 72cf3680 조합 2를 SQL로 failed 처리 → 버튼 → 조합 2만 113초 재실행 → 행 1개로 교체 → finalize 평균 91.6→88.1초.
+
+### 테스트
+- `tests/unit/modules/test_kolas_runner_scoring.py::TestJudgeRefusal`, `test_kolas_service.py::TestScoringRefusal`(부분 상태·재채점 필터·머리꼬리 합산)
+- `tests/unit/core/test_m3_rag_tasks.py::TestBuildRerunChain`, `tests/unit/app/test_m3_routes.py::TestRerunFailedRoute`
