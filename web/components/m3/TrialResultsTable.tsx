@@ -26,6 +26,23 @@ function baselineRepeatSummary(trials: { combo_config: Record<string, unknown>; 
   return { fails, min: Math.min(...fails), max: Math.max(...fails), spread: Math.max(...fails) - Math.min(...fails) };
 }
 
+/** CSV 한 칸 — 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싼다 */
+function csvCell(value: unknown): string {
+  const text = value == null ? "" : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** Excel이 한글을 깨지 않게 BOM을 붙여 내려받는다 (CSV 규칙) */
+function downloadCsv(rows: unknown[][], filename: string) {
+  const content = "\ufeff" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function TrialResultsTable({
   optimizationRunId,
   bestComboIndex,
@@ -72,8 +89,42 @@ export function TrialResultsTable({
   const agent = trialsQuery.data[0]?.baseline_agent ?? null;
   const agentSource = trialsQuery.data[0]?.baseline_source ?? null;
 
+  // 표와 같은 열을 같은 순서로 CSV에 담는다. 화면에서 표시(★·회색 행·툴팁)로만 보이던 best·기본·오류는 열로 적는다
+  const exportCsv = () => {
+    const header = [
+      "#",
+      "best",
+      "기본",
+      ...allColumns.map((c) => c.label),
+      "통과",
+      "실패",
+      ...(hasDelta ? ["실패→통과", "통과→실패", "실패 감소(순)"] : []),
+      "소요(초)",
+      "상태",
+      "오류",
+    ];
+    const rows = trialsQuery.data.map((t, i) => [
+      t.combo_index,
+      t.combo_index === bestComboIndex ? "★" : "",
+      t.combo_config.baseline === true ? "기본" : "",
+      ...allColumns.map((c) => cellText(t.combo_config, i, c.key)),
+      t.pass_count,
+      t.fail_count,
+      ...(hasDelta ? [t.improved, t.regressed, t.net] : []),
+      t.duration_seconds?.toFixed(1),
+      t.status,
+      t.error_message,
+    ]);
+    downloadCsv([header, ...rows], `m3_${optimizationRunId.slice(0, 8)}_trials.csv`);
+  };
+
   return (
     <div className="overflow-x-auto">
+      <div className="mb-1 flex justify-end">
+        <button type="button" className="rounded border px-2 py-0.5 text-xs hover:bg-gray-50" onClick={exportCsv}>
+          CSV 내려받기{live ? " (지금까지)" : ""}
+        </button>
+      </div>
       {hasDelta && (
         <p className="mb-1 text-xs text-gray-500">
           M2 전문가 판정: 실패 {baselineFail}건
