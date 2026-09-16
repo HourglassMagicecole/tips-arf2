@@ -31,6 +31,8 @@ class ScenarioOutcome(BaseModel):
     # 기준별 판정과 사유. system_verdict만 남기면 심사관이 "왜 이 건이 실패인가"를 되짚을
     # 수 없다. 채점기 스키마에 묶이지 않도록 dict로 둔다 (type/passed/score/reason)
     assertions: list[dict] = Field(default_factory=list, description="기준별 판정과 사유")
+    # 채점기(LLM)가 거부한 건. 판정은 None이고 오류 문구만 남는다 -- 필터가 풀린 뒤 이 건만 다시 채점한다
+    refused: str | None = Field(default=None, description="채점기 거부 오류. None이면 정상 채점")
 
     # 창 경계 (벽시계 epoch 초). 증적 로그가 이 값을 그대로 적어야 심사관의 검산
     # (ended_at - started_at = total_ms)이 성립한다. 로깅 시점의 time.time()을 찍으면
@@ -177,6 +179,7 @@ class MeasurementSummary(BaseModel):
     verdict_completed: int
     # 채점은 건별로 커밋하므로 도는 동안 실제 진행 건수를 셀 수 있다(09-09: 채점 화면이 가짜 막대 대신 이 값을 그린다)
     scored: int = Field(default=0, description="시스템 판정이 저장된 시나리오 수")
+    refused: int = Field(default=0, description="채점기가 거부해 판정이 비어 있는 시나리오 수")
     overhead: RunOverhead = Field(default_factory=RunOverhead)
     loss: LossReport | None = Field(default=None, description="미판정이 있으면 None")
     speed: SpeedReport | None = Field(default=None, description="미채점이 있으면 None")

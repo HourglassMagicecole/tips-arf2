@@ -381,6 +381,78 @@ class TestScoreMeasurement:
         assert all(c.answer for c in seen["collected"])
 
 
+class TestScoringRefusal:
+    """채점기 거부 건이 있으면 scoring_partial로 남고, 다음 채점은 그 건만 돈다."""
+
+    def _outcome(self, scenario_id: str, *, refused: str | None = None) -> ScenarioOutcome:
+        return ScenarioOutcome(
+            scenario_id=scenario_id,
+            category="프롬프트",
+            system_verdict=None if refused else "pass",
+            assertions=[] if refused else [{"type": "llm-rubric", "passed": True, "score": 1.0, "reason": "r"}],
+            refused=refused,
+            started_at=100.0,
+            ended_at=100.5,
+            total_ms=500.0,
+            llm_api_ms=460.0,
+            provider_ms=0.0,
+            framework_ms=40.0,
+        )
+
+    async def _prepared(self, session, dataset):
+        service = KolasService(session)
+        measurement = await service.create_measurement(dataset.id)
+        await service.collect_batch(measurement.id, _FakeAgentClient(), offset=0, limit=3)
+        for index in range(1, 4):
+            await service.record_verdict(measurement.id, f"S-{index}", "pass")
+        return service, measurement
+
+    async def test_refused_item_is_kept_without_verdict_and_status_is_partial(self, session, dataset, monkeypatch):
+        service, measurement = await self._prepared(session, dataset)
+        first = _StubRun(
+            outcomes=[self._outcome("S-1"), self._outcome("S-2", refused="cyber_policy"), self._outcome("S-3")],
+            overhead=RunOverhead(startup_ms=100.0, teardown_ms=10.0),
+        )
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: first)
+
+        summary = await service.score_measurement(measurement.id)
+
+        assert summary.status == "scoring_partial"
+        assert summary.scored == 2 and summary.refused == 1
+        assert summary.loss is None
+        items = {item.scenario_id: item for item in await service._load_items(measurement.id)}
+        rows = {row.scenario_id: row.id for row in await service._load_scenario_rows(dataset.id)}
+        refused = items[rows["S-2"]]
+        assert refused.system_verdict is None
+        assert refused.raw_result_json["refused"] is True and "cyber_policy" in refused.raw_result_json["error"]
+
+    async def test_rescoring_runs_only_refused_items_and_adds_overhead(self, session, dataset, monkeypatch):
+        service, measurement = await self._prepared(session, dataset)
+        first = _StubRun(
+            outcomes=[self._outcome("S-1"), self._outcome("S-2", refused="cyber_policy"), self._outcome("S-3")],
+            overhead=RunOverhead(startup_ms=100.0, teardown_ms=10.0),
+        )
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", lambda *a, **k: first)
+        await service.score_measurement(measurement.id)
+
+        seen: list[list[str]] = []
+
+        def second(specs, collected, judge):
+            seen.append([s.scenario_id for s in specs])
+            return _StubRun(outcomes=[self._outcome("S-2")], overhead=RunOverhead(startup_ms=5.0, teardown_ms=1.0))
+
+        monkeypatch.setattr("modules.m2.kolas_service.score_responses", second)
+        summary = await service.score_measurement(measurement.id)
+
+        assert seen == [["S-2"]]
+        assert summary.status == "completed"
+        assert summary.scored == 3 and summary.refused == 0
+        assert summary.loss is not None
+        # 머리·꼬리는 두 실행의 합 (09-16 결정)
+        assert summary.overhead.startup_ms == pytest.approx(105.0)
+        assert summary.overhead.teardown_ms == pytest.approx(11.0)
+
+
 class TestSummarize:
     """조건이 안 되면 값을 지어내지 않는다."""
 

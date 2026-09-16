@@ -58,6 +58,8 @@ export function KolasScoringPanel({ summary, onSubmitted }: Props) {
   const running = summary.status === "scoring";
   const failed = summary.status === "failed";
   const scored = summary.status === "completed";
+  // 채점기가 일부 항목을 거부한 채 끝난 상태. 통과한 건은 저장돼 있고, 버튼은 거부된 건만 다시 돈다
+  const partial = summary.status === "scoring_partial";
 
   // 서버가 내려주는 시각이다. 이 컴포넌트는 측정을 고른 뒤에만 렌더되므로 서버
   // 렌더를 타지 않아, 초기값으로 현재 시각을 읽어도 hydration이 어긋나지 않는다
@@ -147,6 +149,13 @@ export function KolasScoringPanel({ summary, onSubmitted }: Props) {
         </div>
       )}
 
+      {partial && (
+        <ErrorAlert
+          title={`채점기가 ${summary.refused}건을 거부했습니다`}
+          message={`통과한 ${summary.scored}건은 저장됐습니다. 거부는 채점 LLM의 입력 필터(cyber_policy) 때문이며 수십 분 뒤 풀리는 경우가 많습니다. 아래 버튼은 거부된 ${summary.refused}건만 다시 채점합니다. Loss는 전부 판정된 뒤에 산출됩니다.`}
+        />
+      )}
+
       {failed && (
         <ErrorAlert
           title="채점이 실패했습니다"
@@ -184,7 +193,13 @@ export function KolasScoringPanel({ summary, onSubmitted }: Props) {
         disabled={!ready || mutation.isPending}
         onClick={() => mutation.mutate()}
       >
-        {mutation.isPending ? "시작하는 중..." : scored || failed ? "다시 채점" : "채점 시작"}
+        {mutation.isPending
+          ? "시작하는 중..."
+          : partial
+            ? `거부된 ${summary.refused}건 다시 채점`
+            : scored || failed
+              ? "다시 채점"
+              : "채점 시작"}
       </button>
     </div>
   );

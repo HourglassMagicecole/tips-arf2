@@ -131,7 +131,7 @@ class TestPrepare:
         assert rnd.allocation["units"] == {u: plan.units.count(u) for u in dict.fromkeys(plan.units)}
         assert rnd.allocation["order"] == plan.units
         assert rnd.allocation["axis_kind"] == "answer_key" and rnd.allocation["verdict_text"].startswith(
-            "1. 기대 답변이"
+            "1. 기대 답변의"
         )
         assert "고객 말투" in rnd.allocation["prose"]
         # 문서는 돌아가며(§6) — 첫 문서에서만 뽑히면 안 된다
@@ -450,10 +450,11 @@ class _FakeJudge:
 
     model = "fake"
 
-    def __init__(self, boom=False):
+    def __init__(self, boom=False, refuse_queries=()):
         self.intervals = []
         self.calls = 0
         self.boom = boom
+        self.refuse_queries = set(refuse_queries)  # 이 질의는 채점기 거부(cyber_policy 400)를 흉내 낸다
         self.measurement_id = None
         self.scenario_id = None
 
@@ -461,6 +462,12 @@ class _FakeJudge:
         self.calls += 1
         if self.boom:
             raise RuntimeError("LLM 다운")
+        if variables["query"] in self.refuse_queries:
+            from core.exceptions import EvaluationError
+
+            raise EvaluationError(
+                message="채점 LLM 호출 실패: Error code: 400 - cyber_policy", error_code="KOLAS_JUDGE"
+            )
         s = time.time() + self.calls * 0.2  # 겹치지 않게 — 합집합이 0.1초씩 더해진다
         self.intervals.append((s, s + 0.1))
         failed = "실패" in variables["query"]
@@ -503,6 +510,23 @@ class TestRunJudge:
         assert res.items[0].system_verdict == "pass" and res.items[0].system_detail["source"] == "llm"
         assert res.agreement["f1"] == 1.0 and res.agreement["fail_recall"] == 1.0
         assert res.judge_ms == pytest.approx(900.0, abs=20) and result["f1"] == 1.0
+
+    async def test_refused_item_is_marked_and_rejudged_alone(self, session, template):
+        """SPEC_m1-judge-refusal: 채점기가 항목 하나를 거부하면 나머지 9건은 저장되고 회차는 locked에 거부 건수가 남는다.
+        다시 실행하면 거부된 항목만 채점하고(호출 1회) 그제야 judged가 된다."""
+        svc, rnd = await self._locked_round(session, template)
+        judge = _FakeJudge(refuse_queries={"질의 2"})
+        result = await _async_run_judge(None, str(rnd.id), lambda: _SessionCtx(session), judge)
+        res = await svc.get(rnd.id)
+        assert result["refused"] == 1 and result["f1"] is None
+        assert res.status == "locked" and "채점기 거부 1건" in res.error and "2" in res.error
+        assert res.items[1].system_verdict is None and res.items[1].system_detail["source"] == "refused"
+        assert sum(1 for i in res.items if i.system_verdict) == 9 and res.agreement is None
+        again = _FakeJudge()
+        result = await _async_run_judge(None, str(rnd.id), lambda: _SessionCtx(session), again)
+        res = await svc.get(rnd.id)
+        assert again.calls == 1 and result["refused"] == 0 and res.status == "judged" and res.error is None
+        assert res.items[1].system_verdict == "pass" and res.agreement["f1"] == 1.0
 
     async def test_judge_error_keeps_locked_with_message(self, session, template):
         svc, rnd = await self._locked_round(session, template)

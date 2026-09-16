@@ -56,7 +56,11 @@ export interface KolasReviewItem {
   /** null이면 미판정. 기본값을 두지 않는다 */
   expert_verdict: "pass" | "fail" | null;
   /** LLM 추천 판정(보조, 확정 아님). 시스템 판정과 다른 모델. 없으면 null */
-  recommendation: { verdict: "pass" | "fail"; rationale: string; model: string } | null;
+  /** verdict가 null이고 refused면 추천기가 거부한 항목(cyber_policy) — 다시 추천하면 이 항목만 다시 돈다 */
+  recommendation:
+    | { verdict: "pass" | "fail"; rationale: string; model: string; refused?: false }
+    | { verdict: null; refused: true; error: string; model: string }
+    | null;
 }
 
 /** 추천 한 묶음의 결과. remaining이 0이 되거나 recommended가 0이면 멈춘다 */
@@ -117,6 +121,8 @@ export interface KolasMeasurementSummary {
   verdict_completed: number;
   /** 시스템 판정이 저장된 건수. 채점은 건별로 저장되므로 도는 동안 진행률이 된다 */
   scored: number;
+  /** 채점기가 거부(OpenAI cyber_policy 등)해 판정이 비어 있는 건수. 상태 scoring_partial */
+  refused: number;
   overhead: KolasRunOverhead;
   /** 미판정이 있으면 null. 값을 지어내지 않는다 */
   loss: KolasLossReport | null;

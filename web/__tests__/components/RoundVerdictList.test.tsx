@@ -174,6 +174,35 @@ describe("RoundVerdictList", () => {
     await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
     await waitFor(() => expect(onJudgeStarted).toHaveBeenCalledWith("j-1"));
   });
+  it("채점기가 거부한 항목이 있으면 거부 안내와 '거부된 N건 다시 채점' 버튼이 보인다 (SPEC_m1-judge-refusal)", async () => {
+    runRoundJudge.mockResolvedValue({ round: { ...base, status: "locked" }, task_id: "j-3" });
+    renderList({
+      ...base,
+      status: "locked",
+      verdict_completed: 2,
+      error: "채점기 거부 1건 (항목 2) — 필터가 풀린 뒤 다시 채점",
+      items: [
+        { ...base.items[0], expert_verdict: "pass", system_verdict: "pass" },
+        { ...base.items[1], expert_verdict: "pass", system_verdict: null, system_detail: { source: "refused", error: "400 cyber_policy" } },
+      ],
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("채점기 거부 1건");
+    expect(screen.getByText(/시스템 채점 거부 — 채점기/)).toBeInTheDocument(); // 카드에도 표시
+    expect(screen.getByText(/시스템: pass — 저장됨/)).toBeInTheDocument(); // 잠김 상태에서도 저장된 판정은 보인다
+    fireEvent.click(screen.getByRole("button", { name: "거부된 1건 다시 채점" }));
+    await waitFor(() => expect(runRoundJudge).toHaveBeenCalledWith("r1"));
+  });
+
+  it("추천 불가 항목은 '추천 불가' 안내가 보이고 추천값으로 눌리지 않으며, 직접 판정할 수 있다", () => {
+    const ok = { verdict: "pass" as const, reason: null, rationale: "통과", model: "sol/medium" };
+    const refused = { verdict: null, reason: null, rationale: "추천 불가 — 채점기 거부", model: "sol/medium", refused: true };
+    renderList({ ...base, items: [item(1, "rbac", { recommendation: ok }), item(2, "bola", { recommendation: refused })] });
+    expect(screen.getByText(/추천 불가/)).toBeInTheDocument();
+    // 2번은 추천이 없는 것과 같다 — 미판정 항목이 남아 '시스템 채점'은 아직 안 보이고, 판정 버튼은 살아 있다
+    expect(screen.queryByRole("button", { name: "시스템 채점" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "PASS" })[1]).toBeEnabled();
+  });
+
   it("시스템 결과가 있는 잠긴 회차는 '시스템 판정 다시 실행'이 보인다", async () => {
     runRoundJudge.mockResolvedValue({ round: { ...base, status: "locked" }, task_id: "j-2" });
     renderList({ ...base, status: "locked", verdict_completed: 2, items: base.items.map((i) => ({ ...i, system_verdict: "pass" })) });

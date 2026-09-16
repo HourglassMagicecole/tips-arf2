@@ -64,6 +64,7 @@ const SELECTION_KEY = "kolas.selectedMeasurements";
 // 상태 코드는 화면에 그대로 내보내지 않는다. 표의 채점 열에 쓴다
 const SCORING_LABEL: Record<string, string> = {
   scoring: "진행 중",
+  scoring_partial: "거부 남음",
   completed: "완료",
   failed: "실패",
 };
@@ -71,7 +72,8 @@ const SCORING_LABEL: Record<string, string> = {
 /** 측정이 지금 어느 단계에 있는지 -- 열었을 때 바로 그 탭을 보여준다 */
 function stepOf(status: string): StepKey {
   if (status === "awaiting_verdict") return "verdict";
-  if (status === "scoring") return "scoring";
+  // 거부가 남은 측정(scoring_partial)은 채점 탭에서 거부된 건만 다시 돌린다
+  if (status === "scoring" || status === "scoring_partial") return "scoring";
   if (status === "completed") return "result";
   return "collect";
 }

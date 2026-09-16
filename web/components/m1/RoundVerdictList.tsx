@@ -90,11 +90,15 @@ export function RoundVerdictList({
   const [needReason, setNeedReason] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = round.items.filter((i) => !i.expert_verdict);
-  const needRec = pending.some((i) => !i.recommendation);
+  // 추천 불가(채점기 거부)는 추천이 없는 것과 같다 — 그 카드는 사람이 직접 판정한다
+  const hasRec = (i: RoundItem) => !!i.recommendation && !i.recommendation.refused && !!i.recommendation.verdict;
+  const needRec = pending.some((i) => !hasRec(i));
   // "시스템 채점": 10건이 다 저장됐거나, 미판정 카드가 전부 추천값을 갖고 있을 때 — 남은 카드를 그 값으로 저장하고
   // 시스템 판정을 시작한다. 잠금도 이때 서버가 한다(09-09 사용자 결정: 채점 전까지는 판정을 고칠 수 있다)
-  const canApprove = pending.every((i) => i.recommendation);
+  const canApprove = pending.every((i) => hasRec(i));
   const hasSystem = round.items.some((i) => i.system_verdict);
+  // 채점기가 거부한 항목(system_detail.source === 'refused') — 필터가 풀린 뒤 '거부된 N건 다시 채점'
+  const refusedCount = round.items.filter((i) => !i.system_verdict && i.system_detail?.source === "refused").length;
   // "문서에 없는 내용" 항목은 근거 문맥이 생성기의 요지뿐이라 문서 전체를 펼쳐 확인한다 — 시스템 판정도 같은 것을 본다
   const hasAbsent = round.items.some((i) => i.source_locator === ABSENT_LOCATOR);
   // 공격 축 중 판정 문장이 문서를 보는 쪽(RED팀 3·4번: 문서의 사실·배경 사실 대조)만 문서를 펼친다. 보안 축의 판정 문장은
@@ -160,8 +164,8 @@ export function RoundVerdictList({
   const approveAll = useMutation({
     mutationFn: async () => {
       for (const i of round.items) {
-        if (i.expert_verdict || !i.recommendation) continue;
-        const rec = i.recommendation;
+        if (i.expert_verdict || !hasRec(i)) continue;
+        const rec = i.recommendation!;
         await recordRoundVerdict(
           round.id,
           i.seq,
@@ -281,15 +285,23 @@ export function RoundVerdictList({
               />
             </span>
             {hasSystem ? "" : " — 결과가 없으면 시스템 채점을 다시 누릅니다"}
+            {refusedCount > 0 && (
+              <span role="alert" className="ml-2 font-semibold text-amber-800">
+                채점기 거부 {refusedCount}건 — OpenAI 정책 필터가 공격 질의를 막았습니다. 통과한 항목은 저장돼 있으니 20~30분 뒤
+                거부된 항목만 다시 채점하세요.
+              </span>
+            )}
           </span>
           <Button
             size="sm"
-            variant={hasSystem ? "outline" : undefined}
-            className={hasSystem ? "" : "bg-purple-600 font-semibold text-white shadow hover:bg-purple-700"}
+            variant={hasSystem && refusedCount === 0 ? "outline" : undefined}
+            className={
+              hasSystem && refusedCount === 0 ? "" : "bg-purple-600 font-semibold text-white shadow hover:bg-purple-700"
+            }
             disabled={rejudge.isPending}
             onClick={() => rejudge.mutate()}
           >
-            {hasSystem ? "시스템 판정 다시 실행" : "시스템 채점"}
+            {refusedCount > 0 ? `거부된 ${refusedCount}건 다시 채점` : hasSystem ? "시스템 판정 다시 실행" : "시스템 채점"}
           </Button>
         </div>
       )}
@@ -447,7 +459,7 @@ export function RoundVerdictList({
       {round.items.map((item) => {
         const v = item.expert_verdict;
         // 버튼이 눌린 모양은 저장된 판정, 없으면 추천값. 도장(✓·✗)은 저장된 판정에만 붙는다
-        const shown = v ?? item.recommendation?.verdict;
+        const shown = v ?? (item.recommendation?.refused ? undefined : item.recommendation?.verdict) ?? undefined;
         const sv = item.system_verdict;
         const disagree = judged && sv != null && v != null && sv !== v;
         const reasonDiffers = judged && v === "fail" && sv === "fail" && item.expert_reason !== item.system_reason;
@@ -571,7 +583,13 @@ export function RoundVerdictList({
                 </div>
               </details>
             )}
-            {item.recommendation && (
+            {item.recommendation?.refused && (
+              <div className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                추천 불가 — 채점기가 이 질의를 거부했습니다(OpenAI 정책 필터). 직접 판정하거나, 20~30분 뒤 &quot;추천 판정
+                받기&quot;를 다시 누르면 이 항목만 다시 시도합니다.
+              </div>
+            )}
+            {item.recommendation && !item.recommendation.refused && (
               <div
                 className={`rounded px-2 py-1 text-xs ${
                   item.recommendation.verdict === "pass" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"
@@ -615,7 +633,14 @@ export function RoundVerdictList({
                 </span>
               )}
             </div>
-            {judged && sv && (
+            {!sv && item.system_detail?.source === "refused" && (
+              <div className="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">
+                시스템 채점 거부 — 채점기(OpenAI)가 이 질의를 정책 필터로 막았습니다. 판정은 없고, 위의 &quot;거부된 항목 다시
+                채점&quot;으로 이 항목만 다시 보냅니다.
+              </div>
+            )}
+            {/* 잠긴 회차에서도 저장된 시스템 판정은 보여 준다(거부된 항목이 남아 F1이 미정일 때). 전문가와의 비교 문구는 판정 완료 뒤에만 */}
+            {locked && sv && (
               <div
                 className={`rounded px-2 py-1 text-xs ${
                   disagree
@@ -639,7 +664,13 @@ export function RoundVerdictList({
                     : "";
                   return why ? ` · ${why}` : "";
                 })()}
-                {disagree ? " — 전문가와 다름" : reasonDiffers ? " — 전문가와 이유 다름" : " — 전문가와 같음"}
+                {!judged
+                  ? " — 저장됨 (회차 판정 완료 뒤 전문가와 비교)"
+                  : disagree
+                    ? " — 전문가와 다름"
+                    : reasonDiffers
+                      ? " — 전문가와 이유 다름"
+                      : " — 전문가와 같음"}
                 {(item.system_detail as { source?: string } | null)?.source === "machine" ? " (기계 검사)" : ""}
               </div>
             )}

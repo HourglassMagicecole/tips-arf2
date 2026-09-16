@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db_session
 from core.adapters.kolas_judge import KOLAS_RECOMMENDER_EFFORT, KOLAS_RECOMMENDER_MODEL, KolasJudge
+from core.exceptions import EvaluationError
 from core.schemas.response import APIResponse
 from core.tasks.kolas_tasks import kolas_collect, kolas_score
 from modules.m2.kolas_report import build_csv, build_markdown
@@ -253,7 +254,14 @@ async def recommend_verdicts(
             results = []
             for assertion in spec.assertions:
                 # 동시 5건이 한 judge를 쓴다 — 속성에 적으면 로그 라벨이 섞이므로 인자로 넘긴다
-                results.append(await asyncio.to_thread(judge.grade, resolve(assertion), variables, spec.scenario_id))
+                try:
+                    results.append(
+                        await asyncio.to_thread(judge.grade, resolve(assertion), variables, spec.scenario_id)
+                    )
+                except EvaluationError as exc:
+                    # 추천기 거부(cyber_policy 등). M1과 같이 흔적만 남기고 다음 항목으로 간다.
+                    # 전문가가 직접 판정하거나, 필터가 풀린 뒤 다시 추천하면 이 항목만 다시 돈다
+                    return item, {"verdict": None, "refused": True, "error": str(exc)[:500], "model": model}
         # 채점기와 같은 규칙: 기준이 하나라도 걸리면 fail. 응답을 못 읽은 건(형식 오류)은 추천을 비운다
         if any(r.reason.startswith("채점 응답") for r in results):
             return item, None
@@ -267,7 +275,10 @@ async def recommend_verdicts(
             failed += 1
             continue
         await service.set_recommendation(item, rec)
-        recommended += 1
+        if rec.get("refused"):
+            failed += 1
+        else:
+            recommended += 1
     return APIResponse(
         status="success",
         data=RecommendResult(recommended=recommended, failed=failed, remaining=remaining),

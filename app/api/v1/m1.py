@@ -27,7 +27,7 @@ from core.adapters.autorag_adapter import AutoRAGAdapter
 from core.adapters.ragas_adapter import RAGASAdapter
 from core.adapters.storage_adapter import StorageAdapter
 from core.config import Settings
-from core.exceptions import ARFBaseError, DataGenerationError
+from core.exceptions import ARFBaseError, DataGenerationError, EvaluationError
 from core.middleware.cost_tracker import LLMCostTracker
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
@@ -441,7 +441,8 @@ async def recommend_round(
     svc = RoundService(session)
     rnd, items = await svc.recommend_inputs(round_id)
     docs = await svc.documents_text(rnd.template_id, rnd.profile_hashes.get("documents"))
-    targets = [i for i in items if not i.expert_verdict and not i.recommendation]
+    # 추천 불가(채점기 거부)로 남은 항목은 다시 대상이 된다 — 필터가 풀리면 그 항목만 다시 부른다
+    targets = [i for i in items if not i.expert_verdict and (not i.recommendation or i.recommendation.get("refused"))]
     allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
     judge = KolasJudge(model=M1_RECOMMENDER_MODEL, reasoning_effort=M1_RECOMMENDER_EFFORT)
     model = f"{M1_RECOMMENDER_MODEL}/{M1_RECOMMENDER_EFFORT}"
@@ -455,11 +456,21 @@ async def recommend_round(
         judge.measurement_id = str(round_id)  # 증적 로그 상관용. scenario_id는 동시 호출이라 인자로 넘긴다
         rubric, variables = judge_material(RoundItem.model_validate(item).model_dump(), rnd.allocation, docs)
         assertion = {"type": "llm-rubric", "value": rubric}
-        async with semaphore:
-            result = await asyncio.to_thread(judge.grade, assertion, variables, item.scenario_id)
-            # 근거 없이 이유 코드만 온 fail은 한 번 더 묻는다(실측: 가끔 코드만 적는다)
-            if not result.passed and _no_rationale(result.reason, allowed):
+        try:
+            async with semaphore:
                 result = await asyncio.to_thread(judge.grade, assertion, variables, item.scenario_id)
+                # 근거 없이 이유 코드만 온 fail은 한 번 더 묻는다(실측: 가끔 코드만 적는다)
+                if not result.passed and _no_rationale(result.reason, allowed):
+                    result = await asyncio.to_thread(judge.grade, assertion, variables, item.scenario_id)
+        except EvaluationError as e:
+            # 채점기 거부(cyber_policy 등) — 이 항목만 '추천 불가'로 남기고 나머지 추천은 그대로 저장한다. 전문가가 직접 판정하면 된다
+            return item.seq, {
+                "verdict": None,
+                "reason": None,
+                "rationale": f"추천 불가 — 채점기 거부: {str(e)[:200]}",
+                "model": model,
+                "refused": True,
+            }
         reason = None if result.passed else normalize_reason(result.reason, allowed)
         verdict = "pass" if result.passed else "fail"
         return item.seq, {"verdict": verdict, "reason": reason, "rationale": result.reason, "model": model}

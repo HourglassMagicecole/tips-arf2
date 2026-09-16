@@ -202,12 +202,24 @@ async def save_llm_trial(
     verdicts: list | None = None,
     error_message: str | None = None,
 ) -> None:
-    """조합 1건 결과를 즉시 저장한다 — 중간에 죽어도 그 지점까지 증적이 남는다."""
+    """조합 1건 결과를 즉시 저장한다 — 중간에 죽어도 그 지점까지 증적이 남는다.
+
+    같은 combo_index의 행이 이미 있으면(실패 조합 재실행) 그 행을 지우고 새 결과로 바꾼다 —
+    한 조합에 행이 둘이면 best 선정·평균 시간이 같은 조합을 두 번 센다. 재실행 시간은 재실행 값을 쓴다(09-15 결정).
+    """
     from uuid import UUID, uuid4
+
+    from sqlalchemy import delete
 
     from core.models.m3_llm_trial import M3LlmTrialRecord
 
     async with session_factory() as session:
+        await session.execute(
+            delete(M3LlmTrialRecord).where(
+                M3LlmTrialRecord.optimization_run_id == UUID(optimization_run_id),
+                M3LlmTrialRecord.combo_index == combo_index,
+            )
+        )
         session.add(
             M3LlmTrialRecord(
                 id=uuid4(),

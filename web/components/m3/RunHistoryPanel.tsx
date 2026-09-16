@@ -5,13 +5,13 @@
  * task id 없이 DB 기준으로 동작하므로 새로고침·다른 브라우저에서도 같은 화면이다.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { DeleteRunButton } from "@/components/m3/DeleteRunButton";
 import { FlipReviewPanel } from "@/components/m3/FlipReviewPanel";
 import { TrialResultsTable } from "@/components/m3/TrialResultsTable";
-import { getOptimizationTrials, listOptimizationRuns } from "@/lib/api/m3";
+import { getOptimizationTrials, listOptimizationRuns, rerunFailedCombinations } from "@/lib/api/m3";
 import type { OptimizationRun } from "@/lib/types/m3";
 
 const REVIEW_LABEL: Record<string, string> = {
@@ -35,6 +35,35 @@ function RunningProgress({ run }: { run: OptimizationRun }) {
       </span>
       <span className="text-xs text-gray-600">{done} / {total}</span>
     </span>
+  );
+}
+
+/** 실패 조합(채점기 거부 등)만 다시 실행. 실패가 없거나 재검토가 시작됐으면 안 보인다 — 자동 재시도는 없다(09-15) */
+function RerunFailedButton({ run }: { run: OptimizationRun }) {
+  const queryClient = useQueryClient();
+  const trialsQuery = useQuery({ queryKey: ["m3-trials", run.id], queryFn: () => getOptimizationTrials(run.id) });
+  const failed = trialsQuery.data?.filter((t) => t.status === "failed").length ?? 0;
+  const mutation = useMutation({
+    mutationFn: () => rerunFailedCombinations(run.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["m3-runs-active"] });
+      queryClient.invalidateQueries({ queryKey: ["m3-trials", run.id] });
+    },
+  });
+  if (failed === 0 || (run.review_status ?? "not_started") !== "not_started") return null;
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <button
+        type="button"
+        className="rounded border border-amber-600 px-2 py-1 text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+        disabled={mutation.isPending}
+        onClick={() => mutation.mutate()}
+      >
+        {mutation.isPending ? "시작하는 중…" : `실패 조합 ${failed}개 다시 실행`}
+      </button>
+      <span className="text-gray-500">같은 구성으로 그 조합만 다시 돌고, 끝나면 best·속도를 다시 냅니다</span>
+      {mutation.isError && <span className="text-red-600">{(mutation.error as Error).message}</span>}
+    </div>
   );
 }
 
@@ -135,6 +164,7 @@ export function RunHistoryPanel({ track }: { track: "llm" | "rag" }) {
           {selected.category ?? "—"} 축 · run {selected.id.slice(0, 8)} · {running ? "진행 중" : "완료"}
         </p>
         <TrialResultsTable optimizationRunId={selected.id} bestComboIndex={selected.best_trial_id ?? null} live={running} />
+        {!running && <RerunFailedButton key={`rerun-${selected.id}`} run={selected} />}
         {!running && <FlipReviewPanel key={selected.id} optimizationRunId={selected.id} />}
       </div>
     </div>

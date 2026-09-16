@@ -147,7 +147,14 @@ export interface RoundItem {
   system_detail: Record<string, unknown> | null;
   judged_at: Timestamp | null;
   /** LLM 추천(전문가 판정 보조, 확정 아님). 채점기와 다른 모델 */
-  recommendation?: { verdict: "pass" | "fail"; reason: string | null; rationale: string; model: string } | null;
+  /** 추천. refused=true면 채점기(LLM)가 거부해 추천을 못 받은 것 — verdict가 null이고 전문가가 직접 판정하면 된다 */
+  recommendation?: {
+    verdict: "pass" | "fail" | null;
+    reason: string | null;
+    rationale: string;
+    model: string;
+    refused?: boolean;
+  } | null;
 }
 
 export interface RoundAgreement {

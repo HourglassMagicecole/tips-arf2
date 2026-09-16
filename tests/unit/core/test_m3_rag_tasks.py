@@ -60,3 +60,20 @@ class TestRagSuggestRoute:
 
         paths = {route.path for route in router.routes if hasattr(route, "path")}
         assert any(p.endswith("/optimization/rag/suggest") for p in paths)
+
+
+class TestBuildRerunChain:
+    def test_only_failed_combos_rerun_with_same_config_then_finalize(self) -> None:
+        """실패 조합만 같은 combo_config·combo_index로 다시 돌고, 끝은 finalize_llm(best·속도 재계산)."""
+        from celery.canvas import _chain
+
+        from core.tasks.m3_tasks import build_rerun_chain
+
+        failed = [{"combo_index": 7, "combo_config": {"top_k": 3}}, {"combo_index": 2, "combo_config": {"top_k": 1}}]
+        for track, task_name in (("rag", "m3.run_rag_combination"), ("llm", "m3.run_llm_combination")):
+            workflow = build_rerun_chain("run-1", track, failed)
+            assert isinstance(workflow, _chain)
+            assert [sig.task for sig in workflow.tasks] == [task_name, task_name, "m3.finalize_llm"]
+            assert all(sig.immutable for sig in workflow.tasks)
+            # combo_index 순, 구성은 저장된 것 그대로
+            assert [sig.args[1:] for sig in workflow.tasks[:-1]] == [({"top_k": 1}, 2), ({"top_k": 3}, 7)]
