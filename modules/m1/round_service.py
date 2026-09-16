@@ -577,10 +577,39 @@ class RoundService:
         item.judged_at = datetime.now(timezone.utc)
         await self._session.commit()
 
+    async def set_system_refused(self, round_id: UUID, seq: int, error: str) -> None:
+        """채점기(LLM)가 거부한 항목 — 판정 없이 흔적만 남긴다(system_detail.source='refused'). 회차는 안 멈춘다.
+        2026-09-16 서버 실측: OpenAI cyber_policy 필터가 공격 질의 하나(1,684자)를 47분간 거부하다 통과 — 같은 입력이라
+        코드로 못 막는다. 통과한 항목은 살리고 이 항목만 필터가 풀린 뒤 다시 채점한다(SPEC_m1-judge-refusal)."""
+        item = (
+            await self._session.execute(
+                select(ScenarioRoundItem).where(ScenarioRoundItem.round_id == round_id, ScenarioRoundItem.seq == seq)
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            raise DataGenerationError(
+                message=f"회차에 {seq}번 항목이 없다", error_code="ROUND_ITEM_NOT_FOUND", details={"seq": seq}
+            )
+        item.system_verdict = None
+        item.system_reason = None
+        item.system_detail = {"source": "refused", "error": error[:500]}
+        item.judged_at = None
+        await self._session.commit()
+
     async def finish_judging(self, round_id: UUID, judge_ms: float) -> RoundResponse:
+        """10건이 다 판정됐으면 judged + F1. 거부된 항목이 남았으면 locked 그대로 두고 error에 건수를 적는다(다시 채점 대상)."""
         rnd, items = await self.judge_inputs(round_id)
+        refused = [i.seq for i in items if not i.system_verdict]
+        rnd.judge_ms = round((rnd.judge_ms or 0.0) + judge_ms, 3) if rnd.status == "locked" else judge_ms
+        if refused:
+            # judged 회차를 다시 돌리다 거부되면 잠김으로 되돌린다 — 판정 완료 표시와 옛 F1이 남으면 안 된다
+            rnd.status = "locked"
+            rnd.agreement = None
+            rnd.judged_at = None
+            rnd.error = f"채점기 거부 {len(refused)}건 (항목 {', '.join(map(str, refused))}) — 필터가 풀린 뒤 다시 채점"
+            await self._session.commit()
+            return self._to_response(rnd, await self._items(round_id))
         rnd.agreement = agreement([RoundItem.model_validate(i).model_dump() for i in items])
-        rnd.judge_ms = judge_ms
         rnd.judged_at = datetime.now(timezone.utc)
         rnd.status = "judged"
         rnd.error = None

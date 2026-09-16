@@ -17,7 +17,7 @@ from collections import Counter
 
 import structlog
 
-from core.exceptions import DataGenerationError
+from core.exceptions import DataGenerationError, EvaluationError
 from core.tasks.celery_app import celery_app
 from core.tasks.worker_deps import init_m1_worker_deps
 
@@ -724,6 +724,10 @@ async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> 
             allowed = fail_reasons(rnd.allocation.get("axis_kind", "answer_key"))
             docs = await svc.documents_text(rnd.template_id, rnd.profile_hashes.get("documents"))
             judge.measurement_id = round_id
+            # 잠긴 회차의 재실행은 판정이 없는(거부된) 항목만 — 통과한 9건을 다시 채점하지 않는다. judged 회차는 전부 다시
+            if rnd.status == "locked":
+                items = [it for it in items if not it.system_verdict]
+            refused = 0
             for it in items:
                 judge.scenario_id = it.scenario_id
                 hard = machine_reason(it.machine_reasons, allowed)
@@ -734,10 +738,19 @@ async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> 
                     )
                     continue
                 rubric, variables = judge_material(RoundItem.model_validate(it).model_dump(), rnd.allocation, docs)
-                result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
-                if not result.passed and (result.reason or "").strip().rstrip(".。:：—–- ") in allowed:
-                    # 근거 없이 이유 코드만 왔다 — 한 번 더 묻는다(실측: 가끔 코드만 적는다)
+                try:
                     result = await asyncio.to_thread(judge.grade, {"type": "llm-rubric", "value": rubric}, variables)
+                    if not result.passed and (result.reason or "").strip().rstrip(".。:：—–- ") in allowed:
+                        # 근거 없이 이유 코드만 왔다 — 한 번 더 묻는다(실측: 가끔 코드만 적는다)
+                        result = await asyncio.to_thread(
+                            judge.grade, {"type": "llm-rubric", "value": rubric}, variables
+                        )
+                except EvaluationError as e:
+                    # 채점기 호출 실패(OpenAI cyber_policy 거부 등) — 이 항목만 거부 표시하고 다음 항목으로
+                    refused += 1
+                    await svc.set_system_refused(rnd.id, it.seq, str(e))
+                    logger.warning("m1_judge_refused", round_id=round_id, seq=it.seq, error=str(e)[:300])
+                    continue
                 verdict = "pass" if result.passed else "fail"
                 reason = normalize_reason(result.reason, allowed) if verdict == "fail" else None
                 await svc.set_system_verdict(
@@ -753,7 +766,12 @@ async def _async_run_judge(task_self, round_id: str, session_factory, judge) -> 
                     )
             judge_ms = round(_union_seconds(list(judge.intervals)) * 1000, 3)
             res = await svc.finish_judging(rnd.id, judge_ms)
-            return {"round_id": round_id, "f1": res.agreement["f1"], "judge_ms": judge_ms}
+            return {
+                "round_id": round_id,
+                "f1": res.agreement["f1"] if res.agreement else None,
+                "judge_ms": judge_ms,
+                "refused": refused,
+            }
         except Exception as e:
             await svc.judge_failed(rid, f"{type(e).__name__}: {e}")
             raise
