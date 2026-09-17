@@ -144,7 +144,8 @@ class TestStructuredLogOutput:
         output_lines = [line for line in captured.out.strip().split("\n") if line.strip()]
         parsed = json.loads(output_lines[-1])
         assert "timestamp" in parsed
-        assert "T" in parsed["timestamp"] or "-" in parsed["timestamp"]
+        # 결과 CSV(KST)와 대조할 수 있도록 로그도 KST 오프셋을 붙인다
+        assert parsed["timestamp"].endswith("+09:00")
 
     def test_log_contains_log_level(self, capsys, tmp_path) -> None:
         """로그에 log_level 필드가 포함된다."""

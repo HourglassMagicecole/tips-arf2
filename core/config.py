@@ -4,11 +4,16 @@
 모든 모듈이 이 Settings 인스턴스를 통해 설정에 접근한다.
 """
 
+from datetime import timedelta, timezone
 from functools import lru_cache
 from typing import Optional
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 로그·결과 CSV·성적서에 적는 시각의 기준 시간대. 인증 업체가 보내는 시각이 KST라
+# 산출물도 전부 KST로 맞춘다(09-17). 고정 오프셋 — 서머타임이 없어 tzdata가 필요 없다.
+KST = timezone(timedelta(hours=9), "KST")
 
 
 class Settings(BaseSettings):

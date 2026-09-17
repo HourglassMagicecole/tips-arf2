@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db_session, get_m3_report_service, get_m3_service, get_settings, get_storage_adapter
-from core.config import Settings
+from core.config import KST, Settings
 from core.exceptions import OptimizationError
 from core.schemas.response import APIResponse
 from core.tasks.celery_app import celery_app
@@ -1140,13 +1140,13 @@ async def get_optimization_report(
     # ORM datetime을 str로 변환 (이미 str인 경우 방어적 처리)
     started_at_raw = record.started_at
     if started_at_raw is not None and hasattr(started_at_raw, "isoformat"):
-        started_at_str = started_at_raw.isoformat()
+        started_at_str = started_at_raw.astimezone(KST).isoformat()
     else:
         started_at_str = str(started_at_raw) if started_at_raw else None
 
     completed_at_raw = record.completed_at
     if completed_at_raw is not None and hasattr(completed_at_raw, "isoformat"):
-        completed_at_str = completed_at_raw.isoformat()
+        completed_at_str = completed_at_raw.astimezone(KST).isoformat()
     else:
         completed_at_str = str(completed_at_raw) if completed_at_raw else None
 

@@ -275,7 +275,8 @@ class TestTidyTimes:
             }
         )
 
-        assert tidy["scoring_started_at"] == "2026-08-27T11:10:13.231Z"
+        # UTC로 저장된 값도 KST(+09:00)로 바꿔 적는다 — 결과 CSV와 같은 시간대
+        assert tidy["scoring_started_at"] == "2026-08-27T20:10:13.231+09:00"
         assert tidy["overhead"] == {"teardown_ms": 1.8, "llm_api_ms": 0.0}
         assert tidy["speed"] == {"average_framework_ms": 8.4, "measured_scenarios": 100}
         assert tidy["loss"] == {"loss_overall": 0.04}  # ms·시각이 아닌 값은 그대로

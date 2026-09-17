@@ -16,11 +16,13 @@ m2_tasks.py의 좀비 태스크 방어와 같은 구조다.
 """
 
 import os
+from datetime import datetime
 from uuid import UUID
 
 import structlog
 from celery.signals import worker_init
 
+from core.config import KST
 from core.exceptions import EvaluationError
 from core.tasks.celery_app import celery_app
 
@@ -285,7 +287,7 @@ def kolas_score(self, measurement_id: str, max_concurrency: int = 1) -> dict:
 
 
 def _tidy_times(value):
-    """태스크 반환값의 시간 표기를 로그에서 읽기 좋게 -- ms는 한 자리, 시각은 밀리초까지 Z.
+    """태스크 반환값의 시간 표기를 로그에서 읽기 좋게 -- ms는 한 자리, 시각은 밀리초까지 KST.
 
     Celery가 성공 줄에 반환값을 그대로 붙인다. 정확한 값은 DB와 API에 있다.
     """
@@ -295,8 +297,7 @@ def _tidy_times(value):
             if key.endswith("_ms") and isinstance(item, (int, float)):
                 out[key] = round(item, 1)
             elif key.endswith("_at") and isinstance(item, str) and "T" in item:
-                head, _, tail = item.partition(".")
-                out[key] = f"{head}.{tail[:3]}Z" if tail else item.replace("+00:00", "Z")
+                out[key] = datetime.fromisoformat(item).astimezone(KST).isoformat(timespec="milliseconds")
             else:
                 out[key] = _tidy_times(item)
         return out

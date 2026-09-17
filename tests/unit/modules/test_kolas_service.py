@@ -515,7 +515,8 @@ class TestEvidenceLog:
         service._log_scenario(measurement.id, outcome)
 
         scenario_line = next(line for line in captured if line["event"] == "kolas_scenario_measured")
-        assert scenario_line["started_at"].startswith("1970-01-01T00:16:40")
+        # epoch 1000초 = UTC 00:16:40 → 증적은 KST(+09:00)로 적는다
+        assert scenario_line["started_at"] == "1970-01-01T09:16:40.000+09:00"
         assert scenario_line["total_ms"] == pytest.approx(500.0)
 
     async def test_scenario_log_pairs_expert_and_system_verdicts(self, session, dataset, monkeypatch) -> None:

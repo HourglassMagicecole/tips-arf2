@@ -267,8 +267,8 @@ class TestGetOptimizationReportAPI:
         assert resp.status_code == 400
 
     def test_datetime_object_conversion(self, client) -> None:
-        """M-2: started_at/completed_at이 datetime 객체일 때 isoformat 변환이 동작한다."""
-        from datetime import datetime
+        """M-2: started_at/completed_at이 datetime 객체(DB는 UTC)일 때 KST ISO 문자열로 나온다."""
+        from datetime import datetime, timezone
         from unittest.mock import AsyncMock, MagicMock, create_autospec
         from uuid import uuid4
 
@@ -289,8 +289,8 @@ class TestGetOptimizationReportAPI:
         mock_record.best_config = None
         mock_record.weak_points = None
         mock_record.artifact_path = None
-        mock_record.started_at = datetime(2026, 3, 1, 10, 0, 0)
-        mock_record.completed_at = datetime(2026, 3, 1, 11, 30, 0)
+        mock_record.started_at = datetime(2026, 3, 1, 10, 0, 0, tzinfo=timezone.utc)
+        mock_record.completed_at = datetime(2026, 3, 1, 11, 30, 0, tzinfo=timezone.utc)
 
         mock_session.get = AsyncMock(return_value=mock_record)
 
@@ -302,8 +302,8 @@ class TestGetOptimizationReportAPI:
         resp = client.get(f"/api/v1/m3/optimization/{run_id}/report")
         assert resp.status_code == 200
         body = resp.json()
-        assert body["data"]["started_at"] == "2026-03-01T10:00:00"
-        assert body["data"]["completed_at"] == "2026-03-01T11:30:00"
+        assert body["data"]["started_at"] == "2026-03-01T19:00:00+09:00"
+        assert body["data"]["completed_at"] == "2026-03-01T20:30:00+09:00"
 
         client.app.dependency_overrides.pop(get_db_session, None)
 
