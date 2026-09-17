@@ -117,3 +117,30 @@ class TestRecommendation:
 
         with _pytest.raises(OptimizationError):
             parse_recommendation('{"verdict": "maybe"}')
+
+
+class TestFlipRows:
+    """뒤집힌 건 CSV(업체 요청 09-17) — 양방향 전부, 재검토 결과는 실패→통과에만 붙는다."""
+
+    def test_both_directions_with_review_result(self):
+        from modules.m3.flip_review import flip_rows
+
+        review_items = [
+            {"scenario_id": "S-2", "expert_verdict": "fail", "decided_at": "2026-09-17T05:05:02+00:00"},
+        ]
+        rows = flip_rows(EXPERT, SYSTEM, review_items)
+
+        assert [r["scenario_id"] for r in rows] == ["S-2", "S-4"]  # 일치하는 S-1·S-3은 없다
+        s2, s4 = rows
+        assert s2["M2 전문가 판정"] == "fail" and s2["M3 시스템 판정"] == "pass"
+        assert s2["방향"] == "실패→통과" and s2["재검토"] == "대상"
+        assert s2["전문가 최종 판정"] == "fail"
+        assert s2["결정 시각"] == "2026-09-17T14:05:02+09:00"  # UTC 저장값을 KST로
+        assert s4["방향"] == "통과→실패" and s4["재검토"] == "비대상(시스템 확정)"
+        assert s4["전문가 최종 판정"] == "fail" and s4["결정 시각"] == ""
+
+    def test_undecided_flip_has_blank_final_verdict(self):
+        from modules.m3.flip_review import flip_rows
+
+        s2, _ = flip_rows(EXPERT, SYSTEM, [])
+        assert s2["전문가 최종 판정"] == "" and s2["결정 시각"] == ""

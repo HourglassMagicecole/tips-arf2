@@ -375,6 +375,25 @@ async def start_flip_review(
     return APIResponse(status="success", data=_review_response(run))
 
 
+@router.get("/optimization/{optimization_run_id}/review/flips.csv")
+async def download_flips_csv(
+    optimization_run_id: str,
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> Response:
+    """뒤집힌 건 CSV — best 조합에서 M2 전문가 판정과 M3 시스템 판정이 다른 시나리오 전부(양방향).
+    실패→통과 행에는 재검토의 전문가 최종 판정·결정 시각(KST)이 붙는다.
+    개선도 확정 후에만 준다 — 판정이 덜 찬 파일이 증적으로 나가면 안 된다."""
+    from app.api.v1.m1 import _csv_response
+    from modules.m3.flip_review import FLIP_CSV_FIELDS, flip_rows
+
+    run, _, expert_before, system_after, _, _ = await _load_review_sources(session, optimization_run_id)
+    if (run.flip_review or {}).get("status") != "completed":
+        raise HTTPException(status_code=400, detail="개선도 확정 후에 내려받을 수 있습니다")
+    head = {"optimization_run_id": str(run.id), "best_combo_index": run.best_trial_id}
+    rows = [{**head, **r} for r in flip_rows(expert_before, system_after, (run.flip_review or {}).get("items", []))]
+    return _csv_response(FLIP_CSV_FIELDS, rows, f"m3_{str(run.id)[:8]}_flips")
+
+
 @router.get("/optimization/{optimization_run_id}/review")
 async def get_flip_review(
     optimization_run_id: str,

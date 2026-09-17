@@ -290,3 +290,8 @@ export async function getAgentPersona(): Promise<{
 }> {
   return apiFetch("/api/v1/m3/optimization/llm/agent-persona", { method: "GET" });
 }
+
+/** 뒤집힌 건 CSV(양방향 + 재검토 결과) — 브라우저가 직접 받도록 URL만 준다 */
+export function flipsDownloadUrl(optimizationRunId: string): string {
+  return `${getBaseUrl()}/api/v1/m3/optimization/${optimizationRunId}/review/flips.csv`;
+}
