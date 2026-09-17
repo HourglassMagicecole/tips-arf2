@@ -14,6 +14,7 @@ import { useState } from "react";
 
 import {
   completeFlipReview,
+  flipsDownloadUrl,
   getFlipReview,
   postFlipVerdict,
   startFlipReview,
@@ -72,6 +73,11 @@ export function FlipReviewPanel({ optimizationRunId }: { optimizationRunId: stri
     <div className="space-y-3 rounded border p-3">
       <div className="flex items-center gap-3">
         <h3 className="text-sm font-semibold">개선도 확정</h3>
+        {review.status === "completed" && (
+          <a className="text-xs text-blue-600 underline" href={flipsDownloadUrl(optimizationRunId)} download>
+            뒤집힌 건 CSV
+          </a>
+        )}
         {review.status === "not_started" && (
           <button
             type="button"

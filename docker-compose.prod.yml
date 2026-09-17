@@ -42,6 +42,8 @@ x-backend-env: &backend-env
   S3_BUCKET_NAME: ${S3_BUCKET_NAME:-tips-arf2}
   TEST_AGENT_URL: http://test-agent:8100
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  # 컨테이너 자체 로그(uvicorn·celery 줄)도 KST. 이미지(python slim)에 tzdata가 있다
+  TZ: Asia/Seoul
 
 services:
   # ===========================================================================

@@ -15,9 +15,12 @@ Settings.log_level에 따라 로그 필터링이 동작한다.
 import logging
 import logging.handlers
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import structlog
+
+from core.config import KST
 
 
 def _rename_level_key(logger: object, method_name: str, event_dict: dict) -> dict:
@@ -28,6 +31,13 @@ def _rename_level_key(logger: object, method_name: str, event_dict: dict) -> dic
     """
     if "level" in event_dict:
         event_dict["log_level"] = event_dict.pop("level")
+    return event_dict
+
+
+def _kst_timestamp(logger: object, method_name: str, event_dict: dict) -> dict:
+    """timestamp를 KST(+09:00)로 찍는다. structlog TimeStamper는 UTC(Z) 아니면 오프셋 없는
+    로컬 시각이라 결과 CSV(KST)와 대조가 안 됐다."""
+    event_dict["timestamp"] = datetime.now(KST).isoformat(timespec="milliseconds")
     return event_dict
 
 
@@ -113,7 +123,7 @@ def setup_logging(
     formatter_processors: list = [
         structlog.stdlib.ProcessorFormatter.remove_processors_meta,
         _rename_level_key,
-        structlog.processors.TimeStamper(fmt="iso"),
+        _kst_timestamp,
         structlog.processors.JSONRenderer(),
     ]
 

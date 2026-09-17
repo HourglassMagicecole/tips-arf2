@@ -655,10 +655,12 @@ def _wall_clock(total_s: float, llm_windows: list[tuple[float, float]]) -> dict[
 
     KST 고정 오프셋 — 컨테이너 TZ(UTC)와 무관하고 tzdata도 필요 없다(KST는 서머타임이 없다)."""
     import time as _time
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
+
+    from core.config import KST
 
     now_mono = _time.monotonic()
-    done = datetime.now(timezone(timedelta(hours=9), "KST"))
+    done = datetime.now(KST)
 
     def _at(mono: float) -> str:
         return (done - timedelta(seconds=now_mono - mono)).isoformat(timespec="milliseconds")

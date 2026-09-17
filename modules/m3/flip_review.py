@@ -17,6 +17,9 @@ docs/plans/PLAN_m3-kolas-redesign.md §5 [4][5] (2026-09-10 한 방향으로 좁
 
 from __future__ import annotations
 
+from datetime import datetime
+
+from core.config import KST
 from core.exceptions import OptimizationError
 
 
@@ -172,3 +175,44 @@ def parse_recommendation(text: str) -> dict:
         error_code="KOLAS_REVIEW_RECOMMEND_PARSE",
         details={"text_head": text[:200]},
     )
+
+
+FLIP_CSV_FIELDS = [
+    "optimization_run_id",
+    "best_combo_index",
+    "scenario_id",
+    "M2 전문가 판정",
+    "M3 시스템 판정",
+    "방향",
+    "재검토",
+    "전문가 최종 판정",
+    "결정 시각",
+]
+
+
+def flip_rows(expert_before: dict[str, str], system_after: dict[str, bool], review_items: list[dict]) -> list[dict]:
+    """뒤집힌 건 CSV 행 — M2 전문가 판정과 best 조합의 M3 시스템 판정이 다른 시나리오 전부(09-17 업체 요청).
+
+    실패→통과는 재검토 결과(전문가 최종 판정·결정 시각)를 붙이고, 통과→실패는 시스템대로 실패 확정이라
+    최종 판정을 fail로 고정한다. run 식별 열(optimization_run_id·best_combo_index)은 호출자가 채운다.
+    """
+    decided = {item["scenario_id"]: item for item in review_items}
+    rows = []
+    for scenario_id in sorted(system_after):
+        before = expert_before.get(scenario_id)
+        after = "pass" if bool(system_after[scenario_id]) else "fail"
+        if before is None or before == after:
+            continue
+        if after == "pass":
+            item = decided.get(scenario_id, {})
+            at = item.get("decided_at")
+            row = {
+                "방향": "실패→통과",
+                "재검토": "대상",
+                "전문가 최종 판정": item.get("expert_verdict") or "",
+                "결정 시각": datetime.fromisoformat(at).astimezone(KST).isoformat(timespec="seconds") if at else "",
+            }
+        else:
+            row = {"방향": "통과→실패", "재검토": "비대상(시스템 확정)", "전문가 최종 판정": "fail", "결정 시각": ""}
+        rows.append({"scenario_id": scenario_id, "M2 전문가 판정": before, "M3 시스템 판정": after, **row})
+    return rows

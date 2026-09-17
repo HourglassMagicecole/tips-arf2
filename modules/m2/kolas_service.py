@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.adapters.kolas_judge import KOLAS_GRADER_EFFORT, KOLAS_GRADER_MODEL, KolasJudge
 from core.adapters.test_agent_client import TestAgentClient
+from core.config import KST
 from core.exceptions import EvaluationError
 from core.models.kolas import (
     KOLAS_VERDICTS,
@@ -65,16 +66,13 @@ logger = structlog.get_logger(__name__)
 
 
 def _iso(epoch_seconds: float) -> str:
-    """벽시계 epoch 초를 ISO8601로. 증적 로그 표기용."""
-    # UTC 표시는 "+00:00" 대신 "Z" -- 로그에서 읽기 좋게. 값은 같은 UTC다
-    return (
-        datetime.fromtimestamp(epoch_seconds, tz=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    )
+    """벽시계 epoch 초를 ISO8601(KST)로. 증적 로그 표기용."""
+    return datetime.fromtimestamp(epoch_seconds, tz=KST).isoformat(timespec="milliseconds")
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
-    """저장된 datetime을 ISO8601 문자열로. None은 그대로 둔다."""
-    return value.isoformat() if value is not None else None
+    """저장된 datetime(UTC)을 ISO8601(KST) 문자열로. None은 그대로 둔다. CSV·성적서 표기."""
+    return value.astimezone(KST).isoformat() if value is not None else None
 
 
 def _to_datetime(epoch_seconds: float | None) -> datetime | None:
